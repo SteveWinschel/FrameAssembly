@@ -1,0 +1,709 @@
+//! Layer 2, Layer 3, and raw SCTP wire packet dispatch for the FrameAssembly compiler backend.
+//!
+//! This submodule bridges the backend statement executor in [`super::compile_program`] with the
+//! canonical Layer 2 ([`crate::builders::l2`], 18 protocols), Layer 3 ([`crate::builders::l3`],
+//! 31 protocols covering both direct IP/UDP-tunneled protocols and TCP/UDP/SCTP-carried routing
+//! payloads via [`build_l3_stream_payload`]), and Layer 4 SCTP ([`crate::builders::l4`]) wire
+//! builders alongside [`crate::packet`] L2/L3/L4 encapsulation helpers.
+
+use alloc::string::String;
+use alloc::vec::Vec;
+use core::net::IpAddr;
+use std::collections::HashMap;
+
+use crate::ast::*;
+use crate::builders::WireContext;
+use crate::packet::{
+    build_ethernet_and_l2, build_ip_packet, build_udp_datagram_with_opts, build_wire_packet,
+};
+
+use super::state::{
+    EndpointPairPorts, PortPairKey, apply_builder_port_overrides, writeback_port_slot,
+};
+use super::{derive_mac, err_msg, statement_uses_tcp};
+
+/// Immutable per-frame addressing and modifier context passed into [`try_build_l2_l3_or_sctp_packet`].
+pub(crate) struct L2L3DispatchContext<'a, 'ast> {
+    /// Resolved source host declaration (checked for L2-over-UDP IP address requirements).
+    pub src_host: &'a HostDef<'ast>,
+    /// Resolved destination host declaration (checked for L2-over-UDP IP address requirements).
+    pub dst_host: &'a HostDef<'ast>,
+    /// Effective source IPv4 or IPv6 address.
+    pub src_ip: IpAddr,
+    /// Effective destination IPv4 or IPv6 address.
+    pub dst_ip: IpAddr,
+    /// Effective source IEEE 802.3 MAC address.
+    pub src_mac: [u8; 6],
+    /// Effective destination IEEE 802.3 MAC address.
+    pub dst_mac: [u8; 6],
+    /// Effective Layer 3 modifiers with RFC protocol TTL defaults applied.
+    pub effective_l3: &'a L3Modifiers,
+    /// Borrowed wire synthesis context for protocol builders.
+    pub wire_ctx: &'a WireContext<'a>,
+    /// Effective statement payload bytes (`payload` or `hexpayload`).
+    pub payload_bytes: &'a [u8],
+    /// Resolved sequence number passed through UDP framing helpers.
+    pub final_seq: Option<u32>,
+    /// Resolved acknowledgment number passed through UDP framing helpers.
+    pub final_ack_num: Option<u32>,
+    /// Whether the statement source host acts as the active server endpoint.
+    pub src_is_server: bool,
+}
+
+/// Synthesizes payload bytes for Layer 3 routing/control protocols carried over TCP/UDP/SCTP
+/// (`bgp`, `openflow`, `ldp`, `bmp`, `rpkirtr`).
+pub(crate) fn build_l3_stream_payload(
+    stmt: &FrameStatement<'_>,
+    ctx: &WireContext<'_>,
+    payload_bytes: &[u8],
+) -> Option<(Vec<u8>, bool)> {
+    let is_tcp = statement_uses_tcp(stmt);
+    let body = match stmt.protocol {
+        Protocol::Bgp => {
+            let spec = match &stmt.protocol_spec {
+                Some(ProtocolSpec::Bgp(s)) => s.clone(),
+                _ => BgpSpec::default(),
+            };
+            crate::builders::l3::build_bgp_payload(ctx, &spec, payload_bytes).0
+        }
+        Protocol::Openflow => {
+            let spec = match &stmt.protocol_spec {
+                Some(ProtocolSpec::Openflow(s)) => s.clone(),
+                _ => OpenflowSpec::default(),
+            };
+            crate::builders::l3::build_openflow_payload(&spec, payload_bytes).0
+        }
+        Protocol::Ldp => {
+            let spec = match &stmt.protocol_spec {
+                Some(ProtocolSpec::Ldp(s)) => s.clone(),
+                _ => LdpSpec::default(),
+            };
+            crate::builders::l3::build_ldp_payload(ctx, &spec, payload_bytes).0
+        }
+        Protocol::Bmp => {
+            let spec = match &stmt.protocol_spec {
+                Some(ProtocolSpec::Bmp(s)) => s.clone(),
+                _ => BmpSpec::default(),
+            };
+            crate::builders::l3::build_bmp_payload(ctx, &spec, payload_bytes).0
+        }
+        Protocol::Rpkirtr => {
+            let spec = match &stmt.protocol_spec {
+                Some(ProtocolSpec::Rpkirtr(s)) => s.clone(),
+                _ => RpkirtrSpec::default(),
+            };
+            crate::builders::l3::build_rpkirtr_payload(ctx, &spec, payload_bytes).0
+        }
+        _ => return None,
+    };
+    Some((body, is_tcp))
+}
+
+/// Attempts to build a complete Ethernet frame for any Layer 2 (`18` protocols), non-stream
+/// Layer 3 (`26` protocols covering `ipsec`/`esp` + `25` others), or raw `sctp` statement.
+///
+/// Returns `None` when `stmt.protocol` is handled by the TCP/UDP/SCTP L7/stream-L3 path.
+pub(crate) fn try_build_l2_l3_or_sctp_packet(
+    stmt: &FrameStatement<'_>,
+    dctx: &L2L3DispatchContext<'_, '_>,
+    src_port: &mut u16,
+    dst_port: &mut u16,
+    port_slot: Option<&(PortPairKey, bool, bool)>,
+    endpoint_ports: &mut HashMap<PortPairKey, EndpointPairPorts>,
+) -> Option<Result<Vec<u8>, String>> {
+    build_l2_l3_or_sctp_inner(stmt, dctx, src_port, dst_port, port_slot, endpoint_ports).transpose()
+}
+
+/// Inner dispatch helper returning `Ok(None)` for protocols routed through the L4/L7 path.
+fn build_l2_l3_or_sctp_inner(
+    stmt: &FrameStatement<'_>,
+    dctx: &L2L3DispatchContext<'_, '_>,
+    src_port: &mut u16,
+    dst_port: &mut u16,
+    port_slot: Option<&(PortPairKey, bool, bool)>,
+    endpoint_ports: &mut HashMap<PortPairKey, EndpointPairPorts>,
+) -> Result<Option<Vec<u8>>, String> {
+    let ctx = dctx.wire_ctx;
+    let payload_bytes = dctx.payload_bytes;
+    let src_ip = dctx.src_ip;
+    let dst_ip = dctx.dst_ip;
+    let src_mac = dctx.src_mac;
+    let dst_mac = dctx.dst_mac;
+    let effective_l3 = dctx.effective_l3;
+
+    macro_rules! build_l2_spec {
+        ($variant:ident, $builder:path) => {{
+            match &stmt.protocol_spec {
+                Some(ProtocolSpec::$variant(spec)) => {
+                    $builder(ctx, spec, payload_bytes).map_err(err_msg)?
+                }
+                _ => $builder(ctx, &Default::default(), payload_bytes).map_err(err_msg)?,
+            }
+        }};
+    }
+
+    let emit_raw_ip = |body: &[u8], proto: u8| -> Result<Vec<u8>, String> {
+        let ip_pkt = build_ip_packet(src_ip, dst_ip, proto, effective_l3, body).map_err(err_msg)?;
+        Ok(build_ethernet_and_l2(
+            src_mac,
+            dst_mac,
+            &stmt.l2,
+            if src_ip.is_ipv4() { 0x0800 } else { 0x86DD },
+            &ip_pkt,
+        ))
+    };
+
+    let emit_udp = |target_ip: IpAddr,
+                    target_mac: [u8; 6],
+                    s_port: u16,
+                    d_port: u16,
+                    body: &[u8]|
+     -> Result<Vec<u8>, String> {
+        build_wire_packet(
+            src_ip,
+            target_ip,
+            src_mac,
+            target_mac,
+            &stmt.l2,
+            effective_l3,
+            &stmt.l4,
+            false,
+            s_port,
+            d_port,
+            &stmt.flags,
+            dctx.final_seq,
+            dctx.final_ack_num,
+            stmt.win,
+            stmt.urgent,
+            Some(body),
+        )
+        .map_err(err_msg)
+    };
+
+    let emit_frag_udp =
+        |s_port: u16, d_port: u16, build_inner: &dyn Fn() -> Vec<u8>| -> Result<Vec<u8>, String> {
+            let l4_payload = if effective_l3.frag_offset.unwrap_or(0) > 0 {
+                payload_bytes.to_vec()
+            } else {
+                let inner = build_inner();
+                build_udp_datagram_with_opts(src_ip, dst_ip, s_port, d_port, &inner, &stmt.l4)
+                    .map_err(err_msg)?
+            };
+            emit_raw_ip(&l4_payload, 17)
+        };
+
+    let packet = match stmt.protocol {
+        // Layer 2 protocols (18)
+        Protocol::Arp => build_l2_spec!(Arp, crate::builders::l2::build_arp_frame),
+        Protocol::Vlan => {
+            let spec = match &stmt.protocol_spec {
+                Some(ProtocolSpec::Vlan(s)) => s.clone(),
+                _ => stmt.l2.vlan.clone().unwrap_or_default(),
+            };
+            crate::builders::l2::build_vlan_frame(ctx, &spec, payload_bytes).map_err(err_msg)?
+        }
+        Protocol::Qinq => {
+            let spec = match &stmt.protocol_spec {
+                Some(ProtocolSpec::Qinq(s)) => s.clone(),
+                _ => stmt.l2.qinq.clone().unwrap_or_default(),
+            };
+            crate::builders::l2::build_qinq_frame(ctx, &spec, payload_bytes).map_err(err_msg)?
+        }
+        Protocol::Lldp => build_l2_spec!(Lldp, crate::builders::l2::build_lldp_frame),
+        Protocol::Stp => build_l2_spec!(Stp, crate::builders::l2::build_stp_frame),
+        Protocol::Lacp => build_l2_spec!(Lacp, crate::builders::l2::build_lacp_frame),
+        Protocol::Eapol => build_l2_spec!(Eapol, crate::builders::l2::build_eapol_frame),
+        Protocol::Mpls => {
+            let spec = match &stmt.protocol_spec {
+                Some(ProtocolSpec::Mpls(s)) => s.clone(),
+                _ => stmt.l2.mpls.clone().unwrap_or_default(),
+            };
+            crate::builders::l2::build_mpls_frame(ctx, &spec, payload_bytes).map_err(err_msg)?
+        }
+        Protocol::Cdp => build_l2_spec!(Cdp, crate::builders::l2::build_cdp_frame),
+        Protocol::Isis => build_l2_spec!(Isis, crate::builders::l2::build_isis_frame),
+        Protocol::Macsec => build_l2_spec!(Macsec, crate::builders::l2::build_macsec_frame),
+        Protocol::Pfc => build_l2_spec!(Pfc, crate::builders::l2::build_pfc_frame),
+        Protocol::Pppoe => build_l2_spec!(Pppoe, crate::builders::l2::build_pppoe_frame),
+        Protocol::Nsh => build_l2_spec!(Nsh, crate::builders::l2::build_nsh_frame),
+        Protocol::Goose => build_l2_spec!(Goose, crate::builders::l2::build_goose_frame),
+        Protocol::Sv => build_l2_spec!(Sv, crate::builders::l2::build_sv_frame),
+        Protocol::Profinet => {
+            let spec = match &stmt.protocol_spec {
+                Some(ProtocolSpec::Profinet(s)) => s.clone(),
+                _ => ProfinetSpec::default(),
+            };
+            if stmt.l4.transport == Some(TransportProto::Udp) {
+                if dctx.src_host.ip.is_none() || dctx.dst_host.ip.is_none() {
+                    return Err(String::from(
+                        "PROFINET over UDP requires hosts with IP addresses",
+                    ));
+                }
+                let pn_payload =
+                    crate::builders::l2::build_profinet_payload(ctx, &spec, payload_bytes);
+                emit_udp(dst_ip, dst_mac, *src_port, *dst_port, &pn_payload)?
+            } else {
+                crate::builders::l2::build_profinet_frame(ctx, &spec, payload_bytes)
+                    .map_err(err_msg)?
+            }
+        }
+        Protocol::Ethercat => {
+            let spec = match &stmt.protocol_spec {
+                Some(ProtocolSpec::Ethercat(s)) => s.clone(),
+                _ => EthercatSpec::default(),
+            };
+            if stmt.l4.transport == Some(TransportProto::Udp) {
+                if dctx.src_host.ip.is_none() || dctx.dst_host.ip.is_none() {
+                    return Err(String::from(
+                        "EtherCAT over UDP requires hosts with IP addresses",
+                    ));
+                }
+                let ec_payload =
+                    crate::builders::l2::build_ethercat_payload(&spec, payload_bytes)
+                        .map_err(err_msg)?;
+                emit_udp(dst_ip, dst_mac, *src_port, *dst_port, &ec_payload)?
+            } else {
+                crate::builders::l2::build_ethercat_frame(ctx, &spec, payload_bytes)
+                    .map_err(err_msg)?
+            }
+        }
+        // Layer 3 / Tunnel / Routing / Security
+        Protocol::Icmp => {
+            let spec = match &stmt.protocol_spec {
+                Some(ProtocolSpec::Icmp(s)) => s.clone(),
+                _ => IcmpSpec::default(),
+            };
+            let (mut icmp_body, proto) =
+                crate::builders::l3::build_icmp_payload(ctx, &spec, payload_bytes)
+                    .map_err(err_msg)?;
+            if stmt.l4.bad_checksum && icmp_body.len() >= 4 {
+                icmp_body[3] ^= 0x01;
+            }
+            emit_raw_ip(&icmp_body, proto)?
+        }
+        Protocol::Ndp => {
+            let spec = match &stmt.protocol_spec {
+                Some(ProtocolSpec::Ndp(s)) => s.clone(),
+                _ => NdpSpec::default(),
+            };
+            let (ndp_body, target_ip, proto) =
+                crate::builders::l3::build_ndp_payload(ctx, &spec, payload_bytes)
+                    .map_err(err_msg)?;
+            let effective_dst_mac = derive_mac(None, stmt.l2.dst_mac, Some(target_ip), false);
+            let ip_pkt =
+                build_ip_packet(src_ip, target_ip, proto, effective_l3, &ndp_body).map_err(err_msg)?;
+            build_ethernet_and_l2(src_mac, effective_dst_mac, &stmt.l2, 0x86DD, &ip_pkt)
+        }
+        Protocol::Igmp => {
+            let spec = match &stmt.protocol_spec {
+                Some(ProtocolSpec::Igmp(s)) => s.clone(),
+                _ => IgmpSpec::default(),
+            };
+            let (igmp_body, target_ip, proto) =
+                crate::builders::l3::build_igmp_payload(ctx, &spec, payload_bytes)
+                    .map_err(err_msg)?;
+            let effective_dst_mac = derive_mac(None, stmt.l2.dst_mac, Some(target_ip), false);
+            let ip_pkt = build_ip_packet(src_ip, target_ip, proto, effective_l3, &igmp_body)
+                .map_err(err_msg)?;
+            build_ethernet_and_l2(src_mac, effective_dst_mac, &stmt.l2, 0x0800, &ip_pkt)
+        }
+        Protocol::Mld => {
+            let spec = match &stmt.protocol_spec {
+                Some(ProtocolSpec::Mld(s)) => s.clone(),
+                _ => MldSpec::default(),
+            };
+            let (mld_body, target_ip, proto) =
+                crate::builders::l3::build_mld_payload(ctx, &spec, payload_bytes)
+                    .map_err(err_msg)?;
+            let effective_dst_mac = derive_mac(None, stmt.l2.dst_mac, Some(target_ip), false);
+            let ip_pkt =
+                build_ip_packet(src_ip, target_ip, proto, effective_l3, &mld_body).map_err(err_msg)?;
+            build_ethernet_and_l2(src_mac, effective_dst_mac, &stmt.l2, 0x86DD, &ip_pkt)
+        }
+        Protocol::Gre => {
+            let spec = match &stmt.protocol_spec {
+                Some(ProtocolSpec::Gre(s)) => s.clone(),
+                _ => GreSpec::default(),
+            };
+            let (gre_body, proto) =
+                crate::builders::l3::build_gre_payload(ctx, &spec, payload_bytes);
+            emit_raw_ip(&gre_body, proto)?
+        }
+        Protocol::Vxlan => emit_frag_udp(*src_port, *dst_port, &|| {
+            let spec = match &stmt.protocol_spec {
+                Some(ProtocolSpec::Vxlan(s)) => s.clone(),
+                _ => VxlanSpec::default(),
+            };
+            crate::builders::l3::build_vxlan_payload(&spec, payload_bytes).0
+        })?,
+        Protocol::Geneve => emit_frag_udp(*src_port, *dst_port, &|| {
+            let spec = match &stmt.protocol_spec {
+                Some(ProtocolSpec::Geneve(s)) => s.clone(),
+                _ => GeneveSpec::default(),
+            };
+            crate::builders::l3::build_geneve_payload(&spec, payload_bytes).0
+        })?,
+        Protocol::Ipsec | Protocol::Esp => {
+            let spec = match &stmt.protocol_spec {
+                Some(ProtocolSpec::Ipsec(s)) | Some(ProtocolSpec::Esp(s)) => s.clone(),
+                _ => IpsecSpec::default(),
+            };
+            let (esp_body, proto) =
+                crate::builders::l3::build_ipsec_esp_payload(&spec, payload_bytes);
+            emit_raw_ip(&esp_body, proto)?
+        }
+        Protocol::Ah => {
+            let spec = match &stmt.protocol_spec {
+                Some(ProtocolSpec::Ah(s)) => s.clone(),
+                _ => AhSpec::default(),
+            };
+            let (ah_body, proto) =
+                crate::builders::l3::build_ipsec_ah_payload(&spec, payload_bytes);
+            emit_raw_ip(&ah_body, proto)?
+        }
+        Protocol::Ikev2 => emit_frag_udp(*src_port, *dst_port, &|| {
+            let spec = match &stmt.protocol_spec {
+                Some(ProtocolSpec::Ikev2(s)) => s.clone(),
+                _ => Ikev2Spec::default(),
+            };
+            crate::builders::l3::build_ikev2_payload(&spec, payload_bytes).0
+        })?,
+        Protocol::Wireguard => emit_frag_udp(*src_port, *dst_port, &|| {
+            let spec = match &stmt.protocol_spec {
+                Some(ProtocolSpec::Wireguard(s)) => s.clone(),
+                _ => WireguardSpec::default(),
+            };
+            crate::builders::l3::build_wireguard_payload(&spec, payload_bytes).0
+        })?,
+        Protocol::Ospf => {
+            let spec = match &stmt.protocol_spec {
+                Some(ProtocolSpec::Ospf(s)) => s.clone(),
+                _ => OspfSpec::default(),
+            };
+            let (ospf_body, target_ip, proto) =
+                crate::builders::l3::build_ospf_payload(ctx, &spec, payload_bytes);
+            let effective_dst_ip = if dst_ip.is_unspecified() || dst_ip.is_multicast() {
+                target_ip
+            } else {
+                dst_ip
+            };
+            let effective_dst_mac = if effective_dst_ip == dst_ip {
+                dst_mac
+            } else {
+                derive_mac(None, stmt.l2.dst_mac, Some(effective_dst_ip), false)
+            };
+            let ip_pkt = build_ip_packet(
+                src_ip,
+                effective_dst_ip,
+                proto,
+                effective_l3,
+                &ospf_body,
+            )
+            .map_err(err_msg)?;
+            build_ethernet_and_l2(
+                src_mac,
+                effective_dst_mac,
+                &stmt.l2,
+                if src_ip.is_ipv4() { 0x0800 } else { 0x86DD },
+                &ip_pkt,
+            )
+        }
+        Protocol::Rip => {
+            let spec = match &stmt.protocol_spec {
+                Some(ProtocolSpec::Rip(s)) => s.clone(),
+                _ => RipSpec::default(),
+            };
+            let (rip_payload, target_ip, dport) =
+                crate::builders::l3::build_rip_payload(ctx, &spec, payload_bytes);
+            let effective_dst_ip = if dst_ip.is_unspecified() || dst_ip.is_multicast() {
+                target_ip
+            } else {
+                dst_ip
+            };
+            let effective_dst_mac = if effective_dst_ip == dst_ip {
+                dst_mac
+            } else {
+                derive_mac(None, stmt.l2.dst_mac, Some(effective_dst_ip), false)
+            };
+            let final_sport = stmt.src_port.unwrap_or(dport);
+            let final_dport = stmt.dst_port.unwrap_or(dport);
+            let l4_payload = if effective_l3.frag_offset.unwrap_or(0) > 0 {
+                payload_bytes.to_vec()
+            } else {
+                build_udp_datagram_with_opts(
+                    src_ip,
+                    effective_dst_ip,
+                    final_sport,
+                    final_dport,
+                    &rip_payload,
+                    &stmt.l4,
+                )
+                .map_err(err_msg)?
+            };
+            let ip_pkt = build_ip_packet(
+                src_ip,
+                effective_dst_ip,
+                17,
+                effective_l3,
+                &l4_payload,
+            )
+            .map_err(err_msg)?;
+            build_ethernet_and_l2(
+                src_mac,
+                effective_dst_mac,
+                &stmt.l2,
+                if src_ip.is_ipv4() { 0x0800 } else { 0x86DD },
+                &ip_pkt,
+            )
+        }
+        Protocol::Vrrp => {
+            let spec = match &stmt.protocol_spec {
+                Some(ProtocolSpec::Vrrp(s)) => s.clone(),
+                _ => VrrpSpec::default(),
+            };
+            let (vrrp_body, target_ip, proto) =
+                crate::builders::l3::build_vrrp_payload(ctx, &spec, payload_bytes);
+            let effective_dst_mac = derive_mac(None, stmt.l2.dst_mac, Some(target_ip), false);
+            let ip_pkt = build_ip_packet(src_ip, target_ip, proto, effective_l3, &vrrp_body)
+                .map_err(err_msg)?;
+            build_ethernet_and_l2(
+                src_mac,
+                effective_dst_mac,
+                &stmt.l2,
+                if src_ip.is_ipv4() { 0x0800 } else { 0x86DD },
+                &ip_pkt,
+            )
+        }
+        Protocol::Hsrp => {
+            let spec = match &stmt.protocol_spec {
+                Some(ProtocolSpec::Hsrp(s)) => s.clone(),
+                _ => HsrpSpec::default(),
+            };
+            let (hsrp_payload, target_ip, dport) =
+                crate::builders::l3::build_hsrp_payload(ctx, &spec, payload_bytes);
+            let effective_dst_ip = if dst_ip.is_unspecified() || dst_ip.is_multicast() {
+                target_ip
+            } else {
+                dst_ip
+            };
+            let effective_dst_mac = if effective_dst_ip == dst_ip {
+                dst_mac
+            } else {
+                derive_mac(None, stmt.l2.dst_mac, Some(effective_dst_ip), false)
+            };
+            let final_sport = stmt.src_port.unwrap_or(dport);
+            let final_dport = stmt.dst_port.unwrap_or(dport);
+            let l4_payload = if effective_l3.frag_offset.unwrap_or(0) > 0 {
+                payload_bytes.to_vec()
+            } else {
+                build_udp_datagram_with_opts(
+                    src_ip,
+                    effective_dst_ip,
+                    final_sport,
+                    final_dport,
+                    &hsrp_payload,
+                    &stmt.l4,
+                )
+                .map_err(err_msg)?
+            };
+            let ip_pkt = build_ip_packet(
+                src_ip,
+                effective_dst_ip,
+                17,
+                effective_l3,
+                &l4_payload,
+            )
+            .map_err(err_msg)?;
+            build_ethernet_and_l2(
+                src_mac,
+                effective_dst_mac,
+                &stmt.l2,
+                if src_ip.is_ipv4() { 0x0800 } else { 0x86DD },
+                &ip_pkt,
+            )
+        }
+        Protocol::Pim => {
+            let spec = match &stmt.protocol_spec {
+                Some(ProtocolSpec::Pim(s)) => s.clone(),
+                _ => PimSpec::default(),
+            };
+            let (pim_body, target_ip, proto) =
+                crate::builders::l3::build_pim_payload(ctx, &spec, payload_bytes);
+            let is_mcast = match target_ip {
+                IpAddr::V4(v4) => v4.is_multicast(),
+                IpAddr::V6(v6) => v6.is_multicast(),
+            };
+            let effective_dst_mac = if is_mcast {
+                derive_mac(None, stmt.l2.dst_mac, Some(target_ip), false)
+            } else {
+                dst_mac
+            };
+            let ip_pkt = build_ip_packet(src_ip, target_ip, proto, effective_l3, &pim_body)
+                .map_err(err_msg)?;
+            build_ethernet_and_l2(
+                src_mac,
+                effective_dst_mac,
+                &stmt.l2,
+                if src_ip.is_ipv4() { 0x0800 } else { 0x86DD },
+                &ip_pkt,
+            )
+        }
+        Protocol::Bfd => emit_frag_udp(*src_port, *dst_port, &|| {
+            let spec = match &stmt.protocol_spec {
+                Some(ProtocolSpec::Bfd(s)) => s.clone(),
+                _ => BfdSpec::default(),
+            };
+            crate::builders::l3::build_bfd_payload(&spec, payload_bytes).0
+        })?,
+        Protocol::Ipip => {
+            let (body, proto) = match &stmt.protocol_spec {
+                Some(ProtocolSpec::Ipip(spec)) => {
+                    crate::builders::l3::build_ipip_payload(ctx, spec, payload_bytes)
+                }
+                _ => crate::builders::l3::build_ipip_payload(
+                    ctx,
+                    &Default::default(),
+                    payload_bytes,
+                ),
+            };
+            emit_raw_ip(&body, proto)?
+        }
+        Protocol::Srv6 => {
+            let (body, proto) = match &stmt.protocol_spec {
+                Some(ProtocolSpec::Srv6(spec)) => {
+                    crate::builders::l3::build_srv6_payload(ctx, spec, payload_bytes)
+                }
+                _ => crate::builders::l3::build_srv6_payload(
+                    ctx,
+                    &Default::default(),
+                    payload_bytes,
+                ),
+            }
+            .map_err(err_msg)?;
+            emit_raw_ip(&body, proto)?
+        }
+        Protocol::Erspan => {
+            let (body, proto) = match &stmt.protocol_spec {
+                Some(ProtocolSpec::Erspan(spec)) => {
+                    crate::builders::l3::build_erspan_payload(ctx, spec, payload_bytes)
+                }
+                _ => crate::builders::l3::build_erspan_payload(
+                    ctx,
+                    &Default::default(),
+                    payload_bytes,
+                ),
+            };
+            emit_raw_ip(&body, proto)?
+        }
+        Protocol::Rsvp => {
+            let (body, proto) = match &stmt.protocol_spec {
+                Some(ProtocolSpec::Rsvp(spec)) => {
+                    crate::builders::l3::build_rsvp_payload(ctx, spec, payload_bytes)
+                }
+                _ => crate::builders::l3::build_rsvp_payload(
+                    ctx,
+                    &Default::default(),
+                    payload_bytes,
+                ),
+            };
+            emit_raw_ip(&body, proto)?
+        }
+        Protocol::L2tp => {
+            let (body, use_ip_115, _dport) = match &stmt.protocol_spec {
+                Some(ProtocolSpec::L2tp(spec)) => {
+                    crate::builders::l3::build_l2tp_payload(ctx, spec, payload_bytes)
+                }
+                _ => crate::builders::l3::build_l2tp_payload(
+                    ctx,
+                    &Default::default(),
+                    payload_bytes,
+                ),
+            };
+            if use_ip_115 {
+                emit_raw_ip(&body, 115)?
+            } else {
+                emit_udp(dst_ip, dst_mac, *src_port, *dst_port, &body)?
+            }
+        }
+        Protocol::Lisp => {
+            let (body, dport) = match &stmt.protocol_spec {
+                Some(ProtocolSpec::Lisp(spec)) => {
+                    crate::builders::l3::build_lisp_payload(ctx, spec, payload_bytes)
+                }
+                _ => crate::builders::l3::build_lisp_payload(
+                    ctx,
+                    &Default::default(),
+                    payload_bytes,
+                ),
+            };
+            apply_builder_port_overrides(
+                &stmt.protocol,
+                dctx.src_is_server,
+                (stmt.src_port.is_some(), stmt.dst_port.is_some()),
+                (None, Some(dport)),
+                src_port,
+                dst_port,
+            );
+            writeback_port_slot(endpoint_ports, port_slot, *src_port, *dst_port);
+            emit_udp(dst_ip, dst_mac, *src_port, *dst_port, &body)?
+        }
+        Protocol::Glbp => {
+            let (body, target_ip, _dport) = match &stmt.protocol_spec {
+                Some(ProtocolSpec::Glbp(spec)) => {
+                    crate::builders::l3::build_glbp_payload(ctx, spec, payload_bytes)
+                }
+                _ => crate::builders::l3::build_glbp_payload(
+                    ctx,
+                    &Default::default(),
+                    payload_bytes,
+                ),
+            };
+            let effective_dst_ip = if dst_ip.is_unspecified() || dst_ip.is_multicast() {
+                target_ip
+            } else {
+                dst_ip
+            };
+            let effective_dst_mac = if effective_dst_ip == dst_ip {
+                dst_mac
+            } else {
+                derive_mac(None, stmt.l2.dst_mac, Some(effective_dst_ip), false)
+            };
+            emit_udp(effective_dst_ip, effective_dst_mac, *src_port, *dst_port, &body)?
+        }
+        Protocol::Gtpu => {
+            let (body, _dport) = match &stmt.protocol_spec {
+                Some(ProtocolSpec::Gtpu(spec)) => {
+                    crate::builders::l3::build_gtpu_payload(ctx, spec, payload_bytes)
+                }
+                _ => crate::builders::l3::build_gtpu_payload(
+                    ctx,
+                    &Default::default(),
+                    payload_bytes,
+                ),
+            };
+            emit_udp(dst_ip, dst_mac, *src_port, *dst_port, &body)?
+        }
+        // Layer 4 raw SCTP transport
+        Protocol::Sctp => {
+            let l4_payload = if effective_l3.frag_offset.unwrap_or(0) > 0 {
+                payload_bytes.to_vec()
+            } else {
+                let mut ctx_ports = ctx.clone();
+                ctx_ports.src_port = *src_port;
+                ctx_ports.dst_port = *dst_port;
+                let spec = match &stmt.protocol_spec {
+                    Some(ProtocolSpec::Sctp(s)) => s.clone(),
+                    _ => stmt.l4.sctp_params.clone().unwrap_or_default(),
+                };
+                let (sctp_pkt, _proto) =
+                    crate::builders::l4::build_sctp_payload(&ctx_ports, &spec, payload_bytes)
+                        .map_err(err_msg)?;
+                sctp_pkt
+            };
+            emit_raw_ip(&l4_payload, 132)?
+        }
+        _ => return Ok(None),
+    };
+
+    Ok(Some(packet))
+}

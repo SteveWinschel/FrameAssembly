@@ -292,6 +292,7 @@ fn test_deterministic_mac_auto_derivation_invariants() {
 /// - RFC 3584 IPv6 agent-addr defaults to 0.0.0.0
 /// - RFC 4001 16-byte OCTET STRING for IPVAL <ipv6>
 /// - Empty password string in USM does not panic with division by zero
+#[clippy::msrv = "1.100.0"]
 #[test]
 fn test_snmp_protocol_invariants() {
     // Check SNMP1 non-trap PDU BER tags

@@ -876,3 +876,99 @@ fn test_v31_ikev2_tacacs_snmp_report_http2_and_strict_diagnostics() {
         assert!(msg.starts_with("validation error:") && msg.contains(needle), "got: {msg}");
     }
 }
+
+/// Verifies that builder-assigned UDP client source ports (`dhcp` `68`/`546`, `mdns` `5353`)
+/// persist within the same protocol (`dhcp offer`, `dhcp advertise`) without leaking into
+/// subsequent different UDP protocols (`ntp`, `dns`), while explicit `udp srcport 40000` still
+/// inherits and the entire multi-protocol capture round-trips byte-for-byte via `reverse_pcap_bytes`.
+#[test]
+fn test_udp_client_port_isolation_and_reverse_roundtrip() {
+    let src = r#"
+        host c { ip 10.97.0.1 mac 00:50:56:97:00:01 }
+        host s { ip 10.97.0.2 mac 00:50:56:97:00:02 }
+        compile {
+            c -> s dhcp discover xid 0x11223344
+            c <- s dhcp offer xid 0x11223344 yiaddr 10.97.0.1
+            c -> s ntp
+            c -> s mdns query qname "host.local"
+            c <- s mdns response qname "host.local" rdata "10.97.0.1"
+            c -> s dns query qname "example.com"
+            c -> s udp srcport 40000 payload "probe"
+            c -> s ntp
+            c -> s dns query qname "after.example"
+        }
+    "#;
+    let prog = parse_program(src).expect("multi-protocol UDP isolation program must parse");
+    let orig_frames =
+        compile_program(&prog).expect("multi-protocol UDP isolation program must compile");
+    assert_eq!(orig_frames.len(), 9, "expected 9 UDP frames");
+
+    let (s0, d0, _) = ipv4_udp_parts(&orig_frames[0].0);
+    let (s1, d1, _) = ipv4_udp_parts(&orig_frames[1].0);
+    let (s2, d2, _) = ipv4_udp_parts(&orig_frames[2].0);
+    let (s3, d3, _) = ipv4_udp_parts(&orig_frames[3].0);
+    let (s4, d4, _) = ipv4_udp_parts(&orig_frames[4].0);
+    let (s5, d5, _) = ipv4_udp_parts(&orig_frames[5].0);
+    let (s6, d6, _) = ipv4_udp_parts(&orig_frames[6].0);
+    let (s7, d7, _) = ipv4_udp_parts(&orig_frames[7].0);
+    let (s8, d8, _) = ipv4_udp_parts(&orig_frames[8].0);
+
+    assert_eq!((s0, d0), (68, 67), "dhcp discover must emit 68 -> 67");
+    assert_eq!((s1, d1), (67, 68), "dhcp offer must inherit client port 68");
+    assert_eq!((s2, d2), (12345, 123), "ntp after dhcp must not leak client port 68");
+    assert_eq!((s3, d3), (12345, 5353), "mdns query must emit 12345 -> 5353");
+    assert_eq!((s4, d4), (5353, 5353), "mdns response must emit 5353 -> 5353");
+    assert_eq!((s5, d5), (12345, 53), "dns after mdns must not leak client port 5353");
+    assert_eq!((s6, d6), (40000, 53), "raw udp srcport 40000 after dns must inherit server port 53");
+    assert_eq!((s7, d7), (40000, 123), "ntp after explicit udp srcport 40000 must inherit 40000");
+    assert_eq!((s8, d8), (40000, 53), "dns after explicit udp srcport 40000 must keep 40000");
+
+    let v6_frames = compile_frames(r#"
+        host c6 { ip 2001:db8:97::1 mac 00:50:56:97:06:01 }
+        host s6 { ip 2001:db8:97::2 mac 00:50:56:97:06:02 }
+        compile {
+            c6 -> s6 dhcp solicit xid 0x223344
+            c6 <- s6 dhcp advertise xid 0x223344
+            c6 -> s6 ntp
+        }
+    "#);
+    assert_eq!(v6_frames.len(), 3, "expected 3 IPv6 UDP frames");
+    let (v6_s0, v6_d0, _) = ipv6_udp_parts(&v6_frames[0]);
+    let (v6_s1, v6_d1, _) = ipv6_udp_parts(&v6_frames[1]);
+    let (v6_s2, v6_d2, _) = ipv6_udp_parts(&v6_frames[2]);
+    assert_eq!((v6_s0, v6_d0), (546, 547), "dhcpv6 solicit must emit 546 -> 547");
+    assert_eq!((v6_s1, v6_d1), (547, 546), "dhcpv6 advertise must inherit 546");
+    assert_eq!((v6_s2, v6_d2), (12345, 123), "ntp after dhcpv6 must not leak client port 546");
+
+    let pcap_bytes = frameassembly::pcap::serialize_classic_pcap(&orig_frames)
+        .expect("serialize classic pcap");
+    let reversed = frameassembly::reverse::reverse_pcap_bytes(&pcap_bytes)
+        .expect("reverse multi-protocol UDP capture");
+    assert_eq!(reversed.packet_count, orig_frames.len());
+    assert!(
+        !reversed.fasm.contains("// ["),
+        "unexpected oracle fallback in reversed output:\n{}",
+        reversed.fasm
+    );
+    let reprog = parse_program(&reversed.fasm).unwrap_or_else(|e| {
+        panic!("re-parsing reversed .frasm failed: {e:?}\n{}", reversed.fasm);
+    });
+    let reframes = compile_program(&reprog).unwrap_or_else(|e| {
+        panic!("re-compiling reversed .frasm failed: {e}\n{}", reversed.fasm);
+    });
+    assert_eq!(orig_frames.len(), reframes.len());
+    for (idx, ((orig_bytes, orig_ts), (re_bytes, re_ts))) in
+        orig_frames.iter().zip(reframes.iter()).enumerate()
+    {
+        assert_eq!(
+            orig_bytes, re_bytes,
+            "frame #{idx} wire bytes mismatch after reverse roundtrip:\n{}",
+            reversed.fasm
+        );
+        assert_eq!(
+            orig_ts.saturating_sub(orig_frames[0].1),
+            re_ts.saturating_sub(reframes[0].1),
+            "frame #{idx} timestamp mismatch after reverse roundtrip"
+        );
+    }
+}

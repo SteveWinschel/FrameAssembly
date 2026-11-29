@@ -23,19 +23,13 @@ use crate::ast::*;
 use crate::error::CompilerError;
 use crate::lexer::Token;
 
-pub(crate) mod field_apply;
+pub(crate) mod apply;
 pub(crate) mod fields;
-pub(crate) mod finish;
 pub(crate) mod ident;
 pub(crate) mod l2;
 pub(crate) mod l3;
 pub(crate) mod l4;
 pub(crate) mod l7;
-pub(crate) mod l7_apply;
-pub(crate) mod snmp {
-    //! SNMP protocol parser (backwards-compatible internal alias).
-    pub(crate) use super::l7::snmp::*;
-}
 pub(crate) mod statement;
 pub(crate) mod validation;
 

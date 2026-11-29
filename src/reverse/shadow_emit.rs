@@ -3,9 +3,9 @@
 //! This module implements Stage 5 of the FrameAssembly reverse decompilation pipeline
 //! ([`emit_fasm_program`]). It emits discovered `host<N>` declarations followed by a single
 //! `compile { ... }` block containing chronological inline directional frame statements. While
-//! emitting statements, it maintains a shadow copy of the forward compiler's two-stage port
-//! inheritance table (`EndpointPairPorts`) and canonical 4-tuple TCP sequence/acknowledgment state
-//! machine (`TcpStreamState`) so redundant default fields (`srcport`, `dstport`, `seq`, `acknum`,
+//! emitting statements, it maintains a shadow copy of the forward compiler's shared
+//! [`EndpointPairPorts`] table and canonical 4-tuple [`TcpStreamState`] machine from
+//! [`crate::backend::state`] so redundant default fields (`srcport`, `dstport`, `seq`, `acknum`,
 //! `ttl`, `win`, and default `10ms` `wait` intervals) are elided cleanly.
 
 use alloc::format;
@@ -17,8 +17,14 @@ use std::collections::HashMap;
 
 use logos::Logos;
 
-use crate::ast::{Direction, Protocol, TcpFlag, TransportProto};
+use crate::ast::{Direction, Protocol, SnmpPduType, TcpFlag, TransportProto};
 use crate::backend::is_tcp_protocol;
+use crate::backend::state::{
+    Canonical4Tuple, DEFAULT_SRC_PORT, EndpointPairPorts, PortPairKey, PortQuery, TcpStreamState,
+    apply_builder_port_overrides, canonical_4tuple, canonical_host_pair, classify_port_transport,
+    default_dst_port, preview_pair_ports, resolve_and_update_pair_ports,
+    rotate_closed_client_port, writeback_port_slot,
+};
 use crate::lexer::Token;
 
 use super::oracle::{OracleCache, insert_before_wait, verify_with_oracle_cached};
@@ -35,56 +41,6 @@ const DEFAULT_TCP_ISN: u32 = 1000;
 
 /// Default TCP window size (`64240`) used by the forward compiler.
 const DEFAULT_TCP_WIN: u16 = 64240;
-
-/// Default ephemeral source port (`12345`) used by the forward compiler.
-const DEFAULT_SRC_PORT: u16 = 12345;
-
-/// Transport-layer namespace isolating TCP, UDP, and SCTP shadow port inheritance state.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
-enum PortTransportClass {
-    /// Connection-oriented TCP and L7-over-TCP protocols.
-    Tcp,
-    /// Datagram UDP and L3/L7-over-UDP protocols.
-    Udp,
-    /// Stream Control Transmission Protocol (`sctp`).
-    Sctp,
-}
-
-/// Canonical shadow endpoint-pair port state mirroring `src/backend/mod.rs::EndpointPairPorts`.
-#[derive(Debug, Clone, Default)]
-struct ShadowEndpointPairPorts {
-    /// Port bound to the lexicographically first host (`ep_a`, or initiator on loopback).
-    port_a: Option<u16>,
-    /// Port bound to the lexicographically second host (`ep_b`, or responder on loopback).
-    port_b: Option<u16>,
-    /// Whether `ep_b` (`true`) or `ep_a` (`false`) is the active server/responder endpoint.
-    server_is_b: Option<bool>,
-    /// Last protocol executed across this endpoint pair.
-    last_protocol: Option<Protocol>,
-    /// Whether the server port was explicitly overridden by `srcport` or `dstport`.
-    server_port_explicit: bool,
-}
-
-/// Canonical key `(ep_a, ep_b, transport_class)` for transport-scoped port inheritance.
-type PortPairKey = (String, String, PortTransportClass);
-
-/// Shadow 4-tuple TCP sequence progression state mirroring `src/backend/mod.rs::TcpStreamState`.
-#[derive(Debug, Clone)]
-struct ShadowTcpStreamState {
-    /// Next expected sequence number for endpoint 1.
-    seq1: u32,
-    /// Next expected sequence number for endpoint 2.
-    seq2: u32,
-    /// Whether endpoint 1 has already transmitted at least one segment on this stream.
-    sent1: bool,
-    /// Whether endpoint 2 has already transmitted at least one segment on this stream.
-    sent2: bool,
-    /// Whether `FIN` or `RST` teardown has been observed on this 4-tuple.
-    closed: bool,
-}
-
-/// Canonical 4-tuple key ordering two `(IpAddr, u16)` endpoints lexicographically.
-type Canonical4Tuple = ((IpAddr, u16), (IpAddr, u16));
 
 /// Tracks which universal modifier tokens are already present inside `pkt.dissection.tokens`.
 #[derive(Debug, Default)]
@@ -230,8 +186,8 @@ pub(crate) fn emit_fasm_program(
     fasm.push('\n');
     fasm.push_str("compile {\n");
 
-    let mut endpoint_ports: HashMap<PortPairKey, ShadowEndpointPairPorts> = HashMap::new();
-    let mut tcp_connections: HashMap<Canonical4Tuple, ShadowTcpStreamState> = HashMap::new();
+    let mut endpoint_ports: HashMap<PortPairKey, EndpointPairPorts> = HashMap::new();
+    let mut tcp_connections: HashMap<Canonical4Tuple, TcpStreamState> = HashMap::new();
     let mut oracle_cache = OracleCache::default();
 
     for (idx, pkt) in packets.iter().enumerate() {
@@ -441,123 +397,25 @@ fn shadow_uses_tcp(
 
 /// Returns the forward compiler's Stage 1 default destination port for `protocol` and `tokens`.
 fn stage1_default_dst_port(protocol: &Protocol, tokens_str: &str) -> u16 {
-    match protocol {
-        Protocol::Tcp
-        | Protocol::Udp
-        | Protocol::Sctp
-        | Protocol::Http
-        | Protocol::Websocket
-        | Protocol::Ntlm
-        | Protocol::Doh => 80,
-        Protocol::Snmp1 | Protocol::Snmp2 | Protocol::Snmp3 => {
-            let is_request_or_resp = Token::lexer(tokens_str).flatten().any(|t| {
-                matches!(
-                    t,
-                    Token::Get | Token::GetNext | Token::GetBulk | Token::Set | Token::Response
-                )
-            });
-            if is_request_or_resp { 161 } else { 162 }
-        }
-        Protocol::Bgp => 179,
-        Protocol::Openflow => 6653,
-        Protocol::Vxlan => 4789,
-        Protocol::Geneve => 6081,
-        Protocol::Ikev2 => 500,
-        Protocol::Wireguard => 51820,
-        Protocol::Rip => 520,
-        Protocol::Hsrp => 1985,
-        Protocol::Bfd => 3784,
-        Protocol::Ldp => 646,
-        Protocol::Bmp => 1790,
-        Protocol::Rpkirtr => 323,
-        Protocol::L2tp => 1701,
-        Protocol::Lisp => 4341,
-        Protocol::Glbp => 3222,
-        Protocol::Gtpu => 2152,
-        Protocol::Dns => 53,
-        Protocol::Mdns => 5353,
-        Protocol::Dhcp => 67,
-        Protocol::Ntp => 123,
-        Protocol::Ptp => 319,
-        Protocol::Radius => 1812,
-        Protocol::Tacacs => 49,
-        Protocol::Syslog => 514,
-        Protocol::Netflow => 2055,
-        Protocol::Ipfix => 4739,
-        Protocol::Sflow => 6343,
-        Protocol::Tftp => 69,
-        Protocol::Ftp => 21,
-        Protocol::Ssh => 22,
-        Protocol::Telnet => 23,
-        Protocol::Http2 | Protocol::Tls | Protocol::Quic => 443,
-        Protocol::Grpc => 50051,
-        Protocol::Stun | Protocol::Turn => 3478,
-        Protocol::Sip => 5060,
-        Protocol::Rtp => 5004,
-        Protocol::Rtcp => 5005,
-        Protocol::Rtsp => 554,
-        Protocol::Smtp => 25,
-        Protocol::Imap => 143,
-        Protocol::Pop3 => 110,
-        Protocol::Kerberos => 88,
-        Protocol::Ldap => 389,
-        Protocol::Smb => 445,
-        Protocol::Nfs => 2049,
-        Protocol::Redis => 6379,
-        Protocol::Memcached => 11211,
-        Protocol::Mysql => 3306,
-        Protocol::Postgres => 5432,
-        Protocol::Mqtt => 1883,
-        Protocol::Coap => 5683,
-        Protocol::Amqp => 5672,
-        Protocol::Ssdp => 1900,
-        Protocol::Whois => 43,
-        Protocol::Modbus => 502,
-        Protocol::Bacnet => 47808,
-        Protocol::Dnp3 => 20000,
-        Protocol::S7comm | Protocol::Mms | Protocol::S7commplus => 102,
-        Protocol::Ethernetip => 44818,
-        Protocol::Opcua => 4840,
-        Protocol::Dcerpc => 135,
-        Protocol::Rdp => 3389,
-        Protocol::Llmnr => 5355,
-        Protocol::Nbns => 137,
-        Protocol::Socks => 1080,
-        Protocol::Vnc => 5900,
-        Protocol::Wsdiscovery => 3702,
-        Protocol::Irc => 6667,
-        Protocol::Iec104 => 2404,
-        Protocol::Synchrophasor => 4712,
-        Protocol::Hartip => 5094,
-        Protocol::Fins => 9600,
-        Protocol::Melsec => 5000,
-        Protocol::Someip => 30490,
-        Protocol::Doip => 13400,
-        Protocol::C1222 => 1153,
-        Protocol::Gesrtp => 18245,
-        Protocol::Rocplus => 4000,
-        Protocol::Bsap => 1234,
-        Protocol::Knxnetip => 3671,
-        Protocol::Rocev2 => 4791,
-        Protocol::Ipmi => 623,
-        Protocol::Twamp => 862,
-        Protocol::Netconf => 830,
-        Protocol::Gtpc => 2123,
-        Protocol::Pfcp => 8805,
-        Protocol::Diameter => 3868,
-        Protocol::Ngap => 38412,
-        Protocol::S1ap => 36412,
-        Protocol::Mssql => 1433,
-        Protocol::Kafka => 9092,
-        Protocol::Mongodb => 27017,
-        Protocol::Tns => 1521,
-        Protocol::Iscsi => 3260,
-        Protocol::Nvmetcp => 4420,
-        Protocol::H323 => 1720,
-        Protocol::Sccp => 2000,
-        Protocol::Mgcp => 2427,
-        _ => 0,
-    }
+    let snmp_pdu = if matches!(
+        protocol,
+        Protocol::Snmp1 | Protocol::Snmp2 | Protocol::Snmp3
+    ) {
+        let is_request_or_resp = Token::lexer(tokens_str).flatten().any(|t| {
+            matches!(
+                t,
+                Token::Get | Token::GetNext | Token::GetBulk | Token::Set | Token::Response
+            )
+        });
+        Some(if is_request_or_resp {
+            SnmpPduType::Get
+        } else {
+            SnmpPduType::Trap
+        })
+    } else {
+        None
+    };
+    default_dst_port(protocol, snmp_pdu.as_ref())
 }
 
 /// Resolves the transport- and spec-adjusted server destination port matching
@@ -580,7 +438,7 @@ fn effective_default_srv_port(
 }
 
 /// Returns optional `(src_port_override, dst_port_override)` produced by `build_l7_packet_payload`
-/// in `src/backend/l7_dispatch.rs` or L3 builder overrides (`lisp`) in `src/backend/mod.rs`.
+/// in `src/backend/l7_dispatch.rs` or L3 builder overrides (`lisp`) in `src/backend/l2_l3_dispatch.rs`.
 fn l7_builder_port_overrides(
     protocol: &Protocol,
     tokens_str: &str,
@@ -651,7 +509,7 @@ fn l7_builder_port_overrides(
     }
 }
 
-/// Computes the transport-scoped [`PortPairKey`] and `src_is_b` flag matching `src/backend/mod.rs`.
+/// Computes the transport-scoped [`PortPairKey`] and `src_is_b` flag matching `src/backend/state.rs`.
 fn canonical_port_key(
     protocol: &Protocol,
     tokens_str: &str,
@@ -660,73 +518,13 @@ fn canonical_port_key(
     dst_name_lower: &str,
     dir: Direction,
 ) -> (PortPairKey, bool) {
-    let transport_class = if *protocol == Protocol::Sctp
-        || transport_override == Some(TransportProto::Sctp)
-        || matches!(protocol, Protocol::Ngap | Protocol::S1ap)
-    {
-        PortTransportClass::Sctp
-    } else if shadow_uses_tcp(protocol, tokens_str, transport_override) {
-        PortTransportClass::Tcp
-    } else {
-        PortTransportClass::Udp
-    };
-    let (ep_a, ep_b, src_is_b) = if src_name_lower == dst_name_lower {
-        (
-            src_name_lower.to_string(),
-            dst_name_lower.to_string(),
-            dir == Direction::RightToLeft,
-        )
-    } else if src_name_lower < dst_name_lower {
-        (src_name_lower.to_string(), dst_name_lower.to_string(), false)
-    } else {
-        (dst_name_lower.to_string(), src_name_lower.to_string(), true)
-    };
+    let transport_class = classify_port_transport(
+        protocol,
+        transport_override,
+        shadow_uses_tcp(protocol, tokens_str, transport_override),
+    );
+    let (ep_a, ep_b, src_is_b) = canonical_host_pair(src_name_lower, dst_name_lower, dir);
     ((ep_a, ep_b, transport_class), src_is_b)
-}
-
-/// Canonicalizes two `(IpAddr, u16)` socket endpoints into `(key, is_forward)`.
-fn canonical_4tuple(src: (IpAddr, u16), dst: (IpAddr, u16)) -> (Canonical4Tuple, bool) {
-    if src <= dst {
-        ((src, dst), true)
-    } else {
-        ((dst, src), false)
-    }
-}
-
-/// Rotates an ephemeral client `src_port` away from a torn-down (`FIN`/`RST`) TCP 4-tuple,
-/// matching `src/backend/mod.rs`.
-fn rotate_closed_client_port(
-    src_ip: IpAddr,
-    src_port: u16,
-    dst_ip: IpAddr,
-    dst_port: u16,
-    tcp_connections: &HashMap<Canonical4Tuple, ShadowTcpStreamState>,
-) -> u16 {
-    let mut candidate = if (1024..65535).contains(&src_port) {
-        src_port + 1
-    } else {
-        12346
-    };
-    for _ in 0..1024 {
-        if candidate == dst_port {
-            candidate = if candidate == 65535 {
-                1024
-            } else {
-                candidate + 1
-            };
-            continue;
-        }
-        let cand_key = canonical_4tuple((src_ip, candidate), (dst_ip, dst_port)).0;
-        if !tcp_connections.contains_key(&cand_key) {
-            break;
-        }
-        candidate = if candidate == 65535 {
-            1024
-        } else {
-            candidate + 1
-        };
-    }
-    candidate
 }
 
 /// Endpoint and transport context used by `predict_wire_ports` to synthesize default wire ports.
@@ -745,7 +543,7 @@ struct WirePortContext<'a> {
     /// Whether the source host corresponds to `ep_b` in the canonical pair key.
     src_is_b: bool,
     /// Previously recorded shadow port state for this endpoint pair, if any.
-    pair_ports: Option<&'a ShadowEndpointPairPorts>,
+    pair_ports: Option<&'a EndpointPairPorts>,
 }
 
 /// Predicts the wire `(src_port, dst_port, src_is_server)` that `execute_statement` in
@@ -761,58 +559,15 @@ fn predict_wire_ports(
         return (DEFAULT_SRC_PORT, 0, false);
     }
 
-    let is_raw_l4 = matches!(protocol, Protocol::Tcp | Protocol::Udp | Protocol::Sctp);
-    let src_is_server = match ctx.dir {
-        Direction::RightToLeft => true,
-        Direction::LeftToRight => {
-            ctx.src_name_lower != ctx.dst_name_lower
-                && ctx.pair_ports.is_some_and(|pp| {
-                    pp.server_is_b == Some(ctx.src_is_b)
-                        && (is_raw_l4 || pp.last_protocol.as_ref() == Some(protocol))
-                })
-        }
+    let query = PortQuery {
+        protocol,
+        dir: ctx.dir,
+        src_name_lower: ctx.src_name_lower,
+        dst_name_lower: ctx.dst_name_lower,
+        src_is_b: ctx.src_is_b,
+        default_srv_port,
     };
-    let active_server_is_b = if src_is_server {
-        ctx.src_is_b
-    } else {
-        !ctx.src_is_b
-    };
-    let effective_pp = ctx
-        .pair_ports
-        .filter(|pp| pp.server_is_b.is_none() || pp.server_is_b == Some(active_server_is_b));
-
-    let (stored_client, stored_server) = match effective_pp {
-        Some(pp) if active_server_is_b => (pp.port_a, pp.port_b),
-        Some(pp) => (pp.port_b, pp.port_a),
-        None => (None, None),
-    };
-
-    let can_inherit_server = is_raw_l4
-        || effective_pp.is_some_and(|pp| {
-            pp.server_port_explicit
-                && (pp.last_protocol.as_ref() == Some(protocol)
-                    || matches!(
-                        pp.last_protocol,
-                        Some(Protocol::Tcp | Protocol::Udp | Protocol::Sctp)
-                    ))
-        });
-    let inherited_server = if can_inherit_server {
-        stored_server
-    } else {
-        None
-    };
-
-    let (mut src_port, mut dst_port) = if src_is_server {
-        (
-            inherited_server.unwrap_or(default_srv_port),
-            stored_client.unwrap_or(DEFAULT_SRC_PORT),
-        )
-    } else {
-        (
-            stored_client.unwrap_or(DEFAULT_SRC_PORT),
-            inherited_server.unwrap_or(default_srv_port),
-        )
-    };
+    let (mut src_port, mut dst_port, src_is_server) = preview_pair_ports(ctx.pair_ports, &query);
 
     let (l7_sp, l7_dp) = l7_builder_port_overrides(
         protocol,
@@ -821,31 +576,16 @@ fn predict_wire_ports(
         ctx.is_ipv6,
         ctx.transport_override,
     );
-    if matches!(
+    apply_builder_port_overrides(
         protocol,
-        Protocol::Radius
-            | Protocol::Ethernetip
-            | Protocol::H323
-            | Protocol::Llmnr
-            | Protocol::Lisp
-    ) {
-        if let Some(srv_port) = l7_sp.or(l7_dp) {
-            if src_is_server {
-                src_port = srv_port;
-            } else {
-                dst_port = srv_port;
-            }
-        }
-    } else {
-        if let Some(sp) = l7_sp {
-            src_port = sp;
-        }
-        if let Some(dp) = l7_dp {
-            dst_port = dp;
-        }
-    }
+        src_is_server,
+        (false, false),
+        (l7_sp, l7_dp),
+        &mut src_port,
+        &mut dst_port,
+    );
 
-    // L3-over-UDP protocols in `src/backend/mod.rs` override `final_dport` (and `final_sport` for RIP/HSRP).
+    // L3-over-UDP protocols in `src/backend/l2_l3_dispatch.rs` override `final_dport` (and `final_sport` for RIP/HSRP).
     match protocol {
         Protocol::Rip => {
             let dport = if ctx.is_ipv6 { 521 } else { 520 };
@@ -877,8 +617,8 @@ fn build_candidate_statement_body(
     callee: &DiscoveredHost,
     ep: &ResolvedFrameEndpoints,
     wait_opt: Option<&str>,
-    endpoint_ports: &HashMap<PortPairKey, ShadowEndpointPairPorts>,
-    tcp_connections: &HashMap<Canonical4Tuple, ShadowTcpStreamState>,
+    endpoint_ports: &HashMap<PortPairKey, EndpointPairPorts>,
+    tcp_connections: &HashMap<Canonical4Tuple, TcpStreamState>,
 ) -> String {
     let existing = ExistingTokens::scan(&pkt.dissection.tokens);
     let mut prefix_parts: Vec<String> = Vec::new();
@@ -1284,8 +1024,8 @@ fn update_shadow_state_after_statement(
     callee: &DiscoveredHost,
     ep: &ResolvedFrameEndpoints,
     verified_body: &str,
-    endpoint_ports: &mut HashMap<PortPairKey, ShadowEndpointPairPorts>,
-    tcp_connections: &mut HashMap<Canonical4Tuple, ShadowTcpStreamState>,
+    endpoint_ports: &mut HashMap<PortPairKey, EndpointPairPorts>,
+    tcp_connections: &mut HashMap<Canonical4Tuple, TcpStreamState>,
 ) {
     let scanned = ExistingTokens::scan(verified_body);
     let first_tok = Token::lexer(verified_body).flatten().next();
@@ -1334,10 +1074,6 @@ fn update_shadow_state_after_statement(
         };
         (sp, dp, None)
     } else {
-        let is_raw_l4 = matches!(
-            effective_protocol,
-            Protocol::Tcp | Protocol::Udp | Protocol::Sctp
-        );
         let (pair_key, src_is_b) = canonical_port_key(
             &effective_protocol,
             verified_body,
@@ -1347,39 +1083,6 @@ fn update_shadow_state_after_statement(
             ep.dir,
         );
         let pair_ports = endpoint_ports.entry(pair_key.clone()).or_default();
-
-        let src_is_server = match ep.dir {
-            Direction::RightToLeft => true,
-            Direction::LeftToRight => {
-                src_name_lower != dst_name_lower
-                    && pair_ports.server_is_b == Some(src_is_b)
-                    && (is_raw_l4 || pair_ports.last_protocol.as_ref() == Some(&effective_protocol))
-            }
-        };
-        let active_server_is_b = if src_is_server { src_is_b } else { !src_is_b };
-        if pair_ports.server_is_b.is_some() && pair_ports.server_is_b != Some(active_server_is_b) {
-            *pair_ports = ShadowEndpointPairPorts::default();
-        }
-        pair_ports.server_is_b = Some(active_server_is_b);
-
-        let (stored_client, stored_server) = if active_server_is_b {
-            (pair_ports.port_a, pair_ports.port_b)
-        } else {
-            (pair_ports.port_b, pair_ports.port_a)
-        };
-
-        let can_inherit_server = is_raw_l4
-            || (pair_ports.server_port_explicit
-                && (pair_ports.last_protocol.as_ref() == Some(&effective_protocol)
-                    || matches!(
-                        pair_ports.last_protocol,
-                        Some(Protocol::Tcp | Protocol::Udp | Protocol::Sctp)
-                    )));
-        let inherited_server = if can_inherit_server {
-            stored_server
-        } else {
-            None
-        };
 
         let explicit_sp = if scanned.has_srcport {
             pkt.l4.src_port
@@ -1391,35 +1094,16 @@ fn update_shadow_state_after_statement(
         } else {
             None
         };
-
-        let (s_port, d_port) = if src_is_server {
-            let sp = explicit_sp.or(inherited_server).unwrap_or(default_srv_port);
-            let dp = explicit_dp.or(stored_client).unwrap_or(DEFAULT_SRC_PORT);
-            if explicit_sp.is_some() {
-                pair_ports.server_port_explicit = true;
-            } else if !can_inherit_server {
-                pair_ports.server_port_explicit = false;
-            }
-            (sp, dp)
-        } else {
-            let sp = explicit_sp.or(stored_client).unwrap_or(DEFAULT_SRC_PORT);
-            let dp = explicit_dp.or(inherited_server).unwrap_or(default_srv_port);
-            if explicit_dp.is_some() {
-                pair_ports.server_port_explicit = true;
-            } else if !can_inherit_server {
-                pair_ports.server_port_explicit = false;
-            }
-            (sp, dp)
+        let query = PortQuery {
+            protocol: &effective_protocol,
+            dir: ep.dir,
+            src_name_lower: &src_name_lower,
+            dst_name_lower: &dst_name_lower,
+            src_is_b,
+            default_srv_port,
         };
-
-        if src_is_b {
-            pair_ports.port_b = Some(s_port);
-            pair_ports.port_a = Some(d_port);
-        } else {
-            pair_ports.port_a = Some(s_port);
-            pair_ports.port_b = Some(d_port);
-        }
-        pair_ports.last_protocol = Some(effective_protocol.clone());
+        let (s_port, d_port, src_is_server) =
+            resolve_and_update_pair_ports(pair_ports, &query, explicit_sp, explicit_dp);
 
         (s_port, d_port, Some((pair_key, src_is_b, src_is_server)))
     };
@@ -1432,46 +1116,16 @@ fn update_shadow_state_after_statement(
         is_ipv6,
         transport_override,
     );
-    if matches!(
-        effective_protocol,
-        Protocol::Radius
-            | Protocol::Ethernetip
-            | Protocol::H323
-            | Protocol::Llmnr
-            | Protocol::Lisp
-    ) {
-        if let Some(srv_port) = l7_sp.or(l7_dp) {
-            if src_is_server {
-                if !scanned.has_srcport {
-                    src_port = srv_port;
-                }
-            } else if !scanned.has_dstport {
-                dst_port = srv_port;
-            }
-        }
-    } else {
-        if let Some(sp) = l7_sp
-            && !scanned.has_srcport
-        {
-            src_port = sp;
-        }
-        if let Some(dp) = l7_dp
-            && !scanned.has_dstport
-        {
-            dst_port = dp;
-        }
-    }
-    if (l7_sp.is_some() || l7_dp.is_some())
-        && let Some((ref key, src_is_b, _)) = port_slot
-        && let Some(pair_ports) = endpoint_ports.get_mut(key)
-    {
-        if src_is_b {
-            pair_ports.port_b = Some(src_port);
-            pair_ports.port_a = Some(dst_port);
-        } else {
-            pair_ports.port_a = Some(src_port);
-            pair_ports.port_b = Some(dst_port);
-        }
+    apply_builder_port_overrides(
+        &effective_protocol,
+        src_is_server,
+        (scanned.has_srcport, scanned.has_dstport),
+        (l7_sp, l7_dp),
+        &mut src_port,
+        &mut dst_port,
+    );
+    if l7_sp.is_some() || l7_dp.is_some() {
+        writeback_port_slot(endpoint_ports, port_slot.as_ref(), src_port, dst_port);
     }
 
     if shadow_uses_tcp(&effective_protocol, verified_body, transport_override) {
@@ -1487,15 +1141,7 @@ fn update_shadow_state_after_statement(
                     dst_port,
                     tcp_connections,
                 );
-                if let Some((ref key, src_is_b, _)) = port_slot
-                    && let Some(pair_ports) = endpoint_ports.get_mut(key)
-                {
-                    if src_is_b {
-                        pair_ports.port_b = Some(src_port);
-                    } else {
-                        pair_ports.port_a = Some(src_port);
-                    }
-                }
+                writeback_port_slot(endpoint_ports, port_slot.as_ref(), src_port, dst_port);
             } else if let Some(existing) = tcp_connections.get_mut(&initial_key) {
                 existing.seq1 = DEFAULT_TCP_ISN;
                 existing.seq2 = DEFAULT_TCP_ISN;
@@ -1506,7 +1152,7 @@ fn update_shadow_state_after_statement(
         }
 
         let (key, is_stream_forward) = canonical_4tuple((src_ip, src_port), (dst_ip, dst_port));
-        let stream = tcp_connections.entry(key).or_insert(ShadowTcpStreamState {
+        let stream = tcp_connections.entry(key).or_insert(TcpStreamState {
             seq1: DEFAULT_TCP_ISN,
             seq2: DEFAULT_TCP_ISN,
             sent1: false,

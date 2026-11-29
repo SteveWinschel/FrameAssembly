@@ -22,8 +22,7 @@ use crate::ast::*;
 use crate::lexer::Token;
 
 use super::{
-    Stream, l2, l3, l4, l7, parse_hex_payload, parse_mac, parse_u8, parse_u16, parse_u32, snmp,
-    tag,
+    Stream, l2, l3, l4, l7, parse_hex_payload, parse_mac, parse_u8, parse_u16, parse_u32, tag,
 };
 
 /// Internal field representation parsed from a frame statement.
@@ -868,7 +867,7 @@ pub(crate) fn dispatch_protocol_field<'i, 'a>(
         Protocol::Udp => l4::parse_udp_field(input),
         Protocol::Sctp => l4::parse_sctp_field(input),
 
-        Protocol::Snmp1 | Protocol::Snmp2 | Protocol::Snmp3 => snmp::parse_snmp_field(input),
+        Protocol::Snmp1 | Protocol::Snmp2 | Protocol::Snmp3 => l7::snmp::parse_snmp_field(input),
 
         Protocol::Amqp => l7::parse_amqp_field(input),
         Protocol::Bacnet => l7::parse_bacnet_field(input),
@@ -973,7 +972,7 @@ pub(crate) fn parse_fallback_field<'i, 'a>(input: &mut Stream<'i, 'a>) -> PResul
         l2::parse_legacy_l2_field,
         l3::parse_legacy_l3_field,
         l4::parse_l4_field,
-        snmp::parse_snmp_field,
+        l7::snmp::parse_snmp_field,
         l7::parse_legacy_l7_field,
         l2::parse_ext_l2_field,
         l3::parse_ext_l3_field,

@@ -2,6 +2,11 @@
 
 All notable changes to the `frameassembly-vscode` extension are documented in this file.
 
+## [3.3.2] - 2026-11-29
+- Rebuilt the bundled `frameassembly-wasm` (`3.3.2`) validator without `clap` by target-gating `clap` to non-`wasm32` targets in root `Cargo.toml`.
+- Updated the embedded compiler backend with UDP client-port isolation (`client_port_explicit`) so protocol-assigned client source ports (such as `dhcp` `68`/`546` and `mdns` `5353`) do not carry over to subsequent unrelated UDP protocols.
+- Synchronized extension version, documentation, and `.vsix` packaging to `3.3.2`.
+
 ## [3.3.1] - 2026-11-27
 - Rebuilt bundled `frameassembly-wasm` (`3.3.1`) with updated Rust dependencies (`clap` `4.6.10` and `sha2` `0.11.2`) and bumped extension version to `3.3.1`.
 

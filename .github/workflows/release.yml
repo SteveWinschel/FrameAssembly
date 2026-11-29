@@ -9,7 +9,7 @@ on:
   workflow_dispatch:
     inputs:
       tag:
-        description: 'Existing git tag to build and publish (e.g. v3.3.1)'
+        description: 'Existing git tag to build and publish (e.g. v3.3.2)'
         required: false
         type: string
 
@@ -34,7 +34,7 @@ jobs:
       version: ${{ steps.resolve.outputs.version }}
     steps:
       - name: Checkout repository
-        uses: actions/checkout@v4
+        uses: actions/checkout@v7
         with:
           fetch-depth: 0
 
@@ -122,7 +122,7 @@ jobs:
 
     steps:
       - name: Checkout tagged commit
-        uses: actions/checkout@v4
+        uses: actions/checkout@v7
         with:
           ref: ${{ needs.prepare.outputs.tag }}
 
@@ -238,7 +238,7 @@ jobs:
           done
 
       - name: Upload built archive
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v7
         with:
           name: release-${{ matrix.bundle_name }}
           path: ${{ steps.stage.outputs.stage_dir }}.${{ matrix.archive }}
@@ -247,7 +247,7 @@ jobs:
 
       - name: Upload Debian .deb packages (unversioned & versioned)
         if: runner.os == 'Linux'
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v7
         with:
           name: release-deb-${{ matrix.bundle_name }}
           path: deb-dist/frameassembly*.deb
@@ -266,7 +266,7 @@ jobs:
       NPM_TOKEN: ${{ secrets.NPM_TOKEN }}
     steps:
       - name: Checkout tagged commit
-        uses: actions/checkout@v4
+        uses: actions/checkout@v7
         with:
           ref: ${{ needs.prepare.outputs.tag }}
 
@@ -286,12 +286,12 @@ jobs:
 
       - name: Install wasm-pack
         run: |
-          curl https://rustwasm.github.io/wasm-pack/installer/init.sh -sSf | sh
+          curl https://wasm-bindgen.github.io/wasm-pack/installer/init.sh -sSf | sh
 
       - name: Setup Node.js
-        uses: actions/setup-node@v4
+        uses: actions/setup-node@v7
         with:
-          node-version: 22
+          node-version: '24'
           registry-url: 'https://registry.npmjs.org'
 
       - name: Build WebAssembly package
@@ -323,7 +323,7 @@ jobs:
           tar -czf "frameassembly-wasm-${TAG}.tar.gz" -C frameassembly-wasm pkg
 
       - name: Upload WASM archive
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v7
         with:
           name: release-wasm
           path: frameassembly-wasm-*.tar.gz
@@ -362,12 +362,12 @@ jobs:
       VSCE_PAT: ${{ secrets.VSCE_PAT }}
     steps:
       - name: Checkout tagged commit
-        uses: actions/checkout@v4
+        uses: actions/checkout@v7
         with:
           ref: ${{ needs.prepare.outputs.tag }}
 
       - name: Download release-wasm artifact
-        uses: actions/download-artifact@v4
+        uses: actions/download-artifact@v8
         with:
           name: release-wasm
           path: wasm-artifact
@@ -388,9 +388,9 @@ jobs:
           sed -i -E "s/\"version\": \".*\"/\"version\": \"$VERSION\"/" package.json
 
       - name: Setup Node.js
-        uses: actions/setup-node@v4
+        uses: actions/setup-node@v7
         with:
-          node-version: 22
+          node-version: '24'
 
       - name: Package VSIX
         working-directory: frameassembly-vscode
@@ -399,7 +399,7 @@ jobs:
           npx --yes @vscode/vsce package --no-git-tag-version --no-update-package-json -o "frameassembly-vscode.vsix"
 
       - name: Upload VSIX artifact
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v7
         with:
           name: release-vsix
           path: frameassembly-vscode/frameassembly-vscode.vsix
@@ -442,13 +442,13 @@ jobs:
 
     steps:
       - name: Checkout tagged release commit
-        uses: actions/checkout@v4
+        uses: actions/checkout@v7
         with:
           ref: ${{ needs.prepare.outputs.tag }}
           fetch-depth: 0
 
       - name: Download all target archives, Debian packages, and VSIX
-        uses: actions/download-artifact@v4
+        uses: actions/download-artifact@v8
         with:
           path: dist
           merge-multiple: true
@@ -489,7 +489,7 @@ jobs:
           cat SHA256SUMS.txt
 
       - name: Generate GitHub SLSA build provenance attestations
-        uses: actions/attest-build-provenance@v2
+        uses: actions/attest@v4
         with:
           subject-path: |
             dist/*.tar.gz
@@ -498,7 +498,7 @@ jobs:
             dist/*.vsix
 
       - name: Publish GitHub Release
-        uses: softprops/action-gh-release@v2
+        uses: softprops/action-gh-release@v3
         with:
           tag_name: ${{ needs.prepare.outputs.tag }}
           name: FrameAssembly ${{ needs.prepare.outputs.tag }}

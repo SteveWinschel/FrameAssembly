@@ -6,12 +6,12 @@
   "architecture": {
     "64bit": {
       "url": "https://github.com/SteveWinschel/FrameAssembly/releases/download/v3.3.2/frameassembly-windows-x64.zip",
-      "hash": "e739c9bee2b90ab7026e4315fb0be15236747f4ea040a74a407004e3127da411",
+      "hash": "c4536822f9b6f38cba229b04bc5d27abce16e67b1051de0b7c043a70538b9390",
       "extract_dir": "frameassembly-windows-x64"
     },
     "arm64": {
       "url": "https://github.com/SteveWinschel/FrameAssembly/releases/download/v3.3.2/frameassembly-windows-arm64.zip",
-      "hash": "9205d47463be8ea4db8da0a66106e0ea5f97910adeed1ecf6aeb65e88970aad5",
+      "hash": "85d3449624f1917cd76a0e32245b0af0f08ec757626d339a1fac02aaed6d202d",
       "extract_dir": "frameassembly-windows-arm64"
     }
   },

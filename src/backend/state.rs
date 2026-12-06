@@ -25,6 +25,10 @@ pub(crate) enum PortTransportClass {
     Udp,
     /// Stream Control Transmission Protocol (`sctp`).
     Sctp,
+    /// Datagram Congestion Control Protocol (`dccp`).
+    Dccp,
+    /// Lightweight User Datagram Protocol (`udplite`).
+    Udplite,
 }
 
 /// Canonical endpoint-pair port state tracked across `->`, `<-`, and reversed `s -> c` statements.
@@ -129,7 +133,7 @@ pub(crate) fn rotate_closed_client_port(
 /// Returns the standard default destination port for a given protocol (`0` for non-L4-port protocols).
 pub(crate) fn default_dst_port(protocol: &Protocol, pdu_type: Option<&SnmpPduType>) -> u16 {
     match protocol {
-        Protocol::Tcp | Protocol::Udp | Protocol::Sctp => 80,
+        Protocol::Tcp | Protocol::Udp | Protocol::Sctp | Protocol::Dccp | Protocol::Udplite => 80,
         Protocol::Snmp1 | Protocol::Snmp2 | Protocol::Snmp3 => {
             match pdu_type.unwrap_or(&SnmpPduType::Trap) {
                 SnmpPduType::Trap | SnmpPduType::Inform | SnmpPduType::Report => 162,
@@ -156,6 +160,10 @@ pub(crate) fn default_dst_port(protocol: &Protocol, pdu_type: Option<&SnmpPduTyp
         Protocol::Lisp => 4341,
         Protocol::Glbp => 3222,
         Protocol::Gtpu => 2152,
+        Protocol::Pcep => 4189,
+        Protocol::Babel => 6696,
+        Protocol::Capwap => 5246,
+        Protocol::Openvpn => 1194,
         Protocol::Dns => 53,
         Protocol::Mdns => 5353,
         Protocol::Dhcp => 67,
@@ -171,7 +179,9 @@ pub(crate) fn default_dst_port(protocol: &Protocol, pdu_type: Option<&SnmpPduTyp
         Protocol::Ftp => 21,
         Protocol::Ssh => 22,
         Protocol::Telnet => 23,
-        Protocol::Http | Protocol::Websocket | Protocol::Ntlm | Protocol::Doh => 80,
+        Protocol::Http | Protocol::Websocket | Protocol::Ntlm | Protocol::Doh | Protocol::Ocsp => {
+            80
+        }
         Protocol::Http2 | Protocol::Tls | Protocol::Quic => 443,
         Protocol::Grpc => 50051,
         Protocol::Stun | Protocol::Turn => 3478,
@@ -239,6 +249,41 @@ pub(crate) fn default_dst_port(protocol: &Protocol, pdu_type: Option<&SnmpPduTyp
         Protocol::H323 => 1720,
         Protocol::Sccp => 2000,
         Protocol::Mgcp => 2427,
+        Protocol::Portmap => 111,
+        Protocol::Bittorrent => 6881,
+        Protocol::Zabbix => 10050,
+        Protocol::Dtls => 4433,
+        Protocol::Icap => 1344,
+        Protocol::Lspping => 3503,
+        Protocol::Teredo => 3544,
+        Protocol::Ams => 48898,
+        Protocol::Rtps => 7400,
+        Protocol::Dlms => 4059,
+        Protocol::Rgoose => 102,
+        Protocol::Pcom => 20256,
+        Protocol::Lon => 1628,
+        Protocol::Asterix => 8600,
+        Protocol::Nbss => 139,
+        Protocol::Nbdgm => 138,
+        Protocol::Smb1 => 445,
+        Protocol::Collectd => 25826,
+        Protocol::Agentx => 705,
+        Protocol::Kpasswd => 464,
+        Protocol::M3ua => 2905,
+        Protocol::Smpp => 2775,
+        Protocol::Xnap => 38422,
+        Protocol::F1ap => 38472,
+        Protocol::E1ap => 38462,
+        Protocol::X2ap => 36422,
+        Protocol::Cql => 9042,
+        Protocol::Drda => 446,
+        Protocol::P9 => 564,
+        Protocol::Isns => 3205,
+        Protocol::Srt => 4200,
+        Protocol::Proxyproto => 10080,
+        Protocol::Slp => 427,
+        Protocol::Zep => 17754,
+        Protocol::Matter => 5540,
         Protocol::Arp
         | Protocol::Vlan
         | Protocol::Qinq
@@ -257,6 +302,22 @@ pub(crate) fn default_dst_port(protocol: &Protocol, pdu_type: Option<&SnmpPduTyp
         | Protocol::Goose
         | Protocol::Sv
         | Protocol::Ethercat
+        | Protocol::Cfm
+        | Protocol::Hsr
+        | Protocol::Prp
+        | Protocol::Mrp
+        | Protocol::Epl
+        | Protocol::Sercosiii
+        | Protocol::Gptp
+        | Protocol::Rtag
+        | Protocol::Avtp
+        | Protocol::Mka
+        | Protocol::Efmoam
+        | Protocol::Fcoe
+        | Protocol::Fip
+        | Protocol::Udld
+        | Protocol::Vtp
+        | Protocol::Dtp
         | Protocol::Icmp
         | Protocol::Ndp
         | Protocol::Igmp
@@ -266,6 +327,8 @@ pub(crate) fn default_dst_port(protocol: &Protocol, pdu_type: Option<&SnmpPduTyp
         | Protocol::Esp
         | Protocol::Ah
         | Protocol::Ospf
+        | Protocol::Eigrp
+        | Protocol::Nhrp
         | Protocol::Vrrp
         | Protocol::Pim
         | Protocol::Ipip
@@ -281,15 +344,31 @@ pub(crate) fn classify_port_transport(
     transport_override: Option<TransportProto>,
     uses_tcp: bool,
 ) -> PortTransportClass {
-    if *protocol == Protocol::Sctp
-        || transport_override == Some(TransportProto::Sctp)
-        || matches!(protocol, Protocol::Ngap | Protocol::S1ap)
-    {
-        PortTransportClass::Sctp
-    } else if uses_tcp {
-        PortTransportClass::Tcp
-    } else {
-        PortTransportClass::Udp
+    match transport_override {
+        Some(TransportProto::Tcp) => PortTransportClass::Tcp,
+        Some(TransportProto::Udp) => PortTransportClass::Udp,
+        Some(TransportProto::Sctp) => PortTransportClass::Sctp,
+        Some(TransportProto::Dccp) => PortTransportClass::Dccp,
+        Some(TransportProto::Udplite) => PortTransportClass::Udplite,
+        None
+            if *protocol == Protocol::Sctp
+                || matches!(
+                    protocol,
+                    Protocol::Ngap
+                        | Protocol::S1ap
+                        | Protocol::M3ua
+                        | Protocol::Xnap
+                        | Protocol::F1ap
+                        | Protocol::E1ap
+                        | Protocol::X2ap
+                ) =>
+        {
+            PortTransportClass::Sctp
+        }
+        None if *protocol == Protocol::Dccp => PortTransportClass::Dccp,
+        None if *protocol == Protocol::Udplite => PortTransportClass::Udplite,
+        None if uses_tcp => PortTransportClass::Tcp,
+        None => PortTransportClass::Udp,
     }
 }
 
@@ -345,7 +424,7 @@ pub(crate) fn can_inherit_client_port(
         || pp.last_protocol.as_ref() == Some(protocol)
         || matches!(
             pp.last_protocol,
-            Some(Protocol::Tcp | Protocol::Udp | Protocol::Sctp)
+            Some(Protocol::Tcp | Protocol::Udp | Protocol::Sctp | Protocol::Dccp | Protocol::Udplite)
         )
 }
 
@@ -360,7 +439,7 @@ pub(crate) fn can_inherit_server_port(
             && (pp.last_protocol.as_ref() == Some(protocol)
                 || matches!(
                     pp.last_protocol,
-                    Some(Protocol::Tcp | Protocol::Udp | Protocol::Sctp)
+                    Some(Protocol::Tcp | Protocol::Udp | Protocol::Sctp | Protocol::Dccp | Protocol::Udplite)
                 )))
 }
 
@@ -403,7 +482,10 @@ pub(crate) fn preview_pair_ports(
     pair_ports: Option<&EndpointPairPorts>,
     query: &PortQuery<'_>,
 ) -> (u16, u16, bool) {
-    let is_raw_l4 = matches!(query.protocol, Protocol::Tcp | Protocol::Udp | Protocol::Sctp);
+    let is_raw_l4 = matches!(
+        query.protocol,
+        Protocol::Tcp | Protocol::Udp | Protocol::Sctp | Protocol::Dccp | Protocol::Udplite
+    );
     let src_is_server = compute_src_is_server(query, pair_ports, is_raw_l4);
     let active_server_is_b = if src_is_server {
         query.src_is_b
@@ -455,7 +537,10 @@ pub(crate) fn resolve_and_update_pair_ports(
     explicit_src_port: Option<u16>,
     explicit_dst_port: Option<u16>,
 ) -> (u16, u16, bool) {
-    let is_raw_l4 = matches!(query.protocol, Protocol::Tcp | Protocol::Udp | Protocol::Sctp);
+    let is_raw_l4 = matches!(
+        query.protocol,
+        Protocol::Tcp | Protocol::Udp | Protocol::Sctp | Protocol::Dccp | Protocol::Udplite
+    );
     let src_is_server = compute_src_is_server(query, Some(pair_ports), is_raw_l4);
     let active_server_is_b = if src_is_server {
         query.src_is_b
@@ -532,7 +617,7 @@ pub(crate) fn resolve_and_update_pair_ports(
 
 /// Applies builder-computed port overrides while respecting explicit `srcport`/`dstport` modifiers.
 ///
-/// Server-role-only protocols (`radius`, `ethernetip`, `h323`, `llmnr`, `lisp`) only override the
+/// Server-role-only protocols (`radius`, `ethernetip`, `h323`, `llmnr`, `lisp`, `bfd`, `capwap`, `zabbix`) only override the
 /// active server-side port so client-side ports are never overwritten on reversed replies.
 pub(crate) fn apply_builder_port_overrides(
     protocol: &Protocol,
@@ -551,6 +636,9 @@ pub(crate) fn apply_builder_port_overrides(
             | Protocol::H323
             | Protocol::Llmnr
             | Protocol::Lisp
+            | Protocol::Bfd
+            | Protocol::Capwap
+            | Protocol::Zabbix
     ) {
         if let Some(srv_port) = override_src.or(override_dst) {
             if src_is_server {

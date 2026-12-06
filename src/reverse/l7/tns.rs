@@ -90,7 +90,7 @@ pub(crate) fn dissect_tns(
     dst_port: u16,
     payload: &[u8],
 ) -> Option<ProtocolDissection> {
-    if !matches!(transport, TransportProto::Tcp | TransportProto::Sctp) || payload.len() < 8 {
+    if !(transport == TransportProto::Tcp || transport.is_universal_carrier()) || payload.len() < 8 {
         return None;
     }
     let total_len = checked_be_u16(payload, 0)? as usize;

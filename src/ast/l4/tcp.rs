@@ -94,14 +94,20 @@ pub struct TcpOptions {
     pub tcp_md5: Option<Vec<u8>>,
     /// TCP Fast Open cookie bytes (`tfo <hex>`, Kind `34`, RFC 7413).
     pub tfo: Option<Vec<u8>>,
+    /// TCP Authentication Option payload bytes (`tcpao <hex>`, Kind `29`, RFC 5925; empty synthesizes default 14B KeyID/MAC).
+    pub tcp_ao: Option<Vec<u8>>,
+    /// Multipath TCP option payload bytes (`mptcp <hex>`, Kind `30`, RFC 8684; empty synthesizes default 10B MP_CAPABLE).
+    pub mptcp: Option<Vec<u8>>,
 }
 
 /// Type alias for Transmission Control Protocol (RFC 9293 / RFC 7323) specification ([`TcpOptions`]).
 ///
-/// Syntax mapping: `tcp [syn] [ack] [fin] [rst] [psh] [urg] [ece] [cwr] [srcport <u16>] [dstport <u16>] [seq <u32>] [acknum <u32>] [win <u16>] [urgent <u16>] [mss <u16>] [wscale <u8>] [sackperm] [sackblock <u32> <u32>] [tsval <u32>] [tsecr <u32>] [tcpmd5 <hex>] [tfo <hex>]`
+/// Syntax mapping: `tcp [syn] [ack] [fin] [rst] [psh] [urg] [ece] [cwr] [srcport <u16>] [dstport <u16>] [seq <u32>] [acknum <u32>] [win <u16>] [urgent <u16>] [mss <u16>] [wscale <u8>] [sackperm] [sackblock <u32> <u32>] [tsval <u32>] [tsecr <u32>] [tcpmd5 <hex>] [tfo <hex>] [tcpao <hex>] [mptcp <hex>]`
 #[doc(alias = "tcp")]
 #[doc(alias = "RFC 9293")]
 #[doc(alias = "RFC 7323")]
+#[doc(alias = "tcpao")]
+#[doc(alias = "mptcp")]
 #[doc(alias = "mss")]
 #[doc(alias = "wscale")]
 #[doc(alias = "sackperm")]

@@ -37,7 +37,10 @@
 pub mod ah;
 pub mod bfd;
 pub mod bgp;
+pub mod babel;
 pub mod bmp;
+pub mod capwap;
+pub mod eigrp;
 pub mod erspan;
 pub mod geneve;
 pub mod glbp;
@@ -52,15 +55,20 @@ pub mod ipsec;
 pub mod l2tp;
 pub mod ldp;
 pub mod lisp;
+pub mod lspping;
 pub mod mld;
 pub mod ndp;
+pub mod nhrp;
 pub mod openflow;
+pub mod openvpn;
 pub mod ospf;
+pub mod pcep;
 pub mod pim;
 pub mod rip;
 pub mod rpkirtr;
 pub mod rsvp;
 pub mod srv6;
+pub mod teredo;
 pub mod vrrp;
 pub mod vxlan;
 pub mod wireguard;
@@ -123,3 +131,19 @@ pub use vrrp::*;
 pub use vxlan::*;
 #[doc(inline)]
 pub use wireguard::*;
+#[doc(inline)]
+pub use babel::*;
+#[doc(inline)]
+pub use capwap::*;
+#[doc(inline)]
+pub use eigrp::*;
+#[doc(inline)]
+pub use nhrp::*;
+#[doc(inline)]
+pub use openvpn::*;
+#[doc(inline)]
+pub use pcep::*;
+#[doc(inline)]
+pub use lspping::*;
+#[doc(inline)]
+pub use teredo::*;

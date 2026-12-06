@@ -45,7 +45,7 @@ pub(crate) fn dissect_redis(
     payload: &[u8],
 ) -> Option<ProtocolDissection> {
     if payload.is_empty()
-        || !matches!(transport, TransportProto::Tcp | TransportProto::Sctp)
+        || !(transport == TransportProto::Tcp || transport.is_universal_carrier())
         || !(matches!(dst_port, 6379 | 26379) || matches!(src_port, 6379 | 26379))
     {
         return None;

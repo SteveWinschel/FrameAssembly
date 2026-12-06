@@ -1,10 +1,12 @@
-//! SOCKS Version 5 Proxy Protocol (RFC 1928 / RFC 1929 Username-Password Authentication) Layer 7 wire packet builder.
+//! SOCKS Version 4 / 4a and Version 5 Proxy Protocol (RFC 1928 / RFC 1929) Layer 7 wire packet builder.
 //!
-//! This module synthesizes deterministic on-the-wire SOCKS5 proxy control frames over TCP port
-//! 1080. The wire encoder supports RFC 1928 client method-selection greetings
-//! (`0x05 <nmethods> <methods...>`), server method-selection replies (`0x05 <method>`), RFC 1929 username/password
-//! subnegotiation requests and replies (`0x01`), and SOCKS5 `CONNECT` (`0x01`), `BIND` (`0x02`),
-//! and `UDP ASSOCIATE` (`0x03`) requests and replies carrying IPv4, domain name, or IPv6 endpoints.
+//! This module synthesizes deterministic on-the-wire SOCKS4, SOCKS4a, and SOCKS5 proxy control
+//! frames over TCP port 1080. The wire encoder supports SOCKS4/4a `CONNECT` (`0x01`) and
+//! `BIND` (`0x02`) requests and 8-byte replies (`VN=0x00`, `CD=90..=93`), RFC 1928 SOCKS5
+//! client method-selection greetings (`0x05 <nmethods> <methods...>`), server replies
+//! (`0x05 <method>`), RFC 1929 username/password subnegotiation requests and replies (`0x01`),
+//! and SOCKS5 `CONNECT` (`0x01`), `BIND` (`0x02`), and `UDP ASSOCIATE` (`0x03`) requests and
+//! replies carrying IPv4, domain name, or IPv6 endpoints.
 //!
 //! Canonical `.frasm` syntax:
 //! `a -> b socks [greeting | reply] [connect | bind | udpassociate | cmd <str>] [version <u8>] [method <str>] [status <u8>] [addr <str>] [targetport <u16>] [user <str>] [password <str>]`
@@ -92,10 +94,12 @@ fn append_socks_addr(pkt: &mut Vec<u8>, addr: &str) {
     }
 }
 
-/// Builds an RFC 1928 / RFC 1929 SOCKS5 proxy control payload.
+/// Builds a SOCKS4/4a or RFC 1928 / RFC 1929 SOCKS5 proxy control payload.
 ///
 /// Syntax mapping: `socks [greeting | reply] [connect | bind | udpassociate | cmd <str>] [version <u8>] [method <str>] [status <u8>] [addr <str>] [targetport <u16>] [user <str>] [password <str>]`
 #[doc(alias = "SOCKS")]
+#[doc(alias = "SOCKS4")]
+#[doc(alias = "SOCKS4a")]
 #[doc(alias = "SOCKS5")]
 #[doc(alias = "RFC1928")]
 #[doc(alias = "RFC1929")]
@@ -107,7 +111,48 @@ pub fn build_socks_payload(
     let mut pkt = Vec::new();
     let server_src = is_socks_server_src(ctx);
 
-    if spec.user.is_some() || spec.password.is_some() {
+    // Check SOCKS4/4a (`version == 4`) before RFC 1929 (`user`/`password`) so `socks version 4 user "alice"` builds SOCKS4.
+    if spec.version == Some(4) {
+        let is_rep =
+            spec.is_reply || spec.status.is_some() || (server_src && spec.cmd.is_none());
+        if is_rep {
+            pkt.push(0x00);
+            pkt.push(spec.status.unwrap_or(90));
+            let port = spec.target_port.unwrap_or(0);
+            pkt.extend_from_slice(&port.to_be_bytes());
+            let ip = spec
+                .addr
+                .and_then(|s| s.parse::<Ipv4Addr>().ok())
+                .unwrap_or(Ipv4Addr::UNSPECIFIED);
+            pkt.extend_from_slice(&ip.octets());
+        } else {
+            let cd = match parse_socks_cmd(spec.cmd.unwrap_or("connect")) {
+                2 => 0x02,
+                _ => 0x01,
+            };
+            let port = spec.target_port.unwrap_or(80);
+            let addr = spec.addr.unwrap_or("93.184.216.34");
+            let user_bytes = spec.user.unwrap_or("").as_bytes();
+            let ulen = user_bytes.len().min(255);
+            pkt.push(0x04);
+            pkt.push(cd);
+            pkt.extend_from_slice(&port.to_be_bytes());
+            if let Ok(v4) = addr.parse::<Ipv4Addr>() {
+                pkt.extend_from_slice(&v4.octets());
+                pkt.extend_from_slice(&user_bytes[..ulen]);
+                pkt.push(0x00);
+            } else {
+                // SOCKS4a extension: `0.0.0.1` followed by NUL-terminated user and NUL-terminated domain.
+                pkt.extend_from_slice(&[0x00, 0x00, 0x00, 0x01]);
+                pkt.extend_from_slice(&user_bytes[..ulen]);
+                pkt.push(0x00);
+                let dom_bytes = addr.as_bytes();
+                let dlen = dom_bytes.len().min(255);
+                pkt.extend_from_slice(&dom_bytes[..dlen]);
+                pkt.push(0x00);
+            }
+        }
+    } else if spec.user.is_some() || spec.password.is_some() {
         let ver = spec.version.unwrap_or(1);
         let user_bytes = spec.user.unwrap_or("user").as_bytes();
         let ulen = user_bytes.len().min(255);

@@ -32,7 +32,7 @@ pub(crate) fn dissect_pop3(
     payload: &[u8],
 ) -> Option<ProtocolDissection> {
     if payload.is_empty()
-        || !matches!(transport, TransportProto::Tcp | TransportProto::Sctp)
+        || !(transport == TransportProto::Tcp || transport.is_universal_carrier())
         || !(matches!(dst_port, 110 | 995 | 2110) || matches!(src_port, 110 | 995 | 2110))
     {
         return None;
@@ -85,6 +85,6 @@ pub(crate) fn dissect_pop3(
         protocol: Protocol::Pop3,
         tokens,
         residual_payload: rem.to_vec(),
-        explicit_transport: matches!(transport, TransportProto::Sctp).then_some(TransportProto::Sctp),
+        explicit_transport: transport.is_universal_carrier().then_some(transport),
     })
 }

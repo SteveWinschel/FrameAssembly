@@ -180,7 +180,7 @@ pub(crate) fn verify_with_oracle_cached(
     {
         let stepdown_body = hydrate_elided_l4_fields(&raw_stepdown, pkt);
         let is_unicast_l4 = pkt.has_ip_header
-            && matches!(pkt.ip_proto, Some(6 | 17))
+            && matches!(pkt.ip_proto, Some(6 | 17 | 33 | 132 | 136))
             && pkt.src_ip.is_some_and(super::topology::is_unicast_ip)
             && pkt.dst_ip.is_some_and(super::topology::is_unicast_ip);
         let stepdown_bytes_opt = compile_cached(
@@ -384,15 +384,17 @@ fn hydrate_elided_l4_fields(stmt_body: &str, pkt: &DissectedPacket) -> String {
     let mut has_acknum = false;
     let mut seen_netflow_ipfix = false;
     let mut seen_tacacs = false;
+    let mut seen_eigrp = false;
 
     for tok in Token::lexer(stmt_body).flatten() {
         match tok {
             Token::Netflow | Token::Ipfix => seen_netflow_ipfix = true,
             Token::Tacacs => seen_tacacs = true,
+            Token::Eigrp => seen_eigrp = true,
             Token::SrcPort if !seen_netflow_ipfix => has_srcport = true,
             Token::DstPort if !seen_netflow_ipfix => has_dstport = true,
-            Token::Seq if !seen_tacacs => has_seq = true,
-            Token::AckNum => has_acknum = true,
+            Token::Seq if !seen_tacacs && !seen_eigrp => has_seq = true,
+            Token::AckNum if !seen_eigrp => has_acknum = true,
             _ => {}
         }
     }
@@ -482,9 +484,44 @@ fn build_stepdown_statement(
     let emit_src_mac = (!pkt.is_l3_only && pkt.src_mac != synth_src).then_some(pkt.src_mac);
     let emit_dst_mac = (!pkt.is_l3_only && pkt.dst_mac != synth_dst).then_some(pkt.dst_mac);
 
-    if pkt.has_ip_header && matches!(pkt.ip_proto, Some(6 | 17)) {
+    if pkt.has_ip_header && matches!(pkt.ip_proto, Some(6 | 17 | 33 | 132 | 136)) {
         let is_tcp = pkt.ip_proto == Some(6);
-        parts.push(String::from(if is_tcp { "tcp" } else { "udp" }));
+        match pkt.ip_proto {
+            Some(6) => parts.push(String::from("tcp")),
+            Some(17) => parts.push(String::from("udp")),
+            Some(132) => {
+                if pkt.dissection.protocol == Protocol::Sctp {
+                    parts.push(pkt.dissection.tokens.clone());
+                } else {
+                    parts.push(String::from("sctp data"));
+                    if let Some(seq) = pkt.seq
+                        && seq != 1000
+                    {
+                        parts.push(format!("tsn {seq}"));
+                    }
+                }
+            }
+            Some(33) => {
+                if pkt.dissection.protocol == Protocol::Dccp {
+                    parts.push(pkt.dissection.tokens.clone());
+                } else {
+                    parts.push(String::from("dccp data"));
+                    if let Some(seq) = pkt.seq
+                        && seq != 1000
+                    {
+                        parts.push(format!("seq {seq}"));
+                    }
+                }
+            }
+            Some(136) => {
+                if pkt.dissection.protocol == Protocol::Udplite {
+                    parts.push(pkt.dissection.tokens.clone());
+                } else {
+                    parts.push(String::from("udplite"));
+                }
+            }
+            _ => unreachable!(),
+        }
 
         if is_tcp {
             for flag in &pkt.l4.tcp_flags {
@@ -536,6 +573,7 @@ fn build_stepdown_statement(
                 {
                     parts.push(format!("tsecr {tse}"));
                 }
+                super::l4::tcp::append_tcp_ao_mptcp_tokens(&mut parts, opts, false, false);
             }
         }
 

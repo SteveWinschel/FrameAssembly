@@ -1,11 +1,11 @@
-# FrameAssembly WebAssembly Compiler (`frameassembly-wasm` v3.3.2)
+# FrameAssembly WebAssembly Compiler (`frameassembly-wasm` v3.4.0)
 
 [![Website & Playground](https://img.shields.io/badge/web%20app-frameassembly--lang.dev-0ea5e9.svg)](https://frameassembly-lang.dev/)
 [![License: MIT](https://img.shields.io/badge/License-MIT-blue.svg)](https://github.com/SteveWinschel/FrameAssembly/blob/main/LICENSE)
 
 [**Try in Browser (`frameassembly-lang.dev`)**](https://frameassembly-lang.dev/) • [**Building Locally**](#building-locally) • [**Vite, React & Next.js**](#initialization-vite-react-nextjs--browser-apps) • [**API Reference**](#api-reference)
 
-`frameassembly-wasm` (`v3.3.2`) is the **internal WebAssembly compiler, `.pcap`/`.pcapng`-to-`.frasm` decompiler, packet ladder inspector, and UTF-16 diagnostic engine** powering [**`frameassembly-lang.dev`**](https://frameassembly-lang.dev/) and the official VS Code extension (`SteveWinschel.frameassembly-vscode`). It compiles `.frasm` code into classic `.pcap` and `.pcapng` packet captures and decompiles existing captures back into `.frasm` code across 146 L2–L7 protocols (`18` L2, `31` L3, `3` L4, and `94` L7) inside browser applications and VS Code Desktop/Web Extension Hosts. *(CLI users should install the native binary via `cargo install frameassembly` and update with `frameassembly update`. FrameAssembly is a network packet specification compiler, not x86 Flat Assembler.)*
+`frameassembly-wasm` (`v3.4.0`) is the **internal WebAssembly compiler, `.pcap`/`.pcapng`-to-`.frasm` decompiler, packet ladder inspector, and UTF-16 diagnostic engine** powering [**`frameassembly-lang.dev`**](https://frameassembly-lang.dev/) and the official VS Code extension (`SteveWinschel.frameassembly-vscode`). It compiles `.frasm` code into classic `.pcap` and `.pcapng` packet captures and decompiles existing captures back into `.frasm` code across 161 L2–L7 protocols (`19` L2, `37` L3, `5` L4, and `100` L7) inside browser applications and VS Code Desktop/Web Extension Hosts. *(CLI users should install the native binary via `cargo install frameassembly` and update with `frameassembly update`. FrameAssembly is a network packet specification compiler, not x86 Flat Assembler.)*
 
 ---
 
@@ -144,7 +144,7 @@ Compiles `.frasm` source code into a binary `Uint8Array` containing a valid clas
 Compiles `.frasm` source code into a binary `Uint8Array` containing a valid, standards-compliant PCAPNG byte stream with nanosecond timestamp precision (`IfTsResol = 9`), host `NameResolutionBlock` records, and per-frame `comment` options. Throws a JavaScript `Error` with diagnostic context if `source` exceeds `MAX_WASM_SOURCE_BYTES` or compilation fails.
 
 ### `reverse_pcap(pcap_bytes: Uint8Array): ReverseJsResult` / `reversePcap(pcap_bytes: Uint8Array): ReverseJsResult`
-Decompiles an in-memory `.pcap` or `.pcapng` byte array (`Uint8Array`) across all 146 native Layer 2 through Layer 7 protocols into strict-lowercase `.frasm` code (`host1`, `host2`, ... declarations and an inline `compile` block), returning summary statistics (`packetCount`, `hostCount`). Throws a structured plain JS error object (`{ success: false, error, message }`) if `pcap_bytes` exceeds the `64 MiB` WebAssembly capture limit (`MAX_WASM_PCAP_BYTES`) or is not a valid packet capture.
+Decompiles an in-memory `.pcap` or `.pcapng` byte array (`Uint8Array`) across all 161 native Layer 2 through Layer 7 protocols into strict-lowercase `.frasm` code (`host1`, `host2`, ... declarations and an inline `compile` block), returning summary statistics (`packetCount`, `hostCount`). Throws a structured plain JS error object (`{ success: false, error, message }`) if `pcap_bytes` exceeds the `64 MiB` WebAssembly capture limit (`MAX_WASM_PCAP_BYTES`) or is not a valid packet capture.
 
 ```ts
 interface ReversePcapResult {
@@ -200,7 +200,7 @@ export async function importCaptureFile(file: File): Promise<string> {
 ## Features & Engine Capabilities
 
 - **Browser & IDE Execution**: Runs locally in WebAssembly inside Chrome, Firefox, Safari, Edge, Web Workers, VS Code Desktop/Web, and Node.js without a backend server.
-- **146 Native Protocols (`18` L2, `31` L3, `3` L4, `94` L7)**: Forward compilation and `.pcap`/`.pcapng` decompilation across Ethernet, 802.1Q VLAN, QinQ, MPLS, CDP, IS-IS, MACsec, PPPoE, PROFINET, EtherCAT, ARP, IPv4/IPv6, ICMP, SRv6, IP-in-IP, TCP, UDP, SCTP (NGAP/S1AP/Diameter), SNMPv1/v2c/v3 USM, DNS, DHCP, HTTP/2, TLS, QUIC, Modbus, DNP3, and MAC-only switch topologies.
+- **161 Native Protocols (`19` L2, `37` L3, `5` L4, `100` L7)**: Forward compilation and `.pcap`/`.pcapng` decompilation across Ethernet, 802.1Q VLAN, QinQ, MPLS, CFM, CDP, IS-IS, MACsec, PPPoE, PROFINET, EtherCAT, ARP, IPv4/IPv6, ICMP, SRv6, EIGRP, Babel, NHRP, CAPWAP, OpenVPN, TCP, UDP, SCTP, DCCP, UDP-Lite (plus universal `dccp`/`udplite`/`sctp` carriers), SNMPv1/v2c/v3 USM, DNS, DHCP, HTTP/2, TLS, DTLS, QUIC, Zabbix, ICAP, OCSP, Modbus, DNP3, and MAC-only switch topologies.
 - **Nanosecond Fidelity**: Compiles and reverses PCAP and PCAPNG captures with nanosecond-resolution Section and Interface Description Blocks (`IfTsResol(9)`), host name resolution records, and packet comments.
 - **Bounded In-Memory Processing**: Executes live syntax validation with CRLF-accurate UTF-16 spans, packet ladder inspection, compilation, and drag-and-drop capture reversal in browser memory with bounded input caps (`4 MiB` source, `64 MiB` capture).
 

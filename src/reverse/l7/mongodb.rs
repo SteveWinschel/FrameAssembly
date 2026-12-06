@@ -203,7 +203,7 @@ pub(crate) fn dissect_mongodb(
     _dst_port: u16,
     payload: &[u8],
 ) -> Option<ProtocolDissection> {
-    if !matches!(transport, TransportProto::Tcp | TransportProto::Sctp) || payload.len() < 26 {
+    if !(transport == TransportProto::Tcp || transport.is_universal_carrier()) || payload.len() < 26 {
         return None;
     }
     let msg_len = i32::from_le_bytes([payload[0], payload[1], payload[2], payload[3]]);

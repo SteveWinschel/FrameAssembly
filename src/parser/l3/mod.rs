@@ -45,6 +45,14 @@ pub(crate) mod srv6;
 pub(crate) mod vrrp;
 pub(crate) mod vxlan;
 pub(crate) mod wireguard;
+pub(crate) mod babel;
+pub(crate) mod capwap;
+pub(crate) mod eigrp;
+pub(crate) mod lspping;
+pub(crate) mod nhrp;
+pub(crate) mod openvpn;
+pub(crate) mod pcep;
+pub(crate) mod teredo;
 
 pub(crate) use ah::*;
 pub(crate) use bfd::*;
@@ -77,6 +85,14 @@ pub(crate) use srv6::*;
 pub(crate) use vrrp::*;
 pub(crate) use vxlan::*;
 pub(crate) use wireguard::*;
+pub(crate) use eigrp::*;
+pub(crate) use pcep::*;
+pub(crate) use nhrp::*;
+pub(crate) use babel::*;
+pub(crate) use capwap::*;
+pub(crate) use openvpn::*;
+pub(crate) use lspping::*;
+pub(crate) use teredo::*;
 
 /// Parses core Layer 3 protocol fields and generic IPv4/IPv6 header modifiers (`<= 8` `alt` arms).
 pub(crate) fn parse_legacy_l3_field<'i, 'a>(input: &mut Stream<'i, 'a>) -> PResult<ParsedField<'a>> {
@@ -142,7 +158,17 @@ pub(crate) fn parse_ext_l3_field<'i, 'a>(input: &mut Stream<'i, 'a>) -> PResult<
             parse_rpkirtr_field,
             parse_l2tp_field,
         )),
-        alt((parse_lisp_field, parse_glbp_field, parse_gtpu_field)),
+        alt((
+            parse_lisp_field,
+            parse_glbp_field,
+            parse_gtpu_field,
+            parse_eigrp_field,
+            parse_pcep_field,
+            parse_nhrp_field,
+            parse_babel_field,
+            parse_capwap_field,
+        )),
+        alt((parse_openvpn_field, parse_lspping_field, parse_teredo_field)),
     ))
     .parse_next(input)
 }

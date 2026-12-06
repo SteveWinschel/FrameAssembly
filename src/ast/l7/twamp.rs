@@ -9,14 +9,19 @@
 //! 41-byte unauthenticated TWAMP-Test measurement packet with zero mandatory modifiers.
 //!
 //! Canonical `.frasm` syntax:
-//! `a -> b twamp [sender | reflector | greeting | setupresponse | serverstart | requestsession | acceptsession | startsessions | startack | stopsessions | msgtype <str>] [seqnum <u32>] [timestamp <u64>] [errorestimate <u16>] [senderttl <u8>] [mode <u32>] [count <u32>] [status <u8>] [port <u16>] [padding <u16>] [transport tcp]`
+//! `a -> b twamp [sender | reflector | stamp | greeting | setupresponse | serverstart | requestsession | acceptsession | startsessions | startack | stopsessions | msgtype <str>] [seqnum <u32>] [timestamp <u64>] [errorestimate <u16>] [senderttl <u8>] [mode <u32>] [count <u32>] [status <u8>] [port <u16>] [padding <u16>] [ssid <u16>] [tlvtype <u8>] [tlvflags <u8>] [tlvvalue <hex>] [transport tcp]`
 
-/// RFC 5357 Two-Way Active Measurement Protocol (`twamp`) specification.
+use alloc::vec::Vec;
+
+/// RFC 5357 TWAMP / RFC 8762 & RFC 8972 STAMP (`twamp`) specification.
 ///
-/// Syntax mapping: `twamp [sender | reflector | greeting | setupresponse | serverstart | requestsession | acceptsession | startsessions | startack | stopsessions | msgtype <str>] [seqnum <u32>] [timestamp <u64>] [errorestimate <u16>] [senderttl <u8>] [mode <u32>] [count <u32>] [status <u8>] [port <u16>] [padding <u16>] [transport tcp]`
+/// Syntax mapping: `twamp [sender | reflector | stamp | greeting | setupresponse | serverstart | requestsession | acceptsession | startsessions | startack | stopsessions | msgtype <str>] [seqnum <u32>] [timestamp <u64>] [errorestimate <u16>] [senderttl <u8>] [mode <u32>] [count <u32>] [status <u8>] [port <u16>] [padding <u16>] [ssid <u16>] [tlvtype <u8>] [tlvflags <u8>] [tlvvalue <hex>] [transport tcp]`
 #[doc(alias = "twamp")]
+#[doc(alias = "stamp")]
 #[doc(alias = "RFC 5357")]
 #[doc(alias = "RFC5357")]
+#[doc(alias = "RFC 8762")]
+#[doc(alias = "RFC 8972")]
 #[doc(alias = "862")]
 #[doc(alias = "sender")]
 #[doc(alias = "reflector")]
@@ -38,6 +43,10 @@
 #[doc(alias = "status")]
 #[doc(alias = "port")]
 #[doc(alias = "padding")]
+#[doc(alias = "ssid")]
+#[doc(alias = "tlvtype")]
+#[doc(alias = "tlvflags")]
+#[doc(alias = "tlvvalue")]
 #[derive(Debug, Clone, PartialEq, Eq, Default)]
 pub struct TwampSpec<'a> {
     /// TWAMP-Test or TWAMP-Control message type (`"sender"`, `"reflector"`, `"greeting"`, `"setupresponse"`, `"serverstart"`, `"requestsession"`, `"acceptsession"`, `"startsessions"`, `"startack"`, `"stopsessions"`).
@@ -60,4 +69,14 @@ pub struct TwampSpec<'a> {
     pub port: Option<u16>,
     /// Zero-padding byte count in TWAMP-Test Sender or Request-TW-Session Padding Length (`padding <u16>`; default `27`).
     pub padding: Option<u16>,
+    /// Enable RFC 8762 STAMP 44-byte base header format on UDP measurement frames (`stamp`).
+    pub stamp: bool,
+    /// 16-bit RFC 8762 STAMP Session Identifier (`ssid <u16>`, bytes `14..16`).
+    pub ssid: Option<u16>,
+    /// 8-bit RFC 8972 STAMP TLV Type appended at offset `44` (`tlvtype <u8>`).
+    pub tlv_type: Option<u8>,
+    /// 8-bit RFC 8972 STAMP TLV Flags (`U`/`M`/`I` bits) at offset `44` (`tlvflags <u8>`).
+    pub tlv_flags: Option<u8>,
+    /// Arbitrary RFC 8972 STAMP TLV payload bytes (`tlvvalue <hex>`).
+    pub tlv_value: Option<Vec<u8>>,
 }

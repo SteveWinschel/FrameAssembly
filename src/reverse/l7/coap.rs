@@ -49,7 +49,7 @@ pub(crate) fn dissect_coap(
     dst_port: u16,
     payload: &[u8],
 ) -> Option<ProtocolDissection> {
-    if !matches!(transport, TransportProto::Udp | TransportProto::Sctp)
+    if !(transport == TransportProto::Udp || transport.is_universal_carrier())
         || !(matches!(dst_port, 5683 | 5684) || matches!(src_port, 5683 | 5684))
         || payload.len() < 4
         || (payload[0] >> 6) != 1

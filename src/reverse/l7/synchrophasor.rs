@@ -39,7 +39,7 @@ pub(crate) fn dissect_synchrophasor(
 ) -> Option<ProtocolDissection> {
     if !matches!(
         transport,
-        TransportProto::Tcp | TransportProto::Udp | TransportProto::Sctp
+        TransportProto::Tcp | TransportProto::Udp | TransportProto::Sctp | TransportProto::Dccp | TransportProto::Udplite
     ) || payload.len() < 16
         || payload[0] != 0xAA
     {

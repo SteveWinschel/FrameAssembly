@@ -571,7 +571,22 @@ fn suggest_canonical_modifier(raw: &str) -> Option<&'static str> {
         "varbind", "engineid", "engineboots", "enginetime", "reqid", "hosthdr", "sessionid",
         "msgtype", "deviceid", "nativevlan", "nextproto", "segleft", "teid", "vtag", "ppid",
         "proccode", "amfueid", "mmeueid", "correlationid", "apiversions", "prelogin", "rasaddr",
-        "xorrelayedaddr", "xorpeeraddr",
+        "xorrelayedaddr", "xorpeeraddr", "certstatus", "issuerkeyhash", "getport", "infohash",
+        "peerid", "pieceindex", "hostname", "activechecks", "senderdata", "helloverifyrequest",
+        "epoch", "ciphersuite", "reqmod", "respmod", "istag", "stamp", "ssid", "tlvtype",
+        "tlvflags", "tlvvalue", "tcpao", "mptcp", "servicecode", "ccval", "cscov", "resetcode",
+        "coverage", "mdlevel", "mepid", "asnum", "holdtime", "keepalive", "deadtimer", "directip",
+        "protoaddr", "seqno", "wtpname", "keyid", "pathid", "netid", "innerethertype", "seqnum",
+        "portrole", "ringstate", "phase", "cyclecnt", "clockid", "streamid", "ckn", "revision",
+        "fcfmac", "vlanid", "replymode", "returncode", "fec", "clientip", "inneripv6", "clientport",
+        "targetnetid", "srcnetid", "dstamsport", "srcamsport", "indexgroup", "indexoffset",
+        "guidprefix", "readerid", "writerid", "clientwport", "serverwport", "obis", "spduid",
+        "transid", "subnet", "node", "cat", "sac", "sic", "calledname", "callingname", "dgmid",
+        "ntstatus", "dialect", "plugin", "valkind", "pdutype", "routingctx", "opc", "dpc",
+        "systemid", "srcaddr", "dstaddr", "gnbduid", "gnbduname", "gnbcuupname", "enbid", "msize",
+        "uname", "iscsiname", "sockid", "serverip", "serverport", "srvtype", "url", "scopelist",
+        "panid", "lqi", "channel", "exchangeid", "msgcounter", "srcnodeid", "coarequest", "coaack",
+        "coanak", "disconnectrequest", "disconnectack", "disconnectnak",
     ];
 
     if lower.len() < 3 {
@@ -610,6 +625,7 @@ fn suggest_canonical_keyword(raw: &str) -> Option<&'static str> {
         "rfb" => return Some("vnc"),
         "skinny" => return Some("sccp"),
         "knx" => return Some("knxnetip"),
+        "rpcbind" => return Some("portmap"),
         _ => {}
     }
 
@@ -623,7 +639,13 @@ fn suggest_canonical_keyword(raw: &str) -> Option<&'static str> {
         "hartip", "fins", "melsec", "someip", "doip", "c1222", "gesrtp", "rocplus", "bsap",
         "knxnetip", "rocev2", "ipmi", "twamp", "netconf", "gtpc", "pfcp", "diameter", "ngap",
         "s1ap", "mssql", "kafka", "mongodb", "tns", "iscsi", "nvmetcp", "rtcp", "turn", "h323",
-        "sccp", "mgcp", "bgp", "ospf", "vxlan", "wireguard",
+        "sccp", "mgcp", "ocsp", "portmap", "bittorrent", "zabbix", "dtls", "icap", "cfm", "eigrp",
+        "pcep", "nhrp", "babel", "capwap", "openvpn", "dccp", "udplite", "bgp", "ospf", "vxlan",
+        "wireguard", "hsr", "prp", "mrp", "epl", "sercosiii", "gptp", "rtag", "avtp", "mka",
+        "efmoam", "fcoe", "fip", "udld", "vtp", "dtp", "lspping", "teredo", "ams", "rtps",
+        "dlms", "rgoose", "pcom", "lon", "asterix", "nbss", "nbdgm", "smb1", "collectd",
+        "agentx", "kpasswd", "m3ua", "smpp", "xnap", "f1ap", "e1ap", "x2ap", "cql", "drda", "p9",
+        "isns", "srt", "proxyproto", "slp", "zep", "matter",
     ];
 
     if lower.len() < 3 {
@@ -882,7 +904,16 @@ fn diagnose_parse_error<'a>(
                 span,
             );
         }
-        if let Some(kw) = crate::lexer::suggest_v2_lowercase_keyword(raw_slice) {
+        let in_fip = tokens[..=err_idx]
+            .iter()
+            .rev()
+            .take_while(|(t, _, _)| {
+                !matches!(t, Token::RightArrow | Token::LeftArrow | Token::LBrace)
+            })
+            .any(|(t, _, _)| *t == Token::Fip);
+        if (in_fip || !matches!(lower.as_str(), "vlan_id" | "inner_vlan_id"))
+            && let Some(kw) = crate::lexer::suggest_v2_lowercase_keyword(raw_slice)
+        {
             return (
                 alloc::format!(
                     "Syntax error: unexpected '{}'. Keywords in FrameAssembly 3.0 are strictly lowercase without '_' or '-': replace '{}' with '{}'.",

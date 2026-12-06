@@ -36,7 +36,17 @@ pub(crate) fn build_l7_packet_payload(
     stmt: &FrameStatement,
     payload_bytes: &[u8],
 ) -> Option<L7DispatchResult> {
-    let is_tcp = if matches!(stmt.protocol, Protocol::Mdns | Protocol::Ngap | Protocol::S1ap) {
+    let is_tcp = if matches!(
+        stmt.protocol,
+        Protocol::Mdns
+            | Protocol::Ngap
+            | Protocol::S1ap
+            | Protocol::M3ua
+            | Protocol::Xnap
+            | Protocol::F1ap
+            | Protocol::E1ap
+            | Protocol::X2ap
+    ) {
         false
     } else {
         statement_uses_tcp(stmt)
@@ -508,6 +518,52 @@ pub(crate) fn build_l7_packet_payload(
         }
         Protocol::Sccp => build_spec!(Sccp, crate::builders::l7::build_sccp_payload),
         Protocol::Mgcp => build_spec!(Mgcp, crate::builders::l7::build_mgcp_payload),
+        Protocol::Ocsp => build_spec!(Ocsp, crate::builders::l7::build_ocsp_payload),
+        Protocol::Portmap => build_spec!(Portmap, crate::builders::l7::build_portmap_payload),
+        Protocol::Bittorrent => {
+            build_spec!(Bittorrent, crate::builders::l7::build_bittorrent_payload)
+        }
+        Protocol::Zabbix => {
+            let spec = match &stmt.protocol_spec {
+                Some(ProtocolSpec::Zabbix(s)) => s.clone(),
+                _ => ZabbixSpec::default(),
+            };
+            let (p, dport) = crate::builders::l7::build_zabbix_payload(ctx, &spec, payload_bytes);
+            dst_port_override = Some(dport);
+            p
+        }
+        Protocol::Dtls => build_spec!(Dtls, crate::builders::l7::build_dtls_payload),
+        Protocol::Icap => build_spec!(Icap, crate::builders::l7::build_icap_payload),
+        Protocol::Ams => build_spec!(Ams, crate::builders::l7::build_ams_payload),
+        Protocol::Rtps => build_spec!(Rtps, crate::builders::l7::build_rtps_payload),
+        Protocol::Dlms => build_spec!(Dlms, crate::builders::l7::build_dlms_payload),
+        Protocol::Rgoose => build_spec!(Rgoose, crate::builders::l7::build_rgoose_payload),
+        Protocol::Pcom => build_spec!(Pcom, crate::builders::l7::build_pcom_payload),
+        Protocol::Lon => build_spec!(Lon, crate::builders::l7::build_lon_payload),
+        Protocol::Asterix => build_spec!(Asterix, crate::builders::l7::build_asterix_payload),
+        Protocol::Nbss => build_spec!(Nbss, crate::builders::l7::build_nbss_payload),
+        Protocol::Nbdgm => build_spec!(Nbdgm, crate::builders::l7::build_nbdgm_payload),
+        Protocol::Smb1 => build_spec!(Smb1, crate::builders::l7::build_smb1_payload),
+        Protocol::Collectd => build_spec!(Collectd, crate::builders::l7::build_collectd_payload),
+        Protocol::Agentx => build_spec!(Agentx, crate::builders::l7::build_agentx_payload),
+        Protocol::Kpasswd => build_spec!(Kpasswd, crate::builders::l7::build_kpasswd_payload),
+        Protocol::M3ua => build_spec!(M3ua, crate::builders::l7::build_m3ua_payload),
+        Protocol::Smpp => build_spec!(Smpp, crate::builders::l7::build_smpp_payload),
+        Protocol::Xnap => build_spec!(Xnap, crate::builders::l7::build_xnap_payload),
+        Protocol::F1ap => build_spec!(F1ap, crate::builders::l7::build_f1ap_payload),
+        Protocol::E1ap => build_spec!(E1ap, crate::builders::l7::build_e1ap_payload),
+        Protocol::X2ap => build_spec!(X2ap, crate::builders::l7::build_x2ap_payload),
+        Protocol::Cql => build_spec!(Cql, crate::builders::l7::build_cql_payload),
+        Protocol::Drda => build_spec!(Drda, crate::builders::l7::build_drda_payload),
+        Protocol::P9 => build_spec!(P9, crate::builders::l7::build_p9_payload),
+        Protocol::Isns => build_spec!(Isns, crate::builders::l7::build_isns_payload),
+        Protocol::Srt => build_spec!(Srt, crate::builders::l7::build_srt_payload),
+        Protocol::Proxyproto => {
+            build_spec!(Proxyproto, crate::builders::l7::build_proxyproto_payload)
+        }
+        Protocol::Slp => build_spec!(Slp, crate::builders::l7::build_slp_payload),
+        Protocol::Zep => build_spec!(Zep, crate::builders::l7::build_zep_payload),
+        Protocol::Matter => build_spec!(Matter, crate::builders::l7::build_matter_payload),
         _ => return None,
     };
     Some(L7DispatchResult {

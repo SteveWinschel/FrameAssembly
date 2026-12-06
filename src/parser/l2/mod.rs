@@ -31,6 +31,22 @@ pub(crate) mod qinq;
 pub(crate) mod stp;
 pub(crate) mod sv;
 pub(crate) mod vlan;
+pub(crate) mod cfm;
+pub(crate) mod hsr;
+pub(crate) mod prp;
+pub(crate) mod mrp;
+pub(crate) mod epl;
+pub(crate) mod sercosiii;
+pub(crate) mod gptp;
+pub(crate) mod rtag;
+pub(crate) mod avtp;
+pub(crate) mod mka;
+pub(crate) mod efmoam;
+pub(crate) mod fcoe;
+pub(crate) mod fip;
+pub(crate) mod udld;
+pub(crate) mod vtp;
+pub(crate) mod dtp;
 
 pub(crate) use arp::*;
 pub(crate) use cdp::*;
@@ -50,6 +66,22 @@ pub(crate) use qinq::*;
 pub(crate) use stp::*;
 pub(crate) use sv::*;
 pub(crate) use vlan::*;
+pub(crate) use cfm::*;
+pub(crate) use hsr::*;
+pub(crate) use prp::*;
+pub(crate) use mrp::*;
+pub(crate) use epl::*;
+pub(crate) use sercosiii::*;
+pub(crate) use gptp::*;
+pub(crate) use rtag::*;
+pub(crate) use avtp::*;
+pub(crate) use mka::*;
+pub(crate) use efmoam::*;
+pub(crate) use fcoe::*;
+pub(crate) use fip::*;
+pub(crate) use udld::*;
+pub(crate) use vtp::*;
+pub(crate) use dtp::*;
 
 /// Parses core Layer 2 protocol fields and generic Ethernet header modifiers (`<= 8` `alt` arms).
 pub(crate) fn parse_legacy_l2_field<'i, 'a>(input: &mut Stream<'i, 'a>) -> PResult<ParsedField<'a>> {
@@ -89,7 +121,27 @@ pub(crate) fn parse_ext_l2_field<'i, 'a>(input: &mut Stream<'i, 'a>) -> PResult<
             parse_profinet_field,
             parse_goose_field,
         )),
-        alt((parse_sv_field, parse_ethercat_field)),
+        alt((
+            parse_sv_field,
+            parse_ethercat_field,
+            parse_cfm_field,
+            parse_hsr_field,
+            parse_prp_field,
+            parse_mrp_field,
+            parse_epl_field,
+            parse_sercosiii_field,
+        )),
+        alt((
+            parse_gptp_field,
+            parse_rtag_field,
+            parse_avtp_field,
+            parse_mka_field,
+            parse_efmoam_field,
+            parse_fcoe_field,
+            parse_fip_field,
+            parse_udld_field,
+        )),
+        alt((parse_vtp_field, parse_dtp_field)),
     ))
     .parse_next(input)
 }

@@ -60,7 +60,7 @@ pub(crate) fn dissect_iscsi(
     dst_port: u16,
     payload: &[u8],
 ) -> Option<ProtocolDissection> {
-    if !matches!(transport, TransportProto::Tcp | TransportProto::Sctp)
+    if !(transport == TransportProto::Tcp || transport.is_universal_carrier())
         || payload.len() < 48
         || !payload.len().is_multiple_of(4)
         || payload[4] != 0

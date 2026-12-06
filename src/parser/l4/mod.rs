@@ -4,7 +4,8 @@
 //! transport modifiers, including Transmission Control Protocol (`tcp`), User Datagram Protocol
 //! (`udp`), and Stream Control Transmission Protocol (`sctp`). It also parses universal transport
 //! overrides such as source port (`srcport`), destination port (`dstport`), sequence and
-//! acknowledgment numbers (`seq`, `acknum`), and explicit transport selection (`transport`).
+//! acknowledgment numbers (`seq`, `acknum`), explicit transport selection (`transport`),
+//! Datagram Congestion Control Protocol (`dccp`), and Lightweight UDP (`udplite`).
 
 use winnow::ModalResult as PResult;
 use winnow::combinator::{alt, cut_err};
@@ -14,13 +15,17 @@ use crate::ast::*;
 use crate::lexer::Token;
 use crate::parser::{ParsedField, Stream, parse_u16, parse_u32, tag};
 
+pub(crate) mod dccp;
 pub(crate) mod sctp;
 pub(crate) mod tcp;
 pub(crate) mod udp;
+pub(crate) mod udplite;
 
+pub(crate) use dccp::*;
 pub(crate) use sctp::*;
 pub(crate) use tcp::*;
 pub(crate) use udp::*;
+pub(crate) use udplite::*;
 
 /// Parses a Layer 4 protocol or modifier field from a token stream.
 pub(crate) fn parse_l4_field<'i, 'a>(input: &mut Stream<'i, 'a>) -> PResult<ParsedField<'a>> {
@@ -28,6 +33,8 @@ pub(crate) fn parse_l4_field<'i, 'a>(input: &mut Stream<'i, 'a>) -> PResult<Pars
         parse_tcp_field,
         parse_udp_field,
         parse_sctp_field,
+        parse_dccp_field,
+        parse_udplite_field,
         alt((
             (tag(Token::SrcPort), cut_err(parse_u16))
                 .map(|((_, s), v)| ParsedField::SrcPort(v, (s.start, s.end - s.start))),
@@ -39,6 +46,8 @@ pub(crate) fn parse_l4_field<'i, 'a>(input: &mut Stream<'i, 'a>) -> PResult<Pars
                     tag(Token::Tcp).value(TransportProto::Tcp),
                     tag(Token::Udp).value(TransportProto::Udp),
                     tag(Token::Sctp).value(TransportProto::Sctp),
+                    tag(Token::Dccp).value(TransportProto::Dccp),
+                    tag(Token::Udplite).value(TransportProto::Udplite),
                 ))),
             )
                 .map(|((_, s), v)| ParsedField::Transport(v, (s.start, s.end - s.start))),

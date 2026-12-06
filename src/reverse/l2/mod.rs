@@ -18,23 +18,39 @@
 //!   and [`crate::reverse::l7`].
 
 pub(crate) mod arp;
+pub(crate) mod avtp;
 pub(crate) mod cdp;
+pub(crate) mod cfm;
+pub(crate) mod dtp;
 pub(crate) mod eapol;
+pub(crate) mod efmoam;
+pub(crate) mod epl;
 pub(crate) mod ethercat;
+pub(crate) mod fcoe;
+pub(crate) mod fip;
 pub(crate) mod goose;
+pub(crate) mod gptp;
+pub(crate) mod hsr;
 pub(crate) mod isis;
 pub(crate) mod lacp;
 pub(crate) mod lldp;
 pub(crate) mod macsec;
+pub(crate) mod mka;
 pub(crate) mod mpls;
+pub(crate) mod mrp;
 pub(crate) mod nsh;
 pub(crate) mod pfc;
 pub(crate) mod pppoe;
 pub(crate) mod profinet;
+pub(crate) mod prp;
 pub(crate) mod qinq;
+pub(crate) mod rtag;
+pub(crate) mod sercosiii;
 pub(crate) mod stp;
 pub(crate) mod sv;
+pub(crate) mod udld;
 pub(crate) mod vlan;
+pub(crate) mod vtp;
 
 use alloc::string::String;
 use alloc::vec::Vec;
@@ -94,13 +110,13 @@ pub(crate) fn dissect_packet(frame: NormalizedFrame) -> DissectedPacket {
 
     // 3. Handle IEEE 802.3 length framing and RFC 1042 802.2 LLC/SNAP headers.
     let mut l2_end = b.len();
-    let mut is_cdp = false;
+    let mut cisco_pid: Option<u16> = None;
     let mut is_isis = false;
     if et <= 1500 {
         let end = off.saturating_add(usize::from(et)).min(b.len());
         l2_end = end;
-        if end >= off + 8 && b[off..off + 8] == [0xAA, 0xAA, 0x03, 0x00, 0x00, 0x0C, 0x20, 0x00] {
-            is_cdp = true;
+        if end >= off + 8 && b[off..off + 6] == [0xAA, 0xAA, 0x03, 0x00, 0x00, 0x0C] {
+            cisco_pid = Some(be_u16(b, off + 6));
             off += 8;
         } else if end >= off + 3 && b[off..off + 3] == [0xFE, 0xFE, 0x03] {
             is_isis = true;
@@ -185,6 +201,8 @@ pub(crate) fn dissect_packet(frame: NormalizedFrame) -> DissectedPacket {
             match proto {
                 6 => crate::reverse::l4::tcp::dissect_tcp(ip_body),
                 132 => sd(Protocol::Sctp, String::from("sctp"), ip_body.to_vec()),
+                33 => sd(Protocol::Dccp, String::from("dccp"), ip_body.to_vec()),
+                136 => sd(Protocol::Udplite, String::from("udplite"), ip_body.to_vec()),
                 _ => crate::reverse::l4::udp::dissect_udp(ip_body),
             }
         } else {
@@ -271,6 +289,24 @@ pub(crate) fn dissect_packet(frame: NormalizedFrame) -> DissectedPacket {
                     src_ip,
                     dst_ip,
                     &mut l4,
+                    &mut seq,
+                    &mut l4_payload,
+                ),
+                33 => crate::reverse::l4::dissect_dccp_packet(
+                    ip_body,
+                    is_ipv6,
+                    src_ip,
+                    dst_ip,
+                    &mut l4,
+                    &mut seq,
+                    &mut l4_payload,
+                ),
+                136 => crate::reverse::l4::dissect_udplite_packet(
+                    ip_body,
+                    is_ipv6,
+                    src_ip,
+                    dst_ip,
+                    &mut l4,
                     &mut l4_payload,
                 ),
                 _ => crate::reverse::l3::dissect_l3_ip_protocol(
@@ -279,8 +315,20 @@ pub(crate) fn dissect_packet(frame: NormalizedFrame) -> DissectedPacket {
                 .unwrap_or_else(|| sd(Protocol::Udp, String::from("udp"), ip_body.to_vec())),
             }
         }
-    } else if is_cdp {
+    } else if cisco_pid == Some(0x2000) {
         cdp::dissect_cdp(&l2_payload)
+    } else if cisco_pid == Some(0x0111)
+        && let Some(d) = udld::dissect_udld(&l2_payload)
+    {
+        d
+    } else if cisco_pid == Some(0x2003)
+        && let Some(d) = vtp::dissect_vtp(&l2_payload, &mut src_ip)
+    {
+        d
+    } else if cisco_pid == Some(0x2004)
+        && let Some(d) = dtp::dissect_dtp(&l2_payload, src_mac)
+    {
+        d
     } else if is_isis {
         isis::dissect_isis(&l2_payload, src_mac)
     } else if et == 0x88E5 {
@@ -309,14 +357,69 @@ pub(crate) fn dissect_packet(frame: NormalizedFrame) -> DissectedPacket {
         && let Some(d) = ethercat::dissect_ethercat(&l2_payload, false)
     {
         d
+    } else if et == 0x8902
+        && let Some(d) = cfm::dissect_cfm(&l2_payload)
+    {
+        d
+    } else if et == 0x892F
+        && let Some(d) = hsr::dissect_hsr(&l2_payload)
+    {
+        d
+    } else if et == 0x88FB
+        && let Some(d) = prp::dissect_prp(&l2_payload)
+    {
+        d
+    } else if et == 0x88E3
+        && let Some(d) = mrp::dissect_mrp(&l2_payload)
+    {
+        d
+    } else if et == 0x88AB
+        && let Some(d) = epl::dissect_epl(&l2_payload)
+    {
+        d
+    } else if et == 0x88CD
+        && let Some(d) = sercosiii::dissect_sercosiii(&l2_payload)
+    {
+        d
+    } else if et == 0x88F7
+        && let Some(d) = gptp::dissect_gptp(&l2_payload)
+    {
+        d
+    } else if et == 0xF1C1
+        && let Some(d) = rtag::dissect_rtag(&l2_payload)
+    {
+        d
+    } else if et == 0x22F0
+        && let Some(d) = avtp::dissect_avtp(&l2_payload)
+    {
+        d
+    } else if et == 0x8906
+        && let Some(d) = fcoe::dissect_fcoe(&l2_payload)
+    {
+        d
+    } else if et == 0x8914
+        && let Some(d) = fip::dissect_fip(&l2_payload, src_mac)
+    {
+        d
     } else if et == 0x0806 && l2_payload.len() >= 28 {
         arp::dissect_arp(&l2_payload, src_mac, dst_mac, &mut src_ip, &mut dst_ip)
     } else if et == 0x88CC {
         lldp::dissect_lldp(&l2_payload, src_mac)
     } else if et <= 1500 && l2_payload.len() >= 7 && l2_payload[0..3] == [0x42, 0x42, 0x03] {
         stp::dissect_stp(&l2_payload[3..], src_mac)
+    } else if et == 0x8809
+        && l2_payload.first() == Some(&0x03)
+        && let Some(d) = efmoam::dissect_efmoam(&l2_payload)
+    {
+        d
     } else if et == 0x8809 && l2_payload.len() >= 110 && l2_payload[0..2] == [0x01, 0x01] {
         lacp::dissect_lacp(&l2_payload, src_mac, dst_mac)
+    } else if et == 0x888E
+        && l2_payload.len() >= 4
+        && l2_payload[1] == 5
+        && let Some(d) = mka::dissect_mka(&l2_payload)
+    {
+        d
     } else if et == 0x888E && l2_payload.len() >= 4 {
         eapol::dissect_eapol(&l2_payload)
     } else {

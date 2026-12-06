@@ -34,7 +34,7 @@ pub(crate) fn dissect_s7comm(
     _dst_port: u16,
     payload: &[u8],
 ) -> Option<ProtocolDissection> {
-    if !matches!(transport, TransportProto::Tcp | TransportProto::Sctp)
+    if !(transport == TransportProto::Tcp || transport.is_universal_carrier())
         || payload.len() < 17
         || &payload[0..2] != b"\x03\x00"
         || u16::from_be_bytes([payload[2], payload[3]]) as usize != payload.len()

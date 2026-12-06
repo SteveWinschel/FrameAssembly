@@ -1,10 +1,9 @@
-//! Advanced Message Queuing Protocol v0-9-1 (AMQP) Layer 7 PCAP-to-`.frasm` decompiler.
+//! Advanced Message Queuing Protocol (AMQP 0-9-1 and AMQP 1.0) PCAP-to-`.frasm` decompiler.
 //!
-//! This module implements fuzz-safe wire-to-AST dissection for `amqp` 0-9-1 frames over TCP and
-//! SCTP (ports `5672`, `5671`, `15672`, and custom ports matching the `AMQP\x00\x00\x09\x01`
-//! protocol header or `0xCE`-terminated method/heartbeat frame envelope). It decodes
-//! `protocolheader`, `heartbeat`, `connectionstart`, `channelopen`, `basicpublish`, and
-//! `basicdeliver` frames along with `channel`, `exchange`, and `routingkey` fields.
+//! This module implements fuzz-safe wire-to-AST dissection for `amqp` 0-9-1 and AMQP 1.0 frames
+//! over TCP and SCTP (ports `5672`, `5671`, `15672`, and custom ports matching `AMQP\x00\x00\x09\x01`,
+//! `AMQP\x00\x01\x00\x00`, the 8-byte AMQP 1.0 empty heartbeat `[0, 0, 0, 8, 2, 0, 0, 0]`, or
+//! `0xCE`-terminated 0-9-1 method/heartbeat frames).
 
 use alloc::format;
 use alloc::string::String;
@@ -32,14 +31,15 @@ fn parse_amqp_shortstr(input: &[u8]) -> Option<(&str, &[u8])> {
     Some((s, &input[1 + len..]))
 }
 
-/// Dissects an `amqp` 0-9-1 protocol header, heartbeat, or method frame over TCP or SCTP.
+/// Dissects an `amqp` 0-9-1 or AMQP 1.0 protocol header, heartbeat, or method frame over TCP or SCTP.
 pub(crate) fn dissect_amqp(
     transport: TransportProto,
     _src_port: u16,
     _dst_port: u16,
     payload: &[u8],
 ) -> Option<ProtocolDissection> {
-    if payload.is_empty() || !matches!(transport, TransportProto::Tcp | TransportProto::Sctp) {
+    if payload.is_empty() || !(transport == TransportProto::Tcp || transport.is_universal_carrier())
+    {
         return None;
     }
 
@@ -47,6 +47,24 @@ pub(crate) fn dissect_amqp(
         return Some(ProtocolDissection {
             protocol: Protocol::Amqp,
             tokens: String::from("amqp protocolheader"),
+            residual_payload: rem.to_vec(),
+            explicit_transport: None,
+        });
+    }
+
+    if let Some(rem) = payload.strip_prefix(b"AMQP\x00\x01\x00\x00") {
+        return Some(ProtocolDissection {
+            protocol: Protocol::Amqp,
+            tokens: String::from("amqp version 1"),
+            residual_payload: rem.to_vec(),
+            explicit_transport: None,
+        });
+    }
+
+    if let Some(rem) = payload.strip_prefix(&[0x00, 0x00, 0x00, 0x08, 0x02, 0x00, 0x00, 0x00]) {
+        return Some(ProtocolDissection {
+            protocol: Protocol::Amqp,
+            tokens: String::from("amqp version 1 heartbeat"),
             residual_payload: rem.to_vec(),
             explicit_transport: None,
         });

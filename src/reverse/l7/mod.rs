@@ -1,17 +1,18 @@
 //! Layer 7 application, network management, telemetry, web, security, VoIP, telecom, storage,
 //! database, message broker, and industrial OT protocol PCAP-to-`.frasm` decompilers.
 //!
-//! This module organizes all 94 Layer 7 protocol dissectors (covering 92 Layer 7 protocols across
+//! This module organizes all 100 Layer 7 protocol dissectors (covering 98 Layer 7 files across
 //! SNMPv1/v2c/v3) into 1-to-1 per-protocol files mirroring `src/ast/l7/`, `src/parser/l7/`, and
-//! `src/builders/l7/`. The top-level [`dissect_l7`] dispatcher routes TCP, UDP, and SCTP
-//! application payloads across three domain tiers:
+//! `src/builders/l7/`. The top-level [`dissect_l7`] dispatcher routes TCP, UDP, SCTP, DCCP, and
+//! UDP-Lite application payloads across three domain tiers:
 //! 1. **Infrastructure, Naming, Management & Telemetry**: `snmp1`, `snmp2`, `snmp3`, `dns`,
 //!    `mdns`, `llmnr`, `nbns`, `dhcp`, `ntp`, `ptp`, `radius`, `tacacs`, `syslog`, `netflow`,
-//!    `ipfix`, `sflow`, `ipmi`, `gtpc`, `pfcp`.
-//! 2. **Web, Security, Remote Access, Telecom, Media & VoIP**: `ntlm`, `doh`, `http`, `http2`,
-//!    `grpc`, `websocket`, `tls`, `quic`, `tftp`, `ftp`, `netconf`, `ssh`, `telnet`, `whois`,
-//!    `dcerpc`, `rdp`, `socks`, `vnc`, `wsdiscovery`, `irc`, `sip`, `rtp`, `rtcp`, `turn`, `stun`,
-//!    `ssdp`, `rtsp`, `twamp`, `h323`, `sccp`, `mgcp`, `rocev2`.
+//!    `ipfix`, `sflow`, `ipmi`, `gtpc`, `pfcp`, `portmap`, `zabbix`.
+//! 2. **Web, Security, Remote Access, Telecom, Media & VoIP**: `ntlm`, `doh`, `ocsp`, `http`,
+//!    `http2`, `grpc`, `websocket`, `icap`, `tls`, `dtls`, `quic`, `tftp`, `ftp`, `netconf`,
+//!    `ssh`, `telnet`, `whois`, `dcerpc`, `rdp`, `socks`, `vnc`, `wsdiscovery`, `irc`, `sip`, `rtp`,
+//!    `rtcp`, `turn`, `stun`, `ssdp`, `rtsp`, `twamp`, `h323`, `sccp`, `mgcp`, `rocev2`,
+//!    `bittorrent`.
 //! 3. **Mail, Directory, Storage, Databases, Telecom Control, Messaging & Industrial OT**: `smtp`,
 //!    `imap`, `pop3`, `kerberos`, `ldap`, `smb`, `nfs`, `redis`, `memcached`, `mysql`, `postgres`,
 //!    `mssql`, `kafka`, `mongodb`, `tns`, `iscsi`, `nvmetcp`, `mqtt`, `coap`, `amqp`, `diameter`,
@@ -19,19 +20,30 @@
 //!    `ethernetip`, `opcua`, `synchrophasor`, `hartip`, `fins`, `melsec`, `someip`, `doip`, `c1222`,
 //!    `gesrtp`, `rocplus`, `bsap`, `knxnetip`.
 
+pub(crate) mod agentx;
 pub(crate) mod amqp;
+pub(crate) mod ams;
+pub(crate) mod asterix;
 pub(crate) mod bacnet;
+pub(crate) mod bittorrent;
 pub(crate) mod bsap;
 pub(crate) mod c1222;
 pub(crate) mod coap;
+pub(crate) mod collectd;
+pub(crate) mod cql;
 pub(crate) mod dcerpc;
 pub(crate) mod dhcp;
 pub(crate) mod diameter;
+pub(crate) mod dlms;
 pub(crate) mod dnp3;
 pub(crate) mod dns;
 pub(crate) mod doh;
 pub(crate) mod doip;
+pub(crate) mod drda;
+pub(crate) mod dtls;
+pub(crate) mod e1ap;
 pub(crate) mod ethernetip;
+pub(crate) mod f1ap;
 pub(crate) mod fins;
 pub(crate) mod ftp;
 pub(crate) mod gesrtp;
@@ -41,17 +53,23 @@ pub(crate) mod h323;
 pub(crate) mod hartip;
 pub(crate) mod http;
 pub(crate) mod http2;
+pub(crate) mod icap;
 pub(crate) mod iec104;
 pub(crate) mod imap;
 pub(crate) mod ipfix;
 pub(crate) mod ipmi;
 pub(crate) mod irc;
 pub(crate) mod iscsi;
+pub(crate) mod isns;
 pub(crate) mod kafka;
 pub(crate) mod kerberos;
 pub(crate) mod knxnetip;
+pub(crate) mod kpasswd;
 pub(crate) mod ldap;
 pub(crate) mod llmnr;
+pub(crate) mod lon;
+pub(crate) mod m3ua;
+pub(crate) mod matter;
 pub(crate) mod mdns;
 pub(crate) mod melsec;
 pub(crate) mod memcached;
@@ -62,7 +80,9 @@ pub(crate) mod mongodb;
 pub(crate) mod mqtt;
 pub(crate) mod mssql;
 pub(crate) mod mysql;
+pub(crate) mod nbdgm;
 pub(crate) mod nbns;
+pub(crate) mod nbss;
 pub(crate) mod netconf;
 pub(crate) mod netflow;
 pub(crate) mod nfs;
@@ -70,19 +90,26 @@ pub(crate) mod ngap;
 pub(crate) mod ntlm;
 pub(crate) mod ntp;
 pub(crate) mod nvmetcp;
+pub(crate) mod ocsp;
 pub(crate) mod opcua;
+pub(crate) mod p9;
+pub(crate) mod pcom;
 pub(crate) mod pfcp;
 pub(crate) mod pop3;
+pub(crate) mod portmap;
 pub(crate) mod postgres;
+pub(crate) mod proxyproto;
 pub(crate) mod ptp;
 pub(crate) mod quic;
 pub(crate) mod radius;
 pub(crate) mod rdp;
 pub(crate) mod redis;
+pub(crate) mod rgoose;
 pub(crate) mod rocev2;
 pub(crate) mod rocplus;
 pub(crate) mod rtcp;
 pub(crate) mod rtp;
+pub(crate) mod rtps;
 pub(crate) mod rtsp;
 pub(crate) mod s1ap;
 pub(crate) mod s7comm;
@@ -90,13 +117,17 @@ pub(crate) mod s7commplus;
 pub(crate) mod sccp;
 pub(crate) mod sflow;
 pub(crate) mod sip;
+pub(crate) mod slp;
 pub(crate) mod smb;
+pub(crate) mod smb1;
+pub(crate) mod smpp;
 pub(crate) mod smtp;
 pub(crate) mod snmp1;
 pub(crate) mod snmp2;
 pub(crate) mod snmp3;
 pub(crate) mod socks;
 pub(crate) mod someip;
+pub(crate) mod srt;
 pub(crate) mod ssdp;
 pub(crate) mod ssh;
 pub(crate) mod stun;
@@ -113,6 +144,10 @@ pub(crate) mod vnc;
 pub(crate) mod websocket;
 pub(crate) mod whois;
 pub(crate) mod wsdiscovery;
+pub(crate) mod x2ap;
+pub(crate) mod xnap;
+pub(crate) mod zabbix;
+pub(crate) mod zep;
 
 use alloc::format;
 use alloc::string::{String, ToString};
@@ -138,11 +173,11 @@ pub(crate) fn dissect_l7(
     let mut out = dissect_infra(transport, payload, src_port, dst_port, is_ipv6, dst_ip)
         .or_else(|| dissect_web(transport, payload, src_port, dst_port, dst_ip))
         .or_else(|| dissect_data_ot(transport, src_port, dst_port, payload))?;
-    if matches!(transport, TransportProto::Sctp)
+    if transport.is_universal_carrier()
         && out.explicit_transport.is_none()
-        && !matches!(out.protocol, Protocol::Ngap | Protocol::S1ap)
+        && !(transport == TransportProto::Sctp && crate::backend::is_native_sctp(&out.protocol))
     {
-        out.explicit_transport = Some(TransportProto::Sctp);
+        out.explicit_transport = Some(transport);
     }
     Some(out)
 }
@@ -174,10 +209,22 @@ fn dissect_infra(
                 on_ports(sp, dp, &[514, 1514, 6514], || {
                     syslog::dissect_syslog(payload, true)
                 })
+            })
+            .or_else(|| {
+                on_ports(sp, dp, &[705], || agentx::dissect_agentx(transport, sp, dp, payload))
+            })
+            .or_else(|| {
+                on_ports(sp, dp, &[464], || kpasswd::dissect_kpasswd(transport, sp, dp, payload))
             });
     }
-    if matches!(transport, TransportProto::Sctp)
+    if transport.is_universal_carrier()
         && let Some(d) = on_ports(sp, dp, &[49], || tacacs::dissect_tacacs(payload))
+            .or_else(|| {
+                on_ports(sp, dp, &[705], || agentx::dissect_agentx(transport, sp, dp, payload))
+            })
+            .or_else(|| {
+                on_ports(sp, dp, &[464], || kpasswd::dissect_kpasswd(transport, sp, dp, payload))
+            })
     {
         return Some(d);
     }
@@ -196,6 +243,9 @@ fn dissect_infra(
         .or_else(|| on_ports(sp, dp, &[5355], || llmnr::dissect_llmnr(payload, false)))
         .or_else(|| on_ports(sp, dp, &[137], || nbns::dissect_nbns(payload)))
         .or_else(|| {
+            on_ports(sp, dp, &[138], || nbdgm::dissect_nbdgm(transport, sp, dp, payload))
+        })
+        .or_else(|| {
             on_ports(sp, dp, &[67, 68, 546, 547], || {
                 dhcp::dissect_dhcp(payload, is_ipv6, dst_ip)
             })
@@ -203,7 +253,7 @@ fn dissect_infra(
         .or_else(|| on_ports(sp, dp, &[123], || ntp::dissect_ntp(payload)))
         .or_else(|| on_ports(sp, dp, &[319, 320], || ptp::dissect_ptp(payload)))
         .or_else(|| {
-            on_ports(sp, dp, &[1812, 1813, 1645, 1646], || {
+            on_ports(sp, dp, &[1812, 1813, 1645, 1646, 3799], || {
                 radius::dissect_radius(payload)
             })
         })
@@ -212,9 +262,14 @@ fn dissect_infra(
                 syslog::dissect_syslog(payload, false)
             })
         })
+        .or_else(|| on_ports(sp, dp, &[464], || kpasswd::dissect_kpasswd(transport, sp, dp, payload)))
+        .or_else(|| on_ports(sp, dp, &[705], || agentx::dissect_agentx(transport, sp, dp, payload)))
         .or_else(|| on_ports(sp, dp, &[623], || ipmi::dissect_ipmi(payload)))
         .or_else(|| on_ports(sp, dp, &[2123], || gtpc::dissect_gtpc(payload)))
         .or_else(|| on_ports(sp, dp, &[8805], || pfcp::dissect_pfcp(payload)))
+        .or_else(|| {
+            on_ports(sp, dp, &[25826], || collectd::dissect_collectd(transport, sp, dp, payload))
+        })
 }
 
 /// Dispatches Layer 7 web, cloud-native, security, remote access, telecom, media, and VoIP protocols.
@@ -243,12 +298,14 @@ fn dissect_web(
         payload.len() >= 20 && payload.get(4..8) == Some(&[0x21, 0x12, 0xA4, 0x42]);
     let try_h2 = |b: &[u8]| http2::dissect_http2(b, src_port, dst_port, dst_ip);
     let try_ws = |b: &[u8]| websocket::dissect_websocket(b, src_port, dst_port);
-    if matches!(transport, TransportProto::Tcp | TransportProto::Sctp) {
-        return None
+    if transport == TransportProto::Tcp || transport.is_universal_carrier() {
+        let tcp_match = None
+            .or_else(|| proxyproto::dissect_proxyproto(transport, src_port, dst_port, payload))
             .or_else(|| p_grpc.then(|| grpc::dissect_grpc(payload, src_port, dst_port, true)).flatten())
             .or_else(|| is_grpc_h2.then(|| grpc::dissect_grpc(payload, src_port, dst_port, p_grpc)).flatten())
             .or_else(|| (p80 && is_ntlm).then(|| ntlm::dissect_ntlm(payload)).flatten())
             .or_else(|| p80.then(|| doh::dissect_doh(payload, src_port, dst_port, dst_ip)).flatten())
+            .or_else(|| p80.then(|| ocsp::dissect_ocsp(payload, src_port, dst_port)).flatten())
             .or_else(|| (p80 && is_h2).then(|| try_h2(payload)).flatten())
             .or_else(|| (p80 && is_http).then(|| http::dissect_http(payload)).flatten())
             .or_else(|| p80.then(|| try_h2(payload)).flatten())
@@ -256,6 +313,7 @@ fn dissect_web(
             .or_else(|| p80.then(|| http::dissect_http(payload)).flatten())
             .or_else(|| (p443 && is_ntlm).then(|| ntlm::dissect_ntlm(payload)).flatten())
             .or_else(|| p443.then(|| doh::dissect_doh(payload, src_port, dst_port, dst_ip)).flatten())
+            .or_else(|| p443.then(|| ocsp::dissect_ocsp(payload, src_port, dst_port)).flatten())
             .or_else(|| (p443 && is_h2).then(|| try_h2(payload)).flatten())
             .or_else(|| (p443 && is_tls).then(|| tls::dissect_tls(payload)).flatten())
             .or_else(|| p443.then(|| try_h2(payload)).flatten())
@@ -282,30 +340,37 @@ fn dissect_web(
             .or_else(|| any_port(&[2000]).then(|| sccp::dissect_sccp(transport, src_port, dst_port, payload)).flatten())
             .or_else(|| any_port(&[3478]).then(|| turn::dissect_turn(transport, src_port, dst_port, payload)).flatten())
             .or_else(|| {
-                (matches!(transport, TransportProto::Sctp) && any_port(&[3478, 19302]))
+                (transport.is_universal_carrier() && any_port(&[3478, 19302]))
                     .then(|| stun::dissect_stun(payload))
                     .flatten()
             })
             .or_else(|| any_port(&[2427, 2727]).then(|| mgcp::dissect_mgcp(transport, src_port, dst_port, payload)).flatten())
             .or_else(|| any_port(&[862]).then(|| twamp::dissect_twamp(transport, src_port, dst_port, payload)).flatten())
-            .or_else(|| (matches!(transport, TransportProto::Sctp) && p_rtcp).then(|| rtcp::dissect_rtcp(payload)).flatten())
+            .or_else(|| any_port(&[1344]).then(|| icap::dissect_icap(transport, payload, dst_ip)).flatten())
             .or_else(|| {
-                (matches!(transport, TransportProto::Sctp) && any_port(&[3702]))
+                any_port(&[10050, 10051])
+                    .then(|| zabbix::dissect_zabbix(transport, src_port, dst_port, payload))
+                    .flatten()
+            })
+            .or_else(|| (transport.is_universal_carrier() && p_rtcp).then(|| rtcp::dissect_rtcp(payload)).flatten())
+            .or_else(|| {
+                (transport.is_universal_carrier() && any_port(&[3702]))
                     .then(|| wsdiscovery::dissect_wsdiscovery(transport, src_port, dst_port, payload))
                     .flatten()
             })
             .or_else(|| {
-                (matches!(transport, TransportProto::Sctp) && any_port(&[4791]))
+                (transport.is_universal_carrier() && any_port(&[4791]))
                     .then(|| rocev2::dissect_rocev2(transport, src_port, dst_port, payload))
                     .flatten()
             })
             .or_else(|| {
-                (matches!(transport, TransportProto::Sctp) && any_port(&[1900]))
+                (transport.is_universal_carrier() && any_port(&[1900]))
                     .then(|| ssdp::dissect_ssdp(payload))
                     .flatten()
             })
             .or_else(|| is_h2.then(|| try_h2(payload)).flatten())
             .or_else(|| is_tls.then(|| tls::dissect_tls(payload)).flatten())
+            .or_else(|| dtls::is_dtls_signature(payload).then(|| dtls::dissect_dtls(transport, payload)).flatten())
             .or_else(|| {
                 (payload.starts_with(b"SSH-2.0-") || payload.starts_with(b"SSH-1.99-"))
                     .then(|| ssh::dissect_ssh(payload))
@@ -315,8 +380,11 @@ fn dissect_web(
             .or_else(|| rtsp::is_rtsp_signature(payload).then(|| rtsp::dissect_rtsp(payload)).flatten())
             .or_else(|| is_sip.then(|| sip::dissect_sip(payload, transport)).flatten())
             .or_else(|| mgcp::is_mgcp_signature(payload).then(|| mgcp::dissect_mgcp(transport, src_port, dst_port, payload)).flatten())
+            .or_else(|| icap::is_icap_signature(payload).then(|| icap::dissect_icap(transport, payload, dst_ip)).flatten())
+            .or_else(|| zabbix::is_zabbix_signature(payload).then(|| zabbix::dissect_zabbix(transport, src_port, dst_port, payload)).flatten())
             .or_else(|| is_ntlm.then(|| ntlm::dissect_ntlm(payload)).flatten())
             .or_else(|| doh::dissect_doh(payload, src_port, dst_port, dst_ip))
+            .or_else(|| ocsp::dissect_ocsp(payload, src_port, dst_port))
             .or_else(|| is_http.then(|| http::dissect_http(payload)).flatten())
             .or_else(|| {
                 (payload.starts_with(b"Domain Name: ")
@@ -326,15 +394,18 @@ fn dissect_web(
             })
             .or_else(|| is_stun_magic.then(|| turn::dissect_turn(transport, src_port, dst_port, payload)).flatten())
             .or_else(|| {
-                (matches!(transport, TransportProto::Sctp) && is_stun_magic)
+                (transport.is_universal_carrier() && is_stun_magic)
                     .then(|| stun::dissect_stun(payload))
                     .flatten()
             })
             .or_else(|| {
-                matches!(transport, TransportProto::Sctp)
+                transport.is_universal_carrier()
                     .then(|| wsdiscovery::dissect_wsdiscovery(transport, src_port, dst_port, payload))
                     .flatten()
             });
+        if tcp_match.is_some() || transport == TransportProto::Tcp {
+            return tcp_match;
+        }
     }
 
     let p_quic = p443
@@ -342,7 +413,12 @@ fn dissect_web(
         || (any_port(&[5684])
             && ((payload[0] & 0x80) != 0 || payload.get(6..11) == Some(b"COAP_")));
     let p_rtp = any_port(&[5004, 50004, 10000, 10002, 60000]);
-    None.or_else(|| p_quic.then(|| quic::dissect_quic(payload)).flatten())
+    None.or_else(|| {
+        (any_port(&[4433, 5684, 5349, 853, 6514]) || dtls::is_dtls_signature(payload))
+            .then(|| dtls::dissect_dtls(transport, payload))
+            .flatten()
+    })
+    .or_else(|| p_quic.then(|| quic::dissect_quic(payload)).flatten())
         .or_else(|| {
             (any_port(&[69]) || (any_port(&[50100]) && any_port(&[54120])))
                 .then(|| tftp::dissect_tftp(payload))
@@ -375,8 +451,8 @@ fn dissect_web(
                 .then(|| ipmi::dissect_ipmi(payload))
                 .flatten()
         })
-        .or_else(|| gtpc::dissect_gtpc(payload))
-        .or_else(|| pfcp::dissect_pfcp(payload))
+        .or_else(|| icap::is_icap_signature(payload).then(|| icap::dissect_icap(transport, payload, dst_ip)).flatten())
+        .or_else(|| zabbix::is_zabbix_signature(payload).then(|| zabbix::dissect_zabbix(transport, src_port, dst_port, payload)).flatten())
 }
 
 /// Dispatches Layer 7 mail, directory, storage, database, cache, telecom, messaging, and OT protocols.
@@ -404,10 +480,18 @@ fn dissect_data_ot(
     {
         return Some(d);
     }
-    if any_port(&[445, 139])
-        && let Some(d) = smb::dissect_smb(transport, src_port, dst_port, payload)
-    {
-        return Some(d);
+    if any_port(&[445, 139]) {
+        if let Some(d) = smb1::dissect_smb1(transport, src_port, dst_port, payload) {
+            return Some(d);
+        }
+        if any_port(&[139])
+            && let Some(d) = nbss::dissect_nbss(transport, src_port, dst_port, payload)
+        {
+            return Some(d);
+        }
+        if let Some(d) = smb::dissect_smb(transport, src_port, dst_port, payload) {
+            return Some(d);
+        }
     }
     if any_port(&[6379, 26379])
         && let Some(d) = redis::dissect_redis(transport, src_port, dst_port, payload)
@@ -500,6 +584,9 @@ fn dissect_data_ot(
         return Some(d);
     }
     if any_port(&[102]) {
+        if let Some(d) = rgoose::dissect_rgoose(transport, src_port, dst_port, payload) {
+            return Some(d);
+        }
         if let Some(d) = s7comm::dissect_s7comm(transport, src_port, dst_port, payload) {
             return Some(d);
         }
@@ -590,6 +677,16 @@ fn dissect_data_ot(
     {
         return Some(d);
     }
+    if any_port(&[111])
+        && let Some(d) = portmap::dissect_portmap(transport, src_port, dst_port, payload)
+    {
+        return Some(d);
+    }
+    if any_port(&[6881])
+        && let Some(d) = bittorrent::dissect_bittorrent(transport, src_port, dst_port, payload)
+    {
+        return Some(d);
+    }
     if any_port(&[1234])
         && let Some(d) = bsap::dissect_bsap(transport, src_port, dst_port, payload)
     {
@@ -597,6 +694,106 @@ fn dissect_data_ot(
     }
     if any_port(&[3671])
         && let Some(d) = knxnetip::dissect_knxnetip(transport, src_port, dst_port, payload)
+    {
+        return Some(d);
+    }
+    if any_port(&[48898])
+        && let Some(d) = ams::dissect_ams(transport, src_port, dst_port, payload)
+    {
+        return Some(d);
+    }
+    if any_port(&[7400])
+        && let Some(d) = rtps::dissect_rtps(transport, src_port, dst_port, payload)
+    {
+        return Some(d);
+    }
+    if any_port(&[4059])
+        && let Some(d) = dlms::dissect_dlms(transport, src_port, dst_port, payload)
+    {
+        return Some(d);
+    }
+    if any_port(&[20256])
+        && let Some(d) = pcom::dissect_pcom(transport, src_port, dst_port, payload)
+    {
+        return Some(d);
+    }
+    if any_port(&[1628])
+        && let Some(d) = lon::dissect_lon(transport, src_port, dst_port, payload)
+    {
+        return Some(d);
+    }
+    if any_port(&[8600])
+        && let Some(d) = asterix::dissect_asterix(transport, src_port, dst_port, payload)
+    {
+        return Some(d);
+    }
+    if any_port(&[2905])
+        && let Some(d) = m3ua::dissect_m3ua(transport, src_port, dst_port, payload)
+    {
+        return Some(d);
+    }
+    if any_port(&[2775])
+        && let Some(d) = smpp::dissect_smpp(transport, src_port, dst_port, payload)
+    {
+        return Some(d);
+    }
+    if any_port(&[38422])
+        && let Some(d) = xnap::dissect_xnap(transport, src_port, dst_port, payload)
+    {
+        return Some(d);
+    }
+    if any_port(&[38472])
+        && let Some(d) = f1ap::dissect_f1ap(transport, src_port, dst_port, payload)
+    {
+        return Some(d);
+    }
+    if any_port(&[38462])
+        && let Some(d) = e1ap::dissect_e1ap(transport, src_port, dst_port, payload)
+    {
+        return Some(d);
+    }
+    if any_port(&[36422])
+        && let Some(d) = x2ap::dissect_x2ap(transport, src_port, dst_port, payload)
+    {
+        return Some(d);
+    }
+    if any_port(&[9042])
+        && let Some(d) = cql::dissect_cql(transport, src_port, dst_port, payload)
+    {
+        return Some(d);
+    }
+    if any_port(&[446, 50000])
+        && let Some(d) = drda::dissect_drda(transport, src_port, dst_port, payload)
+    {
+        return Some(d);
+    }
+    if any_port(&[564])
+        && let Some(d) = p9::dissect_p9(transport, src_port, dst_port, payload)
+    {
+        return Some(d);
+    }
+    if any_port(&[3205])
+        && let Some(d) = isns::dissect_isns(transport, src_port, dst_port, payload)
+    {
+        return Some(d);
+    }
+    if any_port(&[4200])
+        && let Some(d) = srt::dissect_srt(transport, src_port, dst_port, payload)
+    {
+        return Some(d);
+    }
+    if any_port(&[427])
+        && let Some(d) = slp::dissect_slp(transport, src_port, dst_port, payload)
+    {
+        return Some(d);
+    }
+    if any_port(&[17754])
+        && let Some(d) = zep::dissect_zep(transport, src_port, dst_port, payload)
+    {
+        return Some(d);
+    }
+    if any_port(&[5540])
+        && let Some(d) = matter::dissect_matter(transport, src_port, dst_port, payload)
     {
         return Some(d);
     }
@@ -608,18 +805,18 @@ fn dissect_data_ot(
         .or_else(|| s7commplus::dissect_s7commplus(transport, src_port, dst_port, payload))
         .or_else(|| mms::dissect_mms(transport, src_port, dst_port, payload))
         .or_else(|| {
-            (matches!(transport, TransportProto::Tcp | TransportProto::Sctp)
+            ((transport == TransportProto::Tcp || transport.is_universal_carrier())
                 && payload.starts_with(&[0x03, 0x00]))
             .then(|| h323::dissect_h323(transport, src_port, dst_port, payload))
             .flatten()
         })
         .or_else(|| {
-            matches!(transport, TransportProto::Tcp | TransportProto::Sctp)
+            (transport == TransportProto::Tcp || transport.is_universal_carrier())
                 .then(|| rdp::dissect_rdp(payload))
                 .flatten()
         })
         .or_else(|| {
-            matches!(transport, TransportProto::Tcp | TransportProto::Sctp)
+            (transport == TransportProto::Tcp || transport.is_universal_carrier())
                 .then(|| dcerpc::dissect_dcerpc(payload))
                 .flatten()
         })
@@ -651,6 +848,20 @@ fn dissect_data_ot(
         .or_else(|| tns::dissect_tns(transport, src_port, dst_port, payload))
         .or_else(|| iscsi::dissect_iscsi(transport, src_port, dst_port, payload))
         .or_else(|| nvmetcp::dissect_nvmetcp(transport, src_port, dst_port, payload))
+        .or_else(|| portmap::dissect_portmap(transport, src_port, dst_port, payload))
+        .or_else(|| bittorrent::dissect_bittorrent(transport, src_port, dst_port, payload))
+        .or_else(|| ams::dissect_ams(transport, src_port, dst_port, payload))
+        .or_else(|| rtps::dissect_rtps(transport, src_port, dst_port, payload))
+        .or_else(|| {
+            (transport == TransportProto::Udp || transport.is_universal_carrier())
+                .then(|| gtpc::dissect_gtpc(payload))
+                .flatten()
+        })
+        .or_else(|| {
+            (transport == TransportProto::Udp || transport.is_universal_carrier())
+                .then(|| pfcp::dissect_pfcp(payload))
+                .flatten()
+        })
 }
 
 /// Checks whether a byte slice is valid printable ASCII suitable for a `.frasm` string literal.
@@ -721,6 +932,12 @@ pub(crate) fn checked_be_u16(buf: &[u8], offset: usize) -> Option<u16> {
 pub(crate) fn checked_be_u32(buf: &[u8], offset: usize) -> Option<u32> {
     let b = buf.get(offset..offset.checked_add(4)?)?;
     Some(u32::from_be_bytes([b[0], b[1], b[2], b[3]]))
+}
+
+/// Reads a checked little-endian `u32` at `offset` from `buf`.
+pub(crate) fn checked_le_u32(buf: &[u8], offset: usize) -> Option<u32> {
+    let b = buf.get(offset..offset.checked_add(4)?)?;
+    Some(u32::from_le_bytes([b[0], b[1], b[2], b[3]]))
 }
 
 /// Checks whether a string slice can be placed inside `"..."` in `.frasm` source and round-tripped

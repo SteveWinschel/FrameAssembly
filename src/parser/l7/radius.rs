@@ -1,11 +1,13 @@
 //! Remote Authentication Dial-In User Service (RADIUS) Layer 7 field parser.
 //!
-//! This module implements the `winnow` parser combinator for RFC 2865 and RFC 2866 `radius`
-//! authentication and accounting packets in FrameAssembly `.frasm` specifications. It recognizes
-//! the `radius` protocol keyword, packet code shorthands (`accessrequest`, `accessaccept`,
-//! `accessreject`, `accesschallenge`, `accountingrequest`, `accountingresponse`), explicit
-//! `code` strings, packet identifiers (`id`), usernames (`user`), NAS IP addresses (`nasip`),
-//! service types (`servicetype`), and framed client IP addresses (`framedip`).
+//! This module implements the `winnow` parser combinator for RFC 2865, RFC 2866, and RFC 5176
+//! `radius` authentication, accounting, Disconnect, and Change-of-Authorization packets in
+//! FrameAssembly `.frasm` specifications. It recognizes the `radius` protocol keyword, packet
+//! code shorthands (`accessrequest`, `accessaccept`, `accessreject`, `accesschallenge`,
+//! `accountingrequest`, `accountingresponse`, `disconnectrequest`, `disconnectack`,
+//! `disconnectnak`, `coarequest`, `coaack`, `coanak`), explicit `code` strings, packet
+//! identifiers (`id`), usernames (`user`), NAS IP addresses (`nasip`), service types
+//! (`servicetype`), and framed client IP addresses (`framedip`).
 
 use winnow::ModalResult as PResult;
 use winnow::combinator::{alt, cut_err};
@@ -38,6 +40,26 @@ pub(crate) fn parse_radius_field<'i, 'a>(input: &mut Stream<'i, 'a>) -> PResult<
             }),
             tag(Token::AccountingResponse).map(|(_, s)| {
                 ParsedField::L7StringField("CODE", "ACCOUNTING_RESPONSE", (s.start, s.len()))
+            }),
+        )),
+        alt((
+            tag(Token::DisconnectRequest).map(|(_, s)| {
+                ParsedField::L7StringField("CODE", "DISCONNECT_REQUEST", (s.start, s.len()))
+            }),
+            tag(Token::DisconnectAck).map(|(_, s)| {
+                ParsedField::L7StringField("CODE", "DISCONNECT_ACK", (s.start, s.len()))
+            }),
+            tag(Token::DisconnectNak).map(|(_, s)| {
+                ParsedField::L7StringField("CODE", "DISCONNECT_NAK", (s.start, s.len()))
+            }),
+            tag(Token::CoaRequest).map(|(_, s)| {
+                ParsedField::L7StringField("CODE", "COA_REQUEST", (s.start, s.len()))
+            }),
+            tag(Token::CoaAck).map(|(_, s)| {
+                ParsedField::L7StringField("CODE", "COA_ACK", (s.start, s.len()))
+            }),
+            tag(Token::CoaNak).map(|(_, s)| {
+                ParsedField::L7StringField("CODE", "COA_NAK", (s.start, s.len()))
             }),
         )),
         alt((

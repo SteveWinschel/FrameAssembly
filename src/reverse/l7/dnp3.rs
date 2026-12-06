@@ -77,7 +77,7 @@ pub(crate) fn dissect_dnp3(
 ) -> Option<ProtocolDissection> {
     if !matches!(
         transport,
-        TransportProto::Tcp | TransportProto::Udp | TransportProto::Sctp
+        TransportProto::Tcp | TransportProto::Udp | TransportProto::Sctp | TransportProto::Dccp | TransportProto::Udplite
     ) {
         return None;
     }

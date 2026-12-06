@@ -115,7 +115,7 @@ pub(crate) fn dissect_knxnetip(
 ) -> Option<ProtocolDissection> {
     if !matches!(
         transport,
-        TransportProto::Udp | TransportProto::Tcp | TransportProto::Sctp
+        TransportProto::Udp | TransportProto::Tcp | TransportProto::Sctp | TransportProto::Dccp | TransportProto::Udplite
     ) || payload.len() < 6
         || payload[0] != 0x06
         || payload[1] != 0x10

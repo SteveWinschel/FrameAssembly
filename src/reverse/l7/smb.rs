@@ -65,7 +65,7 @@ pub(crate) fn dissect_smb(
     _dst_port: u16,
     payload: &[u8],
 ) -> Option<ProtocolDissection> {
-    if !matches!(transport, TransportProto::Tcp | TransportProto::Sctp)
+    if !(transport == TransportProto::Tcp || transport.is_universal_carrier())
         || payload.len() < 68
         || payload[0] != 0x00
         || &payload[4..8] != b"\xFESMB"

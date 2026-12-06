@@ -1,22 +1,30 @@
-//! Remote Authentication Dial-In User Service (RADIUS) (RFC 2865 (Authentication) / RFC 2866 (Accounting) / RFC 5176 (CoA)) Layer 7 wire packet builder.
+//! Remote Authentication Dial-In User Service (RADIUS) (RFC 2865 / RFC 2866 / RFC 5176 Dynamic Authorization) Layer 7 wire packet builder.
 //!
-//! This module synthesizes deterministic on-the-wire Remote Authentication Dial-In User Service (RADIUS) frames over UDP port 1812 (Authentication) and UDP port 1813 (Accounting).
-//! The wire encoder constructs a 20-byte fixed RADIUS header (8-bit Code: 1 Access-Request, 2 Access-Accept, 3 Access-Reject, 4 Accounting-Request, 5 Accounting-Response, 11 Access-Challenge; 8-bit Identifier; 16-bit big-endian Length; 16-byte Request/Response Authenticator) followed by TLV Attribute-Value Pairs (AVPs: Type 1 User-Name, Type 4 NAS-IP-Address, Type 6 Service-Type, Type 8 Framed-IP-Address). When optional fields in [`RadiusSpec`]
-//! are omitted in the `.frasm` source, RFC-compliant default values are automatically populated.
+//! This module synthesizes deterministic on-the-wire Remote Authentication Dial-In User Service
+//! (RADIUS) frames over UDP port 1812 (Authentication), UDP port 1813 (Accounting), and UDP
+//! port 3799 (RFC 5176 Disconnect and Change-of-Authorization). The wire encoder constructs a
+//! 20-byte fixed RADIUS header (8-bit Code: 1 Access-Request, 2 Access-Accept, 3 Access-Reject,
+//! 4 Accounting-Request, 5 Accounting-Response, 11 Access-Challenge, 40 Disconnect-Request,
+//! 41 Disconnect-ACK, 42 Disconnect-NAK, 43 CoA-Request, 44 CoA-ACK, 45 CoA-NAK; 8-bit
+//! Identifier; 16-bit big-endian Length; 16-byte Request/Response Authenticator) followed by TLV
+//! Attribute-Value Pairs (AVPs: Type 1 User-Name, Type 4 NAS-IP-Address, Type 6 Service-Type,
+//! Type 8 Framed-IP-Address). When optional fields in [`RadiusSpec`] are omitted in the `.frasm`
+//! source, RFC-compliant default values are automatically populated.
 //!
 //! Canonical `.frasm` syntax:
-//! `a -> b radius [accessrequest | accessaccept | accessreject | accesschallenge | accountingrequest | accountingresponse | code <str>] [id <u8>] [user <str>] [nasip <ip>] [servicetype <u32>] [framedip <ip>]`
+//! `a -> b radius [accessrequest | accessaccept | accessreject | accesschallenge | accountingrequest | accountingresponse | disconnectrequest | disconnectack | disconnectnak | coarequest | coaack | coanak | code <str>] [id <u8>] [user <str>] [nasip <ip>] [servicetype <u32>] [framedip <ip>]`
 
 use crate::ast::*;
 use crate::builders::WireContext;
 use alloc::vec::Vec;
 use core::net::IpAddr;
 
-/// Builds an RFC 2865 RADIUS packet payload and returns payload and UDP port (1812 or 1813).
-/// Syntax mapping: `radius [accessrequest | accessaccept | accessreject | accesschallenge | accountingrequest | accountingresponse | code <str>] [id <u8>] [user <str>] [nasip <ip>] [servicetype <u32>] [framedip <ip>]`
+/// Builds an RFC 2865 / RFC 2866 / RFC 5176 RADIUS packet payload and returns payload and UDP port (`1812`, `1813`, or `3799`).
+/// Syntax mapping: `radius [accessrequest | accessaccept | accessreject | accesschallenge | accountingrequest | accountingresponse | disconnectrequest | disconnectack | disconnectnak | coarequest | coaack | coanak | code <str>] [id <u8>] [user <str>] [nasip <ip>] [servicetype <u32>] [framedip <ip>]`
 #[doc(alias = "RADIUS")]
 #[doc(alias = "RFC2865")]
 #[doc(alias = "RFC2866")]
+#[doc(alias = "RFC5176")]
 #[doc(alias = "NAS_IP")]
 #[doc(alias = "FRAMED_IP")]
 pub fn build_radius_payload(
@@ -36,6 +44,12 @@ pub fn build_radius_payload(
         "ACCOUNTINGREQUEST" => (4u8, 1813u16),
         "ACCOUNTINGRESPONSE" => (5u8, 1813u16),
         "ACCESSCHALLENGE" => (11u8, 1812u16),
+        "DISCONNECTREQUEST" => (40u8, 3799u16),
+        "DISCONNECTACK" => (41u8, 3799u16),
+        "DISCONNECTNAK" => (42u8, 3799u16),
+        "COAREQUEST" => (43u8, 3799u16),
+        "COAACK" => (44u8, 3799u16),
+        "COANAK" => (45u8, 3799u16),
         _ => (1u8, 1812u16),
     };
 
@@ -51,9 +65,9 @@ pub fn build_radius_payload(
     avps.extend_from_slice(user_slice);
 
     // NAS-IP-Address (Type 4) or NAS-IPv6-Address (Type 95, RFC 3162).
-    // Include `ctx.src_ip` on client requests (`Access-Request` / `Accounting-Request`) when omitted.
+    // Include `ctx.src_ip` on client/dynamic requests when omitted.
     let eff_nas_ip = spec.nas_ip.or_else(|| {
-        if matches!(code, 1 | 4) && !ctx.src_ip.is_unspecified() {
+        if matches!(code, 1 | 4 | 40 | 43) && !ctx.src_ip.is_unspecified() {
             Some(ctx.src_ip)
         } else {
             None

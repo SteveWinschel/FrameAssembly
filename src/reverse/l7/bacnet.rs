@@ -35,7 +35,7 @@ pub(crate) fn dissect_bacnet(
     _dst_port: u16,
     payload: &[u8],
 ) -> Option<ProtocolDissection> {
-    if !matches!(transport, TransportProto::Udp | TransportProto::Sctp)
+    if !(transport == TransportProto::Udp || transport.is_universal_carrier())
         || payload.len() < 8
         || payload[0] != 0x81
         || !matches!(payload[1], 0x0A | 0x0B)

@@ -145,12 +145,31 @@ struct SctpAssocState {
 /// Canonical host-pair key ordering two endpoint names alphabetically.
 type HostPairKey = (String, String);
 
+/// Returns `true` when `protocol` natively runs over SCTP without an explicit `transport sctp` modifier.
+pub(crate) fn is_native_sctp(protocol: &Protocol) -> bool {
+    matches!(
+        protocol,
+        Protocol::Ngap
+            | Protocol::S1ap
+            | Protocol::M3ua
+            | Protocol::Xnap
+            | Protocol::F1ap
+            | Protocol::E1ap
+            | Protocol::X2ap
+    )
+}
+
 /// Determines if the given protocol uses TCP transport based on protocol defaults and overrides.
 pub(crate) fn is_tcp_protocol(protocol: &Protocol, transport: Option<TransportProto>) -> bool {
     if matches!(
         protocol,
-        Protocol::Udp | Protocol::Sctp | Protocol::Mdns | Protocol::Ngap | Protocol::S1ap
-    ) {
+        Protocol::Udp
+        | Protocol::Sctp
+        | Protocol::Dccp
+        | Protocol::Udplite
+        | Protocol::Mdns
+    ) || is_native_sctp(protocol)
+    {
         return false;
     }
     if *protocol == Protocol::Tcp {
@@ -159,7 +178,10 @@ pub(crate) fn is_tcp_protocol(protocol: &Protocol, transport: Option<TransportPr
     if let Some(tr) = transport {
         return match tr {
             TransportProto::Tcp => true,
-            TransportProto::Udp | TransportProto::Sctp => false,
+            TransportProto::Udp
+            | TransportProto::Sctp
+            | TransportProto::Dccp
+            | TransportProto::Udplite => false,
         };
     }
     matches!(
@@ -203,6 +225,8 @@ pub(crate) fn is_tcp_protocol(protocol: &Protocol, transport: Option<TransportPr
             | Protocol::Socks
             | Protocol::Vnc
             | Protocol::Doh
+            | Protocol::Ocsp
+            | Protocol::Bittorrent
             | Protocol::Irc
             | Protocol::Iec104
             | Protocol::Mms
@@ -222,6 +246,21 @@ pub(crate) fn is_tcp_protocol(protocol: &Protocol, transport: Option<TransportPr
             | Protocol::H323
             | Protocol::Mssql
             | Protocol::Kafka
+            | Protocol::Zabbix
+            | Protocol::Icap
+            | Protocol::Pcep
+            | Protocol::Ams
+            | Protocol::Dlms
+            | Protocol::Pcom
+            | Protocol::Nbss
+            | Protocol::Smb1
+            | Protocol::Agentx
+            | Protocol::Smpp
+            | Protocol::Cql
+            | Protocol::Drda
+            | Protocol::P9
+            | Protocol::Isns
+            | Protocol::Proxyproto
     )
 }
 
@@ -267,6 +306,16 @@ fn resolve_and_record_ports(
             1719
         }
         (Protocol::H323, Some(TransportProto::Udp)) => 1719,
+        (Protocol::Bfd, _)
+            if matches!(&stmt.protocol_spec, Some(ProtocolSpec::Bfd(s)) if s.sbfd) =>
+        {
+            7784
+        }
+        (Protocol::Capwap, _)
+            if matches!(&stmt.protocol_spec, Some(ProtocolSpec::Capwap(s)) if s.is_data) =>
+        {
+            5247
+        }
         _ => default_dst_port(&stmt.protocol, stmt.pdu_type.as_ref()),
     };
     if default_srv_port == 0 {
@@ -349,6 +398,8 @@ fn execute_statement(
             || (stmt.protocol == Protocol::Rip && src_ip.is_ipv6())
         {
             effective_l3.ttl = Some(255);
+        } else if stmt.protocol == Protocol::Eigrp {
+            effective_l3.ttl = Some(2);
         } else if matches!(
             stmt.protocol,
             Protocol::Igmp
@@ -358,6 +409,7 @@ fn execute_statement(
                 | Protocol::Hsrp
                 | Protocol::Glbp
                 | Protocol::Llmnr
+                | Protocol::Babel
         ) || (stmt.protocol == Protocol::Rip && !src_ip.is_ipv6())
         {
             effective_l3.ttl = Some(1);
@@ -529,9 +581,11 @@ fn execute_statement(
             }
         };
 
-        if !matches!(stmt.protocol, Protocol::Tcp | Protocol::Udp)
-            && (stmt.l4.transport == Some(TransportProto::Sctp)
-                || matches!(stmt.protocol, Protocol::Ngap | Protocol::S1ap))
+        if !matches!(
+            stmt.protocol,
+            Protocol::Tcp | Protocol::Udp | Protocol::Sctp | Protocol::Dccp | Protocol::Udplite
+        ) && (stmt.l4.transport == Some(TransportProto::Sctp)
+            || (stmt.l4.transport.is_none() && is_native_sctp(&stmt.protocol)))
         {
             let (assoc_key, is_assoc_forward) = if src_name_lower <= dst_name_lower {
                 ((src_name_lower.clone(), dst_name_lower.clone()), true)
@@ -569,6 +623,11 @@ fn execute_statement(
                 Protocol::Ngap => 60,
                 Protocol::S1ap => 18,
                 Protocol::Diameter => 46,
+                Protocol::M3ua => 3,
+                Protocol::Xnap => 61,
+                Protocol::F1ap => 62,
+                Protocol::E1ap => 64,
+                Protocol::X2ap => 27,
                 _ => 0,
             };
             let ppid = sctp_p.and_then(|p| p.ppid).unwrap_or(default_ppid);

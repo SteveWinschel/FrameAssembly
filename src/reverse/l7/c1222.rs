@@ -140,7 +140,7 @@ pub(crate) fn dissect_c1222(
     if payload.len() < 10
         || !matches!(
             transport,
-            TransportProto::Udp | TransportProto::Tcp | TransportProto::Sctp
+            TransportProto::Udp | TransportProto::Tcp | TransportProto::Sctp | TransportProto::Dccp | TransportProto::Udplite
         )
         || (src_port != 1153 && dst_port != 1153 && payload[0] != 0x60)
     {

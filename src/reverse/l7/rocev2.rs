@@ -19,7 +19,7 @@ pub(crate) fn dissect_rocev2(
     dst_port: u16,
     payload: &[u8],
 ) -> Option<ProtocolDissection> {
-    if !matches!(transport, TransportProto::Udp | TransportProto::Sctp)
+    if !(transport == TransportProto::Udp || transport.is_universal_carrier())
         || !(src_port == 4791 || dst_port == 4791)
         || payload.len() < 16
         || !(payload.len() - 4).is_multiple_of(4)

@@ -11,7 +11,9 @@ use alloc::string::ToString;
 use alloc::vec::Vec;
 use core::net::IpAddr;
 
-use crate::ast::{L2Modifiers, L3Modifiers, L4Modifiers, MplsSpec, TcpFlag, TcpOptions};
+use crate::ast::{
+    L2Modifiers, L3Modifiers, L4Modifiers, MplsSpec, TcpFlag, TcpOptions, TransportProto,
+};
 use crate::error::CompilerError;
 
 /// Computes the reflected IEEE 802.3 CRC-32 Frame Check Sequence over `data`.
@@ -55,6 +57,48 @@ pub fn internet_checksum(data: &[&[u8]]) -> u16 {
         sum = (sum & 0xffff) + (sum >> 16);
     }
     !sum as u16
+}
+
+/// Computes the RFC 1071 one's complement pseudo-header + payload Layer 4 checksum for IPv4 or IPv6.
+///
+/// Used by DCCP (`33`) and UDP-Lite (`136`), where `pseudo_len` is the total transport packet length
+/// and `covered_slices` selects either the full packet or the partial checksum coverage prefix.
+#[must_use]
+pub fn l4_pseudo_checksum(
+    src_ip: IpAddr,
+    dst_ip: IpAddr,
+    proto: u8,
+    pseudo_len: usize,
+    covered_slices: &[&[u8]],
+) -> u16 {
+    let mut slices: Vec<&[u8]> = Vec::with_capacity(4 + covered_slices.len());
+    let len_u16 = (pseudo_len as u16).to_be_bytes();
+    let len_u32 = (pseudo_len as u32).to_be_bytes();
+    let v4_proto = [0u8, proto];
+    let v6_proto = [0u8, 0u8, 0u8, proto];
+    match (src_ip, dst_ip) {
+        (IpAddr::V4(src), IpAddr::V4(dst)) => {
+            let s = src.octets();
+            let d = dst.octets();
+            slices.push(&s);
+            slices.push(&d);
+            slices.push(&v4_proto);
+            slices.push(&len_u16);
+            slices.extend_from_slice(covered_slices);
+            internet_checksum(&slices)
+        }
+        (IpAddr::V6(src), IpAddr::V6(dst)) => {
+            let s = src.octets();
+            let d = dst.octets();
+            slices.push(&s);
+            slices.push(&d);
+            slices.push(&len_u32);
+            slices.push(&v6_proto);
+            slices.extend_from_slice(covered_slices);
+            internet_checksum(&slices)
+        }
+        _ => 0,
+    }
 }
 
 /// Constructs a 20-byte (or 24-byte with Router Alert) IPv4 header with RFC 791 fields and checksum.
@@ -244,26 +288,30 @@ fn encode_tcp_options(opts: &TcpOptions) -> Result<Vec<u8>, CompilerError> {
         }
     }
     if let Some(md5) = &opts.tcp_md5 {
-        let opt_len = 2usize.saturating_add(md5.len());
-        if buf.len().saturating_add(opt_len) > 40 {
-            return Err(CompilerError::BackendError(
-                "TCP options exceed the 40-byte RFC 9293 header options limit".to_string(),
-            ));
-        }
-        buf.push(19); // Kind 19 (RFC 2385 TCP MD5 Signature)
-        buf.push(opt_len as u8);
-        buf.extend_from_slice(md5);
+        push_tcp_tlv_option(&mut buf, 19, md5)?;
     }
     if let Some(tfo) = &opts.tfo {
-        let opt_len = 2usize.saturating_add(tfo.len());
-        if buf.len().saturating_add(opt_len) > 40 {
-            return Err(CompilerError::BackendError(
-                "TCP options exceed the 40-byte RFC 9293 header options limit".to_string(),
-            ));
-        }
-        buf.push(34); // Kind 34 (RFC 7413 TCP Fast Open Cookie)
-        buf.push(opt_len as u8);
-        buf.extend_from_slice(tfo);
+        push_tcp_tlv_option(&mut buf, 34, tfo)?;
+    }
+    if let Some(tcp_ao) = &opts.tcp_ao {
+        const DEFAULT_TCP_AO: [u8; 14] = [
+            1, 1, 0xaa, 0xaa, 0xaa, 0xaa, 0xaa, 0xaa, 0xaa, 0xaa, 0xaa, 0xaa, 0xaa, 0xaa,
+        ];
+        let payload = if tcp_ao.is_empty() {
+            &DEFAULT_TCP_AO[..]
+        } else {
+            tcp_ao.as_slice()
+        };
+        push_tcp_tlv_option(&mut buf, 29, payload)?;
+    }
+    if let Some(mptcp) = &opts.mptcp {
+        const DEFAULT_MPTCP: [u8; 10] = [0x10, 0x81, 0, 0, 0, 0, 0, 0, 0, 1];
+        let payload = if mptcp.is_empty() {
+            &DEFAULT_MPTCP[..]
+        } else {
+            mptcp.as_slice()
+        };
+        push_tcp_tlv_option(&mut buf, 30, payload)?;
     }
     while buf.len() % 4 != 0 {
         buf.push(1); // Pad with NOP to 32-bit boundary
@@ -274,6 +322,20 @@ fn encode_tcp_options(opts: &TcpOptions) -> Result<Vec<u8>, CompilerError> {
         ));
     }
     Ok(buf)
+}
+
+/// Appends a TLV-encoded TCP option (`kind`, `2 + payload.len()`, `payload`) within the 40-byte limit.
+fn push_tcp_tlv_option(buf: &mut Vec<u8>, kind: u8, bytes: &[u8]) -> Result<(), CompilerError> {
+    let opt_len = 2usize.saturating_add(bytes.len());
+    if buf.len().saturating_add(opt_len) > 40 || opt_len > usize::from(u8::MAX) {
+        return Err(CompilerError::BackendError(
+            "TCP options exceed the 40-byte RFC 9293 header options limit".to_string(),
+        ));
+    }
+    buf.push(kind);
+    buf.push(opt_len as u8);
+    buf.extend_from_slice(bytes);
+    Ok(())
 }
 
 /// Constructs a complete TCP segment including options, flags, and pseudo-header checksum.
@@ -679,26 +741,50 @@ pub fn build_wire_packet(
 ) -> Result<Vec<u8>, CompilerError> {
     let payload_bytes = payload.unwrap_or(&[]);
 
-    let l4_proto_num = if is_tcp { 6_u8 } else { 17_u8 };
+    let l4_proto_num = match l4.transport {
+        Some(TransportProto::Dccp) => crate::builders::l4::DCCP_IP_PROTO,
+        Some(TransportProto::Udplite) => crate::builders::l4::UDPLITE_IP_PROTO,
+        _ if is_tcp => 6_u8,
+        _ => 17_u8,
+    };
     let l4_segment = if l3.frag_offset.unwrap_or(0) > 0 {
         payload_bytes.to_vec()
-    } else if is_tcp {
-        build_tcp_segment_with_opts(
-            src_ip,
-            dst_ip,
-            src_port,
-            dst_port,
-            flags,
-            seq,
-            ack_num,
-            win,
-            urgent,
-            l4.tcp_options.as_ref(),
-            payload_bytes,
-            l4.bad_checksum,
-        )?
     } else {
-        build_udp_datagram_with_opts(src_ip, dst_ip, src_port, dst_port, payload_bytes, l4)?
+        match l4.transport {
+            Some(TransportProto::Dccp) => crate::builders::l4::build_dccp_l7_packet(
+                src_ip,
+                dst_ip,
+                src_port,
+                dst_port,
+                seq.unwrap_or(crate::builders::l4::DEFAULT_DCCP_SEQ as u32),
+                l4.bad_checksum,
+                payload_bytes,
+            )?,
+            Some(TransportProto::Udplite) => crate::builders::l4::build_udplite_payload(
+                src_ip,
+                dst_ip,
+                src_port,
+                dst_port,
+                0,
+                l4.bad_checksum,
+                payload_bytes,
+            )?,
+            _ if is_tcp => build_tcp_segment_with_opts(
+                src_ip,
+                dst_ip,
+                src_port,
+                dst_port,
+                flags,
+                seq,
+                ack_num,
+                win,
+                urgent,
+                l4.tcp_options.as_ref(),
+                payload_bytes,
+                l4.bad_checksum,
+            )?,
+            _ => build_udp_datagram_with_opts(src_ip, dst_ip, src_port, dst_port, payload_bytes, l4)?,
+        }
     };
 
     let (ip_header, ip_ethertype) = match (src_ip, dst_ip) {
@@ -943,6 +1029,8 @@ mod tests {
             sack_blocks: alloc::vec![(10, 20)],
             tcp_md5: None,
             tfo: Some(alloc::vec![1, 2, 3, 4]),
+            tcp_ao: None,
+            mptcp: None,
         };
         let encoded = encode_tcp_options(&opts).unwrap();
         assert_eq!(encoded.len() % 4, 0);

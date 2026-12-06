@@ -517,6 +517,46 @@ impl<'a> FrameBuilder<'a> {
                 self.touch_mod("TFO", *span);
                 self.tfo = Some(v.clone());
             }
+            ParsedField::TcpAo(v, span) => {
+                self.touch_mod("TCPAO", *span);
+                self.tcp_ao = Some(v.clone());
+            }
+            ParsedField::Mptcp(v, span) => {
+                self.touch_mod("MPTCP", *span);
+                self.mptcp = Some(v.clone());
+            }
+            ParsedField::DccpType(v, span) => {
+                self.touch_mod("DCCP_TYPE", *span);
+                self.dccp_spec.pkt_type = Some(*v);
+            }
+            ParsedField::DccpServiceCode(v, span) => {
+                self.touch_mod("DCCP_SERVICECODE", *span);
+                self.dccp_spec.service_code = Some(*v);
+            }
+            ParsedField::DccpSeq(v, span) => {
+                self.touch_mod("DCCP_SEQ", *span);
+                self.dccp_spec.seq = Some(*v);
+            }
+            ParsedField::DccpAckNum(v, span) => {
+                self.touch_mod("DCCP_ACKNUM", *span);
+                self.dccp_spec.ack_num = Some(*v);
+            }
+            ParsedField::DccpCcVal(v, span) => {
+                self.touch_mod("DCCP_CCVAL", *span);
+                self.dccp_spec.ccval = Some(*v);
+            }
+            ParsedField::DccpCsCov(v, span) => {
+                self.touch_mod("DCCP_CSCOV", *span);
+                self.dccp_spec.cscov = Some(*v);
+            }
+            ParsedField::DccpResetCode(v, span) => {
+                self.touch_mod("DCCP_RESETCODE", *span);
+                self.dccp_spec.reset_code = Some(*v);
+            }
+            ParsedField::UdpliteCoverage(v, span) => {
+                self.touch_mod("UDPLITE_COVERAGE", *span);
+                self.udplite_spec.coverage = Some(*v);
+            }
             ParsedField::Vtag(v, span) => {
                 self.touch_mod("VTAG", *span);
                 self.vtag_val = Some((*v, *span));
@@ -1011,6 +1051,7 @@ impl<'a> FrameBuilder<'a> {
                 self.of_xid = Some(*v);
                 self.dhcp_spec.xid = Some(*v);
                 self.nfs_spec.xid = Some(*v);
+                self.portmap_spec.xid = Some(*v);
             }
             ParsedField::Dpid(v, span) => {
                 self.touch_mod("DPID", *span);
@@ -1046,6 +1087,15 @@ impl<'a> FrameBuilder<'a> {
                     "value" => "VALUE",
                     "group" => "GROUP",
                     "key" => "KEY",
+                    "ICAP_ISTAG" => "ISTAG",
+                    "COLLECTD_HOSTNAME" => "HOSTNAME",
+                    "PRP_TYPE" | "MRP_TYPE" | "EPL_TYPE" | "SERCOSIII_TYPE" | "GPTP_TYPE"
+                    | "AVTP_TYPE" | "FIP_MSG_TYPE" | "LSPPING_MSG_TYPE" | "RTPS_MSG_TYPE"
+                    | "DLMS_MSG_TYPE" | "LON_MSG_TYPE" | "NBSS_MSG_TYPE" | "NBDGM_MSG_TYPE"
+                    | "KPASSWD_MSG_TYPE" => "MSG_TYPE",
+                    "EFMOAM_CODE" | "VTP_CODE" => "CODE",
+                    "UDLD_OPCODE" => "OPCODE",
+                    "AMS_CMD" | "SMB1_CMD" => "CMD",
                     _ => *key,
                 };
                 if !matches!(*key, "RDATA" | "LLMNR_RDATA") {
@@ -1078,6 +1128,7 @@ impl<'a> FrameBuilder<'a> {
                     "HOSTNAME" => {
                         self.dhcp_spec.hostname = Some(*val);
                         self.syslog_spec.hostname = Some(*val);
+                        self.zabbix_spec.hostname = Some(*val);
                     }
                     "REFID" => self.ntp_spec.refid = Some(*val),
                     "MSG_TYPE" => {
@@ -1101,6 +1152,9 @@ impl<'a> FrameBuilder<'a> {
                         self.turn_spec.msg_type = Some(*val);
                         self.h323_spec.msg_type = Some(*val);
                         self.sccp_spec.msg_type = Some(*val);
+                        self.zabbix_spec.msg_type = Some(*val);
+                        self.dtls_spec.msg_type = Some(*val);
+                        self.icap_spec.msg_type = Some(*val);
                     }
                     "CLOCK_ID" => self.ptp_spec.clock_id = Some(*val),
                     "DOMAIN" => {
@@ -1207,6 +1261,8 @@ impl<'a> FrameBuilder<'a> {
                         self.sip_spec.uri = Some(*val);
                         self.rtsp_spec.uri = Some(*val);
                         self.doh_spec.uri = Some(*val);
+                        self.ocsp_spec.uri = Some(*val);
+                        self.icap_spec.uri = Some(*val);
                     }
                     "VERSION" => {
                         self.http_spec.version = Some(*val);
@@ -1216,6 +1272,7 @@ impl<'a> FrameBuilder<'a> {
                         self.http_spec.host_hdr = Some(*val);
                         self.ssdp_spec.host_hdr = Some(*val);
                         self.doh_spec.host_hdr = Some(*val);
+                        self.ocsp_spec.host_hdr = Some(*val);
                     }
                     "USER_AGENT" => {
                         self.http_spec.user_agent = Some(*val);
@@ -1231,6 +1288,7 @@ impl<'a> FrameBuilder<'a> {
                             self.http_spec.status = Some(st);
                             self.sip_spec.status = Some(st);
                             self.rtsp_spec.status = Some(st);
+                            self.icap_spec.status = Some(st);
                         }
                     }
                     "REASON" => {
@@ -1251,10 +1309,18 @@ impl<'a> FrameBuilder<'a> {
                         self.grpc_spec.service = Some(*val);
                         self.mms_spec.service = Some(*val);
                         self.tns_spec.service = Some(*val);
+                        self.icap_spec.service = Some(*val);
                     }
+                    "ICAP_ISTAG" => self.icap_spec.istag = Some(*val),
                     "OPCODE" => self.websocket_spec.opcode = Some(*val),
-                    "SNI" => self.tls_spec.sni = Some(*val),
-                    "ALPN" => self.tls_spec.alpn = Some(*val),
+                    "SNI" => {
+                        self.tls_spec.sni = Some(*val);
+                        self.dtls_spec.sni = Some(*val);
+                    }
+                    "ALPN" => {
+                        self.tls_spec.alpn = Some(*val);
+                        self.dtls_spec.alpn = Some(*val);
+                    }
                     "DCID" => {
                         let s = val
                             .strip_prefix("0x")
@@ -1325,10 +1391,12 @@ impl<'a> FrameBuilder<'a> {
                     "VALUE" | "VALUE_STR" => {
                         self.redis_spec.value = Some(*val);
                         self.memcached_spec.value = Some(*val);
+                        self.zabbix_spec.value = Some(*val);
                     }
                     "KEY" => {
                         self.memcached_spec.key = Some(*val);
                         self.redis_spec.args.push(*val);
+                        self.zabbix_spec.key = Some(*val);
                     }
                     "SERVER_VERSION" => self.mysql_spec.server_version = Some(*val),
                     "SQL" => {
@@ -1514,6 +1582,15 @@ impl<'a> FrameBuilder<'a> {
                     "ROCE_OPCODE" => self.rocev2_spec.opcode = Some(*val),
                     "ROC_OPCODE" => self.rocplus_spec.opcode = Some(*val),
                     "DEVICE_NAME" => self.sccp_spec.device_name = Some(*val),
+                    "CFM_TYPE" => self.cfm_spec.msg_type = Some(*val),
+                    "CFM_MAID" => self.cfm_spec.maid = Some(*val),
+                    "EIGRP_TYPE" => self.eigrp_spec.msg_type = Some(*val),
+                    "PCEP_TYPE" => self.pcep_spec.msg_type = Some(*val),
+                    "NHRP_TYPE" => self.nhrp_spec.msg_type = Some(*val),
+                    "BABEL_TYPE" => self.babel_spec.msg_type = Some(*val),
+                    "CAPWAP_TYPE" => self.capwap_spec.msg_type = Some(*val),
+                    "CAPWAP_WTPNAME" => self.capwap_spec.wtp_name = Some(*val),
+                    "OPENVPN_TYPE" => self.openvpn_spec.msg_type = Some(*val),
                     "PASSWORD" => self.socks_spec.password = Some(*val),
                     "SOCKS_ADDR" => self.socks_spec.addr = Some(*val),
                     "SOMEIP_SD_TYPE" => self.someip_spec.sd_type = Some(*val),
@@ -1524,6 +1601,78 @@ impl<'a> FrameBuilder<'a> {
                     "TYPES" => self.wsdiscovery_spec.types = Some(*val),
                     "WSD_ADDR" => self.wsdiscovery_spec.addr = Some(*val),
                     "XADDRS" => self.wsdiscovery_spec.xaddrs = Some(*val),
+                    "OCSP_KIND" => self.ocsp_spec.kind = Some(*val),
+                    "OCSP_CERT_STATUS" => self.ocsp_spec.cert_status = Some(*val),
+                    "OCSP_SERIAL" => self.ocsp_spec.serial = Some(*val),
+                    "OCSP_ISSUER_KEY_HASH" => self.ocsp_spec.issuer_key_hash = Some(*val),
+                    "PORTMAP_PROC" => self.portmap_spec.procedure = Some(*val),
+                    "PORTMAP_MSG_TYPE" => self.portmap_spec.msg_type = Some(*val),
+                    "BITTORRENT_MSG_TYPE" => self.bittorrent_spec.msg_type = Some(*val),
+                    "BITTORRENT_INFO_HASH" => self.bittorrent_spec.info_hash = Some(*val),
+                    "BITTORRENT_PEER_ID" => self.bittorrent_spec.peer_id = Some(*val),
+                    "PRP_TYPE" => self.prp_spec.duplicate_accept = *val == "duplicateaccept",
+                    "MRP_TYPE" => self.mrp_spec.msg_type = Some(*val),
+                    "EPL_TYPE" => self.epl_spec.msg_type = Some(*val),
+                    "SERCOSIII_TYPE" => self.sercosiii_spec.msg_type = Some(*val),
+                    "GPTP_TYPE" => self.gptp_spec.msg_type = Some(*val),
+                    "AVTP_TYPE" => self.avtp_spec.msg_type = Some(*val),
+                    "EFMOAM_CODE" => self.efmoam_spec.code = Some(*val),
+                    "FIP_MSG_TYPE" => self.fip_spec.msg_type = Some(*val),
+                    "UDLD_OPCODE" => self.udld_spec.opcode = Some(*val),
+                    "UDLD_DEVICEID" => self.udld_spec.device_id = Some(*val),
+                    "UDLD_PORTID" => self.udld_spec.port_id = Some(*val),
+                    "VTP_CODE" => self.vtp_spec.code = Some(*val),
+                    "VTP_DOMAIN" => self.vtp_spec.domain = Some(*val),
+                    "DTP_DOMAIN" => self.dtp_spec.domain = Some(*val),
+                    "LSPPING_MSG_TYPE" => self.lspping_spec.msg_type = Some(*val),
+                    "AMS_CMD" => self.ams_spec.cmd = Some(*val),
+                    "AMS_TARGET_NET_ID" => self.ams_spec.target_net_id = Some(*val),
+                    "AMS_SRC_NET_ID" => self.ams_spec.src_net_id = Some(*val),
+                    "RTPS_MSG_TYPE" => self.rtps_spec.msg_type = Some(*val),
+                    "DLMS_MSG_TYPE" => self.dlms_spec.msg_type = Some(*val),
+                    "DLMS_OBIS" => self.dlms_spec.obis = Some(*val),
+                    "RGOOSE_GOCB_REF" => self.rgoose_spec.gocb_ref = Some(*val),
+                    "RGOOSE_DAT_SET" => self.rgoose_spec.dat_set = Some(*val),
+                    "RGOOSE_GO_ID" => self.rgoose_spec.go_id = Some(*val),
+                    "PCOM_MODE" => self.pcom_spec.mode = Some(*val),
+                    "PCOM_COMMAND" => self.pcom_spec.command = Some(*val),
+                    "LON_MSG_TYPE" => self.lon_spec.msg_type = Some(*val),
+                    "NBSS_MSG_TYPE" => self.nbss_spec.msg_type = Some(*val),
+                    "NBSS_CALLEDNAME" => self.nbss_spec.called_name = Some(*val),
+                    "NBSS_CALLINGNAME" => self.nbss_spec.calling_name = Some(*val),
+                    "NBDGM_MSG_TYPE" => self.nbdgm_spec.msg_type = Some(*val),
+                    "NBDGM_SRCNAME" => self.nbdgm_spec.src_name = Some(*val),
+                    "NBDGM_DSTNAME" => self.nbdgm_spec.dst_name = Some(*val),
+                    "SMB1_CMD" => self.smb1_spec.cmd = Some(*val),
+                    "SMB1_DIALECT" => self.smb1_spec.dialect = Some(*val),
+                    "COLLECTD_HOSTNAME" => self.collectd_spec.hostname = Some(*val),
+                    "COLLECTD_PLUGIN" => self.collectd_spec.plugin = Some(*val),
+                    "COLLECTD_TYPE" => self.collectd_spec.data_type = Some(*val),
+                    "COLLECTD_VALKIND" => self.collectd_spec.val_kind = Some(*val),
+                    "COLLECTD_VALUE" => self.collectd_spec.value = Some(*val),
+                    "AGENTX_PDUTYPE" => self.agentx_spec.pdu_type = Some(*val),
+                    "AGENTX_OID" => self.agentx_spec.oid = Some(*val),
+                    "KPASSWD_MSG_TYPE" => self.kpasswd_spec.msg_type = Some(*val),
+                    "SMPP_SYSTEM_ID" => self.smpp_spec.system_id = Some(*val),
+                    "SMPP_SRC_ADDR" => self.smpp_spec.src_addr = Some(*val),
+                    "SMPP_DST_ADDR" => self.smpp_spec.dst_addr = Some(*val),
+                    "SMPP_MESSAGE" => self.smpp_spec.message = Some(*val),
+                    "XNAP_MCC" => self.xnap_spec.mcc = Some(*val),
+                    "XNAP_MNC" => self.xnap_spec.mnc = Some(*val),
+                    "F1AP_GNB_DU_NAME" => self.f1ap_spec.gnb_du_name = Some(*val),
+                    "E1AP_GNB_CU_UP_NAME" => self.e1ap_spec.gnb_cu_up_name = Some(*val),
+                    "X2AP_MCC" => self.x2ap_spec.mcc = Some(*val),
+                    "X2AP_MNC" => self.x2ap_spec.mnc = Some(*val),
+                    "CQL_QUERY" => self.cql_spec.query = Some(*val),
+                    "DRDA_SRVNAM" => self.drda_spec.srvnam = Some(*val),
+                    "DRDA_RDBNAM" => self.drda_spec.rdbnam = Some(*val),
+                    "P9_VERSION" => self.p9_spec.version = Some(*val),
+                    "P9_UNAME" => self.p9_spec.uname = Some(*val),
+                    "ISNS_ISCSI_NAME" => self.isns_spec.iscsi_name = Some(*val),
+                    "SRT_STREAM_ID" => self.srt_spec.stream_id = Some(*val),
+                    "SLP_SRV_TYPE" => self.slp_spec.srv_type = Some(*val),
+                    "SLP_URL" => self.slp_spec.url = Some(*val),
+                    "SLP_SCOPE_LIST" => self.slp_spec.scope_list = Some(*val),
                     _ => {}
                 }
             }
@@ -1546,6 +1695,11 @@ impl<'a> FrameBuilder<'a> {
                     "FINS_AREA" => "AREA",
                     "MELSEC_ENDCODE" => "ENDCODE",
                     "SOMEIP_SD_FLAGS" => "FLAGS",
+                    "DTLS_EPOCH" => "EPOCH",
+                    "TWAMP_SSID" => "SSID",
+                    "TWAMP_TLV_TYPE" => "TLV_TYPE",
+                    "TWAMP_TLV_FLAGS" => "TLV_FLAGS",
+                    "AMQP_VERSION" => "VERSION",
                     _ => *key,
                 };
                 self.record_mod(mod_key, *span);
@@ -1592,9 +1746,24 @@ impl<'a> FrameBuilder<'a> {
                     | "SOCKS_STATUS" | "SOCKS_VERSION" | "SOMEIP_IFACE_VER" | "SOMEIP_MAJOR_VER"
                     | "SOMEIP_PROTO_VER" | "SOMEIP_RETURN_CODE" | "SOMEIP_SD_FLAGS"
                     | "SRV6_FLAGS" | "SRV6_SEG_LEFT" | "VNC_FLAGS" | "BSAP_COUNT" | "BSAP_SEQ"
-                    | "ECAT_IDX" | "IPMI_CMD" | "pkt_id" | "proc_code" => {
+                    | "ECAT_IDX" | "IPMI_CMD" | "pkt_id" | "proc_code"
+                    | "TWAMP_TLV_TYPE" | "TWAMP_TLV_FLAGS" | "EIGRP_K1" | "PCEP_SID"
+                    | "PCEP_KEEPALIVE" | "PCEP_DEADTIMER" | "CAPWAP_SEQNUM" | "BFD_FLAGS"
+                    | "EPL_DSTNODE" | "EPL_SRCNODE" | "GPTP_DOMAIN" | "AVTP_SEQNUM"
+                    | "MKA_PRIO" | "FCOE_SOF" | "FCOE_EOF" | "DTP_TRUNKSTATUS"
+                    | "DTP_TRUNKTYPE" | "LSPPING_REPLYMODE" | "LSPPING_RETURNCODE"
+                    | "DLMS_INVOKE_ID" | "PCOM_UNIT_ID" | "LON_SUBNET" | "LON_NODE"
+                    | "ASTERIX_CAT" | "ASTERIX_SAC" | "ASTERIX_SIC" | "F1AP_TRANS_ID"
+                    | "E1AP_TRANS_ID" | "ZEP_CHANNEL" | "ZEP_LQI" | "AMQP_VERSION" => {
                         self.check_bound(key, *val as u64, 0, 255, *span)
                     }
+                    "HSR_NETID" => self.check_bound(key, *val as u64, 0, 7, *span),
+                    "HSR_PATHID" => self.check_bound(key, *val as u64, 0, 15, *span),
+                    "SERCOSIII_PHASE" => self.check_bound(key, *val as u64, 0, 4, *span),
+                    "FCOE_DID" | "FCOE_SID" => {
+                        self.check_bound(key, *val as u64, 0, 0xFF_FFFF, *span)
+                    }
+                    "FIP_VLANID" => self.check_bound(key, *val as u64, 0, 4095, *span),
                     "ERSPAN_SESSION_ID" | "GLBP_GROUP" => {
                         self.check_bound(key, *val as u64, 0, 1023, *span)
                     }
@@ -1623,16 +1792,32 @@ impl<'a> FrameBuilder<'a> {
                     | "SOMEIP_CLIENT_ID" | "SOMEIP_ENDPOINT_PORT" | "SOMEIP_INSTANCE_ID"
                     | "SOMEIP_METHOD_ID" | "SOMEIP_SD_SERVICE" | "SOMEIP_SERVICE_ID"
                     | "SOMEIP_SESSION_ID" | "SRV6_TAG" | "SYN_CMD" | "SYN_ID" | "SYN_STATUS"
-                    | "TARGET_PORT" | "WIDTH" | "XPOS" | "YPOS" | "api_version" | "spid" => {
+                    | "TARGET_PORT" | "WIDTH" | "XPOS" | "YPOS" | "api_version" | "spid"
+                    | "DTLS_EPOCH" | "TWAMP_SSID" | "CFM_MEPID" | "EIGRP_HOLDTIME"
+                    | "BABEL_SEQNO" | "BABEL_INTERVAL" | "BABEL_METRIC"
+                    | "HSR_SEQNUM" | "HSR_INNERETHERTYPE" | "PRP_SEQNUM" | "MRP_PRIO"
+                    | "MRP_PORTROLE" | "MRP_RINGSTATE" | "MRP_SEQID" | "SERCOSIII_CYCLECNT"
+                    | "GPTP_SEQID" | "RTAG_SEQNUM" | "RTAG_INNERETHERTYPE" | "EFMOAM_FLAGS"
+                    | "EFMOAM_REVISION" | "FCOE_OXID" | "TEREDO_CLIENTPORT" | "AMS_DST_PORT"
+                    | "AMS_SRC_PORT" | "DLMS_CLIENT_WPORT" | "DLMS_SERVER_WPORT"
+                    | "PCOM_TRANS_ID" | "NBDGM_DGMID" | "SMB1_TID" | "SMB1_UID" | "SMB1_MID"
+                    | "KPASSWD_VERSION" | "KPASSWD_RESULTCODE" | "CQL_STREAM_ID"
+                    | "DRDA_CORREL_ID" | "P9_TAG" | "ISNS_TXID" | "PROXYPROTO_CLIENT_PORT"
+                    | "PROXYPROTO_SERVER_PORT" | "SLP_XID" | "ZEP_DEVICE_ID" | "ZEP_PAN_ID"
+                    | "MATTER_EXCHANGE_ID" => {
                         self.check_bound(key, *val as u64, 0, 65535, *span);
                     }
                     "ERSPAN_INDEX" | "RSVP_LABEL" | "LDP_LABEL" => {
                         self.check_bound(key, *val as u64, 0, 0xF_FFFF, *span);
                     }
                     "NSH_SPI" | "LISP_IID" | "MELSEC_ADDR" | "IOA" | "DEST_QP"
-                    | "ROCE_PSN" | "ROCE_MSN" | "LOST" => {
+                    | "ROCE_PSN" | "ROCE_MSN" | "LOST" | "OPENVPN_PEERID" => {
                         self.check_bound(key, *val as u64, 0, 0xFF_FFFF, *span);
                     }
+                    "CFM_MDLEVEL" | "OPENVPN_KEYID" => {
+                        self.check_bound(key, *val as u64, 0, 7, *span);
+                    }
+                    "BABEL_PLEN" => self.check_bound(key, *val as u64, 0, 128, *span),
                     "TXID" | "CODE" | "MSGID" | "STATUS" | "FLAGS" | "VALUE" | "VERSION"
                     | "SEQ_NUM" | "REQ_ID" | "RECOVERY" | "LUN" | "tac" => {
                         self.deferred_u32_fields.push((*key, *val, *span));
@@ -1739,6 +1924,7 @@ impl<'a> FrameBuilder<'a> {
                         self.gesrtp_spec.status = Some(*val as u16);
                         self.nvmetcp_spec.status = Some(*val as u16);
                         self.mgcp_spec.status = Some(*val as u16);
+                        self.icap_spec.status = Some(*val as u16);
                         self.iscsi_spec.status = Some(*val as u8);
                         self.ipmi_spec.status = Some(*val as u8);
                         self.twamp_spec.status = Some(*val as u8);
@@ -1749,7 +1935,10 @@ impl<'a> FrameBuilder<'a> {
                     "MASK_KEY" => self.websocket_spec.mask_key = Some(*val),
                     "RECORD_VERSION" => self.tls_spec.record_version = Some(*val as u16),
                     "HANDSHAKE_VERSION" => self.tls_spec.handshake_version = Some(*val as u16),
-                    "CIPHERSUITE" => self.tls_spec.ciphersuite = Some(*val as u16),
+                    "CIPHERSUITE" => {
+                        self.tls_spec.ciphersuite = Some(*val as u16);
+                        self.dtls_spec.ciphersuite = Some(*val as u16);
+                    }
                     "VERSION" => {
                         self.quic_spec.version = Some(*val);
                         self.ipmi_spec.version = Some(*val as u8);
@@ -1778,7 +1967,10 @@ impl<'a> FrameBuilder<'a> {
                     "ETYPE" => self.kerberos_spec.etype = Some(*val as i32),
                     "RESULT_CODE" => self.ldap_spec.result_code = Some(*val),
                     "TREE_ID" => self.smb_spec.tree_id = Some(*val),
-                    "VERS" => self.nfs_spec.vers = Some(*val),
+                    "VERS" => {
+                        self.nfs_spec.vers = Some(*val);
+                        self.portmap_spec.vers = Some(*val);
+                    }
                     "FLAGS" => {
                         self.stp_flags = Some(*val as u8);
                         self.ike_flags = Some(*val as u8);
@@ -2129,6 +2321,10 @@ impl<'a> FrameBuilder<'a> {
                     "TWAMP_COUNT" => self.twamp_spec.count = Some(*val),
                     "PORT" => self.twamp_spec.port = Some(*val as u16),
                     "PADDING" => self.twamp_spec.padding = Some(*val as u16),
+                    "TWAMP_SSID" => self.twamp_spec.ssid = Some(*val as u16),
+                    "TWAMP_TLV_TYPE" => self.twamp_spec.tlv_type = Some(*val as u8),
+                    "TWAMP_TLV_FLAGS" => self.twamp_spec.tlv_flags = Some(*val as u8),
+                    "DTLS_EPOCH" => self.dtls_spec.epoch = Some(*val as u16),
                     "TEID" => self.gtpc_spec.teid = Some(*val),
                     "CAUSE" => {
                         self.gtpc_spec.cause = Some(*val as u8);
@@ -2180,6 +2376,128 @@ impl<'a> FrameBuilder<'a> {
                     "TONE" => self.sccp_spec.tone = Some(*val),
                     "MEDIA_PORT" => self.sccp_spec.media_port = Some(*val as u16),
                     "RESPONSE_TO" => self.mongodb_spec.response_to = Some(*val),
+                    "PORTMAP_PROG" => self.portmap_spec.prog = Some(*val),
+                    "PORTMAP_PROT" => self.portmap_spec.prot = Some(*val),
+                    "PORTMAP_PORT" => self.portmap_spec.port = Some(*val),
+                    "BITTORRENT_PIECE_INDEX" => self.bittorrent_spec.piece_index = Some(*val),
+                    "CFM_MDLEVEL" => self.cfm_spec.md_level = Some(*val as u8),
+                    "CFM_MEPID" => self.cfm_spec.mep_id = Some(*val as u16),
+                    "CFM_SEQNUM" => self.cfm_spec.seq_num = Some(*val),
+                    "EIGRP_ASNUM" => self.eigrp_spec.as_num = Some(*val),
+                    "EIGRP_SEQ" => self.eigrp_spec.seq = Some(*val),
+                    "EIGRP_ACKNUM" => self.eigrp_spec.ack_num = Some(*val),
+                    "EIGRP_K1" => self.eigrp_spec.k1 = Some(*val as u8),
+                    "EIGRP_HOLDTIME" => self.eigrp_spec.hold_time = Some(*val as u16),
+                    "PCEP_SID" => self.pcep_spec.sid = Some(*val as u8),
+                    "PCEP_KEEPALIVE" => self.pcep_spec.keepalive = Some(*val as u8),
+                    "PCEP_DEADTIMER" => self.pcep_spec.deadtimer = Some(*val as u8),
+                    "NHRP_REQID" => self.nhrp_spec.req_id = Some(*val),
+                    "BABEL_SEQNO" => self.babel_spec.seq_no = Some(*val as u16),
+                    "BABEL_INTERVAL" => self.babel_spec.interval = Some(*val as u16),
+                    "BABEL_METRIC" => self.babel_spec.metric = Some(*val as u16),
+                    "BABEL_PLEN" => self.babel_spec.plen = Some(*val as u8),
+                    "CAPWAP_MSGTYPE" => self.capwap_spec.msg_type_num = Some(*val),
+                    "CAPWAP_SEQNUM" => self.capwap_spec.seq_num = Some(*val as u8),
+                    "OPENVPN_KEYID" => self.openvpn_spec.key_id = Some(*val as u8),
+                    "OPENVPN_PKTID" => self.openvpn_spec.pkt_id = Some(*val),
+                    "OPENVPN_PEERID" => self.openvpn_spec.peer_id = Some(*val),
+                    "BFD_FLAGS" => self.bfd_flags = Some(*val as u8),
+                    "HSR_PATHID" => self.hsr_spec.path_id = Some(*val as u8),
+                    "HSR_SEQNUM" => self.hsr_spec.seq_num = Some(*val as u16),
+                    "HSR_NETID" => self.hsr_spec.net_id = Some(*val as u8),
+                    "HSR_INNERETHERTYPE" => self.hsr_spec.inner_ethertype = Some(*val as u16),
+                    "PRP_SEQNUM" => self.prp_spec.seq_num = Some(*val as u16),
+                    "MRP_PRIO" => self.mrp_spec.prio = Some(*val as u16),
+                    "MRP_PORTROLE" => self.mrp_spec.port_role = Some(*val as u16),
+                    "MRP_RINGSTATE" => self.mrp_spec.ring_state = Some(*val as u16),
+                    "MRP_SEQID" => self.mrp_spec.seq_id = Some(*val as u16),
+                    "EPL_DSTNODE" => self.epl_spec.dst_node = Some(*val as u8),
+                    "EPL_SRCNODE" => self.epl_spec.src_node = Some(*val as u8),
+                    "SERCOSIII_PHASE" => self.sercosiii_spec.phase = Some(*val as u8),
+                    "SERCOSIII_CYCLECNT" => self.sercosiii_spec.cycle_cnt = Some(*val as u16),
+                    "GPTP_DOMAIN" => self.gptp_spec.domain = Some(*val as u8),
+                    "GPTP_SEQID" => self.gptp_spec.seq_id = Some(*val as u16),
+                    "RTAG_SEQNUM" => self.rtag_spec.seq_num = Some(*val as u16),
+                    "RTAG_INNERETHERTYPE" => self.rtag_spec.inner_ethertype = Some(*val as u16),
+                    "AVTP_SEQNUM" => self.avtp_spec.seq_num = Some(*val as u8),
+                    "AVTP_AVTPTIME" => self.avtp_spec.avtp_time = Some(*val),
+                    "MKA_PRIO" => self.mka_spec.prio = Some(*val as u8),
+                    "MKA_MN" => self.mka_spec.mn = Some(*val),
+                    "EFMOAM_FLAGS" => self.efmoam_spec.flags = Some(*val as u16),
+                    "EFMOAM_REVISION" => self.efmoam_spec.revision = Some(*val as u16),
+                    "FCOE_SOF" => self.fcoe_spec.sof = Some(*val as u8),
+                    "FCOE_EOF" => self.fcoe_spec.eof = Some(*val as u8),
+                    "FCOE_DID" => self.fcoe_spec.d_id = Some(*val),
+                    "FCOE_SID" => self.fcoe_spec.s_id = Some(*val),
+                    "FCOE_OXID" => self.fcoe_spec.ox_id = Some(*val as u16),
+                    "FIP_VLANID" => self.fip_spec.vlan_id = Some(*val as u16),
+                    "VTP_REVISION" => self.vtp_spec.revision = Some(*val),
+                    "DTP_TRUNKSTATUS" => self.dtp_spec.trunk_status = Some(*val as u8),
+                    "DTP_TRUNKTYPE" => self.dtp_spec.trunk_type = Some(*val as u8),
+                    "LSPPING_REPLYMODE" => self.lspping_spec.reply_mode = Some(*val as u8),
+                    "LSPPING_RETURNCODE" => self.lspping_spec.return_code = Some(*val as u8),
+                    "LSPPING_SEQNUM" => self.lspping_spec.seq_num = Some(*val),
+                    "TEREDO_CLIENTPORT" => self.teredo_spec.client_port = Some(*val as u16),
+                    "AMS_DST_PORT" => self.ams_spec.dst_ams_port = Some(*val as u16),
+                    "AMS_SRC_PORT" => self.ams_spec.src_ams_port = Some(*val as u16),
+                    "AMS_INDEX_GROUP" => self.ams_spec.index_group = Some(*val),
+                    "AMS_INDEX_OFFSET" => self.ams_spec.index_offset = Some(*val),
+                    "AMS_INVOKE_ID" => self.ams_spec.invoke_id = Some(*val),
+                    "RTPS_READER_ID" => self.rtps_spec.reader_id = Some(*val),
+                    "RTPS_WRITER_ID" => self.rtps_spec.writer_id = Some(*val),
+                    "DLMS_CLIENT_WPORT" => self.dlms_spec.client_wport = Some(*val as u16),
+                    "DLMS_SERVER_WPORT" => self.dlms_spec.server_wport = Some(*val as u16),
+                    "DLMS_INVOKE_ID" => self.dlms_spec.invoke_id = Some(*val as u8),
+                    "RGOOSE_SPDU_ID" => self.rgoose_spec.spdu_id = Some(*val),
+                    "RGOOSE_ST_NUM" => self.rgoose_spec.st_num = Some(*val),
+                    "RGOOSE_SQ_NUM" => self.rgoose_spec.sq_num = Some(*val),
+                    "PCOM_TRANS_ID" => self.pcom_spec.trans_id = Some(*val as u16),
+                    "PCOM_UNIT_ID" => self.pcom_spec.unit_id = Some(*val as u8),
+                    "LON_SESSION_ID" => self.lon_spec.session_id = Some(*val),
+                    "LON_SUBNET" => self.lon_spec.subnet = Some(*val as u8),
+                    "LON_NODE" => self.lon_spec.node = Some(*val as u8),
+                    "ASTERIX_CAT" => self.asterix_spec.cat = Some(*val as u8),
+                    "ASTERIX_SAC" => self.asterix_spec.sac = Some(*val as u8),
+                    "ASTERIX_SIC" => self.asterix_spec.sic = Some(*val as u8),
+                    "NBDGM_DGMID" => self.nbdgm_spec.dgm_id = Some(*val as u16),
+                    "SMB1_NTSTATUS" => self.smb1_spec.nt_status = Some(*val),
+                    "SMB1_TID" => self.smb1_spec.tid = Some(*val as u16),
+                    "SMB1_UID" => self.smb1_spec.uid = Some(*val as u16),
+                    "SMB1_MID" => self.smb1_spec.mid = Some(*val as u16),
+                    "AGENTX_SESSIONID" => self.agentx_spec.session_id = Some(*val),
+                    "AGENTX_TRANSID" => self.agentx_spec.trans_id = Some(*val),
+                    "AGENTX_PKTID" => self.agentx_spec.pkt_id = Some(*val),
+                    "KPASSWD_VERSION" => self.kpasswd_spec.version = Some(*val as u16),
+                    "KPASSWD_RESULTCODE" => self.kpasswd_spec.result_code = Some(*val as u16),
+                    "M3UA_ROUTING_CTX" => self.m3ua_spec.routing_ctx = Some(*val),
+                    "M3UA_OPC" => self.m3ua_spec.opc = Some(*val),
+                    "M3UA_DPC" => self.m3ua_spec.dpc = Some(*val),
+                    "SMPP_STATUS" => self.smpp_spec.status = Some(*val),
+                    "SMPP_SEQ_NUM" => self.smpp_spec.seq_num = Some(*val),
+                    "XNAP_GNB_ID" => self.xnap_spec.gnb_id = Some(*val),
+                    "F1AP_TRANS_ID" => self.f1ap_spec.trans_id = Some(*val as u8),
+                    "E1AP_TRANS_ID" => self.e1ap_spec.trans_id = Some(*val as u8),
+                    "X2AP_ENB_ID" => self.x2ap_spec.enb_id = Some(*val),
+                    "CQL_STREAM_ID" => self.cql_spec.stream_id = Some(*val as u16),
+                    "DRDA_CORREL_ID" => self.drda_spec.correl_id = Some(*val as u16),
+                    "P9_TAG" => self.p9_spec.tag = Some(*val as u16),
+                    "P9_FID" => self.p9_spec.fid = Some(*val),
+                    "P9_MSIZE" => self.p9_spec.msize = Some(*val),
+                    "ISNS_TXID" => self.isns_spec.txid = Some(*val as u16),
+                    "SRT_SOCK_ID" => self.srt_spec.sock_id = Some(*val),
+                    "SRT_SEQ_NUM" => self.srt_spec.seq_num = Some(*val),
+                    "SRT_TS" => self.srt_spec.ts = Some(*val),
+                    "PROXYPROTO_CLIENT_PORT" => self.proxyproto_spec.client_port = Some(*val as u16),
+                    "PROXYPROTO_SERVER_PORT" => self.proxyproto_spec.server_port = Some(*val as u16),
+                    "SLP_XID" => self.slp_spec.xid = Some(*val as u16),
+                    "ZEP_CHANNEL" => self.zep_spec.channel = Some(*val as u8),
+                    "ZEP_DEVICE_ID" => self.zep_spec.device_id = Some(*val as u16),
+                    "ZEP_LQI" => self.zep_spec.lqi = Some(*val as u8),
+                    "ZEP_SEQ_NUM" => self.zep_spec.seq_num = Some(*val),
+                    "ZEP_PAN_ID" => self.zep_spec.pan_id = Some(*val as u16),
+                    "MATTER_EXCHANGE_ID" => self.matter_spec.exchange_id = Some(*val as u16),
+                    "MATTER_MSG_COUNTER" => self.matter_spec.msg_counter = Some(*val),
+                    "AMQP_VERSION" => self.amqp_spec.version = Some(*val as u8),
                     _ => {}
                 }
             }
@@ -2223,6 +2541,8 @@ impl<'a> FrameBuilder<'a> {
                     "TURN_XOR_PEER" => "XOR_PEER_ADDR",
                     "H323_RAS_ADDR" => "RAS_ADDR",
                     "nas_pdu" => "NAS_PDU",
+                    "DTLS_COOKIE" => "COOKIE",
+                    "TWAMP_TLV_VALUE" => "TLV_VALUE",
                     _ => *key,
                 };
                 self.record_mod(mod_key, *span);
@@ -2286,6 +2606,11 @@ impl<'a> FrameBuilder<'a> {
                             }
                         }
                     }
+                    "DTLS_COOKIE" => self.dtls_spec.cookie = Some(bytes.clone()),
+                    "TWAMP_TLV_VALUE" => self.twamp_spec.tlv_value = Some(bytes.clone()),
+                    "MKA_CKN" => self.mka_spec.ckn = Some(bytes.clone()),
+                    "MKA_MI" => self.mka_spec.mi = Some(bytes.clone()),
+                    "RTPS_GUID_PREFIX" => self.rtps_spec.guid_prefix = Some(bytes.clone()),
                     _ => {}
                 }
             }
@@ -2303,6 +2628,7 @@ impl<'a> FrameBuilder<'a> {
             ParsedField::L7U64Field(key, val, span) => {
                 let mod_key = match *key {
                     "TWAMP_TIMESTAMP" => "TIMESTAMP",
+                    "DTLS_SEQ_NUM" => "SEQ_NUM",
                     "amf_ue_id" => "AMF_UE_ID",
                     "offset" => "OFFSET",
                     _ => *key,
@@ -2328,9 +2654,21 @@ impl<'a> FrameBuilder<'a> {
                     "LISP_NONCE" => self.lisp_spec.nonce = Some(*val),
                     "ROCE_VA" => self.rocev2_spec.va = Some(*val),
                     "TWAMP_TIMESTAMP" => self.twamp_spec.timestamp = Some(*val),
+                    "DTLS_SEQ_NUM" => {
+                        self.dtls_spec.seq_num = Some(*val);
+                        self.deferred_u64_fields.push(("DTLS_SEQ_NUM", *val, *span));
+                    }
                     "SEID" => self.pfcp_spec.seid = Some(*val),
                     "amf_ue_id" => self.ngap_spec.amf_ue_id = Some(*val),
                     "offset" => self.kafka_spec.offset = Some(*val),
+                    "OPENVPN_SESSIONID" => self.openvpn_spec.session_id = Some(*val),
+                    "GPTP_CLOCKID" => self.gptp_spec.clock_id = Some(*val),
+                    "AVTP_STREAMID" => self.avtp_spec.stream_id = Some(*val),
+                    "LSPPING_HANDLE" => self.lspping_spec.handle = Some(*val),
+                    "RTPS_SEQ_NUM" => self.rtps_spec.seq_num = Some(*val),
+                    "COLLECTD_INTERVAL" => self.collectd_spec.interval = Some(*val),
+                    "F1AP_GNB_DU_ID" => self.f1ap_spec.gnb_du_id = Some(*val),
+                    "MATTER_SRC_NODE_ID" => self.matter_spec.src_node_id = Some(*val),
                     _ => {}
                 }
             }
@@ -2372,6 +2710,14 @@ impl<'a> FrameBuilder<'a> {
                         self.gtpc_spec.addr = Some(*val);
                         self.sccp_spec.addr = Some(*val);
                     }
+                    "NHRP_NBMA" => self.nhrp_spec.nbma = Some(*val),
+                    "NHRP_PROTOADDR" => self.nhrp_spec.proto_addr = Some(*val),
+                    "BABEL_PREFIX" => self.babel_spec.prefix = Some(*val),
+                    "LSPPING_FEC" => self.lspping_spec.fec = Some(*val),
+                    "TEREDO_CLIENTIP" => self.teredo_spec.client_ip = Some(*val),
+                    "TEREDO_INNERIPV6" => self.teredo_spec.inner_ipv6 = Some(*val),
+                    "PROXYPROTO_CLIENT_IP" => self.proxyproto_spec.client_ip = Some(*val),
+                    "PROXYPROTO_SERVER_IP" => self.proxyproto_spec.server_ip = Some(*val),
                     _ => {}
                 }
             }
@@ -2384,6 +2730,10 @@ impl<'a> FrameBuilder<'a> {
                     "GLBP_VMAC" => self.glbp_spec.vmac = Some(*val),
                     "DOIP_EID" => self.doip_spec.eid = Some(*val),
                     "DOIP_GID" => self.doip_spec.gid = Some(*val),
+                    "PRP_MACADDRESS" => self.prp_spec.mac_address = Some(*val),
+                    "MRP_SA" => self.mrp_spec.sa = Some(*val),
+                    "FIP_FCFMAC" => self.fip_spec.fcf_mac = Some(*val),
+                    "DTP_NEIGHBOR" => self.dtp_spec.neighbor = Some(*val),
                     _ => {}
                 }
             }
@@ -2391,6 +2741,8 @@ impl<'a> FrameBuilder<'a> {
                 let mod_key = match *key {
                     "PN_REQUEST" | "PN_RESPONSE" => "PN_DIR",
                     "IPMI_REQUEST" => "RESPONSE",
+                    "TWAMP_STAMP" => "STAMP",
+                    "CAPWAP_DATA" => "CAPWAP_TYPE",
                     _ => *key,
                 };
                 self.record_mod(mod_key, *span);
@@ -2547,6 +2899,7 @@ impl<'a> FrameBuilder<'a> {
                     "KNX_WRITE" => self.knxnetip_spec.is_read = false,
                     "ACK_REQ" => self.rocev2_spec.ack_req = true,
                     "IPMI_REQUEST" => self.ipmi_spec.is_response = false,
+                    "TWAMP_STAMP" => self.twamp_spec.stamp = true,
                     "CHUNKED" => self.netconf_spec.chunked = true,
                     "cer" => self.diameter_spec.cmd = Some("cer"),
                     "cea" => {
@@ -2592,6 +2945,89 @@ impl<'a> FrameBuilder<'a> {
                     "apiversions" | "metadata" | "produce" | "fetch" | "heartbeat" => {
                         self.kafka_spec.api = Some(*key);
                     }
+                    "NHRP_DIRECTIP" => self.nhrp_spec.direct_ip = true,
+                    "CAPWAP_DATA" => {
+                        self.capwap_spec.is_data = true;
+                        self.capwap_spec.msg_type = Some("data");
+                    }
+                    "BFD_SBFD" => self.bfd_sbfd = true,
+                    "TEREDO_AUTH" => self.teredo_spec.has_auth = true,
+                    "TEREDO_ORIGIN" => self.teredo_spec.has_origin = true,
+                    "AMS_RESPONSE" => self.ams_spec.is_response = true,
+                    "RGOOSE_SV" => self.rgoose_spec.sv = true,
+                    "SMB1_RESPONSE" => self.smb1_spec.is_response = true,
+                    "M3UA_ASP_UP" => self.m3ua_spec.is_asp_up = true,
+                    "M3UA_ASP_UP_ACK" => self.m3ua_spec.is_asp_up_ack = true,
+                    "M3UA_ASP_ACTIVE" => self.m3ua_spec.is_asp_active = true,
+                    "M3UA_ASP_ACTIVE_ACK" => self.m3ua_spec.is_asp_active_ack = true,
+                    "M3UA_BEAT" => self.m3ua_spec.is_beat = true,
+                    "M3UA_BEAT_ACK" => self.m3ua_spec.is_beat_ack = true,
+                    "M3UA_DATA" => self.m3ua_spec.is_data = true,
+                    "SMPP_BIND_TRANSCEIVER" => self.smpp_spec.is_bind_transceiver = true,
+                    "SMPP_SUBMIT_SM" => self.smpp_spec.is_submit_sm = true,
+                    "SMPP_DELIVER_SM" => self.smpp_spec.is_deliver_sm = true,
+                    "SMPP_ENQUIRE_LINK" => self.smpp_spec.is_enquire_link = true,
+                    "SMPP_UNBIND" => self.smpp_spec.is_unbind = true,
+                    "SMPP_RESPONSE" => self.smpp_spec.is_response = true,
+                    "XNAP_XN_SETUP_REQ" => self.xnap_spec.is_xn_setup_req = true,
+                    "XNAP_XN_SETUP_RESP" => self.xnap_spec.is_xn_setup_resp = true,
+                    "XNAP_HANDOVER_REQ" => self.xnap_spec.is_handover_req = true,
+                    "XNAP_NG_RESET" => self.xnap_spec.is_ng_reset = true,
+                    "F1AP_F1_SETUP_REQ" => self.f1ap_spec.is_f1_setup_req = true,
+                    "F1AP_F1_SETUP_RESP" => self.f1ap_spec.is_f1_setup_resp = true,
+                    "F1AP_RESET" => self.f1ap_spec.is_reset = true,
+                    "F1AP_GNB_DU_CONFIG_UPD" => self.f1ap_spec.is_gnb_du_config_upd = true,
+                    "E1AP_E1_SETUP_REQ" => self.e1ap_spec.is_e1_setup_req = true,
+                    "E1AP_E1_SETUP_RESP" => self.e1ap_spec.is_e1_setup_resp = true,
+                    "E1AP_RESET" => self.e1ap_spec.is_reset = true,
+                    "E1AP_BEARER_CTX_SETUP_REQ" => self.e1ap_spec.is_bearer_ctx_setup_req = true,
+                    "X2AP_X2_SETUP_REQ" => self.x2ap_spec.is_x2_setup_req = true,
+                    "X2AP_X2_SETUP_RESP" => self.x2ap_spec.is_x2_setup_resp = true,
+                    "X2AP_HANDOVER_REQ" => self.x2ap_spec.is_handover_req = true,
+                    "X2AP_RESET" => self.x2ap_spec.is_reset = true,
+                    "CQL_OPTIONS" => self.cql_spec.is_options = true,
+                    "CQL_SUPPORTED" => self.cql_spec.is_supported = true,
+                    "CQL_STARTUP" => self.cql_spec.is_startup = true,
+                    "CQL_READY" => self.cql_spec.is_ready = true,
+                    "CQL_QUERY_FLAG" => self.cql_spec.is_query = true,
+                    "CQL_RESULT" => self.cql_spec.is_result = true,
+                    "CQL_AUTH_RESPONSE" => self.cql_spec.is_auth_response = true,
+                    "DRDA_EXCSAT" => self.drda_spec.is_excsat = true,
+                    "DRDA_EXCSATRD" => self.drda_spec.is_excsatrd = true,
+                    "DRDA_ACCSEC" => self.drda_spec.is_accsec = true,
+                    "DRDA_SECCHK" => self.drda_spec.is_secchk = true,
+                    "DRDA_ACCRDB" => self.drda_spec.is_accrdb = true,
+                    "P9_TVERSION" => self.p9_spec.is_tversion = true,
+                    "P9_RVERSION" => self.p9_spec.is_rversion = true,
+                    "P9_TATTACH" => self.p9_spec.is_tattach = true,
+                    "P9_RATTACH" => self.p9_spec.is_rattach = true,
+                    "P9_TWALK" => self.p9_spec.is_twalk = true,
+                    "P9_RWALK" => self.p9_spec.is_rwalk = true,
+                    "P9_TREADDIR" => self.p9_spec.is_treaddir = true,
+                    "ISNS_DEV_ATTR_REG" => self.isns_spec.is_dev_attr_reg = true,
+                    "ISNS_DEV_ATTR_QRY" => self.isns_spec.is_dev_attr_qry = true,
+                    "ISNS_DEV_GET_NEXT" => self.isns_spec.is_dev_get_next = true,
+                    "ISNS_SCN" => self.isns_spec.is_scn = true,
+                    "ISNS_RESPONSE" => self.isns_spec.is_response = true,
+                    "SRT_HANDSHAKE" => self.srt_spec.is_handshake = true,
+                    "SRT_DATA" => self.srt_spec.is_data = true,
+                    "SRT_ACK" => self.srt_spec.is_ack = true,
+                    "SRT_NAK" => self.srt_spec.is_nak = true,
+                    "SRT_KEEPALIVE" => self.srt_spec.is_keepalive = true,
+                    "SRT_SHUTDOWN" => self.srt_spec.is_shutdown = true,
+                    "PROXYPROTO_V1" => self.proxyproto_spec.is_v1 = true,
+                    "PROXYPROTO_V2" => self.proxyproto_spec.is_v2 = true,
+                    "PROXYPROTO_LOCAL" => self.proxyproto_spec.is_local = true,
+                    "SLP_SRV_RQST" => self.slp_spec.is_srv_rqst = true,
+                    "SLP_SRV_RPLY" => self.slp_spec.is_srv_rply = true,
+                    "SLP_SRV_REG" => self.slp_spec.is_srv_reg = true,
+                    "SLP_ATTR_RQST" => self.slp_spec.is_attr_rqst = true,
+                    "SLP_SRV_TYPE_RQST" => self.slp_spec.is_srv_type_rqst = true,
+                    "ZEP_ACK" => self.zep_spec.is_ack = true,
+                    "MATTER_PBKDF_PARAM_REQ" => self.matter_spec.is_pbkdf_param_req = true,
+                    "MATTER_PBKDF_PARAM_RESP" => self.matter_spec.is_pbkdf_param_resp = true,
+                    "MATTER_PASE_PAKE1" => self.matter_spec.is_pase_pake1 = true,
+                    "MATTER_MRP_ACK" => self.matter_spec.is_mrp_ack = true,
                     _ => {}
                 }
             }

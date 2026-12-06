@@ -1,6 +1,6 @@
 //! Layer 7 application, infrastructure, telemetry, enterprise, 5G/4G telecom, storage, and OT parsers.
 //!
-//! This module organizes the syntactic combinator parsers for all 94 Layer 7 protocols supported by
+//! This module organizes the syntactic combinator parsers for all 100 Layer 7 protocols supported by
 //! FrameAssembly across infrastructure services (`dns`, `mdns`, `llmnr`, `nbns`, `dhcp`, `ntp`,
 //! `ptp`), management (`SNMPv1`/`v2c`/`v3`, `radius`, `tacacs+`, `Syslog`, `netconf`, `ipmi`,
 //! `twamp`), web/RPC (`http`, `http2`, `doh`, `grpc`, `websocket`, `tls`, `quic`, `dcerpc`,
@@ -19,6 +19,7 @@ use crate::parser::{ParsedField, Stream};
 
 pub(crate) mod amqp;
 pub(crate) mod bacnet;
+pub(crate) mod bittorrent;
 pub(crate) mod bsap;
 pub(crate) mod c1222;
 pub(crate) mod coap;
@@ -29,6 +30,7 @@ pub(crate) mod dnp3;
 pub(crate) mod dns;
 pub(crate) mod doh;
 pub(crate) mod doip;
+pub(crate) mod dtls;
 pub(crate) mod ethernetip;
 pub(crate) mod fins;
 pub(crate) mod ftp;
@@ -39,6 +41,7 @@ pub(crate) mod h323;
 pub(crate) mod hartip;
 pub(crate) mod http;
 pub(crate) mod http2;
+pub(crate) mod icap;
 pub(crate) mod iec104;
 pub(crate) mod imap;
 pub(crate) mod ipfix;
@@ -68,9 +71,11 @@ pub(crate) mod ngap;
 pub(crate) mod ntlm;
 pub(crate) mod ntp;
 pub(crate) mod nvmetcp;
+pub(crate) mod ocsp;
 pub(crate) mod opcua;
 pub(crate) mod pfcp;
 pub(crate) mod pop3;
+pub(crate) mod portmap;
 pub(crate) mod postgres;
 pub(crate) mod ptp;
 pub(crate) mod quic;
@@ -109,9 +114,39 @@ pub(crate) mod vnc;
 pub(crate) mod websocket;
 pub(crate) mod whois;
 pub(crate) mod wsdiscovery;
+pub(crate) mod zabbix;
+pub(crate) mod ams;
+pub(crate) mod rtps;
+pub(crate) mod dlms;
+pub(crate) mod rgoose;
+pub(crate) mod pcom;
+pub(crate) mod lon;
+pub(crate) mod asterix;
+pub(crate) mod nbss;
+pub(crate) mod nbdgm;
+pub(crate) mod smb1;
+pub(crate) mod collectd;
+pub(crate) mod agentx;
+pub(crate) mod kpasswd;
+pub(crate) mod m3ua;
+pub(crate) mod smpp;
+pub(crate) mod xnap;
+pub(crate) mod f1ap;
+pub(crate) mod e1ap;
+pub(crate) mod x2ap;
+pub(crate) mod cql;
+pub(crate) mod drda;
+pub(crate) mod p9;
+pub(crate) mod isns;
+pub(crate) mod srt;
+pub(crate) mod proxyproto;
+pub(crate) mod slp;
+pub(crate) mod zep;
+pub(crate) mod matter;
 
 pub(crate) use amqp::*;
 pub(crate) use bacnet::*;
+pub(crate) use bittorrent::*;
 pub(crate) use bsap::*;
 pub(crate) use c1222::*;
 pub(crate) use coap::*;
@@ -122,6 +157,7 @@ pub(crate) use dnp3::*;
 pub(crate) use dns::*;
 pub(crate) use doh::*;
 pub(crate) use doip::*;
+pub(crate) use dtls::*;
 pub(crate) use ethernetip::*;
 pub(crate) use fins::*;
 pub(crate) use ftp::*;
@@ -132,6 +168,7 @@ pub(crate) use h323::*;
 pub(crate) use hartip::*;
 pub(crate) use http::*;
 pub(crate) use http2::*;
+pub(crate) use icap::*;
 pub(crate) use iec104::*;
 pub(crate) use imap::*;
 pub(crate) use ipfix::*;
@@ -161,9 +198,11 @@ pub(crate) use ngap::*;
 pub(crate) use ntlm::*;
 pub(crate) use ntp::*;
 pub(crate) use nvmetcp::*;
+pub(crate) use ocsp::*;
 pub(crate) use opcua::*;
 pub(crate) use pfcp::*;
 pub(crate) use pop3::*;
+pub(crate) use portmap::*;
 pub(crate) use postgres::*;
 pub(crate) use ptp::*;
 pub(crate) use quic::*;
@@ -202,6 +241,35 @@ pub(crate) use vnc::*;
 pub(crate) use websocket::*;
 pub(crate) use whois::*;
 pub(crate) use wsdiscovery::*;
+pub(crate) use ams::*;
+pub(crate) use rtps::*;
+pub(crate) use dlms::*;
+pub(crate) use rgoose::*;
+pub(crate) use pcom::*;
+pub(crate) use lon::*;
+pub(crate) use asterix::*;
+pub(crate) use nbss::*;
+pub(crate) use nbdgm::*;
+pub(crate) use smb1::*;
+pub(crate) use collectd::*;
+pub(crate) use agentx::*;
+pub(crate) use kpasswd::*;
+pub(crate) use m3ua::*;
+pub(crate) use smpp::*;
+pub(crate) use xnap::*;
+pub(crate) use f1ap::*;
+pub(crate) use e1ap::*;
+pub(crate) use x2ap::*;
+pub(crate) use cql::*;
+pub(crate) use drda::*;
+pub(crate) use p9::*;
+pub(crate) use isns::*;
+pub(crate) use srt::*;
+pub(crate) use proxyproto::*;
+pub(crate) use slp::*;
+pub(crate) use zep::*;
+pub(crate) use matter::*;
+pub(crate) use zabbix::*;
 
 /// Parses core Layer 7 protocol declarations and attribute fields (`<= 8` `alt` arms per tuple).
 pub(crate) fn parse_legacy_l7_field<'i, 'a>(input: &mut Stream<'i, 'a>) -> PResult<ParsedField<'a>> {
@@ -274,60 +342,106 @@ pub(crate) fn parse_legacy_l7_field<'i, 'a>(input: &mut Stream<'i, 'a>) -> PResu
 pub(crate) fn parse_ext_l7_field<'i, 'a>(input: &mut Stream<'i, 'a>) -> PResult<ParsedField<'a>> {
     alt((
         alt((
-            parse_bsap_field,
-            parse_c1222_field,
-            parse_dcerpc_field,
-            parse_diameter_field,
-            parse_doh_field,
-            parse_doip_field,
-            parse_fins_field,
-            parse_gesrtp_field,
+            alt((
+                parse_bsap_field,
+                parse_c1222_field,
+                parse_dcerpc_field,
+                parse_diameter_field,
+                parse_doh_field,
+                parse_doip_field,
+                parse_fins_field,
+                parse_gesrtp_field,
+            )),
+            alt((
+                parse_gtpc_field,
+                parse_h323_field,
+                parse_hartip_field,
+                parse_iec104_field,
+                parse_ipmi_field,
+                parse_irc_field,
+                parse_iscsi_field,
+                parse_kafka_field,
+            )),
+            alt((
+                parse_knxnetip_field,
+                parse_llmnr_field,
+                parse_melsec_field,
+                parse_mgcp_field,
+                parse_mms_field,
+                parse_mongodb_field,
+                parse_mssql_field,
+                parse_nbns_field,
+            )),
+            alt((
+                parse_netconf_field,
+                parse_ngap_field,
+                parse_ntlm_field,
+                parse_nvmetcp_field,
+                parse_pfcp_field,
+                parse_rdp_field,
+                parse_rocev2_field,
+                parse_rocplus_field,
+            )),
+            alt((
+                parse_rtcp_field,
+                parse_s1ap_field,
+                parse_s7commplus_field,
+                parse_sccp_field,
+                parse_socks_field,
+                parse_someip_field,
+                parse_synchrophasor_field,
+                parse_tns_field,
+            )),
         )),
         alt((
-            parse_gtpc_field,
-            parse_h323_field,
-            parse_hartip_field,
-            parse_iec104_field,
-            parse_ipmi_field,
-            parse_irc_field,
-            parse_iscsi_field,
-            parse_kafka_field,
-        )),
-        alt((
-            parse_knxnetip_field,
-            parse_llmnr_field,
-            parse_melsec_field,
-            parse_mgcp_field,
-            parse_mms_field,
-            parse_mongodb_field,
-            parse_mssql_field,
-            parse_nbns_field,
-        )),
-        alt((
-            parse_netconf_field,
-            parse_ngap_field,
-            parse_ntlm_field,
-            parse_nvmetcp_field,
-            parse_pfcp_field,
-            parse_rdp_field,
-            parse_rocev2_field,
-            parse_rocplus_field,
-        )),
-        alt((
-            parse_rtcp_field,
-            parse_s1ap_field,
-            parse_s7commplus_field,
-            parse_sccp_field,
-            parse_socks_field,
-            parse_someip_field,
-            parse_synchrophasor_field,
-            parse_tns_field,
-        )),
-        alt((
-            parse_turn_field,
-            parse_twamp_field,
-            parse_vnc_field,
-            parse_wsdiscovery_field,
+            alt((
+                parse_turn_field,
+                parse_twamp_field,
+                parse_vnc_field,
+                parse_wsdiscovery_field,
+                parse_ocsp_field,
+                parse_portmap_field,
+                parse_bittorrent_field,
+                parse_zabbix_field,
+            )),
+            alt((
+                parse_dtls_field,
+                parse_icap_field,
+                parse_ams_field,
+                parse_rtps_field,
+                parse_dlms_field,
+                parse_rgoose_field,
+                parse_pcom_field,
+                parse_lon_field,
+            )),
+            alt((
+                parse_asterix_field,
+                parse_nbss_field,
+                parse_nbdgm_field,
+                parse_smb1_field,
+                parse_collectd_field,
+                parse_agentx_field,
+                parse_kpasswd_field,
+                parse_m3ua_field,
+            )),
+            alt((
+                parse_smpp_field,
+                parse_xnap_field,
+                parse_f1ap_field,
+                parse_e1ap_field,
+                parse_x2ap_field,
+                parse_cql_field,
+                parse_drda_field,
+                parse_p9_field,
+            )),
+            alt((
+                parse_isns_field,
+                parse_srt_field,
+                parse_proxyproto_field,
+                parse_slp_field,
+                parse_zep_field,
+                parse_matter_field,
+            )),
         )),
     ))
     .parse_next(input)

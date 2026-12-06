@@ -392,6 +392,26 @@ pub(crate) enum ParsedField<'a> {
     TcpMd5(Vec<u8>, (usize, usize)),
     /// TCP Fast Open cookie (`tfo <hex>`).
     Tfo(Vec<u8>, (usize, usize)),
+    /// TCP Authentication Option payload (`tcpao <hex>`).
+    TcpAo(Vec<u8>, (usize, usize)),
+    /// Multipath TCP option payload (`mptcp <hex>`).
+    Mptcp(Vec<u8>, (usize, usize)),
+    /// DCCP packet type (`request`..`syncack`).
+    DccpType(DccpType, (usize, usize)),
+    /// DCCP 32-bit service code (`servicecode <u32>`).
+    DccpServiceCode(u32, (usize, usize)),
+    /// DCCP 48-bit sequence number (`seq <u64>`).
+    DccpSeq(u64, (usize, usize)),
+    /// DCCP 48-bit acknowledgement number (`acknum <u64>`).
+    DccpAckNum(u64, (usize, usize)),
+    /// DCCP 4-bit CCVal (`ccval <0..=15>`).
+    DccpCcVal(u8, (usize, usize)),
+    /// DCCP 4-bit checksum coverage (`cscov <0..=15>`).
+    DccpCsCov(u8, (usize, usize)),
+    /// DCCP 8-bit reset code (`resetcode <u8>`).
+    DccpResetCode(u8, (usize, usize)),
+    /// UDP-Lite checksum coverage (`coverage <u16>`).
+    UdpliteCoverage(u16, (usize, usize)),
 }
 
 /// Parses a `wait <u32><unit>` modifier with checked nanosecond scaling.
@@ -502,12 +522,20 @@ pub(crate) fn parse_universal_field<'i, 'a>(
     input: &mut Stream<'i, 'a>,
     current_protocol: Option<&Protocol>,
 ) -> PResult<ParsedField<'a>> {
-    // For CoAP, DHCP, TFTP, and SIP, ACK and RST are protocol-specific message types or methods rather than TCP flags.
+    // For CoAP, DHCP, TFTP, SIP, and EIGRP, ACK and RST are protocol-specific message types or methods rather than TCP flags.
     if matches!(
         current_protocol,
-        Some(Protocol::Coap | Protocol::Dhcp | Protocol::Tftp | Protocol::Sip)
+        Some(Protocol::Coap | Protocol::Dhcp | Protocol::Tftp | Protocol::Sip | Protocol::Eigrp)
     ) && let Some((tok, _, _)) = input.first()
         && matches!(tok, Token::Ack | Token::Rst)
+    {
+        return Err(winnow::error::ErrMode::Backtrack(
+            winnow::error::ContextError::new(),
+        ));
+    }
+    // For SRT and ZEP, `ack` is a protocol-specific control packet flag rather than a TCP flag.
+    if matches!(current_protocol, Some(Protocol::Srt | Protocol::Zep))
+        && matches!(input.first(), Some((Token::Ack, _, _)))
     {
         return Err(winnow::error::ErrMode::Backtrack(
             winnow::error::ContextError::new(),
@@ -516,6 +544,22 @@ pub(crate) fn parse_universal_field<'i, 'a>(
     // For TACACS+, `seq <u8>` after `tacacs` is the RFC 8907 header sequence number, whereas `seq` before `tacacs` is TCP `seq`.
     if matches!(current_protocol, Some(Protocol::Tacacs))
         && let Some((Token::Seq, _, _)) = input.first()
+    {
+        return Err(winnow::error::ErrMode::Backtrack(
+            winnow::error::ContextError::new(),
+        ));
+    }
+    // For DCCP, `seq` and `acknum` are 48-bit (`u64`) and `ack` is the DCCP-Ack packet type.
+    if matches!(current_protocol, Some(Protocol::Dccp))
+        && let Some((Token::Seq | Token::AckNum | Token::Ack, _, _)) = input.first()
+    {
+        return Err(winnow::error::ErrMode::Backtrack(
+            winnow::error::ContextError::new(),
+        ));
+    }
+    // For EIGRP, `seq <u32>` and `acknum <u32>` after `eigrp` belong to the RFC 7868 EIGRP header.
+    if matches!(current_protocol, Some(Protocol::Eigrp))
+        && let Some((Token::Seq | Token::AckNum, _, _)) = input.first()
     {
         return Err(winnow::error::ErrMode::Backtrack(
             winnow::error::ContextError::new(),
@@ -600,6 +644,8 @@ pub(crate) fn parse_universal_field<'i, 'a>(
                         tag(Token::Tcp).value(TransportProto::Tcp),
                         tag(Token::Udp).value(TransportProto::Udp),
                         tag(Token::Sctp).value(TransportProto::Sctp),
+                        tag(Token::Dccp).value(TransportProto::Dccp),
+                        tag(Token::Udplite).value(TransportProto::Udplite),
                     ))),
                 )
                     .map(|((_, s), v)| ParsedField::Transport(v, (s.start, s.end - s.start))),
@@ -632,8 +678,14 @@ pub(crate) fn parse_universal_field<'i, 'a>(
                     .map(|((_, s), v)| ParsedField::Tsecr(v, (s.start, s.end - s.start))),
                 (tag(Token::TcpMd5), cut_err(parse_hex_payload))
                     .map(|((_, s), v)| ParsedField::TcpMd5(v, (s.start, s.len()))),
-                (tag(Token::Tfo), cut_err(parse_hex_payload))
-                    .map(|((_, s), v)| ParsedField::Tfo(v, (s.start, s.len()))),
+                alt((
+                    (tag(Token::Tfo), cut_err(parse_hex_payload))
+                        .map(|((_, s), v)| ParsedField::Tfo(v, (s.start, s.len()))),
+                    (tag(Token::TcpAo), cut_err(parse_hex_payload))
+                        .map(|((_, s), v)| ParsedField::TcpAo(v, (s.start, s.len()))),
+                    (tag(Token::Mptcp), cut_err(parse_hex_payload))
+                        .map(|((_, s), v)| ParsedField::Mptcp(v, (s.start, s.len()))),
+                )),
             )),
             alt((
                 tag(Token::Syn).map(|(_, s)| ParsedField::Flag(TcpFlag::Syn, (s.start, s.len()))),
@@ -671,6 +723,7 @@ pub(crate) fn parse_protocol_keyword<'i, 'a>(input: &mut Stream<'i, 'a>) -> PRes
             Token::Goose => Protocol::Goose,
             Token::Sv => Protocol::Sv,
             Token::Ethercat => Protocol::Ethercat,
+            Token::Cfm => Protocol::Cfm,
             Token::Icmp => Protocol::Icmp,
             Token::Ndp => Protocol::Ndp,
             Token::Igmp => Protocol::Igmp,
@@ -702,9 +755,17 @@ pub(crate) fn parse_protocol_keyword<'i, 'a>(input: &mut Stream<'i, 'a>) -> PRes
             Token::Lisp => Protocol::Lisp,
             Token::Glbp => Protocol::Glbp,
             Token::Gtpu => Protocol::Gtpu,
+            Token::Eigrp => Protocol::Eigrp,
+            Token::Pcep => Protocol::Pcep,
+            Token::Nhrp => Protocol::Nhrp,
+            Token::Babel => Protocol::Babel,
+            Token::Capwap => Protocol::Capwap,
+            Token::Openvpn => Protocol::Openvpn,
             Token::Tcp => Protocol::Tcp,
             Token::Udp => Protocol::Udp,
             Token::Sctp => Protocol::Sctp,
+            Token::Dccp => Protocol::Dccp,
+            Token::Udplite => Protocol::Udplite,
             Token::Snmp1 => Protocol::Snmp1,
             Token::Snmp2 => Protocol::Snmp2,
             Token::Snmp3 => Protocol::Snmp3,
@@ -799,6 +860,57 @@ pub(crate) fn parse_protocol_keyword<'i, 'a>(input: &mut Stream<'i, 'a>) -> PRes
             Token::H323 => Protocol::H323,
             Token::Sccp => Protocol::Sccp,
             Token::Mgcp => Protocol::Mgcp,
+            Token::Ocsp => Protocol::Ocsp,
+            Token::Portmap => Protocol::Portmap,
+            Token::Bittorrent => Protocol::Bittorrent,
+            Token::Zabbix => Protocol::Zabbix,
+            Token::Dtls => Protocol::Dtls,
+            Token::Icap => Protocol::Icap,
+            Token::Hsr => Protocol::Hsr,
+            Token::Prp => Protocol::Prp,
+            Token::Mrp => Protocol::Mrp,
+            Token::Epl => Protocol::Epl,
+            Token::Sercosiii => Protocol::Sercosiii,
+            Token::Gptp => Protocol::Gptp,
+            Token::Rtag => Protocol::Rtag,
+            Token::Avtp => Protocol::Avtp,
+            Token::Mka => Protocol::Mka,
+            Token::Efmoam => Protocol::Efmoam,
+            Token::Fcoe => Protocol::Fcoe,
+            Token::Fip => Protocol::Fip,
+            Token::Udld => Protocol::Udld,
+            Token::Vtp => Protocol::Vtp,
+            Token::Dtp => Protocol::Dtp,
+            Token::Lspping => Protocol::Lspping,
+            Token::Teredo => Protocol::Teredo,
+            Token::Ams => Protocol::Ams,
+            Token::Rtps => Protocol::Rtps,
+            Token::Dlms => Protocol::Dlms,
+            Token::Rgoose => Protocol::Rgoose,
+            Token::Pcom => Protocol::Pcom,
+            Token::Lon => Protocol::Lon,
+            Token::Asterix => Protocol::Asterix,
+            Token::Nbss => Protocol::Nbss,
+            Token::Nbdgm => Protocol::Nbdgm,
+            Token::Smb1 => Protocol::Smb1,
+            Token::Collectd => Protocol::Collectd,
+            Token::Agentx => Protocol::Agentx,
+            Token::Kpasswd => Protocol::Kpasswd,
+            Token::M3ua => Protocol::M3ua,
+            Token::Smpp => Protocol::Smpp,
+            Token::Xnap => Protocol::Xnap,
+            Token::F1ap => Protocol::F1ap,
+            Token::E1ap => Protocol::E1ap,
+            Token::X2ap => Protocol::X2ap,
+            Token::Cql => Protocol::Cql,
+            Token::Drda => Protocol::Drda,
+            Token::P9 => Protocol::P9,
+            Token::Isns => Protocol::Isns,
+            Token::Srt => Protocol::Srt,
+            Token::Proxyproto => Protocol::Proxyproto,
+            Token::Slp => Protocol::Slp,
+            Token::Zep => Protocol::Zep,
+            Token::Matter => Protocol::Matter,
             _ => return None,
         };
         Some(ParsedField::Protocol(proto, (s.start, s.len())))
@@ -830,6 +942,7 @@ pub(crate) fn dispatch_protocol_field<'i, 'a>(
         Protocol::Goose => l2::parse_goose_field(input),
         Protocol::Sv => l2::parse_sv_field(input),
         Protocol::Ethercat => l2::parse_ethercat_field(input),
+        Protocol::Cfm => l2::parse_cfm_field(input),
 
         Protocol::Icmp => l3::parse_icmp_field(input),
         Protocol::Ndp => l3::parse_ndp_field(input),
@@ -862,10 +975,18 @@ pub(crate) fn dispatch_protocol_field<'i, 'a>(
         Protocol::Lisp => l3::parse_lisp_field(input),
         Protocol::Glbp => l3::parse_glbp_field(input),
         Protocol::Gtpu => l3::parse_gtpu_field(input),
+        Protocol::Eigrp => l3::parse_eigrp_field(input),
+        Protocol::Pcep => l3::parse_pcep_field(input),
+        Protocol::Nhrp => l3::parse_nhrp_field(input),
+        Protocol::Babel => l3::parse_babel_field(input),
+        Protocol::Capwap => l3::parse_capwap_field(input),
+        Protocol::Openvpn => l3::parse_openvpn_field(input),
 
         Protocol::Tcp => l4::parse_tcp_field(input),
         Protocol::Udp => l4::parse_udp_field(input),
         Protocol::Sctp => l4::parse_sctp_field(input),
+        Protocol::Dccp => l4::parse_dccp_field(input),
+        Protocol::Udplite => l4::parse_udplite_field(input),
 
         Protocol::Snmp1 | Protocol::Snmp2 | Protocol::Snmp3 => l7::snmp::parse_snmp_field(input),
 
@@ -960,6 +1081,57 @@ pub(crate) fn dispatch_protocol_field<'i, 'a>(
         Protocol::H323 => l7::parse_h323_field(input),
         Protocol::Sccp => l7::parse_sccp_field(input),
         Protocol::Mgcp => l7::parse_mgcp_field(input),
+        Protocol::Ocsp => l7::parse_ocsp_field(input),
+        Protocol::Portmap => l7::parse_portmap_field(input),
+        Protocol::Bittorrent => l7::parse_bittorrent_field(input),
+        Protocol::Zabbix => l7::parse_zabbix_field(input),
+        Protocol::Dtls => l7::parse_dtls_field(input),
+        Protocol::Icap => l7::parse_icap_field(input),
+        Protocol::Hsr => l2::parse_hsr_field(input),
+        Protocol::Prp => l2::parse_prp_field(input),
+        Protocol::Mrp => l2::parse_mrp_field(input),
+        Protocol::Epl => l2::parse_epl_field(input),
+        Protocol::Sercosiii => l2::parse_sercosiii_field(input),
+        Protocol::Gptp => l2::parse_gptp_field(input),
+        Protocol::Rtag => l2::parse_rtag_field(input),
+        Protocol::Avtp => l2::parse_avtp_field(input),
+        Protocol::Mka => l2::parse_mka_field(input),
+        Protocol::Efmoam => l2::parse_efmoam_field(input),
+        Protocol::Fcoe => l2::parse_fcoe_field(input),
+        Protocol::Fip => l2::parse_fip_field(input),
+        Protocol::Udld => l2::parse_udld_field(input),
+        Protocol::Vtp => l2::parse_vtp_field(input),
+        Protocol::Dtp => l2::parse_dtp_field(input),
+        Protocol::Lspping => l3::parse_lspping_field(input),
+        Protocol::Teredo => l3::parse_teredo_field(input),
+        Protocol::Ams => l7::parse_ams_field(input),
+        Protocol::Rtps => l7::parse_rtps_field(input),
+        Protocol::Dlms => l7::parse_dlms_field(input),
+        Protocol::Rgoose => l7::parse_rgoose_field(input),
+        Protocol::Pcom => l7::parse_pcom_field(input),
+        Protocol::Lon => l7::parse_lon_field(input),
+        Protocol::Asterix => l7::parse_asterix_field(input),
+        Protocol::Nbss => l7::parse_nbss_field(input),
+        Protocol::Nbdgm => l7::parse_nbdgm_field(input),
+        Protocol::Smb1 => l7::parse_smb1_field(input),
+        Protocol::Collectd => l7::parse_collectd_field(input),
+        Protocol::Agentx => l7::parse_agentx_field(input),
+        Protocol::Kpasswd => l7::parse_kpasswd_field(input),
+        Protocol::M3ua => l7::parse_m3ua_field(input),
+        Protocol::Smpp => l7::parse_smpp_field(input),
+        Protocol::Xnap => l7::parse_xnap_field(input),
+        Protocol::F1ap => l7::parse_f1ap_field(input),
+        Protocol::E1ap => l7::parse_e1ap_field(input),
+        Protocol::X2ap => l7::parse_x2ap_field(input),
+        Protocol::Cql => l7::parse_cql_field(input),
+        Protocol::Drda => l7::parse_drda_field(input),
+        Protocol::P9 => l7::parse_p9_field(input),
+        Protocol::Isns => l7::parse_isns_field(input),
+        Protocol::Srt => l7::parse_srt_field(input),
+        Protocol::Proxyproto => l7::parse_proxyproto_field(input),
+        Protocol::Slp => l7::parse_slp_field(input),
+        Protocol::Zep => l7::parse_zep_field(input),
+        Protocol::Matter => l7::parse_matter_field(input),
     }
 }
 

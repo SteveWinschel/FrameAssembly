@@ -1,10 +1,11 @@
-//! SOCKS Version 5 Proxy Protocol (RFC 1928 / RFC 1929 Username-Password Authentication) Layer 7 AST definitions.
+//! SOCKS Version 4 / 4a and Version 5 Proxy Protocol (RFC 1928 / RFC 1929) Layer 7 AST definitions.
 //!
 //! This module defines the abstract syntax tree (AST) configuration parameters for synthesizing
-//! SOCKS5 proxy control packets over TCP port 1080. On the wire, the protocol carries RFC 1928
-//! client method-selection greetings (`0x05 <nmethods> <methods...>`), server method-selection
-//! replies (`0x05 <method>`), RFC 1929 username/password authentication subnegotiations (`0x01`),
-//! and `CONNECT` (`0x01`), `BIND` (`0x02`), or `UDP ASSOCIATE` (`0x03`) command requests and
+//! SOCKS4, SOCKS4a, and SOCKS5 proxy control packets over TCP port 1080. On the wire, the
+//! protocol carries SOCKS4/4a `CONNECT` (`0x01`) and `BIND` (`0x02`) requests and 8-byte replies
+//! (`0x00 0x5A..=0x5D`), RFC 1928 SOCKS5 method-selection greetings (`0x05 <nmethods> <methods...>`),
+//! server replies (`0x05 <method>`), RFC 1929 username/password subnegotiations (`0x01`), and
+//! SOCKS5 `CONNECT` (`0x01`), `BIND` (`0x02`), or `UDP ASSOCIATE` (`0x03`) command requests and
 //! replies with IPv4 (`0x01`), domain name (`0x03`), or IPv6 (`0x04`) target endpoints.
 //! Every field in [`SocksSpec`] is optional so authors can emit zero-configuration default
 //! frames or override specific protocol header fields and attributes.
@@ -12,10 +13,12 @@
 //! Canonical `.frasm` syntax:
 //! `a -> b socks [greeting | reply] [connect | bind | udpassociate | cmd <str>] [version <u8>] [method <str>] [status <u8>] [addr <str>] [targetport <u16>] [user <str>] [password <str>]`
 
-/// RFC 1928 / RFC 1929 SOCKS5 proxy control specification.
+/// SOCKS4/4a and RFC 1928 / RFC 1929 SOCKS5 proxy control specification.
 ///
 /// Syntax mapping: `socks [greeting | reply] [connect | bind | udpassociate | cmd <str>] [version <u8>] [method <str>] [status <u8>] [addr <str>] [targetport <u16>] [user <str>] [password <str>]`
 #[doc(alias = "socks")]
+#[doc(alias = "SOCKS4")]
+#[doc(alias = "SOCKS4a")]
 #[doc(alias = "SOCKS5")]
 #[doc(alias = "RFC 1928")]
 #[doc(alias = "RFC1928")]

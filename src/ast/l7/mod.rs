@@ -1,22 +1,23 @@
 //! Layer 7 (Application, Session, Presentation, Industrial OT, and Network Management) AST modules.
 //!
-//! This module organizes the zero-copy Abstract Syntax Tree (AST) specifications for all 94
+//! This module organizes the zero-copy Abstract Syntax Tree (AST) specifications for all 100
 //! Layer 7 protocols supported by FrameAssembly, spanning core internet services (`dns`, `mdns`,
-//! `llmnr`, `nbns`, `doh`, `dhcp`, `ntp`, `ptp`, `syslog`, `netflow`, `ipfix`, `sflow`, `twamp`,
-//! `tftp`, `whois`, `ssdp`, `wsdiscovery`), web, remote access, and real-time media (`http`,
-//! `http2`, `grpc`, `websocket`, `tls`, `quic`, `stun`, `turn`, `sip`, `rtp`, `rtcp`, `rtsp`,
-//! `h323`, `sccp`, `mgcp`, `ssh`, `telnet`, `ftp`, `rdp`, `vnc`, `socks`, `irc`, `dcerpc`,
-//! `ntlm`), mail, directory, and management (`smtp`, `imap`, `pop3`, `kerberos`, `ldap`, `radius`,
-//! `tacacs`, `netconf`, `ipmi`, `snmp` v1/v2c/v3), telecom and mobile core (`diameter`, `gtpc`,
-//! `pfcp`, `ngap`, `s1ap`), storage, streaming, and databases (`smb`, `nfs`, `iscsi`, `nvmetcp`,
-//! `rocev2`, `redis`, `memcached`, `mysql`, `postgres`, `mssql`, `mongodb`, `tns`, `kafka`,
-//! `mqtt`, `coap`, `amqp`), and industrial/automotive/grid operational technology (`modbus`,
-//! `bacnet`, `dnp3`, `s7comm`, `s7commplus`, `ethernetip`, `opcua`, `iec104`, `mms`,
-//! `synchrophasor`, `hartip`, `fins`, `melsec`, `someip`, `doip`, `c1222`, `gesrtp`, `rocplus`,
-//! `bsap`, `knxnetip`).
+//! `llmnr`, `nbns`, `doh`, `ocsp`, `dhcp`, `ntp`, `ptp`, `syslog`, `netflow`, `ipfix`, `sflow`,
+//! `twamp`, `portmap`, `zabbix`, `tftp`, `whois`, `ssdp`, `wsdiscovery`), web, remote access, and
+//! real-time media (`http`, `http2`, `grpc`, `websocket`, `icap`, `tls`, `dtls`, `quic`, `stun`,
+//! `turn`, `sip`, `rtp`, `rtcp`, `rtsp`, `h323`, `sccp`, `mgcp`, `ssh`, `telnet`, `ftp`, `rdp`,
+//! `vnc`, `socks`, `irc`, `dcerpc`, `ntlm`, `bittorrent`), mail, directory, and management (`smtp`,
+//! `imap`, `pop3`, `kerberos`, `ldap`, `radius`, `tacacs`, `netconf`, `ipmi`, `snmp` v1/v2c/v3),
+//! telecom and mobile core (`diameter`, `gtpc`, `pfcp`, `ngap`, `s1ap`), storage, streaming, and
+//! databases (`smb`, `nfs`, `iscsi`, `nvmetcp`, `rocev2`, `redis`, `memcached`, `mysql`, `postgres`,
+//! `mssql`, `mongodb`, `tns`, `kafka`, `mqtt`, `coap`, `amqp`), and industrial/automotive/grid
+//! operational technology (`modbus`, `bacnet`, `dnp3`, `s7comm`, `s7commplus`, `ethernetip`,
+//! `opcua`, `iec104`, `mms`, `synchrophasor`, `hartip`, `fins`, `melsec`, `someip`, `doip`,
+//! `c1222`, `gesrtp`, `rocplus`, `bsap`, `knxnetip`).
 
 pub mod amqp;
 pub mod bacnet;
+pub mod bittorrent;
 pub mod bsap;
 pub mod c1222;
 pub mod coap;
@@ -27,6 +28,7 @@ pub mod dnp3;
 pub mod dns;
 pub mod doh;
 pub mod doip;
+pub mod dtls;
 pub mod ethernetip;
 pub mod fins;
 pub mod ftp;
@@ -37,6 +39,7 @@ pub mod h323;
 pub mod hartip;
 pub mod http;
 pub mod http2;
+pub mod icap;
 pub mod iec104;
 pub mod imap;
 pub mod ipfix;
@@ -66,9 +69,11 @@ pub mod ngap;
 pub mod ntlm;
 pub mod ntp;
 pub mod nvmetcp;
+pub mod ocsp;
 pub mod opcua;
 pub mod pfcp;
 pub mod pop3;
+pub mod portmap;
 pub mod postgres;
 pub mod ptp;
 pub mod quic;
@@ -107,11 +112,42 @@ pub mod vnc;
 pub mod websocket;
 pub mod whois;
 pub mod wsdiscovery;
+pub mod zabbix;
+pub mod ams;
+pub mod rtps;
+pub mod dlms;
+pub mod rgoose;
+pub mod pcom;
+pub mod lon;
+pub mod asterix;
+pub mod nbss;
+pub mod nbdgm;
+pub mod smb1;
+pub mod collectd;
+pub mod agentx;
+pub mod kpasswd;
+pub mod m3ua;
+pub mod smpp;
+pub mod xnap;
+pub mod f1ap;
+pub mod e1ap;
+pub mod x2ap;
+pub mod cql;
+pub mod drda;
+pub mod p9;
+pub mod isns;
+pub mod srt;
+pub mod proxyproto;
+pub mod slp;
+pub mod zep;
+pub mod matter;
 
 #[doc(inline)]
 pub use amqp::*;
 #[doc(inline)]
 pub use bacnet::*;
+#[doc(inline)]
+pub use bittorrent::*;
 #[doc(inline)]
 pub use bsap::*;
 #[doc(inline)]
@@ -130,6 +166,8 @@ pub use dnp3::*;
 pub use dns::*;
 #[doc(inline)]
 pub use doh::*;
+#[doc(inline)]
+pub use dtls::*;
 #[doc(inline)]
 pub use doip::*;
 #[doc(inline)]
@@ -152,6 +190,8 @@ pub use hartip::*;
 pub use http::*;
 #[doc(inline)]
 pub use http2::*;
+#[doc(inline)]
+pub use icap::*;
 #[doc(inline)]
 pub use iec104::*;
 #[doc(inline)]
@@ -211,11 +251,15 @@ pub use ntp::*;
 #[doc(inline)]
 pub use nvmetcp::*;
 #[doc(inline)]
+pub use ocsp::*;
+#[doc(inline)]
 pub use opcua::*;
 #[doc(inline)]
 pub use pfcp::*;
 #[doc(inline)]
 pub use pop3::*;
+#[doc(inline)]
+pub use portmap::*;
 #[doc(inline)]
 pub use postgres::*;
 #[doc(inline)]
@@ -292,3 +336,61 @@ pub use websocket::*;
 pub use whois::*;
 #[doc(inline)]
 pub use wsdiscovery::*;
+#[doc(inline)]
+pub use zabbix::*;
+#[doc(inline)]
+pub use ams::*;
+#[doc(inline)]
+pub use rtps::*;
+#[doc(inline)]
+pub use dlms::*;
+#[doc(inline)]
+pub use rgoose::*;
+#[doc(inline)]
+pub use pcom::*;
+#[doc(inline)]
+pub use lon::*;
+#[doc(inline)]
+pub use asterix::*;
+#[doc(inline)]
+pub use nbss::*;
+#[doc(inline)]
+pub use nbdgm::*;
+#[doc(inline)]
+pub use smb1::*;
+#[doc(inline)]
+pub use collectd::*;
+#[doc(inline)]
+pub use agentx::*;
+#[doc(inline)]
+pub use kpasswd::*;
+#[doc(inline)]
+pub use m3ua::*;
+#[doc(inline)]
+pub use smpp::*;
+#[doc(inline)]
+pub use xnap::*;
+#[doc(inline)]
+pub use f1ap::*;
+#[doc(inline)]
+pub use e1ap::*;
+#[doc(inline)]
+pub use x2ap::*;
+#[doc(inline)]
+pub use cql::*;
+#[doc(inline)]
+pub use drda::*;
+#[doc(inline)]
+pub use p9::*;
+#[doc(inline)]
+pub use isns::*;
+#[doc(inline)]
+pub use srt::*;
+#[doc(inline)]
+pub use proxyproto::*;
+#[doc(inline)]
+pub use slp::*;
+#[doc(inline)]
+pub use zep::*;
+#[doc(inline)]
+pub use matter::*;

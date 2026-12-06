@@ -13,24 +13,31 @@ use crate::ast::*;
 use crate::lexer::Token;
 use crate::parser::{ParsedField, Stream, parse_u8, parse_u32, tag};
 
-/// Parses a BFD protocol declaration or control field.
+/// Parses a BFD (RFC 5880) or S-BFD (RFC 7880) protocol declaration or control field.
 pub(crate) fn parse_bfd_field<'i, 'a>(input: &mut Stream<'i, 'a>) -> PResult<ParsedField<'a>> {
     alt((
-        tag(Token::Bfd).map(|(_, s)| ParsedField::Protocol(Protocol::Bfd, (s.start, s.len()))),
-        (tag(Token::State), cut_err(parse_u8))
-            .map(|((_, s), v)| ParsedField::HsrpState(v, (s.start, s.end - s.start))),
-        (tag(Token::Diag), cut_err(parse_u8))
-            .map(|((_, s), v)| ParsedField::Diag(v, (s.start, s.end - s.start))),
-        (tag(Token::MyDisc), cut_err(parse_u32))
-            .map(|((_, s), v)| ParsedField::MyDisc(v, (s.start, s.end - s.start))),
-        (tag(Token::YourDisc), cut_err(parse_u32))
-            .map(|((_, s), v)| ParsedField::YourDisc(v, (s.start, s.end - s.start))),
-        (tag(Token::MinTx), cut_err(parse_u32))
-            .map(|((_, s), v)| ParsedField::MinTx(v, (s.start, s.end - s.start))),
-        (tag(Token::MinRx), cut_err(parse_u32))
-            .map(|((_, s), v)| ParsedField::MinRx(v, (s.start, s.end - s.start))),
-        (tag(Token::Mult), cut_err(parse_u8))
-            .map(|((_, s), v)| ParsedField::Mult(v, (s.start, s.end - s.start))),
+        alt((
+            tag(Token::Bfd).map(|(_, s)| ParsedField::Protocol(Protocol::Bfd, (s.start, s.len()))),
+            (tag(Token::State), cut_err(parse_u8))
+                .map(|((_, s), v)| ParsedField::HsrpState(v, (s.start, s.end - s.start))),
+            (tag(Token::Diag), cut_err(parse_u8))
+                .map(|((_, s), v)| ParsedField::Diag(v, (s.start, s.end - s.start))),
+            (tag(Token::MyDisc), cut_err(parse_u32))
+                .map(|((_, s), v)| ParsedField::MyDisc(v, (s.start, s.end - s.start))),
+            (tag(Token::YourDisc), cut_err(parse_u32))
+                .map(|((_, s), v)| ParsedField::YourDisc(v, (s.start, s.end - s.start))),
+            (tag(Token::MinTx), cut_err(parse_u32))
+                .map(|((_, s), v)| ParsedField::MinTx(v, (s.start, s.end - s.start))),
+            (tag(Token::MinRx), cut_err(parse_u32))
+                .map(|((_, s), v)| ParsedField::MinRx(v, (s.start, s.end - s.start))),
+            (tag(Token::Mult), cut_err(parse_u8))
+                .map(|((_, s), v)| ParsedField::Mult(v, (s.start, s.end - s.start))),
+        )),
+        alt((
+            tag(Token::Sbfd).map(|(_, s)| ParsedField::L7Flag("BFD_SBFD", (s.start, s.len()))),
+            (tag(Token::Flags), cut_err(parse_u32))
+                .map(|((_, s), v)| ParsedField::L7U32Field("BFD_FLAGS", v, (s.start, s.len()))),
+        )),
     ))
     .parse_next(input)
 }

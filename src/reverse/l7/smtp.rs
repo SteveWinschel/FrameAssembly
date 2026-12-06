@@ -40,7 +40,7 @@ pub(crate) fn dissect_smtp(
     payload: &[u8],
 ) -> Option<ProtocolDissection> {
     if payload.is_empty()
-        || !matches!(transport, TransportProto::Tcp | TransportProto::Sctp)
+        || !(transport == TransportProto::Tcp || transport.is_universal_carrier())
         || !(matches!(dst_port, 25 | 465 | 587 | 2525)
             || matches!(src_port, 25 | 465 | 587 | 2525))
     {
@@ -48,7 +48,7 @@ pub(crate) fn dissect_smtp(
     }
 
     let explicit_transport =
-        matches!(transport, TransportProto::Sctp).then_some(TransportProto::Sctp);
+        transport.is_universal_carrier().then_some(transport);
 
     let (line, rem) = split_crlf_line(payload)?;
     let has_attached_body = rem.ends_with(b"\r\n.\r\n");

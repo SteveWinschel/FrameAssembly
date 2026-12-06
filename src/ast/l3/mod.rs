@@ -59,12 +59,20 @@ pub mod openflow;
 pub mod ospf;
 pub mod pim;
 pub mod rip;
+pub mod babel;
+pub mod capwap;
+pub mod eigrp;
+pub mod nhrp;
+pub mod openvpn;
+pub mod pcep;
 pub mod rpkirtr;
 pub mod rsvp;
 pub mod srv6;
 pub mod vrrp;
 pub mod vxlan;
 pub mod wireguard;
+pub mod lspping;
+pub mod teredo;
 
 #[doc(inline)]
 pub use ah::*;
@@ -128,6 +136,22 @@ pub use vrrp::*;
 pub use vxlan::*;
 #[doc(inline)]
 pub use wireguard::*;
+#[doc(inline)]
+pub use babel::*;
+#[doc(inline)]
+pub use capwap::*;
+#[doc(inline)]
+pub use eigrp::*;
+#[doc(inline)]
+pub use nhrp::*;
+#[doc(inline)]
+pub use openvpn::*;
+#[doc(inline)]
+pub use pcep::*;
+#[doc(inline)]
+pub use lspping::*;
+#[doc(inline)]
+pub use teredo::*;
 
 /// Re-export MPLS specification from L2 for backwards compatibility.
 #[doc(inline)]

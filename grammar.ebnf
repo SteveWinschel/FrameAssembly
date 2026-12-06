@@ -1,8 +1,8 @@
 (* ========================================================================= *)
 (* FrameAssembly Formal Grammar Specification (ISO/IEC 14977 EBNF)           *)
-(* Version: 3.3.2 — Strict-lowercase [a-z0-9]+ built-in keywords, optional   *)
+(* Version: 3.4.0 — Strict-lowercase [a-z0-9]+ built-in keywords, optional   *)
 (* flow blocks (2-block host + compile or reusable flow templates), repeat   *)
-(* blocks, and all 146 native Layer 2 through Layer 7 protocols & modifiers. *)
+(* blocks, and all 161 native Layer 2 through Layer 7 protocols & modifiers. *)
 (* Synchronized 1:1 with src/lexer/mod.rs and src/parser/.                   *)
 (*                                                                           *)
 (* Lexical whitespace & comments (skipped anywhere between tokens):          *)
@@ -38,7 +38,7 @@ flow_invocation             = ident_or_kw , "(" , [ arg_list ] , ")" ;
 arg_list                    = ident_or_kw , { "," , ident_or_kw } ;
 
 (* ------------------------------------------------------------------------- *)
-(* 2. Frame Fields & 146 Native Protocol Keywords (18 L2/31 L3/3 L4/94 L7)   *)
+(* 2. Frame Fields & 161 Native Protocol Keywords (19 L2/37 L3/5 L4/100 L7)  *)
 (* ------------------------------------------------------------------------- *)
 
 frame_field                 = protocol_keyword
@@ -64,21 +64,22 @@ protocol_keyword            = l2_protocol
 
 l2_protocol                 = "arp" | "vlan" | "qinq" | "lldp" | "stp" | "lacp" | "eapol" | "mpls"
                             | "cdp" | "isis" | "macsec" | "pfc" | "pppoe" | "nsh" | "profinet" | "goose"
-                            | "sv" | "ethercat" ;
+                            | "sv" | "ethercat" | "cfm" ;
 l3_protocol                 = "icmp" | "ndp" | "igmp" | "mld" | "gre" | "vxlan" | "geneve" | "ipsec"
                             | "esp" | "ah" | "ikev2" | "wireguard" | "ospf" | "bgp" | "rip" | "vrrp"
                             | "hsrp" | "pim" | "bfd" | "openflow" | "ipip" | "srv6" | "erspan" | "rsvp"
-                            | "ldp" | "bmp" | "rpkirtr" | "l2tp" | "lisp" | "glbp" | "gtpu" ;
-l4_protocol                 = "tcp" | "udp" | "sctp" ;
+                            | "ldp" | "bmp" | "rpkirtr" | "l2tp" | "lisp" | "glbp" | "gtpu" | "eigrp"
+                            | "pcep" | "nhrp" | "babel" | "capwap" | "openvpn" ;
+l4_protocol                 = "tcp" | "udp" | "sctp" | "dccp" | "udplite" ;
 snmp_protocol               = "snmp1" | "snmp2" | "snmp3" ;
 l7_infra_protocol           = "dns" | "mdns" | "dhcp" | "ntp" | "ptp" | "radius" | "tacacs" | "syslog"
                             | "netflow" | "ipfix" | "sflow" | "llmnr" | "nbns" | "doh" | "wsdiscovery"
-                            | "twamp" | "netconf" | "ipmi" ;
+                            | "twamp" | "netconf" | "ipmi" | "portmap" | "zabbix" ;
 l7_app_protocol             = "tftp" | "ftp" | "ssh" | "telnet" | "http" | "http2" | "grpc" | "websocket"
-                            | "tls" | "quic" | "stun" | "turn" | "sip" | "rtp" | "rtcp" | "rtsp" | "h323"
-                            | "sccp" | "mgcp" | "smtp" | "imap" | "pop3" | "irc" | "kerberos" | "ldap"
-                            | "ntlm" | "smb" | "nfs" | "dcerpc" | "rdp" | "socks" | "vnc" | "ssdp"
-                            | "whois" ;
+                            | "tls" | "dtls" | "quic" | "stun" | "turn" | "sip" | "rtp" | "rtcp" | "rtsp"
+                            | "h323" | "sccp" | "mgcp" | "smtp" | "imap" | "pop3" | "irc" | "kerberos"
+                            | "ldap" | "ntlm" | "smb" | "nfs" | "dcerpc" | "rdp" | "socks" | "vnc"
+                            | "ssdp" | "whois" | "icap" | "ocsp" | "bittorrent" ;
 l7_data_protocol            = "redis" | "memcached" | "mysql" | "postgres" | "mssql" | "mongodb" | "tns"
                             | "kafka" | "mqtt" | "coap" | "amqp" | "iscsi" | "nvmetcp" | "rocev2" ;
 l7_telco_protocol           = "gtpc" | "pfcp" | "diameter" | "ngap" | "s1ap" ;
@@ -125,7 +126,7 @@ l3_modifier                 = ( "ttl" , unsigned_int )
 
 l4_modifier                 = ( "srcport" , unsigned_int )
                             | ( "dstport" , unsigned_int )
-                            | ( "transport" , ( "tcp" | "udp" | "sctp" ) )
+                            | ( "transport" , ( "tcp" | "udp" | "sctp" | "dccp" | "udplite" ) )
                             | "badchecksum"
                             | "nochecksum"
                             | tcp_flag
@@ -140,16 +141,19 @@ l4_modifier                 = ( "srcport" , unsigned_int )
                             | ( "tsval" , unsigned_int )
                             | ( "tsecr" , unsigned_int )
                             | ( "tcpmd5" , hex_string_literal )
-                            | ( "tfo" , hex_string_literal ) ;
+                            | ( "tfo" , hex_string_literal )
+                            | ( "tcpao" , hex_string_literal )
+                            | ( "mptcp" , hex_string_literal ) ;
 
 tcp_flag                    = "syn" | "ack" | "fin" | "rst" | "psh" | "urg" | "ece" | "cwr" ;
 
 (* ------------------------------------------------------------------------- *)
-(* 4. Layer 2 Protocol-Specific Fields (18 Protocols; vlan/qinq/mpls above)  *)
+(* 4. Layer 2 Protocol-Specific Fields (19 Protocols; vlan/qinq/mpls above)  *)
 (* ------------------------------------------------------------------------- *)
 
 l2_protocol_field           = arp_field
                             | cdp_field
+                            | cfm_field
                             | eapol_field
                             | ethercat_field
                             | goose_field
@@ -176,6 +180,9 @@ cdp_field                   = ( "version" , unsigned_int ) | ( "deviceid" , any_
                             | ( "addr" , ip_address ) | ( "portid" , any_str )
                             | ( "capabilities" , unsigned_int ) | ( "swversion" , any_str )
                             | ( "platform" , any_str ) | ( "nativevlan" , unsigned_int ) ;
+cfm_field                   = "ccm" | "lbm" | "lbr" | "ltm" | "ltr" | "dmm" | "dmr" | "raps"
+                            | ( "mdlevel" , unsigned_int ) | ( "mepid" , unsigned_int )
+                            | ( "maid" , str_or_ident ) | ( "seqnum" , unsigned_int ) ;
 eapol_field                 = ( "version" , unsigned_int ) | ( "eapcode" , unsigned_int )
                             | ( "eapid" , unsigned_int ) | ( "eapmethod" , unsigned_int )
                             | ( "identity" , str_or_ident ) | ( [ "type" ] , eapol_pkt_type ) ;
@@ -229,12 +236,15 @@ sv_field                    = ( "appid" , unsigned_int ) | ( "svid" , str_or_ide
                             | ( "smprate" , unsigned_int ) | "simulation" ;
 
 (* ------------------------------------------------------------------------- *)
-(* 5. Layer 3 Protocol-Specific Fields (31 Protocols; ah/esp have no extras) *)
+(* 5. Layer 3 Protocol-Specific Fields (37 Protocols; ah/esp have no extras) *)
 (* ------------------------------------------------------------------------- *)
 
-l3_protocol_field           = bfd_field
+l3_protocol_field           = babel_field
+                            | bfd_field
                             | bgp_field
                             | bmp_field
+                            | capwap_field
+                            | eigrp_field
                             | erspan_field
                             | geneve_field
                             | glbp_field
@@ -251,8 +261,11 @@ l3_protocol_field           = bfd_field
                             | lisp_field
                             | mld_field
                             | ndp_field
+                            | nhrp_field
                             | openflow_field
+                            | openvpn_field
                             | ospf_field
+                            | pcep_field
                             | pim_field
                             | rip_field
                             | rpkirtr_field
@@ -265,7 +278,12 @@ ikev2_exchange_mode         = "sainit" | "auth" | "createchildsa" | "information
 wireguard_pkt_type          = "initiation" | "response" | "cookie" | "data" ;
 openflow_pkt_type           = "hello" | "featuresreq" | "featuresreply" | "packetin" | "packetout"
                             | "flowmod" | "echoreq" | "echorequest" | "echoreply" ;
-bfd_field                   = ( "state" , unsigned_int ) | ( "diag" , unsigned_int )
+babel_field                 = "hello" | "ihu" | "update" | "routereq" | "seqnoreq"
+                            | ( "seqno" , unsigned_int ) | ( "interval" , unsigned_int )
+                            | ( "metric" , unsigned_int ) | ( "prefix" , ip_address )
+                            | ( "plen" , unsigned_int ) ;
+bfd_field                   = "sbfd" | ( "flags" , unsigned_int )
+                            | ( "state" , unsigned_int ) | ( "diag" , unsigned_int )
                             | ( "mydisc" , unsigned_int ) | ( "yourdisc" , unsigned_int )
                             | ( "mintx" , unsigned_int ) | ( "minrx" , unsigned_int )
                             | ( "mult" , unsigned_int ) ;
@@ -278,6 +296,13 @@ bmp_field                   = "routemon" | "statsreport" | "peerdown" | "peerup"
                             | ( "peerip" , ip_address ) | ( "asn" , unsigned_int )
                             | ( "bgpid" , ip_address ) | ( "sysname" , str_or_ident )
                             | ( "sysdesc" , str_or_ident ) | ( "reason" , unsigned_int ) ;
+capwap_field                = "discoveryreq" | "discoveryresp" | "joinreq" | "joinresp"
+                            | "echoreq" | "echoresp" | "data" | ( "msgtype" , unsigned_int )
+                            | ( "seqnum" , unsigned_int ) | ( "wtpname" , str_or_ident ) ;
+eigrp_field                 = "hello" | "update" | "query" | "reply" | "ack"
+                            | ( "asnum" , unsigned_int ) | ( "seq" , unsigned_int )
+                            | ( "acknum" , unsigned_int ) | ( "k1" , unsigned_int )
+                            | ( "holdtime" , unsigned_int ) ;
 erspan_field                = "v2" | "v3" | ( "version" , unsigned_int ) | ( "sessionid" , unsigned_int )
                             | ( "vid" , unsigned_int ) | ( "cos" , unsigned_int )
                             | ( "greseq" , unsigned_int ) | ( "index" , unsigned_int )
@@ -338,13 +363,24 @@ mld_field                   = "query" | "report" | "done" | ( "multicastaddr" , 
 ndp_field                   = "routersolicit" | "routeradvert" | "neighborsolicit" | "neighboradvert"
                             | "redirect" | ( "target" , ip_address ) | ( "slla" , mac_address )
                             | ( "tlla" , mac_address ) | ( "routerlifetime" , unsigned_int ) ;
+nhrp_field                  = "resolutionreq" | "resolutionrep" | "registrationreq"
+                            | "registrationrep" | "purgereq" | "trafficind" | "directip"
+                            | ( "reqid" , unsigned_int ) | ( "nbma" , ip_address )
+                            | ( "protoaddr" , ip_address ) ;
 openflow_field              = ( "version" , unsigned_int ) | ( "xid" , unsigned_int )
                             | ( "dpid" , unsigned_int ) | ( "tableid" , unsigned_int )
                             | ( "priority" , unsigned_int ) | ( [ "type" ] , openflow_pkt_type ) ;
+openvpn_field               = "hardresetclientv2" | "hardresetserverv2" | "controlv1" | "ackv1"
+                            | "datav1" | "datav2" | ( "keyid" , unsigned_int )
+                            | ( "sessionid" , unsigned_int ) | ( "pktid" , unsigned_int )
+                            | ( "peerid" , unsigned_int ) ;
 ospf_field                  = "hello" | "dbd" | "lsr" | "lsu" | "lsack" | ( "routerid" , ip_address )
                             | ( "areaid" , ( unsigned_int | ip_address ) )
                             | ( "hellointerval" , unsigned_int ) | ( "deadinterval" , unsigned_int )
                             | ( "priority" , unsigned_int ) ;
+pcep_field                  = "open" | ( "keepalive" , [ unsigned_int ] ) | "pcreq" | "pcrep"
+                            | "pcinitiate" | "pcupd" | "pcrpt" | "close"
+                            | ( "sid" , unsigned_int ) | ( "deadtimer" , unsigned_int ) ;
 pim_field                   = "hello" | "joinprune" | "register" | ( "group" , ip_address )
                             | ( "source" , ip_address ) | ( "rp" , ip_address )
                             | ( "holdtime" , unsigned_int ) | ( "drpriority" , unsigned_int ) ;
@@ -376,10 +412,16 @@ wireguard_field             = ( [ "type" ] , wireguard_pkt_type ) | ( "sender" ,
                             | ( "receiver" , unsigned_int ) | ( "counter" , unsigned_int ) ;
 
 (* ------------------------------------------------------------------------- *)
-(* 6. Layer 4 Protocol-Specific Fields (tcp/udp modifiers above; sctp below) *)
+(* 6. Layer 4 Protocol-Specific Fields (tcp/udp modifiers; sctp/dccp/udplite)*)
 (* ------------------------------------------------------------------------- *)
 
-l4_protocol_field           = sctp_field ;
+l4_protocol_field           = sctp_field | dccp_field | udplite_field ;
+dccp_field                  = "request" | "response" | "data" | "ack" | "dataack" | "closereq"
+                            | "close" | "reset" | "sync" | "syncack"
+                            | ( "servicecode" , unsigned_int ) | ( "seq" , unsigned_int )
+                            | ( "acknum" , unsigned_int ) | ( "ccval" , unsigned_int )
+                            | ( "cscov" , unsigned_int ) | ( "resetcode" , unsigned_int ) ;
+udplite_field               = ( "coverage" , unsigned_int ) ;
 sctp_field                  = ( "vtag" , unsigned_int ) | ( "stream" , unsigned_int )
                             | ( "ssn" , unsigned_int ) | ( "ppid" , unsigned_int )
                             | ( "tsn" , unsigned_int ) | ( "chunk" , any_str ) | "data" | "init"
@@ -415,7 +457,7 @@ snmp_auth_algo              = "md5" | "sha" | "sha256" | "sha384" | "sha512" ;
 snmp_priv_algo              = "des" | "aes" ;
 
 (* ------------------------------------------------------------------------- *)
-(* 8. Layer 7 Protocol Fields (91 Non-SNMP L7 Protocols Across 5 Categories) *)
+(* 8. Layer 7 Protocol Fields (97 Non-SNMP L7 Protocols Across 5 Categories) *)
 (* ------------------------------------------------------------------------- *)
 
 l7_protocol_field           = l7_infra_field
@@ -441,7 +483,9 @@ l7_infra_field              = dns_field
                             | wsdiscovery_field
                             | twamp_field
                             | netconf_field
-                            | ipmi_field ;
+                            | ipmi_field
+                            | portmap_field
+                            | zabbix_field ;
 l7_app_field                = tftp_field
                             | ftp_field
                             | ssh_field
@@ -451,6 +495,7 @@ l7_app_field                = tftp_field
                             | grpc_field
                             | websocket_field
                             | tls_field
+                            | dtls_field
                             | quic_field
                             | stun_field
                             | turn_field
@@ -475,7 +520,10 @@ l7_app_field                = tftp_field
                             | socks_field
                             | vnc_field
                             | ssdp_field
-                            | whois_field ;
+                            | whois_field
+                            | icap_field
+                            | ocsp_field
+                            | bittorrent_field ;
 l7_data_field               = redis_field
                             | memcached_field
                             | mysql_field
@@ -578,13 +626,16 @@ doh_field                   = "get" | "post" | ( "method" , any_str ) | ( "uri" 
 wsdiscovery_field           = "probe" | "hello" | ( "msgtype" , any_str ) | ( "msgid" , str_or_ident )
                             | ( "types" , str_or_ident ) | ( "scopes" , str_or_ident )
                             | ( "xaddrs" , str_or_ident ) | ( "addr" , any_str ) ;
-twamp_field                 = "sender" | "reflector" | "greeting" | "setupresponse" | "serverstart"
-                            | "requestsession" | "acceptsession" | "startsessions" | "startack"
-                            | "stopsessions" | ( "msgtype" , any_str ) | ( "seqnum" , unsigned_int )
+twamp_field                 = "sender" | "reflector" | "stamp" | "greeting" | "setupresponse"
+                            | "serverstart" | "requestsession" | "acceptsession"
+                            | "startsessions" | "startack" | "stopsessions"
+                            | ( "msgtype" , any_str ) | ( "seqnum" , unsigned_int )
                             | ( "timestamp" , unsigned_int ) | ( "errorestimate" , unsigned_int )
                             | ( "senderttl" , unsigned_int ) | ( "mode" , unsigned_int )
                             | ( "count" , unsigned_int ) | ( "status" , unsigned_int )
-                            | ( "port" , unsigned_int ) | ( "padding" , unsigned_int ) ;
+                            | ( "port" , unsigned_int ) | ( "padding" , unsigned_int )
+                            | ( "ssid" , unsigned_int ) | ( "tlvtype" , unsigned_int )
+                            | ( "tlvflags" , unsigned_int ) | ( "tlvvalue" , hex_bytes ) ;
 netconf_field               = "hello" | "rpc" | "rpcreply" | "reply" | "notification"
                             | ( "msgtype" , any_str ) | ( "msgid" , any_str )
                             | ( "sessionid" , unsigned_int ) | ( "operation" , str_or_ident )
@@ -594,6 +645,13 @@ ipmi_field                  = "ping" | "pong" | ( "msgtype" , any_str ) | ( "ver
                             | ( "cmd" , unsigned_int ) | ( "lun" , unsigned_int )
                             | ( "rqseq" , unsigned_int ) | ( "sessionid" , unsigned_int )
                             | ( "seqnum" , unsigned_int ) | ( "status" , unsigned_int ) ;
+portmap_field               = "null" | "set" | "unset" | "getport" | "dump" | "reply"
+                            | ( "xid" , unsigned_int ) | ( "prog" , unsigned_int )
+                            | ( "vers" , unsigned_int ) | ( "prot" , unsigned_int )
+                            | ( "port" , unsigned_int ) ;
+zabbix_field                = "request" | "response" | "activechecks" | "senderdata"
+                            | ( "key" , any_str ) | ( "hostname" , any_str )
+                            | ( "value" , any_str ) ;
 
 (* 8b. L7 Web, Transfer, Transport, Auth, Directory & Conferencing Protocols *)
 tftp_field                  = "rrq" | "wrq" | "data" | "ack" | "err" | "error"
@@ -622,6 +680,11 @@ tls_field                   = "clienthello" | "serverhello" | "certificate" | "f
                             | "alert" | ( "recordversion" , unsigned_int )
                             | ( "handshakeversion" , unsigned_int ) | ( "sni" , str_or_ident )
                             | ( "ciphersuite" , unsigned_int ) | ( "alpn" , str_or_ident ) ;
+dtls_field                  = "clienthello" | "helloverifyrequest" | "serverhello" | "certificate"
+                            | "finished" | "appdata" | "alert" | ( "epoch" , unsigned_int )
+                            | ( "seqnum" , unsigned_int ) | ( "cookie" , hex_bytes )
+                            | ( "sni" , any_str ) | ( "ciphersuite" , unsigned_int )
+                            | ( "alpn" , any_str ) ;
 quic_field                  = "initial" | "zerortt" | "handshake" | "retry" | "short"
                             | ( "version" , unsigned_int ) | ( "dcid" , ( unsigned_int | str_or_ident ) )
                             | ( "scid" , ( unsigned_int | str_or_ident ) ) | ( "token" , str_or_ident )
@@ -736,6 +799,15 @@ ssdp_field                  = "msearch" | "notify" | ( "hosthdr" , str_or_ident 
                             | ( "location" , str_or_ident ) ;
 whois_field                 = ( "domain" , any_str ) | ( "registrar" , str_or_ident ) | "query"
                             | "response" ;
+icap_field                  = "options" | "reqmod" | "respmod" | "response"
+                            | ( "status" , unsigned_int ) | ( "uri" , any_str )
+                            | ( "service" , any_str ) | ( "istag" , any_str ) ;
+ocsp_field                  = "request" | "response" | ( "certstatus" , any_str )
+                            | ( "serial" , any_str ) | ( "issuerkeyhash" , any_str )
+                            | ( "uri" , str_or_ident ) | ( "hosthdr" , str_or_ident ) ;
+bittorrent_field            = "handshake" | "keepalive" | "choke" | "unchoke" | "interested"
+                            | "have" | "request" | "piece" | ( "infohash" , any_str )
+                            | ( "peerid" , any_str ) | ( "pieceindex" , unsigned_int ) ;
 
 (* 8c. L7 Databases, Caching, Messaging & Storage Fabric Protocols *)
 redis_field                 = "get" | "set" | ( "cmd" , any_str ) | ( "key" , str_or_ident )

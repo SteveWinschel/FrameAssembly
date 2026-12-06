@@ -15,9 +15,12 @@
 //!   `2152`), plus L2-over-UDP tunnels (`profinet` `34964`, `ethercat` `34980`).
 
 pub(crate) mod ah;
+pub(crate) mod babel;
 pub(crate) mod bfd;
 pub(crate) mod bgp;
 pub(crate) mod bmp;
+pub(crate) mod capwap;
+pub(crate) mod eigrp;
 pub(crate) mod erspan;
 pub(crate) mod esp;
 pub(crate) mod geneve;
@@ -36,15 +39,20 @@ pub(crate) mod ipv6;
 pub(crate) mod l2tp;
 pub(crate) mod ldp;
 pub(crate) mod lisp;
+pub(crate) mod lspping;
 pub(crate) mod mld;
 pub(crate) mod ndp;
+pub(crate) mod nhrp;
 pub(crate) mod openflow;
+pub(crate) mod openvpn;
 pub(crate) mod ospf;
+pub(crate) mod pcep;
 pub(crate) mod pim;
 pub(crate) mod rip;
 pub(crate) mod rpkirtr;
 pub(crate) mod rsvp;
 pub(crate) mod srv6;
+pub(crate) mod teredo;
 pub(crate) mod vrrp;
 pub(crate) mod vxlan;
 pub(crate) mod wireguard;
@@ -94,9 +102,13 @@ pub(crate) fn dissect_l3_ip_protocol(
         4 | 41 => Some(ipip::dissect_ipip(ip_body, ip_proto, is_ipv6)),
         43 => srv6::dissect_srv6(ip_body, src_ip, dst_ip),
         46 => Some(rsvp::dissect_rsvp(ip_body, src_ip, dst_ip)),
-        47 => erspan::dissect_erspan(ip_body).or_else(|| Some(gre::dissect_gre(ip_body))),
+        47 => erspan::dissect_erspan(ip_body)
+            .or_else(|| nhrp::dissect_nhrp_gre(ip_body, src_ip))
+            .or_else(|| Some(gre::dissect_gre(ip_body))),
         50 => Some(ipsec::dissect_ipsec(ip_body)),
         51 => Some(ah::dissect_ah(ip_body)),
+        54 => nhrp::dissect_nhrp_direct(ip_body, src_ip),
+        88 => eigrp::dissect_eigrp(ip_body),
         89 => Some(ospf::dissect_ospf(ip_body, src_ip)),
         103 => Some(pim::dissect_pim(ip_body, src_ip, dst_ip)),
         112 => Some(vrrp::dissect_vrrp(ip_body, is_ipv6, src_ip)),
@@ -144,6 +156,16 @@ pub(crate) fn dissect_l3_over_l4(
             {
                 return Some(d);
             }
+            if (sp == 4189 || dp == 4189)
+                && let Some(d) = pcep::dissect_pcep(p)
+            {
+                return Some(d);
+            }
+            if (sp == 1194 || dp == 1194)
+                && let Some(d) = openvpn::dissect_openvpn(p, true)
+            {
+                return Some(d);
+            }
             None
         }
         TransportProto::Udp => {
@@ -177,8 +199,24 @@ pub(crate) fn dissect_l3_over_l4(
             {
                 return Some(d);
             }
-            if (matches!(sp, 3784 | 4784) || matches!(dp, 3784 | 4784))
-                && let Some(d) = bfd::dissect_bfd(p)
+            if (matches!(sp, 3784 | 4784 | 6784 | 7784)
+                || matches!(dp, 3784 | 4784 | 6784 | 7784))
+                && let Some(d) = bfd::dissect_bfd(p, sp == 7784 || dp == 7784)
+            {
+                return Some(d);
+            }
+            if (sp == 6696 || dp == 6696)
+                && let Some(d) = babel::dissect_babel(p, is_ipv6)
+            {
+                return Some(d);
+            }
+            if (matches!(sp, 5246 | 5247) || matches!(dp, 5246 | 5247))
+                && let Some(d) = capwap::dissect_capwap(p, sp == 5247 || dp == 5247)
+            {
+                return Some(d);
+            }
+            if (sp == 1194 || dp == 1194)
+                && let Some(d) = openvpn::dissect_openvpn(p, false)
             {
                 return Some(d);
             }
@@ -217,6 +255,16 @@ pub(crate) fn dissect_l3_over_l4(
             {
                 return Some(d);
             }
+            if (sp == 3503 || dp == 3503)
+                && let Some(d) = lspping::dissect_lspping(p)
+            {
+                return Some(d);
+            }
+            if (sp == 3544 || dp == 3544)
+                && let Some(d) = teredo::dissect_teredo(p)
+            {
+                return Some(d);
+            }
             None
         }
         TransportProto::Sctp => {
@@ -227,5 +275,6 @@ pub(crate) fn dissect_l3_over_l4(
             }
             None
         }
+        TransportProto::Dccp | TransportProto::Udplite => None,
     }
 }

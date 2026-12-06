@@ -38,7 +38,7 @@ pub(crate) fn dissect_iec104(
     dst_port: u16,
     payload: &[u8],
 ) -> Option<ProtocolDissection> {
-    if !matches!(transport, TransportProto::Tcp | TransportProto::Sctp)
+    if !(transport == TransportProto::Tcp || transport.is_universal_carrier())
         || payload.len() < 6
         || payload[0] != 0x68
         || payload[1] < 4

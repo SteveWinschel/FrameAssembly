@@ -53,7 +53,7 @@ pub(crate) fn dissect_mysql(
     payload: &[u8],
 ) -> Option<ProtocolDissection> {
     if payload.len() < 5
-        || !matches!(transport, TransportProto::Tcp | TransportProto::Sctp)
+        || !(transport == TransportProto::Tcp || transport.is_universal_carrier())
         || !(matches!(dst_port, 3306 | 6033 | 15306) || matches!(src_port, 3306 | 6033 | 15306))
     {
         return None;

@@ -80,11 +80,63 @@ pub(crate) fn parse_tcp_options(opts: &[u8]) -> Option<TcpOptions> {
                     i + 10,
                 );
             }
+            29 if i + 2 <= opts.len() && opts[i + 1] >= 2 && i + usize::from(opts[i + 1]) <= opts.len() => {
+                let len = usize::from(opts[i + 1]);
+                p.tcp_ao = Some(opts[i + 2..i + len].to_vec());
+                any = true;
+                i += len;
+            }
+            30 if i + 2 <= opts.len() && opts[i + 1] >= 2 && i + usize::from(opts[i + 1]) <= opts.len() => {
+                let len = usize::from(opts[i + 1]);
+                p.mptcp = Some(opts[i + 2..i + len].to_vec());
+                any = true;
+                i += len;
+            }
             _ if i + 2 <= opts.len() => i = i.saturating_add((opts[i + 1] as usize).max(2)),
             _ => break,
         }
     }
     any.then_some(p)
+}
+
+/// Appends `tcpao` and `mptcp` keyword modifiers from parsed [`TcpOptions`], compacting canonical defaults to `""`.
+pub(crate) fn append_tcp_ao_mptcp_tokens(
+    parts: &mut Vec<String>,
+    opts: &TcpOptions,
+    skip_tcp_ao: bool,
+    skip_mptcp: bool,
+) {
+    use core::fmt::Write as _;
+    const DEFAULT_TCP_AO: [u8; 14] = [
+        1, 1, 0xaa, 0xaa, 0xaa, 0xaa, 0xaa, 0xaa, 0xaa, 0xaa, 0xaa, 0xaa, 0xaa, 0xaa,
+    ];
+    const DEFAULT_MPTCP: [u8; 10] = [0x10, 0x81, 0, 0, 0, 0, 0, 0, 0, 1];
+    if !skip_tcp_ao
+        && let Some(ao) = &opts.tcp_ao
+    {
+        if ao.as_slice() == DEFAULT_TCP_AO {
+            parts.push(String::from("tcpao \"\""));
+        } else {
+            let mut hex = String::with_capacity(ao.len() * 2);
+            for b in ao {
+                let _ = write!(hex, "{b:02x}");
+            }
+            parts.push(format!("tcpao \"{hex}\""));
+        }
+    }
+    if !skip_mptcp
+        && let Some(mp) = &opts.mptcp
+    {
+        if mp.as_slice() == DEFAULT_MPTCP {
+            parts.push(String::from("mptcp \"\""));
+        } else {
+            let mut hex = String::with_capacity(mp.len() * 2);
+            for b in mp {
+                let _ = write!(hex, "{b:02x}");
+            }
+            parts.push(format!("mptcp \"{hex}\""));
+        }
+    }
 }
 
 /// Constructs a raw `tcp` [`ProtocolDissection`] preserving `payload` as residual payload bytes.

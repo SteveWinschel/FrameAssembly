@@ -11,6 +11,7 @@
 
 pub mod arp;
 pub mod cdp;
+pub mod cfm;
 pub mod eapol;
 pub mod ethercat;
 pub mod goose;
@@ -27,11 +28,28 @@ pub mod qinq;
 pub mod stp;
 pub mod sv;
 pub mod vlan;
+pub mod hsr;
+pub mod prp;
+pub mod mrp;
+pub mod epl;
+pub mod sercosiii;
+pub mod gptp;
+pub mod rtag;
+pub mod avtp;
+pub mod mka;
+pub mod efmoam;
+pub mod fcoe;
+pub mod fip;
+pub mod udld;
+pub mod vtp;
+pub mod dtp;
 
 #[doc(inline)]
 pub use arp::*;
 #[doc(inline)]
 pub use cdp::*;
+#[doc(inline)]
+pub use cfm::*;
 #[doc(inline)]
 pub use eapol::*;
 #[doc(inline)]
@@ -64,3 +82,33 @@ pub use stp::*;
 pub use sv::*;
 #[doc(inline)]
 pub use vlan::*;
+#[doc(inline)]
+pub use hsr::*;
+#[doc(inline)]
+pub use prp::*;
+#[doc(inline)]
+pub use mrp::*;
+#[doc(inline)]
+pub use epl::*;
+#[doc(inline)]
+pub use sercosiii::*;
+#[doc(inline)]
+pub use gptp::*;
+#[doc(inline)]
+pub use rtag::*;
+#[doc(inline)]
+pub use avtp::*;
+#[doc(inline)]
+pub use mka::*;
+#[doc(inline)]
+pub use efmoam::*;
+#[doc(inline)]
+pub use fcoe::*;
+#[doc(inline)]
+pub use fip::*;
+#[doc(inline)]
+pub use udld::*;
+#[doc(inline)]
+pub use vtp::*;
+#[doc(inline)]
+pub use dtp::*;

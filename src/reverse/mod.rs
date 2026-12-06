@@ -9,7 +9,7 @@
 //!    nanoseconds, normalizes link-layer types (`ETHERNET`, `RAW`, `IPV4`, `IPV6`, `LINUX_SLL`,
 //!    `LINUX_SLL2`, `NULL`, `LOOP`) into Ethernet II frames, and strips 60/64-byte Ethernet zero
 //!    padding and 4-byte FCS trailers.
-//! 2. **Layer 2–7 Modular Protocol Dissection (`l2`, `l3`, `l4`, `l7`)**: Decodes all 146 native
+//! 2. **Layer 2–7 Modular Protocol Dissection (`l2`, `l3`, `l4`, `l7`)**: Decodes all 161 native
 //!    protocols across Layer 2 through Layer 7 into strongly-typed modifier structures and
 //!    canonical `.frasm` token strings.
 //! 3. **Deterministic Topology Discovery (`topology`)**: Infers sequential `host1`, `host2`, ...
@@ -978,6 +978,259 @@ compile {
         assert_eq!(orig_frames.len(), re_frames.len());
         for (i, ((o, _), (r, _))) in orig_frames.iter().zip(re_frames.iter()).enumerate() {
             assert_eq!(o, r, "shadow state mismatch at packet #{}", i + 1);
+        }
+    }
+
+    /// Verifies full lossless PCAP/PCAPNG round-trips for `ocsp`, `portmap`, and `bittorrent`.
+    #[test]
+    fn test_ocsp_portmap_bittorrent_roundtrip() {
+        let src = r#"
+host c { ip 10.90.0.1 mac 02:00:00:00:00:01 }
+host s { ip 10.90.0.2 mac 02:00:00:00:00:02 }
+compile {
+    c -> s ocsp
+    s -> c ocsp
+    c -> s ocsp serial "0a1b" uri "/pkix/ocsp" hosthdr "ocsp.corp.test"
+    s -> c ocsp certstatus revoked serial "80ff" issuerkeyhash "00112233445566778899aabbccddeeff00112233"
+    s -> c ocsp certstatus unknown serial "010203"
+    c -> s ocsp response certstatus good
+    s -> c ocsp request uri "/rev"
+
+    c -> s portmap
+    s -> c portmap
+    c -> s portmap null
+    s -> c portmap null
+    c -> s portmap set prog 100005 vers 1 prot 17 port 20048 xid 0xabcdef01
+    c -> s portmap unset prog 100005 vers 1 prot 17
+    c -> s portmap dump xid 42
+    s -> c portmap dump prog 100005 vers 1 prot 17 port 20048
+    c -> s portmap transport tcp
+    s -> c portmap transport tcp port 2049
+
+    c -> s bittorrent
+    c -> s bittorrent infohash "0123456789abcdef0123456789abcdef01234567" peerid "2d5452333030302d313233343536373839303132"
+    c -> s bittorrent keepalive
+    c -> s bittorrent choke
+    s -> c bittorrent unchoke
+    c -> s bittorrent interested
+    c -> s bittorrent have pieceindex 7
+    c -> s bittorrent request pieceindex 7
+    s -> c bittorrent piece pieceindex 7
+    s -> c bittorrent piece pieceindex 3 payload "BLOCKDATA"
+
+    c -> s ocsp transport sctp
+    c -> s portmap transport sctp
+    c -> s bittorrent keepalive transport sctp
+}
+"#;
+        let orig_frames = compile_program(&parse_program(src).expect("parse pki/p2p"))
+            .expect("compile pki/p2p");
+        let out = reverse_pcap_bytes(&frames_to_pcapng(&orig_frames)).expect("reverse pki/p2p");
+        assert!(
+            !out.fasm.contains("// ["),
+            "unexpected fallback comment in decompiled output:\n{}",
+            out.fasm
+        );
+        assert!(out.fasm.contains("ocsp"), "missing ocsp:\n{}", out.fasm);
+        assert!(
+            out.fasm.contains("portmap"),
+            "missing portmap:\n{}",
+            out.fasm
+        );
+        assert!(
+            out.fasm.contains("bittorrent"),
+            "missing bittorrent:\n{}",
+            out.fasm
+        );
+
+        let re_frames = compile_program(&parse_program(&out.fasm).expect("reparse pki/p2p"))
+            .expect("recompile pki/p2p");
+        assert_eq!(orig_frames.len(), re_frames.len());
+        for (i, ((o, _), (r, _))) in orig_frames.iter().zip(re_frames.iter()).enumerate() {
+            assert_eq!(o, r, "roundtrip mismatch at packet #{}:\n{}", i + 1, out.fasm);
+        }
+
+        // IPv6 & custom-port signature fallback checks
+        let src_v6 = r#"
+host c6 { ip 2001:db8::1 }
+host s6 { ip 2001:db8::2 }
+compile {
+    c6 -> s6 ocsp dstport 9000 serial "deadbeef"
+    c6 -> s6 portmap dstport 9111
+    c6 -> s6 bittorrent dstport 9881
+}
+"#;
+        let orig_v6 =
+            compile_program(&parse_program(src_v6).expect("parse v6")).expect("compile v6");
+        let out_v6 = reverse_pcap_bytes(&frames_to_pcapng(&orig_v6)).expect("reverse v6");
+        assert!(
+            !out_v6.fasm.contains("// ["),
+            "unexpected v6 fallback:\n{}",
+            out_v6.fasm
+        );
+        let re_v6 = compile_program(&parse_program(&out_v6.fasm).expect("reparse v6"))
+            .expect("recompile v6");
+        assert_eq!(orig_v6.len(), re_v6.len());
+        for (i, ((o, _), (r, _))) in orig_v6.iter().zip(re_v6.iter()).enumerate() {
+            assert_eq!(o, r, "v6 mismatch at packet #{}", i + 1);
+        }
+    }
+
+    /// Verifies exact forward/reverse PCAPNG roundtrip and universal carrier support across
+    /// `zabbix`, `dtls`, `icap`, and `twamp` STAMP extensions.
+    #[test]
+    fn test_zabbix_dtls_icap_twamp_stamp_roundtrip() {
+        let src = r#"
+host c { ip 10.90.0.1 mac 02:00:00:00:00:01 }
+host s { ip 10.90.0.2 mac 02:00:00:00:00:02 }
+compile {
+    s -> c zabbix
+    s -> c zabbix request key "system.cpu.load"
+    c -> s zabbix response
+    c -> s zabbix response value "ZBX_NOTSUPPORTED"
+    c -> s zabbix activechecks hostname "web-01"
+    c -> s zabbix senderdata hostname "web-01" key "trap.metric" value "42"
+    c -> s zabbix request transport sctp
+    c -> s zabbix activechecks transport sctp hostname "sctp-node"
+    c -> s dtls
+    c -> s dtls clienthello sni "app.example.com" alpn "coap" ciphersuite 0xc030 cookie "01020304" seqnum 0x100000001
+    s -> c dtls helloverifyrequest
+    s -> c dtls helloverifyrequest cookie "aabbccdd"
+    s -> c dtls serverhello ciphersuite 0x1301 alpn "h2"
+    s -> c dtls certificate
+    c -> s dtls finished
+    c -> s dtls appdata
+    s -> c dtls alert epoch 1 seqnum 7
+    c -> s dtls clienthello dstport 5684
+    c -> s dtls clienthello dstport 5349
+    c -> s dtls clienthello dstport 853
+    c -> s dtls clienthello dstport 6514
+    c -> s dtls clienthello transport sctp
+    c -> s icap
+    c -> s icap options uri "icap://proxy.corp.local/custom"
+    c -> s icap reqmod service "reqscan"
+    c -> s icap respmod
+    s -> c icap response status 204 istag "VER-2"
+    c -> s icap options transport sctp
+    c -> s twamp stamp
+    c -> s twamp stamp ssid 100 tlvtype 1 tlvflags 0x80 tlvvalue "deadbeef"
+    s -> c twamp reflector stamp ssid 100 tlvtype 1 tlvvalue "cafe"
+    c -> s twamp stamp transport sctp ssid 7 tlvtype 2 tlvvalue "0102"
+}
+"#;
+        let orig_frames =
+            compile_program(&parse_program(src).expect("parse w1 mon/sec")).expect("compile w1");
+        let out = reverse_pcap_bytes(&frames_to_pcapng(&orig_frames)).expect("reverse w1");
+        assert!(!out.fasm.contains("// ["), "unexpected fallback:\n{}", out.fasm);
+        assert!(out.fasm.contains("zabbix activechecks"), "{}", out.fasm);
+        assert!(out.fasm.contains("zabbix senderdata"), "{}", out.fasm);
+        assert!(out.fasm.contains("dtls helloverifyrequest"), "{}", out.fasm);
+        assert!(out.fasm.contains("icap reqmod"), "{}", out.fasm);
+        assert!(out.fasm.contains("twamp stamp"), "{}", out.fasm);
+        let re_frames = compile_program(&parse_program(&out.fasm).expect("reparse w1"))
+            .expect("recompile w1");
+        assert_eq!(orig_frames.len(), re_frames.len());
+        for (i, ((o, _), (r, _))) in orig_frames.iter().zip(re_frames.iter()).enumerate() {
+            assert_eq!(o, r, "w1 frame #{} mismatch\nreversed:\n{}", i + 1, out.fasm);
+        }
+    }
+
+    /// Verifies exact forward/reverse PCAPNG roundtrip across `dccp`, `udplite`, TCP-AO/MPTCP
+    /// options, and `transport dccp` / `transport udplite` universal carriers on Wave-1 L7s.
+    #[test]
+    fn test_wave1_l4_spine_and_universal_carriers_roundtrip() {
+        let src = r#"
+host c { ip 10.91.0.1 mac 02:00:00:00:01:01 }
+host s { ip 10.91.0.2 mac 02:00:00:00:01:02 }
+compile {
+    c -> s dccp
+    c -> s dccp request servicecode 0x12345678 seq 0x100000001 acknum 0x200000002 ccval 3 cscov 5
+    s -> c dccp close resetcode 4
+    c -> s udplite
+    c -> s udplite coverage 8 payload "ULITE"
+    c -> s tcp syn tcpao "01020304"
+    s -> c tcp syn ack mptcp "05060708"
+    c -> s dns transport dccp seq 42
+    c -> s dns transport udplite
+    c -> s zabbix request transport dccp
+    s -> c zabbix response transport udplite
+    c -> s dtls clienthello transport dccp
+    c -> s dtls appdata transport udplite
+    c -> s icap options transport dccp
+    c -> s icap reqmod transport udplite
+    c -> s ocsp transport dccp
+    c -> s ocsp transport udplite
+    c -> s portmap transport dccp
+    c -> s portmap set transport udplite prog 100005 vers 1 prot 17 port 20048
+    c -> s bittorrent keepalive transport dccp
+    c -> s bittorrent have transport udplite pieceindex 7
+    c -> s twamp stamp transport dccp ssid 7 tlvtype 2 tlvvalue "0102"
+    c -> s twamp stamp transport udplite ssid 9 tlvtype 1 tlvvalue "abcd"
+}
+"#;
+        let orig_frames =
+            compile_program(&parse_program(src).expect("parse l4 spine")).expect("compile l4");
+        let out = reverse_pcap_bytes(&frames_to_pcapng(&orig_frames)).expect("reverse l4");
+        assert!(!out.fasm.contains("// ["), "unexpected fallback:\n{}", out.fasm);
+        assert!(out.fasm.contains("dccp"), "{}", out.fasm);
+        assert!(out.fasm.contains("udplite"), "{}", out.fasm);
+        assert!(out.fasm.contains("tcpao"), "{}", out.fasm);
+        assert!(out.fasm.contains("mptcp"), "{}", out.fasm);
+        assert!(out.fasm.contains("transport dccp"), "{}", out.fasm);
+        assert!(out.fasm.contains("transport udplite"), "{}", out.fasm);
+        let re_frames = compile_program(&parse_program(&out.fasm).expect("reparse l4"))
+            .expect("recompile l4");
+        assert_eq!(orig_frames.len(), re_frames.len());
+        for (i, ((o, _), (r, _))) in orig_frames.iter().zip(re_frames.iter()).enumerate() {
+            assert_eq!(o, r, "l4 spine frame #{} mismatch\nreversed:\n{}", i + 1, out.fasm);
+        }
+    }
+
+    /// Verifies exact forward/reverse PCAPNG roundtrip across `cfm`, `eigrp`, `pcep`, `nhrp`,
+    /// `babel`, `capwap`, `openvpn`, and `bfd sbfd`.
+    #[test]
+    fn test_wave1_l2_l3_net_roundtrip() {
+        let src = r#"
+host r1 { ip 10.92.0.1 mac 02:00:00:00:02:01 }
+host r2 { ip 10.92.0.2 mac 02:00:00:00:02:02 }
+compile {
+    r1 -> r2 cfm
+    r1 -> r2 cfm ccm mdlevel 3 mepid 42 maid "MA1" seqnum 7
+    r1 -> r2 eigrp
+    r1 -> r2 eigrp hello asnum 100 k1 1 holdtime 15
+    r1 -> r2 eigrp update asnum 100 seq 9 acknum 8
+    r1 -> r2 pcep
+    r1 -> r2 pcep open sid 1 keepalive 30 deadtimer 120
+    r2 -> r1 pcep pcrep
+    r1 -> r2 nhrp
+    r1 -> r2 nhrp resolutionreq reqid 99
+    r1 -> r2 nhrp directip nbma 10.2.0.1 protoaddr 10.99.0.1
+    r1 -> r2 babel
+    r1 -> r2 babel hello seqno 12 interval 400
+    r1 -> r2 babel update prefix 10.10.0.0 plen 24 metric 96
+    r1 -> r2 capwap
+    r1 -> r2 capwap discoveryreq wtpname "ap-floor1" seqnum 5
+    r1 -> r2 capwap data
+    r1 -> r2 openvpn
+    r1 -> r2 openvpn hardresetclientv2 sessionid 0x1122334455667788 pktid 1 keyid 2
+    r1 -> r2 openvpn datav2 peerid 0x123456
+    r1 -> r2 bfd sbfd flags 0x40
+}
+"#;
+        let orig_frames =
+            compile_program(&parse_program(src).expect("parse l2/l3 net")).expect("compile net");
+        let out = reverse_pcap_bytes(&frames_to_pcapng(&orig_frames)).expect("reverse net");
+        assert!(!out.fasm.contains("// ["), "unexpected fallback:\n{}", out.fasm);
+        for kw in [
+            "cfm", "eigrp", "pcep", "nhrp", "babel", "capwap", "openvpn", "sbfd",
+        ] {
+            assert!(out.fasm.contains(kw), "missing {kw} in:\n{}", out.fasm);
+        }
+        let re_frames = compile_program(&parse_program(&out.fasm).expect("reparse net"))
+            .expect("recompile net");
+        assert_eq!(orig_frames.len(), re_frames.len());
+        for (i, ((o, _), (r, _))) in orig_frames.iter().zip(re_frames.iter()).enumerate() {
+            assert_eq!(o, r, "l2/l3 net frame #{} mismatch\nreversed:\n{}", i + 1, out.fasm);
         }
     }
 }

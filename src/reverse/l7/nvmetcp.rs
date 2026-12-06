@@ -59,7 +59,7 @@ pub(crate) fn dissect_nvmetcp(
     dst_port: u16,
     payload: &[u8],
 ) -> Option<ProtocolDissection> {
-    if !matches!(transport, TransportProto::Tcp | TransportProto::Sctp) || payload.len() < 24 {
+    if !(transport == TransportProto::Tcp || transport.is_universal_carrier()) || payload.len() < 24 {
         return None;
     }
     let pdu_type = payload[0];

@@ -69,7 +69,7 @@ pub(crate) fn dissect_wsdiscovery(
     let on_wsd_port = src_port == 3702 || dst_port == 3702;
     let has_wsd_ns = find_subslice(payload, b"docs.oasis-open.org/ws-dd/ns/discovery").is_some()
         || find_subslice(payload, b"schemas.xmlsoap.org/ws/2005/04/discovery").is_some();
-    if !matches!(transport, TransportProto::Udp | TransportProto::Sctp)
+    if !(transport == TransportProto::Udp || transport.is_universal_carrier())
         || (!on_wsd_port && !has_wsd_ns)
         || !has_wsd_ns
     {

@@ -35,7 +35,7 @@ pub(crate) fn dissect_rocplus(
 ) -> Option<ProtocolDissection> {
     if !matches!(
         transport,
-        TransportProto::Tcp | TransportProto::Udp | TransportProto::Sctp
+        TransportProto::Tcp | TransportProto::Udp | TransportProto::Sctp | TransportProto::Dccp | TransportProto::Udplite
     ) || payload.len() < 8
         || payload[3] != 0x00
     {

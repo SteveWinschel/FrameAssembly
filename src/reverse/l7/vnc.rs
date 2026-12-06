@@ -45,7 +45,7 @@ pub(crate) fn dissect_vnc(
     dst_port: u16,
     payload: &[u8],
 ) -> Option<ProtocolDissection> {
-    if !matches!(transport, TransportProto::Tcp | TransportProto::Sctp)
+    if !(transport == TransportProto::Tcp || transport.is_universal_carrier())
         || (!(5900..=5909).contains(&src_port) && !(5900..=5909).contains(&dst_port))
         || payload.is_empty()
     {

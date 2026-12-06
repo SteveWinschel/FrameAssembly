@@ -44,7 +44,7 @@ pub(crate) fn dissect_doip(
     if payload.len() < 8
         || !matches!(
             transport,
-            TransportProto::Tcp | TransportProto::Udp | TransportProto::Sctp
+            TransportProto::Tcp | TransportProto::Udp | TransportProto::Sctp | TransportProto::Dccp | TransportProto::Udplite
         )
     {
         return None;

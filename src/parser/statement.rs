@@ -7,7 +7,7 @@
 //! [`parse_protocol_keyword`] and [`dispatch_protocol_field`] so shared modifier tokens resolve
 //! cleanly to the active protocol, tracks duplicate modifiers and deferred numeric bounds,
 //! resolves default transport and encapsulation protocols, and constructs the final strongly typed
-//! [`FrameStatement`] AST node across all 146 supported protocols.
+//! [`FrameStatement`] AST node across all 161 supported protocols.
 
 use alloc::string::{String, ToString};
 use alloc::vec::Vec;
@@ -160,6 +160,14 @@ pub(crate) struct FrameBuilder<'a> {
     pub(crate) tcp_md5: Option<Vec<u8>>,
     /// TCP Fast Open cookie bytes (`tfo <hex>`).
     pub(crate) tfo: Option<Vec<u8>>,
+    /// TCP Authentication Option payload bytes (`tcpao <hex>`).
+    pub(crate) tcp_ao: Option<Vec<u8>>,
+    /// Multipath TCP option payload bytes (`mptcp <hex>`).
+    pub(crate) mptcp: Option<Vec<u8>>,
+    /// DCCP specification fields.
+    pub(crate) dccp_spec: DccpSpec,
+    /// UDP-Lite specification fields.
+    pub(crate) udplite_spec: UdpliteSpec,
     /// Raw SCTP Verification Tag and span.
     pub(crate) vtag_val: Option<(u32, (usize, usize))>,
     /// Raw SCTP Stream ID and span.
@@ -386,6 +394,10 @@ pub(crate) struct FrameBuilder<'a> {
     pub(crate) bfd_min_rx: Option<u32>,
     /// BFD Detect Multiplier.
     pub(crate) bfd_mult: Option<u8>,
+    /// Seamless BFD (RFC 7880) flag.
+    pub(crate) bfd_sbfd: bool,
+    /// Explicit BFD/S-BFD flags byte.
+    pub(crate) bfd_flags: Option<u8>,
     /// OpenFlow message type.
     pub(crate) openflow_type: Option<OpenflowType>,
     /// OpenFlow Transaction ID.
@@ -618,6 +630,122 @@ pub(crate) struct FrameBuilder<'a> {
     pub(crate) sccp_spec: SccpSpec<'a>,
     /// MGCP (`mgcp`) specification.
     pub(crate) mgcp_spec: MgcpSpec<'a>,
+    /// OCSP over HTTP (`ocsp`) specification.
+    pub(crate) ocsp_spec: OcspSpec<'a>,
+    /// ONC-RPC Portmapper (`portmap`) specification.
+    pub(crate) portmap_spec: PortmapSpec<'a>,
+    /// BitTorrent Peer Wire (`bittorrent`) specification.
+    pub(crate) bittorrent_spec: BittorrentSpec<'a>,
+    /// Zabbix (`zabbix`) specification.
+    pub(crate) zabbix_spec: ZabbixSpec<'a>,
+    /// DTLS (`dtls`) specification.
+    pub(crate) dtls_spec: DtlsSpec<'a>,
+    /// ICAP (`icap`) specification.
+    pub(crate) icap_spec: IcapSpec<'a>,
+    /// IEEE 802.1ag CFM (`cfm`) specification.
+    pub(crate) cfm_spec: CfmSpec<'a>,
+    /// EIGRP (`eigrp`) specification.
+    pub(crate) eigrp_spec: EigrpSpec<'a>,
+    /// PCEP (`pcep`) specification.
+    pub(crate) pcep_spec: PcepSpec<'a>,
+    /// NHRP (`nhrp`) specification.
+    pub(crate) nhrp_spec: NhrpSpec<'a>,
+    /// Babel (`babel`) specification.
+    pub(crate) babel_spec: BabelSpec<'a>,
+    /// CAPWAP (`capwap`) specification.
+    pub(crate) capwap_spec: CapwapSpec<'a>,
+    /// OpenVPN (`openvpn`) specification.
+    pub(crate) openvpn_spec: OpenvpnSpec<'a>,
+    /// HSR (`hsr`) specification.
+    pub(crate) hsr_spec: HsrSpec,
+    /// PRP (`prp`) specification.
+    pub(crate) prp_spec: PrpSpec,
+    /// MRP (`mrp`) specification.
+    pub(crate) mrp_spec: MrpSpec<'a>,
+    /// EPL (`epl`) specification.
+    pub(crate) epl_spec: EplSpec<'a>,
+    /// SERCOS III (`sercosiii`) specification.
+    pub(crate) sercosiii_spec: SercosiiiSpec<'a>,
+    /// gPTP (`gptp`) specification.
+    pub(crate) gptp_spec: GptpSpec<'a>,
+    /// R-TAG (`rtag`) specification.
+    pub(crate) rtag_spec: RtagSpec,
+    /// AVTP (`avtp`) specification.
+    pub(crate) avtp_spec: AvtpSpec<'a>,
+    /// MKA (`mka`) specification.
+    pub(crate) mka_spec: MkaSpec,
+    /// EFM OAM (`efmoam`) specification.
+    pub(crate) efmoam_spec: EfmoamSpec<'a>,
+    /// FCoE (`fcoe`) specification.
+    pub(crate) fcoe_spec: FcoeSpec,
+    /// FIP (`fip`) specification.
+    pub(crate) fip_spec: FipSpec<'a>,
+    /// UDLD (`udld`) specification.
+    pub(crate) udld_spec: UdldSpec<'a>,
+    /// VTP (`vtp`) specification.
+    pub(crate) vtp_spec: VtpSpec<'a>,
+    /// DTP (`dtp`) specification.
+    pub(crate) dtp_spec: DtpSpec<'a>,
+    /// LSP Ping (`lspping`) specification.
+    pub(crate) lspping_spec: LsppingSpec<'a>,
+    /// Teredo (`teredo`) specification.
+    pub(crate) teredo_spec: TeredoSpec,
+    /// AMS/ADS (`ams`) specification.
+    pub(crate) ams_spec: AmsSpec<'a>,
+    /// RTPS (`rtps`) specification.
+    pub(crate) rtps_spec: RtpsSpec<'a>,
+    /// DLMS/COSEM (`dlms`) specification.
+    pub(crate) dlms_spec: DlmsSpec<'a>,
+    /// R-GOOSE (`rgoose`) specification.
+    pub(crate) rgoose_spec: RgooseSpec<'a>,
+    /// Unitronics PCOM (`pcom`) specification.
+    pub(crate) pcom_spec: PcomSpec<'a>,
+    /// LonWorks/IP (`lon`) specification.
+    pub(crate) lon_spec: LonSpec<'a>,
+    /// ASTERIX (`asterix`) specification.
+    pub(crate) asterix_spec: AsterixSpec,
+    /// NetBIOS Session Service (`nbss`) specification.
+    pub(crate) nbss_spec: NbssSpec<'a>,
+    /// NetBIOS Datagram Service (`nbdgm`) specification.
+    pub(crate) nbdgm_spec: NbdgmSpec<'a>,
+    /// SMB1/CIFS (`smb1`) specification.
+    pub(crate) smb1_spec: Smb1Spec<'a>,
+    /// collectd (`collectd`) specification.
+    pub(crate) collectd_spec: CollectdSpec<'a>,
+    /// AgentX (`agentx`) specification.
+    pub(crate) agentx_spec: AgentxSpec<'a>,
+    /// Kerberos kpasswd (`kpasswd`) specification.
+    pub(crate) kpasswd_spec: KpasswdSpec<'a>,
+    /// M3UA (`m3ua`) specification.
+    pub(crate) m3ua_spec: M3uaSpec,
+    /// SMPP (`smpp`) specification.
+    pub(crate) smpp_spec: SmppSpec<'a>,
+    /// XnAP (`xnap`) specification.
+    pub(crate) xnap_spec: XnapSpec<'a>,
+    /// F1AP (`f1ap`) specification.
+    pub(crate) f1ap_spec: F1apSpec<'a>,
+    /// E1AP (`e1ap`) specification.
+    pub(crate) e1ap_spec: E1apSpec<'a>,
+    /// X2AP (`x2ap`) specification.
+    pub(crate) x2ap_spec: X2apSpec<'a>,
+    /// CQL (`cql`) specification.
+    pub(crate) cql_spec: CqlSpec<'a>,
+    /// DRDA (`drda`) specification.
+    pub(crate) drda_spec: DrdaSpec<'a>,
+    /// Plan 9 9P (`p9`) specification.
+    pub(crate) p9_spec: P9Spec<'a>,
+    /// iSNS (`isns`) specification.
+    pub(crate) isns_spec: IsnsSpec<'a>,
+    /// SRT (`srt`) specification.
+    pub(crate) srt_spec: SrtSpec<'a>,
+    /// PROXY protocol (`proxyproto`) specification.
+    pub(crate) proxyproto_spec: ProxyprotoSpec,
+    /// SLP (`slp`) specification.
+    pub(crate) slp_spec: SlpSpec<'a>,
+    /// ZEP (`zep`) specification.
+    pub(crate) zep_spec: ZepSpec,
+    /// Matter (`matter`) specification.
+    pub(crate) matter_spec: MatterSpec,
     /// Recorded duplicate modifiers and their source spans.
     pub(crate) duplicate_modifiers: Vec<(String, (usize, usize))>,
     /// Set of modifier keys already encountered in the statement.
@@ -723,6 +851,10 @@ impl<'a> FrameBuilder<'a> {
             tsecr_val: None,
             tcp_md5: None,
             tfo: None,
+            tcp_ao: None,
+            mptcp: None,
+            dccp_spec: DccpSpec::default(),
+            udplite_spec: UdpliteSpec::default(),
             vtag_val: None,
             stream_val: None,
             ssn_val: None,
@@ -836,6 +968,8 @@ impl<'a> FrameBuilder<'a> {
             bfd_min_tx: None,
             bfd_min_rx: None,
             bfd_mult: None,
+            bfd_sbfd: false,
+            bfd_flags: None,
             openflow_type: None,
             of_xid: None,
             of_dpid: None,
@@ -952,6 +1086,64 @@ impl<'a> FrameBuilder<'a> {
             h323_spec: H323Spec::default(),
             sccp_spec: SccpSpec::default(),
             mgcp_spec: MgcpSpec::default(),
+            ocsp_spec: OcspSpec::default(),
+            portmap_spec: PortmapSpec::default(),
+            bittorrent_spec: BittorrentSpec::default(),
+            zabbix_spec: ZabbixSpec::default(),
+            dtls_spec: DtlsSpec::default(),
+            icap_spec: IcapSpec::default(),
+            cfm_spec: CfmSpec::default(),
+            eigrp_spec: EigrpSpec::default(),
+            pcep_spec: PcepSpec::default(),
+            nhrp_spec: NhrpSpec::default(),
+            babel_spec: BabelSpec::default(),
+            capwap_spec: CapwapSpec::default(),
+            openvpn_spec: OpenvpnSpec::default(),
+            hsr_spec: HsrSpec::default(),
+            prp_spec: PrpSpec::default(),
+            mrp_spec: MrpSpec::default(),
+            epl_spec: EplSpec::default(),
+            sercosiii_spec: SercosiiiSpec::default(),
+            gptp_spec: GptpSpec::default(),
+            rtag_spec: RtagSpec::default(),
+            avtp_spec: AvtpSpec::default(),
+            mka_spec: MkaSpec::default(),
+            efmoam_spec: EfmoamSpec::default(),
+            fcoe_spec: FcoeSpec::default(),
+            fip_spec: FipSpec::default(),
+            udld_spec: UdldSpec::default(),
+            vtp_spec: VtpSpec::default(),
+            dtp_spec: DtpSpec::default(),
+            lspping_spec: LsppingSpec::default(),
+            teredo_spec: TeredoSpec::default(),
+            ams_spec: AmsSpec::default(),
+            rtps_spec: RtpsSpec::default(),
+            dlms_spec: DlmsSpec::default(),
+            rgoose_spec: RgooseSpec::default(),
+            pcom_spec: PcomSpec::default(),
+            lon_spec: LonSpec::default(),
+            asterix_spec: AsterixSpec::default(),
+            nbss_spec: NbssSpec::default(),
+            nbdgm_spec: NbdgmSpec::default(),
+            smb1_spec: Smb1Spec::default(),
+            collectd_spec: CollectdSpec::default(),
+            agentx_spec: AgentxSpec::default(),
+            kpasswd_spec: KpasswdSpec::default(),
+            m3ua_spec: M3uaSpec::default(),
+            smpp_spec: SmppSpec::default(),
+            xnap_spec: XnapSpec::default(),
+            f1ap_spec: F1apSpec::default(),
+            e1ap_spec: E1apSpec::default(),
+            x2ap_spec: X2apSpec::default(),
+            cql_spec: CqlSpec::default(),
+            drda_spec: DrdaSpec::default(),
+            p9_spec: P9Spec::default(),
+            isns_spec: IsnsSpec::default(),
+            srt_spec: SrtSpec::default(),
+            proxyproto_spec: ProxyprotoSpec::default(),
+            slp_spec: SlpSpec::default(),
+            zep_spec: ZepSpec::default(),
+            matter_spec: MatterSpec::default(),
             duplicate_modifiers: Vec::new(),
             seen_modifier_keys: HashSet::new(),
             gentrap_span: None,
@@ -1018,6 +1210,8 @@ impl<'a> FrameBuilder<'a> {
             (None, Some(TransportProto::Udp)) => Protocol::Udp,
             (None, Some(TransportProto::Tcp)) => Protocol::Tcp,
             (None, Some(TransportProto::Sctp)) => Protocol::Sctp,
+            (None, Some(TransportProto::Dccp)) => Protocol::Dccp,
+            (None, Some(TransportProto::Udplite)) => Protocol::Udplite,
             (None, None) => {
                 if self.vlan_val.is_some() {
                     Protocol::Vlan
@@ -1138,6 +1332,7 @@ impl<'a> FrameBuilder<'a> {
                             | Protocol::Mgcp
                             | Protocol::Nvmetcp
                             | Protocol::Gesrtp
+                            | Protocol::Icap
                     ) =>
                 {
                     self.check_bound("status", val as u64, 0, 65535, span);
@@ -1213,6 +1408,8 @@ impl<'a> FrameBuilder<'a> {
                 )
             {
                 self.check_bound("sessionid", val, 0, u64::from(u32::MAX), span);
+            } else if key == "DTLS_SEQ_NUM" && protocol == Protocol::Dtls {
+                self.check_bound("seqnum", val, 0, 0xFFFF_FFFF_FFFF, span);
             }
         }
 
@@ -1281,6 +1478,8 @@ impl<'a> FrameBuilder<'a> {
             || self.tsecr_val.is_some()
             || self.tcp_md5.is_some()
             || self.tfo.is_some()
+            || self.tcp_ao.is_some()
+            || self.mptcp.is_some()
         {
             Some(TcpOptions {
                 mss: self.mss_val.map(|(v, _)| v),
@@ -1291,6 +1490,8 @@ impl<'a> FrameBuilder<'a> {
                 sack_blocks: self.sack_blocks,
                 tcp_md5: self.tcp_md5,
                 tfo: self.tfo,
+                tcp_ao: self.tcp_ao,
+                mptcp: self.mptcp,
             })
         } else {
             None
@@ -1329,6 +1530,16 @@ impl<'a> FrameBuilder<'a> {
             Protocol::Tcp => Some(ProtocolSpec::Tcp),
             Protocol::Udp => Some(ProtocolSpec::Udp),
             Protocol::Sctp => Some(ProtocolSpec::Sctp(sctp_params.unwrap_or_default())),
+            Protocol::Dccp => {
+                if self.dccp_spec.seq.is_none() {
+                    self.dccp_spec.seq = self.seq.map(u64::from);
+                }
+                if self.dccp_spec.ack_num.is_none() {
+                    self.dccp_spec.ack_num = self.ack_num.map(u64::from);
+                }
+                Some(ProtocolSpec::Dccp(self.dccp_spec))
+            }
+            Protocol::Udplite => Some(ProtocolSpec::Udplite(self.udplite_spec)),
             Protocol::Snmp1 => Some(ProtocolSpec::Snmp1(Snmp1Spec {
                 community: self.community,
                 enterprise: self.enterprise,
@@ -1572,6 +1783,8 @@ impl<'a> FrameBuilder<'a> {
                 min_tx: self.bfd_min_tx,
                 min_rx: self.bfd_min_rx,
                 mult: self.bfd_mult,
+                sbfd: self.bfd_sbfd,
+                flags: self.bfd_flags,
                 _marker: core::marker::PhantomData,
             })),
             Protocol::Openflow => Some(ProtocolSpec::Openflow(OpenflowSpec {
@@ -1711,6 +1924,64 @@ impl<'a> FrameBuilder<'a> {
             Protocol::H323 => Some(ProtocolSpec::H323(self.h323_spec)),
             Protocol::Sccp => Some(ProtocolSpec::Sccp(self.sccp_spec)),
             Protocol::Mgcp => Some(ProtocolSpec::Mgcp(self.mgcp_spec)),
+            Protocol::Ocsp => Some(ProtocolSpec::Ocsp(self.ocsp_spec)),
+            Protocol::Portmap => Some(ProtocolSpec::Portmap(self.portmap_spec)),
+            Protocol::Bittorrent => Some(ProtocolSpec::Bittorrent(self.bittorrent_spec)),
+            Protocol::Zabbix => Some(ProtocolSpec::Zabbix(self.zabbix_spec)),
+            Protocol::Dtls => Some(ProtocolSpec::Dtls(self.dtls_spec)),
+            Protocol::Icap => Some(ProtocolSpec::Icap(self.icap_spec)),
+            Protocol::Cfm => Some(ProtocolSpec::Cfm(self.cfm_spec)),
+            Protocol::Eigrp => Some(ProtocolSpec::Eigrp(self.eigrp_spec)),
+            Protocol::Pcep => Some(ProtocolSpec::Pcep(self.pcep_spec)),
+            Protocol::Nhrp => Some(ProtocolSpec::Nhrp(self.nhrp_spec)),
+            Protocol::Babel => Some(ProtocolSpec::Babel(self.babel_spec)),
+            Protocol::Capwap => Some(ProtocolSpec::Capwap(self.capwap_spec)),
+            Protocol::Openvpn => Some(ProtocolSpec::Openvpn(self.openvpn_spec)),
+            Protocol::Hsr => Some(ProtocolSpec::Hsr(self.hsr_spec)),
+            Protocol::Prp => Some(ProtocolSpec::Prp(self.prp_spec)),
+            Protocol::Mrp => Some(ProtocolSpec::Mrp(self.mrp_spec)),
+            Protocol::Epl => Some(ProtocolSpec::Epl(self.epl_spec)),
+            Protocol::Sercosiii => Some(ProtocolSpec::Sercosiii(self.sercosiii_spec)),
+            Protocol::Gptp => Some(ProtocolSpec::Gptp(self.gptp_spec)),
+            Protocol::Rtag => Some(ProtocolSpec::Rtag(self.rtag_spec)),
+            Protocol::Avtp => Some(ProtocolSpec::Avtp(self.avtp_spec)),
+            Protocol::Mka => Some(ProtocolSpec::Mka(self.mka_spec)),
+            Protocol::Efmoam => Some(ProtocolSpec::Efmoam(self.efmoam_spec)),
+            Protocol::Fcoe => Some(ProtocolSpec::Fcoe(self.fcoe_spec)),
+            Protocol::Fip => Some(ProtocolSpec::Fip(self.fip_spec)),
+            Protocol::Udld => Some(ProtocolSpec::Udld(self.udld_spec)),
+            Protocol::Vtp => Some(ProtocolSpec::Vtp(self.vtp_spec)),
+            Protocol::Dtp => Some(ProtocolSpec::Dtp(self.dtp_spec)),
+            Protocol::Lspping => Some(ProtocolSpec::Lspping(self.lspping_spec)),
+            Protocol::Teredo => Some(ProtocolSpec::Teredo(self.teredo_spec)),
+            Protocol::Ams => Some(ProtocolSpec::Ams(self.ams_spec)),
+            Protocol::Rtps => Some(ProtocolSpec::Rtps(self.rtps_spec)),
+            Protocol::Dlms => Some(ProtocolSpec::Dlms(self.dlms_spec)),
+            Protocol::Rgoose => Some(ProtocolSpec::Rgoose(self.rgoose_spec)),
+            Protocol::Pcom => Some(ProtocolSpec::Pcom(self.pcom_spec)),
+            Protocol::Lon => Some(ProtocolSpec::Lon(self.lon_spec)),
+            Protocol::Asterix => Some(ProtocolSpec::Asterix(self.asterix_spec)),
+            Protocol::Nbss => Some(ProtocolSpec::Nbss(self.nbss_spec)),
+            Protocol::Nbdgm => Some(ProtocolSpec::Nbdgm(self.nbdgm_spec)),
+            Protocol::Smb1 => Some(ProtocolSpec::Smb1(self.smb1_spec)),
+            Protocol::Collectd => Some(ProtocolSpec::Collectd(self.collectd_spec)),
+            Protocol::Agentx => Some(ProtocolSpec::Agentx(self.agentx_spec)),
+            Protocol::Kpasswd => Some(ProtocolSpec::Kpasswd(self.kpasswd_spec)),
+            Protocol::M3ua => Some(ProtocolSpec::M3ua(self.m3ua_spec)),
+            Protocol::Smpp => Some(ProtocolSpec::Smpp(self.smpp_spec)),
+            Protocol::Xnap => Some(ProtocolSpec::Xnap(self.xnap_spec)),
+            Protocol::F1ap => Some(ProtocolSpec::F1ap(self.f1ap_spec)),
+            Protocol::E1ap => Some(ProtocolSpec::E1ap(self.e1ap_spec)),
+            Protocol::X2ap => Some(ProtocolSpec::X2ap(self.x2ap_spec)),
+            Protocol::Cql => Some(ProtocolSpec::Cql(self.cql_spec)),
+            Protocol::Drda => Some(ProtocolSpec::Drda(self.drda_spec)),
+            Protocol::P9 => Some(ProtocolSpec::P9(self.p9_spec)),
+            Protocol::Isns => Some(ProtocolSpec::Isns(self.isns_spec)),
+            Protocol::Srt => Some(ProtocolSpec::Srt(self.srt_spec)),
+            Protocol::Proxyproto => Some(ProtocolSpec::Proxyproto(self.proxyproto_spec)),
+            Protocol::Slp => Some(ProtocolSpec::Slp(self.slp_spec)),
+            Protocol::Zep => Some(ProtocolSpec::Zep(self.zep_spec)),
+            Protocol::Matter => Some(ProtocolSpec::Matter(self.matter_spec)),
         };
 
         let statement_span = (caller.span.0, self.stmt_end_offset - caller.span.0);

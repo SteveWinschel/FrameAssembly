@@ -53,7 +53,7 @@ pub(crate) fn dissect_mqtt(
     dst_port: u16,
     payload: &[u8],
 ) -> Option<ProtocolDissection> {
-    if !matches!(transport, TransportProto::Tcp | TransportProto::Sctp) {
+    if !(transport == TransportProto::Tcp || transport.is_universal_carrier()) {
         return None;
     }
     let (rem_len, hdr_len) = decode_mqtt_varint(payload)?;

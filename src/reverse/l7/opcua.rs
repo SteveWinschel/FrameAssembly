@@ -125,7 +125,7 @@ pub(crate) fn dissect_opcua(
     _dst_port: u16,
     payload: &[u8],
 ) -> Option<ProtocolDissection> {
-    if !matches!(transport, TransportProto::Tcp | TransportProto::Sctp)
+    if !(transport == TransportProto::Tcp || transport.is_universal_carrier())
         || payload.len() < 16
         || !matches!(payload[3], b'F' | b'C' | b'A')
     {

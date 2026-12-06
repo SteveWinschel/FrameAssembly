@@ -5,8 +5,9 @@
 //! `.frasm` specifications. It recognizes the `twamp` protocol keyword, TWAMP-Test and
 //! TWAMP-Control message type keywords (`sender`, `reflector`, `greeting`, `setupresponse`,
 //! `serverstart`, `requestsession`, `acceptsession`, `startsessions`, `startack`, `stopsessions`,
-//! or `msgtype`), `seqnum`, `timestamp`, `errorestimate`, `senderttl`, `mode`, `count`, `status`,
-//! `port`, and `padding` attributes.
+//! `stamp`, or `msgtype`), `seqnum`, `timestamp`, `errorestimate`, `senderttl`, `mode`, `count`,
+//! `status`, `port`, `padding`, `ssid`, `tlvtype`, `tlvflags`, and `tlvvalue` attributes for
+//! RFC 5357 TWAMP and RFC 8762 / RFC 8972 STAMP.
 
 use winnow::ModalResult as PResult;
 use winnow::combinator::{alt, cut_err};
@@ -15,7 +16,7 @@ use winnow::prelude::*;
 use crate::ast::*;
 use crate::lexer::Token;
 use crate::parser::{
-    ParsedField, Stream, parse_any_str, parse_u32, parse_u64, tag,
+    ParsedField, Stream, parse_any_str, parse_hex_bytes, parse_u32, parse_u64, tag,
 };
 
 /// Parses a TWAMP protocol declaration or TWAMP-Test / TWAMP-Control field.
@@ -87,6 +88,22 @@ pub(crate) fn parse_twamp_field<'i, 'a>(input: &mut Stream<'i, 'a>) -> PResult<P
             }),
             (tag(Token::Padding), cut_err(parse_u32)).map(|((_, s), v)| {
                 ParsedField::L7U32Field("PADDING", v, (s.start, s.end - s.start))
+            }),
+        )),
+        alt((
+            tag(Token::Stamp)
+                .map(|(_, s)| ParsedField::L7Flag("TWAMP_STAMP", (s.start, s.len()))),
+            (tag(Token::Ssid), cut_err(parse_u32)).map(|((_, s), v)| {
+                ParsedField::L7U32Field("TWAMP_SSID", v, (s.start, s.end - s.start))
+            }),
+            (tag(Token::TlvType), cut_err(parse_u32)).map(|((_, s), v)| {
+                ParsedField::L7U32Field("TWAMP_TLV_TYPE", v, (s.start, s.end - s.start))
+            }),
+            (tag(Token::TlvFlags), cut_err(parse_u32)).map(|((_, s), v)| {
+                ParsedField::L7U32Field("TWAMP_TLV_FLAGS", v, (s.start, s.end - s.start))
+            }),
+            (tag(Token::TlvValue), cut_err(parse_hex_bytes)).map(|((_, s), v)| {
+                ParsedField::L7BytesField("TWAMP_TLV_VALUE", v, (s.start, s.end - s.start))
             }),
         )),
     ))

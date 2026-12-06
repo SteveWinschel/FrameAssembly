@@ -1,7 +1,7 @@
 //! Identifier, contextual keyword, and string escape parsing utilities for FrameAssembly.
 //!
-//! Because FrameAssembly defines over 1,100 strict-lowercase protocol names and modifier keywords
-//! across all 146 supported protocols, users may freely choose uppercase, snake_case, hyphenated,
+//! Because FrameAssembly defines over 1,200 strict-lowercase protocol names and modifier keywords
+//! across all 161 supported protocols, users may freely choose uppercase, snake_case, hyphenated,
 //! or contextual keywords (such as `fw-dmz-01`, `core_sw`, `dns`, `cdp`, `ngap`, `kafka`,
 //! `get`, or `server`) for `host` and `flow` identifiers and unquoted barewords. This module
 //! provides [`parse_spanned_ident`], [`parse_ident`], [`parse_any_str`], and [`unescape_string`]

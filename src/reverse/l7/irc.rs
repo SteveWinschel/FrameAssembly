@@ -33,7 +33,7 @@ pub(crate) fn dissect_irc(
     dst_port: u16,
     payload: &[u8],
 ) -> Option<ProtocolDissection> {
-    if !matches!(transport, TransportProto::Tcp | TransportProto::Sctp)
+    if !(transport == TransportProto::Tcp || transport.is_universal_carrier())
         || (!matches!(src_port, 6665..=6669 | 6697) && !matches!(dst_port, 6665..=6669 | 6697))
     {
         return None;

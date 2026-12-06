@@ -45,7 +45,7 @@ pub(crate) fn dissect_modbus(
     if payload.len() < 8
         || !matches!(
             transport,
-            TransportProto::Tcp | TransportProto::Udp | TransportProto::Sctp
+            TransportProto::Tcp | TransportProto::Udp | TransportProto::Sctp | TransportProto::Dccp | TransportProto::Udplite
         )
         || !(dst_port == 502 || src_port == 502)
     {

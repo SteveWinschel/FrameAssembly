@@ -1,12 +1,12 @@
 # FrameAssembly: Packets as Code
 
 [![Try in Browser](https://img.shields.io/badge/Try%20in%20Browser-frameassembly--lang.dev-0ea5e9.svg)](https://frameassembly-lang.dev/)
-[![VS Code Extension](https://img.shields.io/badge/VS%20Code-Extension%20v3.3.2-007ACC.svg)](https://marketplace.visualstudio.com/items?itemName=SteveWinschel.frameassembly-vscode)
+[![VS Code Extension](https://img.shields.io/badge/VS%20Code-Extension%20v3.4.0-007ACC.svg)](https://marketplace.visualstudio.com/items?itemName=SteveWinschel.frameassembly-vscode)
 [![Download for Windows, macOS and Linux](https://img.shields.io/badge/Download-Windows%20%C2%B7%20macOS%20%C2%B7%20Linux-16a34a.svg)](https://github.com/SteveWinschel/FrameAssembly/releases/latest)
-[![146 Protocols and User Docs](https://img.shields.io/badge/146%20Protocols-User%20Docs-8b5cf6.svg)](https://frameassembly-lang.dev/docs)
+[![161 Protocols and User Docs](https://img.shields.io/badge/161%20Protocols-User%20Docs-8b5cf6.svg)](https://frameassembly-lang.dev/docs)
 [![MIT License](https://img.shields.io/badge/License-MIT-blue.svg)](https://github.com/SteveWinschel/FrameAssembly/blob/main/LICENSE)
 
-[**Try in Browser**][nav-try] • [**Quick Download**][nav-dl] • [**Use Cases**][nav-uc] • [**How It Works**][nav-how] • [**Comparison**][nav-cmp] • [**146 Protocols & Docs**][nav-docs]
+[**Try in Browser**][nav-try] • [**Quick Download**][nav-dl] • [**Use Cases**][nav-uc] • [**How It Works**][nav-how] • [**Comparison**][nav-cmp] • [**161 Protocols & Docs**][nav-docs]
 
 ## What Is FrameAssembly?
 
@@ -16,7 +16,7 @@ Have you ever wished you could describe traffic in a few lines of simple network
 
 Well, here you have it. It is fun and free to use (even commercially), as long as **I'm not responsible for what you do with it** :)
 
-**Compilation works in both directions.** Compile FrameAssembly `.frasm` code into `.pcap` or `.pcapng` captures across **146 protocols**, or reverse captured `.pcap` / `.pcapng` traces back into `.frasm` code for anonymizing, editing, inspecting, and replaying with **`tcpreplay`**, **Wireshark** / **`tshark`**, or **Suricata** / **Zeek**.
+**Compilation works in both directions.** Compile FrameAssembly `.frasm` code into `.pcap` or `.pcapng` captures across **161 protocols**, or reverse captured `.pcap` / `.pcapng` traces back into `.frasm` code for anonymizing, editing, inspecting, and replaying with **`tcpreplay`**, **Wireshark** / **`tshark`**, or **Suricata** / **Zeek**.
 
 A complete TCP handshake plus an HTTP request, in a few lines:
 
@@ -228,7 +228,7 @@ More recipes are collected at [**frameassembly-lang.dev/use-cases**](https://fra
 
 Most `.frasm` files need only `host` declarations and a `compile { ... }` block (add an optional `flow` block when reusing sequences across host pairs, or `repeat N { ... }` blocks to send N packets in a loop). Built-in keywords are lowercase with zero underscores or hyphens (`host`, `flow`, `repeat`, `compile`, `echorequest`, `clienthello`):
 
-1. **`host` (Declare Endpoints Once):** Bind names to `ip` (IPv4 or IPv6) and optional `mac` addresses (omitted unicast MACs default to `00:00:00:00:00:01`, `:02`, ... in declaration order), or declare MAC-only switches (`host sw1 { mac 00:1c:73:00:00:01 }`) for the 18 Layer 2 switching and carrier protocols (`lldp`, `stp`, `cdp`, `isis`, `lacp`, `eapol`, `goose`, `sv`, `vlan`, `qinq`, `mpls`, `arp`).
+1. **`host` (Declare Endpoints Once):** Bind names to `ip` (IPv4 or IPv6) and optional `mac` addresses (omitted unicast MACs default to `00:00:00:00:00:01`, `:02`, ... in declaration order), or declare MAC-only switches (`host sw1 { mac 00:1c:73:00:00:01 }`) for the 19 Layer 2 switching and carrier protocols (`lldp`, `stp`, `cdp`, `isis`, `lacp`, `eapol`, `cfm`, `goose`, `sv`, `vlan`, `qinq`, `mpls`, `arp`).
 2. **`compile` (Emit Captures):** Write packet statements directly inside `compile { ... }` using `->` and `<-` arrows, optional `vlan` / `qinq` / `mpls` headers, Layer 2–7 protocol keywords, `repeat N { ... }`, `.pcapng` packet `comment "..."` notes, and post-packet `wait` gaps (`ns`, `us`, `ms`, `s`, `m`; `10ms` default when omitted).
 3. **`flow` *(Optional, Reusable Packet Exchanges)*:** Group a multi-step exchange into `flow name(a, b) { ... }`, call other helper flows or shared infrastructure `host` endpoints, and invoke it across IPv4 or IPv6 host pairs.
 
@@ -245,7 +245,7 @@ compile {
 
 Under the hood, the compiler handles packet plumbing for you:
 
-* **Stateful TCP Tracking:** Advances `SEQ` and `ACK` numbers from payload byte lengths and `SYN`/`FIN` flags, flips ports, IPs, and MAC addresses on `<-` replies, and supports `sackblock`, `tcpmd5`, and `tfo` options.
+* **Stateful TCP Tracking:** Advances `SEQ` and `ACK` numbers from payload byte lengths and `SYN`/`FIN` flags, flips ports, IPs, and MAC addresses on `<-` replies, and supports `sackblock`, `tcpmd5`, `tcpao`, `mptcp`, and `tfo` options.
 * **Wire Framing, Checksums & Fault Injection:** Computes Ethernet/802.1Q/802.1ad/MPLS framing, IPv4/IPv6 lengths, and L3/L4/L7 checksums, plus optional `fcs`, `badfcs`, `badipchecksum`, `badchecksum`, `nochecksum`, and `routeralert` overrides for negative testing.
 * **PCAP-to-`.frasm` Decompilation & Terminal Inspection:** Turns existing `.pcap` and `.pcapng` captures into `.frasm` code so you can anonymize IPs or edit headers and recompile (`frameassembly show trace.pcap` also renders the packet ladder right in your terminal). Encrypted payloads (SNMPv3 `authPriv`, TLS application data, SSH, or IPsec `ESP`) stay intact as `tcp` or `udp` statements with `payload` / `hexpayload` so recompiled captures preserve exact wire bytes.
 * **Git-Friendly & Pipeable:** Turns binary `.pcap` blobs into UTF-8 `.frasm` code files you can review with `git diff`, or pipe via `-` straight from `stdin` into `tshark` / `suricata` in CI.
@@ -297,18 +297,18 @@ frameassembly help
 
 ## Supported Protocols and Documentation
 
-FrameAssembly compiles and decompiles **146 protocols across Layers 2–7**. Full guides live on the website:
+FrameAssembly compiles and decompiles **161 protocols across Layers 2–7**. Full guides live on the website:
 
 * [**Documentation**](https://frameassembly-lang.dev/docs): Getting started with `host`, `flow`, `repeat`, and `compile`, field references for every protocol, multi-hop and dual-stack topologies, negative checksum/FCS overrides, `.frasm` media type specification (`text/vnd.frameassembly`), and library/grammar internals.
 * [**Use Cases & Examples**](https://frameassembly-lang.dev/use-cases): Copy-paste `.frasm` recipes for Checkmk/Zabbix SNMPv3 traps, Shadow IT & NDR detection, firewall and VLAN verification, 5G core & routing, IDS/IPS testing, OT/SCADA, and PCAP anonymization.
 
 | Layer | Count | Protocols |
 | :--- | :---: | :--- |
-| **Layer 2** | 18 | `arp`, `vlan`, `qinq`, `mpls`, `lldp`, `stp` / `rstp`, `lacp`, `eapol` (802.1X), `cdp`, `isis`, `macsec`, `pfc`, `pppoe`, `nsh`, `profinet`, `goose`, `sv`, `ethercat` |
-| **Layer 3** | 31 | `icmp`, `ndp`, `igmp`, `mld`, `gre`, `vxlan`, `geneve`, `ipip`, `srv6`, `erspan`, `ipsec`, `esp`, `ah`, `ikev2`, `wireguard`, `ospf`, `bgp`, `rip`, `vrrp`, `hsrp`, `glbp`, `pim`, `bfd`, `openflow`, `rsvp`, `ldp`, `bmp`, `rpkirtr`, `l2tp`, `lisp`, `gtpu` |
-| **Layer 4** | 3 | `tcp`, `udp`, `sctp` |
-| **SNMP & Telemetry** | 19 | `snmp1`, `snmp2`, `snmp3`, `dns`, `mdns`, `llmnr`, `nbns`, `dhcp` / `DHCPv6`, `ntp`, `ptp`, `radius`, `tacacs`, `syslog`, `netflow`, `ipfix`, `sflow`, `ipmi`, `netconf`, `twamp` |
-| **Web, Cloud, Telecom & VoIP** | 32 | `http`, `http2`, `grpc`, `websocket`, `doh`, `wsdiscovery`, `tls`, `quic`, `ftp`, `tftp`, `ssh`, `telnet`, `whois`, `socks`, `rdp`, `vnc`, `irc`, `sip`, `rtp`, `rtcp`, `rtsp`, `stun`, `turn`, `ssdp`, `h323`, `sccp`, `mgcp`, `gtpc`, `pfcp`, `diameter`, `ngap`, `s1ap` |
+| **Layer 2** | 19 | `arp`, `vlan`, `qinq`, `mpls`, `lldp`, `stp` / `rstp`, `lacp`, `eapol` (802.1X), `cdp`, `isis`, `macsec`, `pfc`, `pppoe`, `nsh`, `profinet`, `goose`, `sv`, `ethercat`, `cfm` |
+| **Layer 3** | 37 | `icmp`, `ndp`, `igmp`, `mld`, `gre`, `vxlan`, `geneve`, `ipip`, `srv6`, `erspan`, `ipsec`, `esp`, `ah`, `ikev2`, `wireguard`, `ospf`, `bgp`, `rip`, `vrrp`, `hsrp`, `glbp`, `pim`, `bfd`, `openflow`, `rsvp`, `ldp`, `bmp`, `rpkirtr`, `l2tp`, `lisp`, `gtpu`, `eigrp`, `pcep`, `nhrp`, `babel`, `capwap`, `openvpn` |
+| **Layer 4** | 5 | `tcp`, `udp`, `sctp`, `dccp`, `udplite` |
+| **SNMP & Telemetry** | 21 | `snmp1`, `snmp2`, `snmp3`, `dns`, `mdns`, `llmnr`, `nbns`, `dhcp` / `DHCPv6`, `ntp`, `ptp`, `radius`, `tacacs`, `syslog`, `netflow`, `ipfix`, `sflow`, `ipmi`, `netconf`, `twamp`, `portmap`, `zabbix` |
+| **Web, Cloud, Telecom & VoIP** | 36 | `http`, `http2`, `grpc`, `websocket`, `doh`, `ocsp`, `wsdiscovery`, `icap`, `tls`, `dtls`, `quic`, `ftp`, `tftp`, `ssh`, `telnet`, `whois`, `socks`, `rdp`, `vnc`, `irc`, `sip`, `rtp`, `rtcp`, `rtsp`, `stun`, `turn`, `ssdp`, `h323`, `sccp`, `mgcp`, `gtpc`, `pfcp`, `diameter`, `ngap`, `s1ap`, `bittorrent` |
 | **Mail, Auth, Storage, DB & Brokers** | 23 | `smtp`, `imap`, `pop3`, `kerberos`, `ldap`, `ntlm`, `dcerpc`, `smb`, `nfs`, `iscsi`, `nvmetcp`, `rocev2`, `postgres`, `mysql`, `mssql`, `mongodb`, `tns`, `redis`, `memcached`, `mqtt`, `coap`, `amqp`, `kafka` |
 | **Industrial OT, Grid & Automotive** | 20 | `modbus`, `dnp3`, `s7comm`, `s7commplus`, `opcua`, `bacnet`, `ethernetip`, `iec104`, `mms`, `synchrophasor`, `hartip`, `fins`, `melsec`, `someip`, `doip`, `c1222`, `gesrtp`, `rocplus`, `bsap`, `knxnetip` |
 

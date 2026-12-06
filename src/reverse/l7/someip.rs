@@ -127,7 +127,7 @@ pub(crate) fn dissect_someip(
     if payload.len() < 16
         || !matches!(
             transport,
-            TransportProto::Udp | TransportProto::Tcp | TransportProto::Sctp
+            TransportProto::Udp | TransportProto::Tcp | TransportProto::Sctp | TransportProto::Dccp | TransportProto::Udplite
         )
     {
         return None;

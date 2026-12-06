@@ -116,7 +116,7 @@ pub(crate) fn dissect_s1ap(
     dst_port: u16,
     payload: &[u8],
 ) -> Option<ProtocolDissection> {
-    if !matches!(transport, TransportProto::Sctp)
+    if !transport.is_universal_carrier()
         || !(src_port == 36412 || dst_port == 36412)
         || payload.len() < 7
     {

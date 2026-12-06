@@ -125,6 +125,10 @@ pub enum Protocol {
     Udp,
     /// Stream Control Transmission Protocol (RFC 9260)
     Sctp,
+    /// Datagram Congestion Control Protocol (RFC 4340)
+    Dccp,
+    /// Lightweight User Datagram Protocol (RFC 3828)
+    Udplite,
     /// Simple Network Management Protocol v1 (RFC 1157)
     Snmp1,
     /// Simple Network Management Protocol v2c (RFC 3416)
@@ -167,6 +171,8 @@ pub enum Protocol {
     Sv,
     /// IEC 61158-4-12 EtherCAT Industrial Real-Time Protocol
     Ethercat,
+    /// IEEE 802.1ag Connectivity Fault Management / ITU-T Y.1731 / G.8032 Ethernet OAM
+    Cfm,
     /// RFC 792 / RFC 4443 Internet Control Message Protocol (v4/v6)
     Icmp,
     /// RFC 4861 IPv6 Neighbor Discovery Protocol
@@ -229,6 +235,18 @@ pub enum Protocol {
     Glbp,
     /// 3GPP TS 29.281 GPRS Tunneling Protocol User Plane
     Gtpu,
+    /// Enhanced Interior Gateway Routing Protocol (RFC 7868)
+    Eigrp,
+    /// Path Computation Element Communication Protocol (RFC 5440)
+    Pcep,
+    /// Next Hop Resolution Protocol (RFC 2332)
+    Nhrp,
+    /// Babel Routing Protocol (RFC 8966)
+    Babel,
+    /// Control And Provisioning of Wireless Access Points (RFC 5415)
+    Capwap,
+    /// OpenVPN Wire Protocol
+    Openvpn,
     /// RFC 1035 Domain Name System
     Dns,
     /// RFC 6762 Multicast DNS
@@ -411,6 +429,108 @@ pub enum Protocol {
     Sccp,
     /// RFC 3435 Media Gateway Control Protocol
     Mgcp,
+    /// RFC 6960 Online Certificate Status Protocol (`ocsp`)
+    Ocsp,
+    /// RFC 1833 ONC-RPC Portmapper v2 (`portmap`)
+    Portmap,
+    /// BEP 3 BitTorrent Peer Wire Protocol (`bittorrent`)
+    Bittorrent,
+    /// Zabbix Agent / Trapper monitoring protocol (`zabbix`, L7)
+    Zabbix,
+    /// Datagram Transport Layer Security (`dtls`, RFC 6347 / RFC 9147, L7)
+    Dtls,
+    /// Internet Content Adaptation Protocol (`icap`, RFC 3507, L7)
+    Icap,
+    /// High-availability Seamless Redundancy (`hsr`, IEC 62439-3 Clause 5, L2)
+    Hsr,
+    /// Parallel Redundancy Protocol (`prp`, IEC 62439-3 Clause 4, L2)
+    Prp,
+    /// Media Redundancy Protocol (`mrp`, IEC 62439-2, L2)
+    Mrp,
+    /// Ethernet POWERLINK (`epl`, EPSG DS 301, L2)
+    Epl,
+    /// Sercos III real-time industrial Ethernet (`sercosiii`, IEC 61784-2, L2)
+    Sercosiii,
+    /// Generalized Precision Time Protocol (`gptp`, IEEE 802.1AS, L2)
+    Gptp,
+    /// IEEE 802.1CB Frame Replication and Elimination for Reliability (`rtag`, L2)
+    Rtag,
+    /// Audio Video Transport Protocol (`avtp`, IEEE 1722, L2)
+    Avtp,
+    /// MACsec Key Agreement (`mka`, IEEE 802.1X-2010, L2)
+    Mka,
+    /// Ethernet in the First Mile OAM (`efmoam`, IEEE 802.3ah Clause 57, L2)
+    Efmoam,
+    /// Fibre Channel over Ethernet (`fcoe`, FC-BB-5, L2)
+    Fcoe,
+    /// FCoE Initialization Protocol (`fip`, FC-BB-5, L2)
+    Fip,
+    /// Unidirectional Link Detection (`udld`, RFC 5171, L2)
+    Udld,
+    /// VLAN Trunking Protocol (`vtp`, Cisco L2)
+    Vtp,
+    /// Dynamic Trunking Protocol (`dtp`, Cisco L2)
+    Dtp,
+    /// MPLS LSP Ping (`lspping`, RFC 8029, L3)
+    Lspping,
+    /// Teredo IPv6-over-IPv4/UDP tunneling (`teredo`, RFC 4380, L3)
+    Teredo,
+    /// Beckhoff TwinCAT ADS/AMS (`ams`, L7)
+    Ams,
+    /// DDS Real-Time Publish-Subscribe (`rtps`, OMG DDS-RTPS, L7)
+    Rtps,
+    /// DLMS/COSEM smart metering (`dlms`, IEC 62056, L7)
+    Dlms,
+    /// Routable GOOSE (`rgoose`, IEC 61850-90-5, L7)
+    Rgoose,
+    /// Unitronics PCOM industrial PLC (`pcom`, L7)
+    Pcom,
+    /// LonWorks / LonTalk over IP (`lon`, ISO/IEC 14908-4, L7)
+    Lon,
+    /// EUROCONTROL ASTERIX radar/ATM surveillance (`asterix`, L7)
+    Asterix,
+    /// NetBIOS Session Service (`nbss`, RFC 1001/1002, L7)
+    Nbss,
+    /// NetBIOS Datagram Service (`nbdgm`, RFC 1001/1002, L7)
+    Nbdgm,
+    /// Server Message Block v1 (`smb1`, CIFS, L7)
+    Smb1,
+    /// collectd binary network metrics (`collectd`, L7)
+    Collectd,
+    /// Agent Extensibility Protocol (`agentx`, RFC 2741, L7)
+    Agentx,
+    /// Kerberos Password Change (`kpasswd`, RFC 3244, L7)
+    Kpasswd,
+    /// SS7 MTP3 User Adaptation (`m3ua`, RFC 4666, L7)
+    M3ua,
+    /// Short Message Peer-to-Peer (`smpp`, SMPP v3.4/v5.0, L7)
+    Smpp,
+    /// 5G NG-RAN Xn Application Protocol (`xnap`, 3GPP TS 38.423, L7)
+    Xnap,
+    /// 5G NG-RAN F1 Application Protocol (`f1ap`, 3GPP TS 38.473, L7)
+    F1ap,
+    /// 5G NG-RAN E1 Application Protocol (`e1ap`, 3GPP TS 37.483, L7)
+    E1ap,
+    /// LTE E-UTRAN X2 Application Protocol (`x2ap`, 3GPP TS 36.423, L7)
+    X2ap,
+    /// Apache Cassandra Query Language (`cql`, L7)
+    Cql,
+    /// Distributed Relational Database Architecture (`drda`, DB2, L7)
+    Drda,
+    /// Plan 9 9P2000 distributed filesystem (`p9`, L7)
+    P9,
+    /// Internet Storage Name Service (`isns`, RFC 4171, L7)
+    Isns,
+    /// Secure Reliable Transport (`srt`, Haivision UDT/SRT, L7)
+    Srt,
+    /// HAProxy PROXY Protocol v1/v2 (`proxyproto`, L7)
+    Proxyproto,
+    /// Service Location Protocol (`slp`, RFC 2608, L7)
+    Slp,
+    /// ZigBee Encapsulation Protocol (`zep`, L7)
+    Zep,
+    /// Matter smart-home secure UDP/TCP protocol (`matter`, CSA, L7)
+    Matter,
 }
 
 impl Protocol {
@@ -420,6 +540,8 @@ impl Protocol {
             Self::Tcp => "TCP",
             Self::Udp => "UDP",
             Self::Sctp => "SCTP",
+            Self::Dccp => "DCCP",
+            Self::Udplite => "UDPLITE",
             Self::Snmp1 => "SNMP1",
             Self::Snmp2 => "SNMP2",
             Self::Snmp3 => "SNMP3",
@@ -441,6 +563,7 @@ impl Protocol {
             Self::Goose => "GOOSE",
             Self::Sv => "SV",
             Self::Ethercat => "ETHERCAT",
+            Self::Cfm => "CFM",
             Self::Icmp => "ICMP",
             Self::Ndp => "NDP",
             Self::Igmp => "IGMP",
@@ -472,6 +595,12 @@ impl Protocol {
             Self::Lisp => "LISP",
             Self::Glbp => "GLBP",
             Self::Gtpu => "GTPU",
+            Self::Eigrp => "EIGRP",
+            Self::Pcep => "PCEP",
+            Self::Nhrp => "NHRP",
+            Self::Babel => "BABEL",
+            Self::Capwap => "CAPWAP",
+            Self::Openvpn => "OPENVPN",
             Self::Dns => "DNS",
             Self::Mdns => "MDNS",
             Self::Dhcp => "DHCP",
@@ -563,6 +692,57 @@ impl Protocol {
             Self::H323 => "H323",
             Self::Sccp => "SCCP",
             Self::Mgcp => "MGCP",
+            Self::Ocsp => "OCSP",
+            Self::Portmap => "PORTMAP",
+            Self::Bittorrent => "BITTORRENT",
+            Self::Zabbix => "ZABBIX",
+            Self::Dtls => "DTLS",
+            Self::Icap => "ICAP",
+            Self::Hsr => "HSR",
+            Self::Prp => "PRP",
+            Self::Mrp => "MRP",
+            Self::Epl => "EPL",
+            Self::Sercosiii => "SERCOSIII",
+            Self::Gptp => "GPTP",
+            Self::Rtag => "RTAG",
+            Self::Avtp => "AVTP",
+            Self::Mka => "MKA",
+            Self::Efmoam => "EFMOAM",
+            Self::Fcoe => "FCOE",
+            Self::Fip => "FIP",
+            Self::Udld => "UDLD",
+            Self::Vtp => "VTP",
+            Self::Dtp => "DTP",
+            Self::Lspping => "LSPPING",
+            Self::Teredo => "TEREDO",
+            Self::Ams => "AMS",
+            Self::Rtps => "RTPS",
+            Self::Dlms => "DLMS",
+            Self::Rgoose => "RGOOSE",
+            Self::Pcom => "PCOM",
+            Self::Lon => "LON",
+            Self::Asterix => "ASTERIX",
+            Self::Nbss => "NBSS",
+            Self::Nbdgm => "NBDGM",
+            Self::Smb1 => "SMB1",
+            Self::Collectd => "COLLECTD",
+            Self::Agentx => "AGENTX",
+            Self::Kpasswd => "KPASSWD",
+            Self::M3ua => "M3UA",
+            Self::Smpp => "SMPP",
+            Self::Xnap => "XNAP",
+            Self::F1ap => "F1AP",
+            Self::E1ap => "E1AP",
+            Self::X2ap => "X2AP",
+            Self::Cql => "CQL",
+            Self::Drda => "DRDA",
+            Self::P9 => "P9",
+            Self::Isns => "ISNS",
+            Self::Srt => "SRT",
+            Self::Proxyproto => "PROXYPROTO",
+            Self::Slp => "SLP",
+            Self::Zep => "ZEP",
+            Self::Matter => "MATTER",
         }
     }
 }
@@ -576,6 +756,10 @@ pub enum ProtocolSpec<'a> {
     Udp,
     /// SCTP transport parameters.
     Sctp(SctpParams),
+    /// DCCP transport parameters.
+    Dccp(DccpSpec),
+    /// UDP-Lite transport parameters.
+    Udplite(UdpliteSpec),
     /// SNMPv1 protocol.
     Snmp1(Snmp1Spec<'a>),
     /// SNMPv2c protocol.
@@ -618,6 +802,8 @@ pub enum ProtocolSpec<'a> {
     Sv(SvSpec<'a>),
     /// IEC 61158-4-12 EtherCAT protocol.
     Ethercat(EthercatSpec<'a>),
+    /// IEEE 802.1ag Connectivity Fault Management (CFM) protocol.
+    Cfm(CfmSpec<'a>),
     /// RFC 792 / RFC 4443 ICMP protocol.
     Icmp(IcmpSpec<'a>),
     /// RFC 4861 NDP protocol.
@@ -680,6 +866,18 @@ pub enum ProtocolSpec<'a> {
     Glbp(GlbpSpec<'a>),
     /// 3GPP TS 29.281 GTPv1-U protocol.
     Gtpu(GtpuSpec<'a>),
+    /// Enhanced Interior Gateway Routing Protocol (RFC 7868).
+    Eigrp(EigrpSpec<'a>),
+    /// Path Computation Element Communication Protocol (RFC 5440).
+    Pcep(PcepSpec<'a>),
+    /// Next Hop Resolution Protocol (RFC 2332).
+    Nhrp(NhrpSpec<'a>),
+    /// Babel Routing Protocol (RFC 8966).
+    Babel(BabelSpec<'a>),
+    /// CAPWAP (RFC 5415) wireless control and data tunnel protocol.
+    Capwap(CapwapSpec<'a>),
+    /// OpenVPN wire protocol.
+    Openvpn(OpenvpnSpec<'a>),
     /// RFC 1035 DNS protocol.
     Dns(DnsSpec<'a>),
     /// RFC 6762 mDNS protocol.
@@ -862,6 +1060,108 @@ pub enum ProtocolSpec<'a> {
     Sccp(SccpSpec<'a>),
     /// RFC 3435 MGCP protocol.
     Mgcp(MgcpSpec<'a>),
+    /// RFC 6960 OCSP over HTTP protocol.
+    Ocsp(OcspSpec<'a>),
+    /// RFC 1833 ONC-RPC Portmapper v2 protocol.
+    Portmap(PortmapSpec<'a>),
+    /// BEP 3 BitTorrent Peer Wire protocol.
+    Bittorrent(BittorrentSpec<'a>),
+    /// Zabbix protocol specification.
+    Zabbix(ZabbixSpec<'a>),
+    /// DTLS protocol specification.
+    Dtls(DtlsSpec<'a>),
+    /// ICAP protocol specification.
+    Icap(IcapSpec<'a>),
+    /// HSR protocol specification.
+    Hsr(HsrSpec),
+    /// PRP protocol specification.
+    Prp(PrpSpec),
+    /// MRP protocol specification.
+    Mrp(MrpSpec<'a>),
+    /// EPL protocol specification.
+    Epl(EplSpec<'a>),
+    /// SERCOS III protocol specification.
+    Sercosiii(SercosiiiSpec<'a>),
+    /// gPTP protocol specification.
+    Gptp(GptpSpec<'a>),
+    /// R-TAG protocol specification.
+    Rtag(RtagSpec),
+    /// AVTP protocol specification.
+    Avtp(AvtpSpec<'a>),
+    /// MKA protocol specification.
+    Mka(MkaSpec),
+    /// EFM OAM protocol specification.
+    Efmoam(EfmoamSpec<'a>),
+    /// FCoE protocol specification.
+    Fcoe(FcoeSpec),
+    /// FIP protocol specification.
+    Fip(FipSpec<'a>),
+    /// UDLD protocol specification.
+    Udld(UdldSpec<'a>),
+    /// VTP protocol specification.
+    Vtp(VtpSpec<'a>),
+    /// DTP protocol specification.
+    Dtp(DtpSpec<'a>),
+    /// LSP Ping protocol specification.
+    Lspping(LsppingSpec<'a>),
+    /// Teredo protocol specification.
+    Teredo(TeredoSpec),
+    /// AMS/ADS protocol specification.
+    Ams(AmsSpec<'a>),
+    /// RTPS protocol specification.
+    Rtps(RtpsSpec<'a>),
+    /// DLMS/COSEM protocol specification.
+    Dlms(DlmsSpec<'a>),
+    /// R-GOOSE protocol specification.
+    Rgoose(RgooseSpec<'a>),
+    /// PCOM protocol specification.
+    Pcom(PcomSpec<'a>),
+    /// LonWorks/IP protocol specification.
+    Lon(LonSpec<'a>),
+    /// ASTERIX protocol specification.
+    Asterix(AsterixSpec),
+    /// NetBIOS Session Service specification.
+    Nbss(NbssSpec<'a>),
+    /// NetBIOS Datagram Service specification.
+    Nbdgm(NbdgmSpec<'a>),
+    /// SMB1/CIFS protocol specification.
+    Smb1(Smb1Spec<'a>),
+    /// collectd protocol specification.
+    Collectd(CollectdSpec<'a>),
+    /// AgentX protocol specification.
+    Agentx(AgentxSpec<'a>),
+    /// kpasswd protocol specification.
+    Kpasswd(KpasswdSpec<'a>),
+    /// M3UA protocol specification.
+    M3ua(M3uaSpec),
+    /// SMPP protocol specification.
+    Smpp(SmppSpec<'a>),
+    /// XnAP protocol specification.
+    Xnap(XnapSpec<'a>),
+    /// F1AP protocol specification.
+    F1ap(F1apSpec<'a>),
+    /// E1AP protocol specification.
+    E1ap(E1apSpec<'a>),
+    /// X2AP protocol specification.
+    X2ap(X2apSpec<'a>),
+    /// CQL protocol specification.
+    Cql(CqlSpec<'a>),
+    /// DRDA protocol specification.
+    Drda(DrdaSpec<'a>),
+    /// 9P2000 protocol specification.
+    P9(P9Spec<'a>),
+    /// iSNS protocol specification.
+    Isns(IsnsSpec<'a>),
+    /// SRT protocol specification.
+    Srt(SrtSpec<'a>),
+    /// PROXY protocol specification.
+    Proxyproto(ProxyprotoSpec),
+    /// SLP protocol specification.
+    Slp(SlpSpec<'a>),
+    /// ZEP protocol specification.
+    Zep(ZepSpec),
+    /// Matter protocol specification.
+    Matter(MatterSpec),
     /// Raw payload.
     Raw(Vec<u8>),
 }

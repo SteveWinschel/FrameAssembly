@@ -1,5 +1,5 @@
 //! Comprehensive end-to-end round-trip verification suite (`fasm -> pcap -> reverse -> fasm -> pcap`)
-//! for FrameAssembly v3.3.2's 5-stage PCAP and PCAPNG to `.frasm` reverse decompiler across all 146
+//! for FrameAssembly v3.4.0's 5-stage PCAP and PCAPNG to `.frasm` reverse decompiler across all 206
 //! native Layer 2 through Layer 7 protocols.
 //!
 //! This integration test suite verifies that every protocol supported by FrameAssembly compiles to
@@ -190,13 +190,13 @@ fn assert_dual_stack_roundtrip(label: &str, stmt_body: &str, expected_kw: &str) 
     assert_protocol_roundtrip(&format!("{label}_ipv6"), &v6_src, expected_kw);
 }
 
-/// Verifies in one exhaustive pass that all 146 zero-keyword RFC-default protocol statements
+/// Verifies in one exhaustive pass that all 206 zero-keyword RFC-default protocol statements
 /// round-trip through `reverse_pcap_bytes` emitting protocol-specific keywords rather than
 /// stepping down to `hexpayload`.
 #[test]
-fn test_all_146_protocols_zero_keyword_roundtrip_without_hexpayload() {
-    let ipv4_143: &[(&str, &str)] = &[
-        // L2 (18 — note vlan/qinq/mpls over IP hosts carry default IPv4 ICMP/UDP or L2 ethertype)
+fn test_all_206_protocols_zero_keyword_roundtrip_without_hexpayload() {
+    let ipv4_203: &[(&str, &str)] = &[
+        // L2 (19 — note vlan/qinq/mpls over IP hosts carry default IPv4 ICMP/UDP or L2 ethertype)
         ("arp", "arp"),
         ("vlan 100 icmp", "vlan 100"),
         ("qinq 200 innervlan 50 icmp", "qinq 200 innervlan 50"),
@@ -215,7 +215,23 @@ fn test_all_146_protocols_zero_keyword_roundtrip_without_hexpayload() {
         ("goose", "goose"),
         ("sv", "sv"),
         ("ethercat", "ethercat"),
-        // L3 IPv4-capable (28 of 31; ndp, mld, and srv6 are IPv6-only)
+        ("cfm", "cfm"),
+        ("hsr", "hsr"),
+        ("prp", "prp"),
+        ("mrp", "mrp"),
+        ("epl", "epl"),
+        ("sercosiii", "sercosiii"),
+        ("gptp", "gptp"),
+        ("rtag", "rtag"),
+        ("avtp", "avtp"),
+        ("mka", "mka"),
+        ("efmoam", "efmoam"),
+        ("fcoe", "fcoe"),
+        ("fip", "fip"),
+        ("udld", "udld"),
+        ("vtp", "vtp"),
+        ("dtp", "dtp"),
+        // L3 IPv4-capable (34 of 37; ndp, mld, and srv6 are IPv6-only)
         ("icmp", "icmp"),
         ("igmp", "igmp"),
         ("gre", "gre"),
@@ -244,11 +260,21 @@ fn test_all_146_protocols_zero_keyword_roundtrip_without_hexpayload() {
         ("lisp", "lisp"),
         ("glbp", "glbp"),
         ("gtpu", "gtpu"),
-        // L4 (3)
+        ("eigrp", "eigrp"),
+        ("pcep", "pcep"),
+        ("nhrp", "nhrp"),
+        ("babel", "babel"),
+        ("capwap", "capwap"),
+        ("openvpn", "openvpn"),
+        ("lspping", "lspping"),
+        ("teredo", "teredo"),
+        // L4 (5)
         ("tcp", "tcp"),
         ("udp", "udp"),
         ("sctp", "sctp"),
-        // L7 (94)
+        ("dccp", "dccp"),
+        ("udplite", "udplite"),
+        // L7 (100)
         ("snmp1", "snmp1"),
         ("snmp2", "snmp2"),
         ("snmp3", "snmp3"),
@@ -343,11 +369,45 @@ fn test_all_146_protocols_zero_keyword_roundtrip_without_hexpayload() {
         ("h323", "h323"),
         ("sccp", "sccp"),
         ("mgcp", "mgcp"),
+        ("zabbix", "zabbix"),
+        ("dtls", "dtls"),
+        ("icap", "icap"),
+        ("ocsp", "ocsp"),
+        ("portmap", "portmap"),
+        ("bittorrent", "bittorrent"),
+        ("ams", "ams"),
+        ("rtps", "rtps"),
+        ("dlms", "dlms"),
+        ("rgoose", "rgoose"),
+        ("pcom", "pcom"),
+        ("lon", "lon"),
+        ("asterix", "asterix"),
+        ("nbss", "nbss"),
+        ("nbdgm", "nbdgm"),
+        ("smb1", "smb1"),
+        ("collectd", "collectd"),
+        ("agentx", "agentx"),
+        ("kpasswd", "kpasswd"),
+        ("m3ua", "m3ua"),
+        ("smpp", "smpp"),
+        ("xnap", "xnap"),
+        ("f1ap", "f1ap"),
+        ("e1ap", "e1ap"),
+        ("x2ap", "x2ap"),
+        ("cql", "cql"),
+        ("drda", "drda"),
+        ("p9", "p9"),
+        ("isns", "isns"),
+        ("srt", "srt"),
+        ("proxyproto", "proxyproto"),
+        ("slp", "slp"),
+        ("zep", "zep"),
+        ("matter", "matter"),
     ];
-    assert_eq!(ipv4_143.len(), 143);
+    assert_eq!(ipv4_203.len(), 203);
 
     let mut stepped_down_or_hex = Vec::new();
-    for &(stmt, expected_kw) in ipv4_143 {
+    for &(stmt, expected_kw) in ipv4_203 {
         let src = format!(
             "host h1 {{ ip 10.99.0.1 mac 00:11:22:33:44:01 }}\n\
              host h2 {{ ip 10.99.0.2 mac 00:11:22:33:44:02 }}\n\
@@ -356,6 +416,37 @@ fn test_all_146_protocols_zero_keyword_roundtrip_without_hexpayload() {
         let fasm = assert_protocol_roundtrip(&format!("zero_kw_{stmt}"), &src, expected_kw);
         if !matches!(stmt, "vxlan" | "geneve") && fasm.contains("hexpayload") {
             stepped_down_or_hex.push((stmt, fasm));
+        }
+    }
+
+    // Also verify MAC-only L2 zero-keyword roundtrip for `cfm` and all 15 Wave 2-3 L2 protocols without any `ip` declaration.
+    for kw in [
+        "cfm",
+        "hsr",
+        "prp",
+        "mrp",
+        "epl",
+        "sercosiii",
+        "gptp",
+        "rtag",
+        "avtp",
+        "mka",
+        "efmoam",
+        "fcoe",
+        "fip",
+        "udld",
+        "vtp",
+        "dtp",
+    ] {
+        let l2_mac_only_src = format!(
+            "host s1 {{ mac 00:11:22:33:44:01 }}\n\
+             host s2 {{ mac 00:11:22:33:44:02 }}\n\
+             compile {{ s1 -> s2 {kw} }}\n"
+        );
+        let l2_fasm =
+            assert_protocol_roundtrip(&format!("zero_kw_{kw}_mac_only"), &l2_mac_only_src, kw);
+        if l2_fasm.contains("hexpayload") {
+            stepped_down_or_hex.push((kw, l2_fasm));
         }
     }
 
@@ -1300,6 +1391,160 @@ fn test_roundtrip_44_new_l7_protocols() {
     ];
 
     for &(label, stmt, kw) in cases {
+        assert_dual_stack_roundtrip(label, stmt, kw);
+    }
+}
+
+/// Verifies rich modifier, transport-override, and upgrade round-trip decompilation across all
+/// 45 Wave 2-4 protocols (`15` L2, `2` L3, `28` L7) and 3 protocol upgrades (`socks` v4/v4a,
+/// `radius` CoA `3799`, and `amqp` v1.0).
+#[test]
+fn test_roundtrip_waves2_4_protocols_with_modifiers_and_upgrades() {
+    let l2_cases: &[(&str, &str, &str)] = &[
+        ("w2_hsr", "hsr pathid 1 seqnum 42 netid 3", "hsr"),
+        (
+            "w2_prp",
+            "prp duplicatediscard seqnum 9 macaddress 00:11:22:33:44:55",
+            "prp",
+        ),
+        (
+            "w2_mrp",
+            "mrp linkdown prio 0x9000 portrole 1 ringstate 0 seqid 7",
+            "mrp linkdown",
+        ),
+        ("w2_epl", "epl preq dstnode 5 srcnode 240", "epl preq"),
+        ("w2_sercosiii", "sercosiii at phase 4 cyclecnt 12", "sercosiii at"),
+        ("w2_gptp", "gptp followup domain 2 seqid 99", "gptp followup"),
+        ("w2_rtag", "rtag seqnum 77 innerethertype 0x88b5", "rtag"),
+        ("w2_avtp", "avtp iec61883 seqnum 9 avtptime 1000", "avtp iec61883"),
+        ("w3_mka", "mka prio 32 ckn \"aabbccdd\" mn 9", "mka"),
+        ("w3_efmoam", "efmoam event flags 0x0010 revision 5", "efmoam event"),
+        ("w3_fcoe", "fcoe did 0x112233 sid 0x445566 oxid 0x1234", "fcoe"),
+        ("w3_fip", "fip flogi vlanid 200", "fip flogi"),
+        ("w3_udld", "udld echo deviceid \"SW1\" portid \"Gi0/2\"", "udld echo"),
+        ("w3_vtp", "vtp subsetadv domain \"corp\" revision 42", "vtp subsetadv"),
+        ("w3_dtp", "dtp domain \"corp\" trunkstatus 0x81 trunktype 0x45", "dtp"),
+    ];
+    for &(label, stmt, kw) in l2_cases {
+        let src = format!(
+            "host s1 {{ mac 00:11:22:33:44:01 }}\n\
+             host s2 {{ mac 00:11:22:33:44:02 }}\n\
+             compile {{ s1 -> s2 {stmt} }}\n"
+        );
+        assert_protocol_roundtrip(label, &src, kw);
+    }
+
+    let dual_stack_cases: &[(&str, &str, &str)] = &[
+        (
+            "w3_lspping",
+            "lspping reply replymode 2 returncode 3 seqnum 9 fec 10.20.30.0",
+            "lspping reply",
+        ),
+        (
+            "w3_teredo",
+            "teredo auth origin clientport 40000 clientip 198.51.100.5 inneripv6 2001:db8::99",
+            "teredo",
+        ),
+        (
+            "w2_ams",
+            "ams write response indexgroup 0x4020 indexoffset 12 invokeid 9",
+            "ams write response",
+        ),
+        (
+            "w2_ams_udp",
+            "ams transport udp read indexgroup 0x4020 invokeid 7",
+            "ams",
+        ),
+        (
+            "w2_rtps",
+            "rtps heartbeat guidprefix \"0102030405060708090a0b0c\" readerid 0x00000104 writerid 0x00000103 seqnum 5",
+            "rtps heartbeat",
+        ),
+        (
+            "w2_dlms",
+            "dlms getrequest clientwport 1 serverwport 16 invokeid 0xc2 obis \"1.0.1.8.0.255\"",
+            "dlms",
+        ),
+        (
+            "w2_dlms_udp",
+            "dlms transport udp aare",
+            "dlms aare",
+        ),
+        (
+            "w2_rgoose",
+            "rgoose sv spduid 77 gocbref \"IED2/LLN0$MS$sv01\" datset \"IED2/LLN0$ds01\" goid \"SV_01\" stnum 3 sqnum 9",
+            "rgoose sv",
+        ),
+        ("w2_pcom", "pcom ascii transid 5 unitid 2 command \"ID\"", "pcom"),
+        ("w2_lon", "lon config sessionid 99", "lon config"),
+        ("w2_asterix", "asterix cat 62 sac 12 sic 34", "asterix"),
+        ("w2_asterix_tcp", "asterix transport tcp cat 21 sac 1 sic 2", "asterix"),
+        (
+            "w3_nbss",
+            "nbss sessionreq calledname \"FILESRV\" callingname \"WORKSTN\"",
+            "nbss",
+        ),
+        (
+            "w3_nbdgm",
+            "nbdgm directgroup dgmid 42 srcname \"CLIENT1\" dstname \"DOMAIN\"",
+            "nbdgm directgroup",
+        ),
+        ("w3_smb1", "smb1 sessionsetup response tid 2 uid 3 mid 4", "smb1"),
+        (
+            "w3_collectd",
+            "collectd hostname \"node1.lab\" plugin \"cpu\" type \"gauge\" gauge value \"42.5\" interval 10",
+            "collectd",
+        ),
+        (
+            "w3_agentx_tcp",
+            "agentx open sessionid 7 transid 8 pktid 9",
+            "agentx",
+        ),
+        ("w3_agentx_udp", "agentx transport udp ping", "agentx ping"),
+        ("w3_kpasswd_udp", "kpasswd reply resultcode 0", "kpasswd reply"),
+        ("w3_kpasswd_tcp", "kpasswd transport tcp request", "kpasswd"),
+        ("w4_m3ua", "m3ua data routingctx 7 opc 100 dpc 200", "m3ua data"),
+        (
+            "w4_smpp",
+            "smpp submitsm seqnum 12 srcaddr \"12345\" dstaddr \"67890\" message \"hello\"",
+            "smpp submitsm",
+        ),
+        ("w4_xnap", "xnap xnsetupresp gnbid 42 mcc \"310\" mnc \"410\"", "xnap xnsetupresp"),
+        ("w4_f1ap", "f1ap f1setupresp transid 3 gnbduid 9 gnbduname \"du-1\"", "f1ap f1setupresp"),
+        ("w4_e1ap", "e1ap e1setupresp transid 4 gnbcuupname \"cu-up-1\"", "e1ap e1setupresp"),
+        ("w4_x2ap", "x2ap x2setupresp enbid 55 mcc \"310\" mnc \"260\"", "x2ap x2setupresp"),
+        ("w4_cql", "cql query \"SELECT key FROM system.local\" streamid 7", "cql query"),
+        ("w4_drda", "drda secchk correlid 5 srvnam \"DB2SRV\" rdbnam \"SAMPLE\"", "drda secchk"),
+        ("w4_p9", "p9 treaddir tag 7 fid 3 msize 2048", "p9 treaddir"),
+        (
+            "w4_isns_tcp",
+            "isns devattrqry txid 7 iscsiname \"iqn.2026-01.org.example:init1\"",
+            "isns devattrqry",
+        ),
+        ("w4_isns_udp", "isns transport udp scn", "isns scn"),
+        ("w4_srt_handshake", "srt handshake sockid 77 seqnum 500 ts 2000 streamid \"live/cam1\"", "srt"),
+        ("w4_srt_ack", "srt ack sockid 12 seqnum 44 ts 3000", "srt ack"),
+        (
+            "w4_proxyproto_v1",
+            "proxyproto v1 clientip 198.51.100.1 serverip 198.51.100.2 clientport 40000 serverport 8443",
+            "proxyproto v1",
+        ),
+        ("w4_proxyproto_local", "proxyproto v2 local", "proxyproto local"),
+        ("w4_slp_udp", "slp srvrply xid 99 url \"service:ldap://10.0.0.1\"", "slp srvrply"),
+        ("w4_slp_tcp", "slp transport tcp srvrqst xid 12", "slp"),
+        ("w4_zep_data", "zep channel 15 deviceid 0x1234 lqi 200 panid 0xBEEF seqnum 9", "zep"),
+        ("w4_zep_ack", "zep ack seqnum 9", "zep ack"),
+        ("w4_matter_udp", "matter mrpack exchangeid 77 msgcounter 42", "matter mrpack"),
+        ("w4_matter_tcp", "matter transport tcp pbkdfparamresp", "matter pbkdfparamresp"),
+        ("upg_socks4", "socks version 4 connect addr \"198.51.100.7\" targetport 8080 user \"ops\"", "socks version 4"),
+        ("upg_socks4a", "socks version 4 connect addr \"api.internal\" targetport 443 user \"ops\"", "socks version 4"),
+        ("upg_radius_coa_req", "radius coarequest id 9 user \"alice\" nasip 10.1.1.1", "radius coarequest"),
+        ("upg_radius_disc_ack", "radius disconnectack id 9", "radius disconnectack"),
+        ("upg_amqp_v1_hdr", "amqp version 1", "amqp version 1"),
+        ("upg_amqp_v1_hb", "amqp version 1 heartbeat", "amqp version 1 heartbeat"),
+    ];
+
+    for &(label, stmt, kw) in dual_stack_cases {
         assert_dual_stack_roundtrip(label, stmt, kw);
     }
 }

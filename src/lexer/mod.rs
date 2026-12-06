@@ -3,7 +3,7 @@
 //! Built on the [`logos`] deterministic finite-automaton generator, this module defines the
 //! [`Token`] enumeration and [`lex`] entry point for scanning `.frasm` source files into
 //! byte-spanned token streams. Every built-in structural keyword (`host`, `flow`, `compile`),
-//! all 146 Layer 2 through Layer 7 protocol identifiers, header and payload modifiers, and time
+//! all 161 Layer 2 through Layer 7 protocol identifiers, header and payload modifiers, and time
 //! units (`ns`, `us`, `ms`, `s`, `m`) are strictly lowercase alphanumeric (`[a-z0-9]+` without
 //! `_` or `-`), while user-defined endpoint and flow identifiers permit flexible casing, `_`, and
 //! internal `-` (`fw-dmz-01`, `core_sw`).
@@ -349,6 +349,12 @@ pub enum Token<'a> {
     /// `tfo`
     #[token("tfo")]
     Tfo,
+    /// `tcpao`
+    #[token("tcpao")]
+    TcpAo,
+    /// `mptcp`
+    #[token("mptcp")]
+    Mptcp,
     // SCTP overrides
     /// `vtag`
     #[token("vtag")]
@@ -365,6 +371,34 @@ pub enum Token<'a> {
     /// `chunk`
     #[token("chunk")]
     Chunk,
+    // DCCP and UDP-Lite overrides
+    /// `dataack`
+    #[token("dataack")]
+    DataAck,
+    /// `closereq`
+    #[token("closereq")]
+    CloseReq,
+    /// `reset`
+    #[token("reset")]
+    Reset,
+    /// `syncack`
+    #[token("syncack")]
+    SyncAck,
+    /// `servicecode`
+    #[token("servicecode")]
+    ServiceCode,
+    /// `ccval`
+    #[token("ccval")]
+    CcVal,
+    /// `cscov`
+    #[token("cscov")]
+    CsCov,
+    /// `resetcode`
+    #[token("resetcode")]
+    ResetCode,
+    /// `coverage`
+    #[token("coverage")]
+    Coverage,
     // Category 1: Layer 2 & DC Protocols
     /// `arp`
     #[token("arp")]
@@ -446,6 +480,12 @@ pub enum Token<'a> {
     /// `sctp`
     #[token("sctp")]
     Sctp,
+    /// `dccp`
+    #[token("dccp")]
+    Dccp,
+    /// `udplite`
+    #[token("udplite")]
+    Udplite,
     // Protocol Sub-keywords
     /// `request`
     #[token("request")]
@@ -2101,6 +2141,9 @@ pub enum Token<'a> {
     /// `bindnak`
     #[token("bindnak")]
     BindNak,
+    /// `bittorrent`
+    #[token("bittorrent")]
+    Bittorrent,
     /// `bmp`
     #[token("bmp")]
     Bmp,
@@ -2176,6 +2219,9 @@ pub enum Token<'a> {
     /// `cer`
     #[token("cer")]
     Cer,
+    /// `certstatus`
+    #[token("certstatus")]
+    CertStatus,
     /// `challenge`
     #[token("challenge")]
     Challenge,
@@ -2185,6 +2231,9 @@ pub enum Token<'a> {
     /// `channeldata`
     #[token("channeldata")]
     ChannelData,
+    /// `choke`
+    #[token("choke")]
+    Choke,
     /// `chunked`
     #[token("chunked")]
     Chunked,
@@ -2323,6 +2372,9 @@ pub enum Token<'a> {
     /// `dwr`
     #[token("dwr")]
     Dwr,
+    /// `dump`
+    #[token("dump")]
+    Dump,
     /// `echoresponse`
     #[token("echoresponse")]
     EchoResponse,
@@ -2422,6 +2474,9 @@ pub enum Token<'a> {
     /// `getnamelist`
     #[token("getnamelist")]
     GetNameList,
+    /// `getport`
+    #[token("getport")]
+    GetPort,
     /// `gid`
     #[token("gid")]
     Gid,
@@ -2461,6 +2516,9 @@ pub enum Token<'a> {
     /// `hartip`
     #[token("hartip")]
     Hartip,
+    /// `have`
+    #[token("have")]
+    Have,
     /// `heartbeatrequest`
     #[token("heartbeatrequest")]
     HeartbeatRequest,
@@ -2506,6 +2564,9 @@ pub enum Token<'a> {
     /// `index`
     #[token("index")]
     Index,
+    /// `infohash`
+    #[token("infohash")]
+    InfoHash,
     /// `initialuemessage`
     #[token("initialuemessage")]
     InitialUeMessage,
@@ -2521,6 +2582,9 @@ pub enum Token<'a> {
     /// `instanceid`
     #[token("instanceid")]
     InstanceId,
+    /// `interested`
+    #[token("interested")]
+    Interested,
     /// `invversion`
     #[token("invversion")]
     InvVersion,
@@ -2554,6 +2618,9 @@ pub enum Token<'a> {
     /// `isis`
     #[token("isis")]
     Isis,
+    /// `issuerkeyhash`
+    #[token("issuerkeyhash")]
+    IssuerKeyHash,
     /// `item`
     #[token("item")]
     Item,
@@ -2800,6 +2867,9 @@ pub enum Token<'a> {
     /// `oam`
     #[token("oam")]
     Oam,
+    /// `ocsp`
+    #[token("ocsp")]
+    Ocsp,
     /// `offhook`
     #[token("offhook")]
     OffHook,
@@ -2866,6 +2936,9 @@ pub enum Token<'a> {
     /// `peerdown`
     #[token("peerdown")]
     PeerDown,
+    /// `peerid`
+    #[token("peerid")]
+    PeerId,
     /// `peerip`
     #[token("peerip")]
     PeerIp,
@@ -2881,6 +2954,12 @@ pub enum Token<'a> {
     /// `pfcp`
     #[token("pfcp")]
     Pfcp,
+    /// `piece`
+    #[token("piece")]
+    Piece,
+    /// `pieceindex`
+    #[token("pieceindex")]
+    PieceIndex,
     /// `pkey`
     #[token("pkey")]
     Pkey,
@@ -2896,6 +2975,9 @@ pub enum Token<'a> {
     /// `port`
     #[token("port")]
     Port,
+    /// `portmap`
+    #[token("portmap")]
+    Portmap,
     /// `pppproto`
     #[token("pppproto")]
     PppProto,
@@ -2920,6 +3002,12 @@ pub enum Token<'a> {
     /// `profinet`
     #[token("profinet")]
     Profinet,
+    /// `prog`
+    #[token("prog")]
+    Prog,
+    /// `prot`
+    #[token("prot")]
+    Prot,
     /// `protover`
     #[token("protover")]
     ProtoVer,
@@ -3343,6 +3431,12 @@ pub enum Token<'a> {
     /// `uecontextreleasecomplete`
     #[token("uecontextreleasecomplete")]
     UeContextReleaseComplete,
+    /// `unchoke`
+    #[token("unchoke")]
+    Unchoke,
+    /// `unset`
+    #[token("unset")]
+    Unset,
     /// `uplinknastransport`
     #[token("uplinknastransport")]
     UplinkNasTransport,
@@ -3415,6 +3509,1005 @@ pub enum Token<'a> {
     /// `ypos`
     #[token("ypos")]
     Ypos,
+    /// `zabbix`
+    #[token("zabbix")]
+    Zabbix,
+    /// `activechecks`
+    #[token("activechecks")]
+    ActiveChecks,
+    /// `senderdata`
+    #[token("senderdata")]
+    SenderData,
+    /// `dtls`
+    #[token("dtls")]
+    Dtls,
+    /// `helloverifyrequest`
+    #[token("helloverifyrequest")]
+    HelloVerifyRequest,
+    /// `epoch`
+    #[token("epoch")]
+    Epoch,
+    /// `icap`
+    #[token("icap")]
+    Icap,
+    /// `reqmod`
+    #[token("reqmod")]
+    Reqmod,
+    /// `respmod`
+    #[token("respmod")]
+    Respmod,
+    /// `istag`
+    #[token("istag")]
+    IsTag,
+    /// `stamp`
+    #[token("stamp")]
+    Stamp,
+    /// `ssid`
+    #[token("ssid")]
+    Ssid,
+    /// `tlvtype`
+    #[token("tlvtype")]
+    TlvType,
+    /// `tlvflags`
+    #[token("tlvflags")]
+    TlvFlags,
+    /// `tlvvalue`
+    #[token("tlvvalue")]
+    TlvValue,
+    /// `ackv1`
+    #[token("ackv1")]
+    Ackv1,
+    /// `asnum`
+    #[token("asnum")]
+    Asnum,
+    /// `babel`
+    #[token("babel")]
+    Babel,
+    /// `capwap`
+    #[token("capwap")]
+    Capwap,
+    /// `ccm`
+    #[token("ccm")]
+    Ccm,
+    /// `cfm`
+    #[token("cfm")]
+    Cfm,
+    /// `controlv1`
+    #[token("controlv1")]
+    Controlv1,
+    /// `datav1`
+    #[token("datav1")]
+    Datav1,
+    /// `datav2`
+    #[token("datav2")]
+    Datav2,
+    /// `deadtimer`
+    #[token("deadtimer")]
+    Deadtimer,
+    /// `directip`
+    #[token("directip")]
+    Directip,
+    /// `discoveryreq`
+    #[token("discoveryreq")]
+    Discoveryreq,
+    /// `discoveryresp`
+    #[token("discoveryresp")]
+    Discoveryresp,
+    /// `dmm`
+    #[token("dmm")]
+    Dmm,
+    /// `dmr`
+    #[token("dmr")]
+    Dmr,
+    /// `echoresp`
+    #[token("echoresp")]
+    Echoresp,
+    /// `eigrp`
+    #[token("eigrp")]
+    Eigrp,
+    /// `hardresetclientv2`
+    #[token("hardresetclientv2")]
+    Hardresetclientv2,
+    /// `hardresetserverv2`
+    #[token("hardresetserverv2")]
+    Hardresetserverv2,
+    /// `ihu`
+    #[token("ihu")]
+    Ihu,
+    /// `interval`
+    #[token("interval")]
+    Interval,
+    /// `joinreq`
+    #[token("joinreq")]
+    Joinreq,
+    /// `joinresp`
+    #[token("joinresp")]
+    Joinresp,
+    /// `k1`
+    #[token("k1")]
+    K1,
+    /// `keyid`
+    #[token("keyid")]
+    Keyid,
+    /// `lbm`
+    #[token("lbm")]
+    Lbm,
+    /// `lbr`
+    #[token("lbr")]
+    Lbr,
+    /// `ltm`
+    #[token("ltm")]
+    Ltm,
+    /// `ltr`
+    #[token("ltr")]
+    Ltr,
+    /// `maid`
+    #[token("maid")]
+    Maid,
+    /// `mdlevel`
+    #[token("mdlevel")]
+    Mdlevel,
+    /// `mepid`
+    #[token("mepid")]
+    Mepid,
+    /// `nbma`
+    #[token("nbma")]
+    Nbma,
+    /// `nhrp`
+    #[token("nhrp")]
+    Nhrp,
+    /// `openvpn`
+    #[token("openvpn")]
+    Openvpn,
+    /// `pcep`
+    #[token("pcep")]
+    Pcep,
+    /// `pcinitiate`
+    #[token("pcinitiate")]
+    Pcinitiate,
+    /// `pcrep`
+    #[token("pcrep")]
+    Pcrep,
+    /// `pcreq`
+    #[token("pcreq")]
+    Pcreq,
+    /// `pcrpt`
+    #[token("pcrpt")]
+    Pcrpt,
+    /// `pcupd`
+    #[token("pcupd")]
+    Pcupd,
+    /// `plen`
+    #[token("plen")]
+    Plen,
+    /// `protoaddr`
+    #[token("protoaddr")]
+    Protoaddr,
+    /// `purgereq`
+    #[token("purgereq")]
+    Purgereq,
+    /// `raps`
+    #[token("raps")]
+    Raps,
+    /// `registrationrep`
+    #[token("registrationrep")]
+    Registrationrep,
+    /// `registrationreq`
+    #[token("registrationreq")]
+    Registrationreq,
+    /// `resolutionrep`
+    #[token("resolutionrep")]
+    Resolutionrep,
+    /// `resolutionreq`
+    #[token("resolutionreq")]
+    Resolutionreq,
+    /// `routereq`
+    #[token("routereq")]
+    Routereq,
+    /// `sbfd`
+    #[token("sbfd")]
+    Sbfd,
+    /// `seqno`
+    #[token("seqno")]
+    Seqno,
+    /// `seqnoreq`
+    #[token("seqnoreq")]
+    Seqnoreq,
+    /// `trafficind`
+    #[token("trafficind")]
+    Trafficind,
+    /// `wtpname`
+    #[token("wtpname")]
+    Wtpname,
+    /// `aaf`
+    #[token("aaf")]
+    Aaf,
+    /// `aare`
+    #[token("aare")]
+    Aare,
+    /// `aarq`
+    #[token("aarq")]
+    Aarq,
+    /// `accrdb`
+    #[token("accrdb")]
+    Accrdb,
+    /// `accsec`
+    #[token("accsec")]
+    Accsec,
+    /// `acknack`
+    #[token("acknack")]
+    Acknack,
+    /// `actionrequest`
+    #[token("actionrequest")]
+    ActionRequest,
+    /// `adv`
+    #[token("adv")]
+    Adv,
+    /// `advreq`
+    #[token("advreq")]
+    AdvReq,
+    /// `agentx`
+    #[token("agentx")]
+    Agentx,
+    /// `ams`
+    #[token("ams")]
+    Ams,
+    /// `ascii`
+    #[token("ascii")]
+    Ascii,
+    /// `asnd`
+    #[token("asnd")]
+    Asnd,
+    /// `aspactive`
+    #[token("aspactive")]
+    AspActive,
+    /// `aspactiveack`
+    #[token("aspactiveack")]
+    AspActiveAck,
+    /// `aspup`
+    #[token("aspup")]
+    AspUp,
+    /// `aspupack`
+    #[token("aspupack")]
+    AspUpAck,
+    /// `asterix`
+    #[token("asterix")]
+    Asterix,
+    /// `at`
+    #[token("at")]
+    At,
+    /// `attrrqst`
+    #[token("attrrqst")]
+    AttrRqst,
+    /// `authresponse`
+    #[token("authresponse")]
+    AuthResponse,
+    /// `avtp`
+    #[token("avtp")]
+    Avtp,
+    /// `avtptime`
+    #[token("avtptime")]
+    AvtpTime,
+    /// `bearerctxsetupreq`
+    #[token("bearerctxsetupreq")]
+    BearerCtxSetupReq,
+    /// `beat`
+    #[token("beat")]
+    Beat,
+    /// `beatack`
+    #[token("beatack")]
+    BeatAck,
+    /// `bindtransceiver`
+    #[token("bindtransceiver")]
+    BindTransceiver,
+    /// `broadcast`
+    #[token("broadcast")]
+    Broadcast,
+    /// `calledname`
+    #[token("calledname")]
+    CalledName,
+    /// `callingname`
+    #[token("callingname")]
+    CallingName,
+    /// `cat`
+    #[token("cat")]
+    Cat,
+    /// `ckn`
+    #[token("ckn")]
+    Ckn,
+    /// `clientip`
+    #[token("clientip")]
+    ClientIp,
+    /// `clientport`
+    #[token("clientport")]
+    ClientPort,
+    /// `clientwport`
+    #[token("clientwport")]
+    ClientWport,
+    /// `coaack`
+    #[token("coaack")]
+    CoaAck,
+    /// `coanak`
+    #[token("coanak")]
+    CoaNak,
+    /// `coarequest`
+    #[token("coarequest")]
+    CoaRequest,
+    /// `collectd`
+    #[token("collectd")]
+    Collectd,
+    /// `config`
+    #[token("config")]
+    Config,
+    /// `correlid`
+    #[token("correlid")]
+    CorrelId,
+    /// `cql`
+    #[token("cql")]
+    Cql,
+    /// `cvf`
+    #[token("cvf")]
+    Cvf,
+    /// `cyclecnt`
+    #[token("cyclecnt")]
+    CycleCnt,
+    /// `deliversm`
+    #[token("deliversm")]
+    DeliverSm,
+    /// `devattrqry`
+    #[token("devattrqry")]
+    DevAttrQry,
+    /// `devattrreg`
+    #[token("devattrreg")]
+    DevAttrReg,
+    /// `devgetnext`
+    #[token("devgetnext")]
+    DevGetNext,
+    /// `dgmid`
+    #[token("dgmid")]
+    DgmId,
+    /// `dialect`
+    #[token("dialect")]
+    Dialect,
+    /// `did`
+    #[token("did")]
+    Did,
+    /// `directgroup`
+    #[token("directgroup")]
+    DirectGroup,
+    /// `directunique`
+    #[token("directunique")]
+    DirectUnique,
+    /// `disconnectack`
+    #[token("disconnectack")]
+    DisconnectAck,
+    /// `disconnectnak`
+    #[token("disconnectnak")]
+    DisconnectNak,
+    /// `disconnectrequest`
+    #[token("disconnectrequest")]
+    DisconnectRequest,
+    /// `dlms`
+    #[token("dlms")]
+    Dlms,
+    /// `dpc`
+    #[token("dpc")]
+    Dpc,
+    /// `drda`
+    #[token("drda")]
+    Drda,
+    /// `dstaddr`
+    #[token("dstaddr")]
+    DstAddr,
+    /// `dstamsport`
+    #[token("dstamsport")]
+    DstAmsPort,
+    /// `dstname`
+    #[token("dstname")]
+    DstName,
+    /// `dstnode`
+    #[token("dstnode")]
+    DstNode,
+    /// `dtp`
+    #[token("dtp")]
+    Dtp,
+    /// `duplicateaccept`
+    #[token("duplicateaccept")]
+    DuplicateAccept,
+    /// `duplicatediscard`
+    #[token("duplicatediscard")]
+    DuplicateDiscard,
+    /// `e1setupreq`
+    #[token("e1setupreq")]
+    E1SetupReq,
+    /// `e1setupresp`
+    #[token("e1setupresp")]
+    E1SetupResp,
+    /// `e1ap`
+    #[token("e1ap")]
+    E1ap,
+    /// `echo`
+    #[token("echo")]
+    Echo,
+    /// `efmoam`
+    #[token("efmoam")]
+    Efmoam,
+    /// `enquirelink`
+    #[token("enquirelink")]
+    EnquireLink,
+    /// `epl`
+    #[token("epl")]
+    Epl,
+    /// `event`
+    #[token("event")]
+    Event,
+    /// `exchangeid`
+    #[token("exchangeid")]
+    ExchangeId,
+    /// `excsat`
+    #[token("excsat")]
+    Excsat,
+    /// `excsatrd`
+    #[token("excsatrd")]
+    Excsatrd,
+    /// `f1setupreq`
+    #[token("f1setupreq")]
+    F1SetupReq,
+    /// `f1setupresp`
+    #[token("f1setupresp")]
+    F1SetupResp,
+    /// `f1ap`
+    #[token("f1ap")]
+    F1ap,
+    /// `fcfmac`
+    #[token("fcfmac")]
+    FcfMac,
+    /// `fcoe`
+    #[token("fcoe")]
+    Fcoe,
+    /// `fec`
+    #[token("fec")]
+    Fec,
+    /// `fid`
+    #[token("fid")]
+    Fid,
+    /// `fip`
+    #[token("fip")]
+    Fip,
+    /// `flogi`
+    #[token("flogi")]
+    Flogi,
+    /// `flush`
+    #[token("flush")]
+    Flush,
+    /// `gap`
+    #[token("gap")]
+    Gap,
+    /// `gauge`
+    #[token("gauge")]
+    Gauge,
+    /// `getrequest`
+    #[token("getrequest")]
+    GetRequest,
+    /// `getresponse`
+    #[token("getresponse")]
+    GetResponse,
+    /// `gnbcuupname`
+    #[token("gnbcuupname")]
+    GnbCuUpName,
+    /// `gnbduconfigupd`
+    #[token("gnbduconfigupd")]
+    GnbDuConfigUpd,
+    /// `gnbduid`
+    #[token("gnbduid")]
+    GnbDuId,
+    /// `gnbduname`
+    #[token("gnbduname")]
+    GnbDuName,
+    /// `gptp`
+    #[token("gptp")]
+    Gptp,
+    /// `guidprefix`
+    #[token("guidprefix")]
+    GuidPrefix,
+    /// `handle`
+    #[token("handle")]
+    Handle,
+    /// `handoverreq`
+    #[token("handoverreq")]
+    HandoverReq,
+    /// `hsr`
+    #[token("hsr")]
+    Hsr,
+    /// `iec61883`
+    #[token("iec61883")]
+    Iec61883,
+    /// `indexgroup`
+    #[token("indexgroup")]
+    IndexGroup,
+    /// `indexoffset`
+    #[token("indexoffset")]
+    IndexOffset,
+    /// `info`
+    #[token("info")]
+    Info,
+    /// `infodst`
+    #[token("infodst")]
+    InfoDst,
+    /// `infots`
+    #[token("infots")]
+    InfoTs,
+    /// `innerethertype`
+    #[token("innerethertype")]
+    InnerEtherType,
+    /// `inneripv6`
+    #[token("inneripv6")]
+    InnerIpv6,
+    /// `iscsiname`
+    #[token("iscsiname")]
+    IscsiName,
+    /// `isns`
+    #[token("isns")]
+    Isns,
+    /// `kpasswd`
+    #[token("kpasswd")]
+    Kpasswd,
+    /// `linkdown`
+    #[token("linkdown")]
+    LinkDown,
+    /// `linkup`
+    #[token("linkup")]
+    LinkUp,
+    /// `local`
+    #[token("local")]
+    Local,
+    /// `lon`
+    #[token("lon")]
+    Lon,
+    /// `loopback`
+    #[token("loopback")]
+    Loopback,
+    /// `lqi`
+    #[token("lqi")]
+    Lqi,
+    /// `lspping`
+    #[token("lspping")]
+    Lspping,
+    /// `m3ua`
+    #[token("m3ua")]
+    M3ua,
+    /// `maap`
+    #[token("maap")]
+    Maap,
+    /// `macaddress`
+    #[token("macaddress")]
+    MacAddressKw,
+    /// `matter`
+    #[token("matter")]
+    Matter,
+    /// `mcc`
+    #[token("mcc")]
+    Mcc,
+    /// `mdt`
+    #[token("mdt")]
+    Mdt,
+    /// `message`
+    #[token("message")]
+    Message,
+    /// `mi`
+    #[token("mi")]
+    Mi,
+    /// `mid`
+    #[token("mid")]
+    Mid,
+    /// `mka`
+    #[token("mka")]
+    Mka,
+    /// `mn`
+    #[token("mn")]
+    Mn,
+    /// `mnc`
+    #[token("mnc")]
+    Mnc,
+    /// `mrp`
+    #[token("mrp")]
+    Mrp,
+    /// `mrpack`
+    #[token("mrpack")]
+    MrpAck,
+    /// `msgcounter`
+    #[token("msgcounter")]
+    MsgCounter,
+    /// `msize`
+    #[token("msize")]
+    Msize,
+    /// `mst`
+    #[token("mst")]
+    Mst,
+    /// `nak`
+    #[token("nak")]
+    Nak,
+    /// `nbdgm`
+    #[token("nbdgm")]
+    Nbdgm,
+    /// `nbss`
+    #[token("nbss")]
+    Nbss,
+    /// `negresp`
+    #[token("negresp")]
+    NegResp,
+    /// `neighbor`
+    #[token("neighbor")]
+    Neighbor,
+    /// `netid`
+    #[token("netid")]
+    NetId,
+    /// `ngreset`
+    #[token("ngreset")]
+    NgReset,
+    /// `node`
+    #[token("node")]
+    Node,
+    /// `ntstatus`
+    #[token("ntstatus")]
+    NtStatus,
+    /// `ntcf`
+    #[token("ntcf")]
+    Ntcf,
+    /// `obis`
+    #[token("obis")]
+    Obis,
+    /// `opc`
+    #[token("opc")]
+    Opc,
+    /// `origin`
+    #[token("origin")]
+    Origin,
+    /// `oxid`
+    #[token("oxid")]
+    Oxid,
+    /// `p9`
+    #[token("p9")]
+    P9,
+    /// `panid`
+    #[token("panid")]
+    PanId,
+    /// `pasepake1`
+    #[token("pasepake1")]
+    PasePake1,
+    /// `pathid`
+    #[token("pathid")]
+    PathId,
+    /// `pbkdfparamreq`
+    #[token("pbkdfparamreq")]
+    PbkdfParamReq,
+    /// `pbkdfparamresp`
+    #[token("pbkdfparamresp")]
+    PbkdfParamResp,
+    /// `pcom`
+    #[token("pcom")]
+    Pcom,
+    /// `pdelayreq`
+    #[token("pdelayreq")]
+    PdelayReq,
+    /// `pdelayresp`
+    #[token("pdelayresp")]
+    PdelayResp,
+    /// `phase`
+    #[token("phase")]
+    Phase,
+    /// `plugin`
+    #[token("plugin")]
+    Plugin,
+    /// `portrole`
+    #[token("portrole")]
+    PortRole,
+    /// `posresp`
+    #[token("posresp")]
+    PosResp,
+    /// `preq`
+    #[token("preq")]
+    Preq,
+    /// `pres`
+    #[token("pres")]
+    Pres,
+    /// `prio`
+    #[token("prio")]
+    Prio,
+    /// `proxyproto`
+    #[token("proxyproto")]
+    Proxyproto,
+    /// `prp`
+    #[token("prp")]
+    Prp,
+    /// `queryreq`
+    #[token("queryreq")]
+    QueryReq,
+    /// `rattach`
+    #[token("rattach")]
+    Rattach,
+    /// `rdbnam`
+    #[token("rdbnam")]
+    RdbNam,
+    /// `readdeviceinfo`
+    #[token("readdeviceinfo")]
+    ReadDeviceInfo,
+    /// `readstate`
+    #[token("readstate")]
+    ReadState,
+    /// `readwrite`
+    #[token("readwrite")]
+    ReadWrite,
+    /// `readerid`
+    #[token("readerid")]
+    ReaderId,
+    /// `ready`
+    #[token("ready")]
+    Ready,
+    /// `replymode`
+    #[token("replymode")]
+    ReplyMode,
+    /// `result`
+    #[token("result")]
+    Result,
+    /// `retarget`
+    #[token("retarget")]
+    Retarget,
+    /// `revision`
+    #[token("revision")]
+    Revision,
+    /// `rgoose`
+    #[token("rgoose")]
+    Rgoose,
+    /// `ringstate`
+    #[token("ringstate")]
+    RingState,
+    /// `routingctx`
+    #[token("routingctx")]
+    RoutingCtx,
+    /// `rtag`
+    #[token("rtag")]
+    Rtag,
+    /// `rtps`
+    #[token("rtps")]
+    Rtps,
+    /// `rversion`
+    #[token("rversion")]
+    Rversion,
+    /// `rwalk`
+    #[token("rwalk")]
+    Rwalk,
+    /// `sa`
+    #[token("sa")]
+    Sa,
+    /// `sac`
+    #[token("sac")]
+    Sac,
+    /// `scn`
+    #[token("scn")]
+    Scn,
+    /// `scopelist`
+    #[token("scopelist")]
+    ScopeList,
+    /// `secchk`
+    #[token("secchk")]
+    Secchk,
+    /// `sercosiii`
+    #[token("sercosiii")]
+    Sercosiii,
+    /// `serverip`
+    #[token("serverip")]
+    ServerIp,
+    /// `serverport`
+    #[token("serverport")]
+    ServerPort,
+    /// `serverwport`
+    #[token("serverwport")]
+    ServerWport,
+    /// `sessionreq`
+    #[token("sessionreq")]
+    SessionReq,
+    /// `setrequest`
+    #[token("setrequest")]
+    SetRequest,
+    /// `sic`
+    #[token("sic")]
+    Sic,
+    /// `slp`
+    #[token("slp")]
+    Slp,
+    /// `smb1`
+    #[token("smb1")]
+    Smb1,
+    /// `smpp`
+    #[token("smpp")]
+    Smpp,
+    /// `soa`
+    #[token("soa")]
+    Soa,
+    /// `soc`
+    #[token("soc")]
+    Soc,
+    /// `sockid`
+    #[token("sockid")]
+    SockId,
+    /// `sof`
+    #[token("sof")]
+    Sof,
+    /// `sol`
+    #[token("sol")]
+    Sol,
+    /// `spduid`
+    #[token("spduid")]
+    SpduId,
+    /// `srcaddr`
+    #[token("srcaddr")]
+    SrcAddr,
+    /// `srcamsport`
+    #[token("srcamsport")]
+    SrcAmsPort,
+    /// `srcname`
+    #[token("srcname")]
+    SrcName,
+    /// `srcnetid`
+    #[token("srcnetid")]
+    SrcNetId,
+    /// `srcnode`
+    #[token("srcnode")]
+    SrcNode,
+    /// `srcnodeid`
+    #[token("srcnodeid")]
+    SrcNodeId,
+    /// `srt`
+    #[token("srt")]
+    Srt,
+    /// `srvnam`
+    #[token("srvnam")]
+    SrvNam,
+    /// `srvreg`
+    #[token("srvreg")]
+    SrvReg,
+    /// `srvrply`
+    #[token("srvrply")]
+    SrvRply,
+    /// `srvrqst`
+    #[token("srvrqst")]
+    SrvRqst,
+    /// `srvtype`
+    #[token("srvtype")]
+    SrvType,
+    /// `srvtyperqst`
+    #[token("srvtyperqst")]
+    SrvTypeRqst,
+    /// `statusreq`
+    #[token("statusreq")]
+    StatusReq,
+    /// `statusresp`
+    #[token("statusresp")]
+    StatusResp,
+    /// `submitsm`
+    #[token("submitsm")]
+    SubmitSm,
+    /// `subnet`
+    #[token("subnet")]
+    Subnet,
+    /// `subsetadv`
+    #[token("subsetadv")]
+    SubsetAdv,
+    /// `summaryadv`
+    #[token("summaryadv")]
+    SummaryAdv,
+    /// `supported`
+    #[token("supported")]
+    Supported,
+    /// `systemid`
+    #[token("systemid")]
+    SystemId,
+    /// `targetnetid`
+    #[token("targetnetid")]
+    TargetNetId,
+    /// `tattach`
+    #[token("tattach")]
+    Tattach,
+    /// `teredo`
+    #[token("teredo")]
+    Teredo,
+    /// `test`
+    #[token("test")]
+    Test,
+    /// `tid`
+    #[token("tid")]
+    Tid,
+    /// `topologychange`
+    #[token("topologychange")]
+    TopologyChange,
+    /// `trans2`
+    #[token("trans2")]
+    Trans2,
+    /// `transid`
+    #[token("transid")]
+    TransId,
+    /// `treaddir`
+    #[token("treaddir")]
+    Treaddir,
+    /// `trunkstatus`
+    #[token("trunkstatus")]
+    TrunkStatus,
+    /// `trunktype`
+    #[token("trunktype")]
+    TrunkType,
+    /// `ts`
+    #[token("ts")]
+    Ts,
+    /// `tscfa`
+    #[token("tscfa")]
+    Tscfa,
+    /// `tversion`
+    #[token("tversion")]
+    Tversion,
+    /// `twalk`
+    #[token("twalk")]
+    Twalk,
+    /// `udld`
+    #[token("udld")]
+    Udld,
+    /// `uid`
+    #[token("uid")]
+    Uid,
+    /// `uname`
+    #[token("uname")]
+    Uname,
+    /// `unbind`
+    #[token("unbind")]
+    Unbind,
+    /// `url`
+    #[token("url")]
+    Url,
+    /// `varreq`
+    #[token("varreq")]
+    VarReq,
+    /// `varresp`
+    #[token("varresp")]
+    VarResp,
+    /// `vlanid`
+    #[token("vlanid")]
+    VlanId,
+    /// `vlanrep`
+    #[token("vlanrep")]
+    VlanRep,
+    /// `vlanreq`
+    #[token("vlanreq")]
+    VlanReq,
+    /// `vtp`
+    #[token("vtp")]
+    Vtp,
+    /// `writectrl`
+    #[token("writectrl")]
+    WriteCtrl,
+    /// `writerid`
+    #[token("writerid")]
+    WriterId,
+    /// `x2setupreq`
+    #[token("x2setupreq")]
+    X2SetupReq,
+    /// `x2setupresp`
+    #[token("x2setupresp")]
+    X2SetupResp,
+    /// `x2ap`
+    #[token("x2ap")]
+    X2ap,
+    /// `xnsetupreq`
+    #[token("xnsetupreq")]
+    XnSetupReq,
+    /// `xnsetupresp`
+    #[token("xnsetupresp")]
+    XnSetupResp,
+    /// `xnap`
+    #[token("xnap")]
+    Xnap,
+    /// `zep`
+    #[token("zep")]
+    Zep,
     /// `->`
     #[token("->")]
     RightArrow,

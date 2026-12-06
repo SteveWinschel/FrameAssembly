@@ -133,7 +133,38 @@ fn predict_synthesized_macs(
         Protocol::Stp => [0x01, 0x80, 0xc2, 0x00, 0x00, 0x00],
         Protocol::Lacp => [0x01, 0x80, 0xc2, 0x00, 0x00, 0x02],
         Protocol::Eapol => [0x01, 0x80, 0xc2, 0x00, 0x00, 0x03],
-        Protocol::Cdp => [0x01, 0x00, 0x0c, 0xcc, 0xcc, 0xcc],
+        Protocol::Cdp | Protocol::Udld | Protocol::Vtp | Protocol::Dtp => {
+            [0x01, 0x00, 0x0c, 0xcc, 0xcc, 0xcc]
+        }
+        Protocol::Prp => [0x01, 0x15, 0x4e, 0x00, 0x01, 0x00],
+        Protocol::Mrp => [0x01, 0x15, 0x4e, 0x00, 0x00, 0x01],
+        Protocol::Epl => [0x01, 0x11, 0x1e, 0x00, 0x00, 0x01],
+        Protocol::Sercosiii | Protocol::Gptp => [0x01, 0x80, 0xc2, 0x00, 0x00, 0x0e],
+        Protocol::Avtp => [0x91, 0xe0, 0xf0, 0x01, 0x00, 0x00],
+        Protocol::Mka => [0x01, 0x80, 0xc2, 0x00, 0x00, 0x03],
+        Protocol::Efmoam => [0x01, 0x80, 0xc2, 0x00, 0x00, 0x02],
+        Protocol::Fip => [0x01, 0x10, 0x18, 0x01, 0x00, 0x01],
+        Protocol::Fcoe => {
+            let mut did: u32 = 0x010101;
+            let mut toks = pkt.dissection.tokens.split_whitespace();
+            while let Some(tok) = toks.next() {
+                if tok == "did"
+                    && let Some(val) = toks.next()
+                {
+                    let parsed = val
+                        .strip_prefix("0x")
+                        .or_else(|| val.strip_prefix("0X"))
+                        .and_then(|h| u32::from_str_radix(h, 16).ok())
+                        .or_else(|| val.parse::<u32>().ok());
+                    if let Some(d) = parsed {
+                        did = d;
+                    }
+                    break;
+                }
+            }
+            let b = (did & 0x00FF_FFFF).to_be_bytes();
+            [0x0e, 0xfc, 0x00, b[1], b[2], b[3]]
+        }
         Protocol::Isis => {
             if matches!(
                 pkt.dissection.tokens.split_whitespace().nth(1),
@@ -157,6 +188,7 @@ fn predict_synthesized_macs(
         }
         Protocol::Goose => [0x01, 0x0c, 0xcd, 0x01, 0x00, 0x01],
         Protocol::Sv => [0x01, 0x0c, 0xcd, 0x04, 0x00, 0x01],
+        Protocol::Cfm => [0x01, 0x80, 0xc2, 0x00, 0x00, 0x30],
         Protocol::Arp => {
             let is_reply = pkt
                 .dissection
@@ -182,7 +214,12 @@ fn predict_synthesized_macs(
         | Protocol::Vrrp
         | Protocol::Hsrp
         | Protocol::Mdns => derive_host_mac(None, None, pkt.dst_ip, dst_idx),
-        Protocol::Pim | Protocol::Glbp | Protocol::Llmnr | Protocol::Wsdiscovery => {
+        Protocol::Pim
+        | Protocol::Glbp
+        | Protocol::Llmnr
+        | Protocol::Wsdiscovery
+        | Protocol::Eigrp
+        | Protocol::Babel => {
             let is_mcast = match pkt.dst_ip {
                 Some(IpAddr::V4(v4)) => v4.is_multicast(),
                 Some(IpAddr::V6(v6)) => v6.is_multicast(),
@@ -276,7 +313,9 @@ pub(crate) fn build_topology(packets: &[DissectedPacket]) -> CaptureTopology {
 
     // Pass 1: Discover all unique `(ip, unicast_mac)` and pure-L2 MAC-only hosts in first-appearance order.
     for pkt in packets {
-        let is_ip_domain = pkt.has_ip_header || pkt.dissection.protocol == Protocol::Arp;
+        let is_ip_domain = pkt.has_ip_header
+            || pkt.dissection.protocol == Protocol::Arp
+            || (pkt.dissection.protocol == Protocol::Vtp && pkt.src_ip.is_some());
         if is_ip_domain {
             if let Some(sip) = pkt.src_ip
                 && is_unicast_ip(sip)
@@ -343,7 +382,9 @@ pub(crate) fn build_topology(packets: &[DissectedPacket]) -> CaptureTopology {
     let mut frame_endpoints = Vec::with_capacity(packets.len());
 
     for pkt in packets {
-        let is_ip_domain = pkt.has_ip_header || pkt.dissection.protocol == Protocol::Arp;
+        let is_ip_domain = pkt.has_ip_header
+            || pkt.dissection.protocol == Protocol::Arp
+            || (pkt.dissection.protocol == Protocol::Vtp && pkt.src_ip.is_some());
         let (src_idx, dst_idx) = if is_ip_domain {
             let is_v6 = matches!(pkt.src_ip, Some(IpAddr::V6(_)))
                 || matches!(pkt.dst_ip, Some(IpAddr::V6(_)));

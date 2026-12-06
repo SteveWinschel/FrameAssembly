@@ -1,5 +1,5 @@
 //! WebAssembly bindings, PCAP/PCAPNG-to-`.frasm` decompiler, frame inspector, and UTF-16 IDE
-//! diagnostics for the FrameAssembly (`.frasm` v3.3.2) network packet synthesis compiler.
+//! diagnostics for the FrameAssembly (`.frasm` v3.4.0) network packet synthesis compiler.
 //!
 //! This crate exposes `validate_frasm` (`validateFrasm`), `inspect_frasm` (`inspectFrasm`),
 //! `compile_frasm_to_pcap` (`compileFrasmToPcap`), `compile_frasm_to_pcapng` (`compileFrasm`), and
@@ -7,8 +7,8 @@
 //! Node.js test harnesses, and web-based code editors (Monaco, CodeMirror, VS Code Web) via
 //! `wasm-bindgen`. The 2.x export names `validate_fasm` (`validateFasm`), `inspect_fasm`, and
 //! `compile_fasm_to_pcapng` (`compileFasm`) remain available as compatibility aliases. It compiles
-//! strict-lowercase `.frasm` specifications across all 146 native Layer 2 through Layer 7 protocols
-//! (`18` L2, `31` L3, `3` L4, `94` L7) into deterministic classic `.pcap` and nanosecond-resolution
+//! strict-lowercase `.frasm` specifications across all 161 native Layer 2 through Layer 7 protocols
+//! (`19` L2, `37` L3, `5` L4, `100` L7) into deterministic classic `.pcap` and nanosecond-resolution
 //! `PCAPNG` byte arrays (`Uint8Array`), decompiles binary `.pcap` and `.pcapng` packet captures
 //! back into canonical lowercase `.frasm` code in memory via
 //! [`frameassembly::reverse::reverse_pcap_bytes`], delegates Ethernet/VLAN/QinQ/MPLS/LLC and

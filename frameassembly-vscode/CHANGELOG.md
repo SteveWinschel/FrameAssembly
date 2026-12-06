@@ -2,6 +2,11 @@
 
 All notable changes to the `frameassembly-vscode` extension are documented in this file.
 
+## [3.4.0] - 2026-12-06
+- Expanded syntax highlighting (`syntaxes/frameassembly.tmLanguage.json`) and bundled `frameassembly-wasm` (`3.4.0`) validation with 15 new Layer 2 through Layer 7 protocols (`cfm`, `eigrp`, `pcep`, `nhrp`, `babel`, `capwap`, `openvpn`, `dccp`, `udplite`, `zabbix`, `dtls`, `icap`, `ocsp`, `portmap`, `bittorrent`), bringing native support from 146 to 161 protocols (`19` L2, `37` L3, `5` L4, `100` L7).
+- Added syntax highlighting and validation for universal `transport dccp` and `transport udplite` Layer 7 carriers, TCP-AO (`tcpao`) and Multipath TCP (`mptcp`) options, Seamless BFD (`bfd sbfd`, `flags`) over UDP `7784`, and RFC 8762/8972 STAMP (`twamp stamp`, `ssid`, `tlvtype`, `tlvflags`, `tlvvalue`).
+- Synchronized extension version, documentation, and `.vsix` packaging to `3.4.0`.
+
 ## [3.3.2] - 2026-11-29
 - Rebuilt the bundled `frameassembly-wasm` (`3.3.2`) validator without `clap` by target-gating `clap` to non-`wasm32` targets in root `Cargo.toml`.
 - Updated the embedded compiler backend with UDP client-port isolation (`client_port_explicit`) so protocol-assigned client source ports (such as `dhcp` `68`/`546` and `mdns` `5353`) do not carry over to subsequent unrelated UDP protocols.

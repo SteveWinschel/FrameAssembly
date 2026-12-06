@@ -145,7 +145,7 @@ pub(crate) fn dissect_sip<'a>(
     let residual_payload = attach_text_body(&mut tokens, "body", body_bytes);
     let explicit_transport = match transport {
         TransportProto::Tcp => Some(TransportProto::Tcp),
-        TransportProto::Sctp => Some(TransportProto::Sctp),
+        TransportProto::Sctp | TransportProto::Dccp | TransportProto::Udplite => Some(transport),
         TransportProto::Udp => None,
     };
     Some(ProtocolDissection {

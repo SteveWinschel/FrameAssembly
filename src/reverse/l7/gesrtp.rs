@@ -19,7 +19,7 @@ pub(crate) fn dissect_gesrtp(
     dst_port: u16,
     payload: &[u8],
 ) -> Option<ProtocolDissection> {
-    if !matches!(transport, TransportProto::Tcp | TransportProto::Sctp)
+    if !(transport == TransportProto::Tcp || transport.is_universal_carrier())
         || !(src_port == 18245 || dst_port == 18245)
         || payload.len() < 56
         || payload[1] != 0x00

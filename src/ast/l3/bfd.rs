@@ -13,10 +13,12 @@
 
 use core::marker::PhantomData;
 
-/// Bidirectional Forwarding Detection (RFC 5880) control packet specification over UDP port `3784`.
+/// Bidirectional Forwarding Detection (RFC 5880) and Seamless BFD (RFC 7880) specification over UDP `3784`/`7784`.
 ///
-/// Syntax mapping: `bfd [state <0..3>] [diag <0..31>] [mydisc <u32>] [yourdisc <u32>] [mintx <u32>] [minrx <u32>] [mult <u8>]`
+/// Syntax mapping: `bfd [sbfd] [state <0..3>] [diag <0..31>] [mydisc <u32>] [yourdisc <u32>] [mintx <u32>] [minrx <u32>] [mult <u8>] [flags <u8>]`
 #[doc(alias = "bfd")]
+#[doc(alias = "sbfd")]
+#[doc(alias = "s-bfd")]
 #[doc(alias = "RFC 5880")]
 #[doc(alias = "RFC5880")]
 #[doc(alias = "RFC5881")]
@@ -44,6 +46,10 @@ pub struct BfdSpec<'a> {
     pub min_rx: Option<u32>,
     /// 8-bit Detection Time Multiplier (`mult <u8>`, default `3`).
     pub mult: Option<u8>,
+    /// Enable Seamless BFD (RFC 7880) over UDP port `7784` (`sbfd`).
+    pub sbfd: bool,
+    /// Explicit 6-bit BFD/S-BFD flags byte masked into header flags (`flags <u8>`).
+    pub flags: Option<u8>,
     /// Optional lifetime phantom marker for AST uniformity.
     pub _marker: PhantomData<&'a ()>,
 }

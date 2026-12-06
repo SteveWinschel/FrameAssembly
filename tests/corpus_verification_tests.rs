@@ -1,6 +1,6 @@
 //! Corpus-free lexer-bijection, Markdown/Rustdoc block compilation, six-way grammar/parser
 //! lockstep, source hygiene, AST-to-builder field wiring, and reverse PCAP decompiler
-//! symmetry suite for FrameAssembly v3.3.2 (the scenario corpus now lives on the website at
+//! symmetry suite for FrameAssembly v3.4.0 (the scenario corpus now lives on the website at
 //! https://frameassembly-lang.dev/use-cases, so no in-repo `examples/` folder is scanned):
 //! 1. **Gate 3**: All ````frameassembly` and ````frasm` blocks across READMEs, agent guides, `contrib/`, and `src/**/*.rs` compile.
 //! 2. **Gate 4**: Six-way lockstep (`src/lexer/mod.rs`, `src/parser/`, `grammar.ebnf`, `frameassembly.gbnf`, `frameassembly.lark`, TextMate).
@@ -102,23 +102,26 @@ fn extract_lexer_token_variants() -> HashSet<String> {
 }
 
 /// Canonical Layer 2 protocol identifiers across `src/ast/`, `src/parser/`, `src/builders/`, and `src/reverse/`.
-const EXPECTED_L2: [&str; 18] = [
+const EXPECTED_L2: [&str; 34] = [
     "arp", "vlan", "qinq", "lldp", "stp", "lacp", "eapol", "mpls", "cdp", "isis", "macsec",
-    "pfc", "pppoe", "nsh", "profinet", "goose", "sv", "ethercat",
+    "pfc", "pppoe", "nsh", "profinet", "goose", "sv", "ethercat", "cfm", "hsr", "prp", "mrp",
+    "epl", "sercosiii", "gptp", "rtag", "avtp", "mka", "efmoam", "fcoe", "fip", "udld", "vtp",
+    "dtp",
 ];
 
 /// Canonical Layer 3 protocol identifiers across `src/ast/`, `src/parser/`, `src/builders/`, and `src/reverse/`.
-const EXPECTED_L3: [&str; 31] = [
+const EXPECTED_L3: [&str; 39] = [
     "icmp", "ndp", "igmp", "mld", "gre", "vxlan", "geneve", "ipsec", "esp", "ah", "ikev2",
     "wireguard", "ospf", "bgp", "rip", "vrrp", "hsrp", "pim", "bfd", "openflow", "ipip",
     "srv6", "erspan", "rsvp", "ldp", "bmp", "rpkirtr", "l2tp", "lisp", "glbp", "gtpu",
+    "eigrp", "pcep", "nhrp", "babel", "capwap", "openvpn", "lspping", "teredo",
 ];
 
 /// Canonical Layer 4 protocol identifiers across `src/ast/`, `src/parser/`, `src/builders/`, and `src/reverse/`.
-const EXPECTED_L4: [&str; 3] = ["tcp", "udp", "sctp"];
+const EXPECTED_L4: [&str; 5] = ["tcp", "udp", "sctp", "dccp", "udplite"];
 
 /// Canonical Layer 7 non-SNMP protocol identifiers across `src/ast/`, `src/parser/`, `src/builders/`, and `src/reverse/`.
-const EXPECTED_L7_NON_SNMP: [&str; 91] = [
+const EXPECTED_L7_NON_SNMP: [&str; 125] = [
     "dns", "mdns", "dhcp", "ntp", "ptp", "radius", "tacacs", "syslog", "netflow", "ipfix",
     "sflow", "tftp", "ftp", "ssh", "telnet", "http", "http2", "grpc", "websocket", "tls",
     "quic", "stun", "sip", "rtp", "rtsp", "smtp", "imap", "pop3", "kerberos", "ldap",
@@ -129,6 +132,10 @@ const EXPECTED_L7_NON_SNMP: [&str; 91] = [
     "doip", "c1222", "gesrtp", "rocplus", "bsap", "knxnetip", "rocev2", "ipmi", "twamp",
     "netconf", "gtpc", "pfcp", "diameter", "ngap", "s1ap", "mssql", "kafka", "mongodb",
     "tns", "iscsi", "nvmetcp", "rtcp", "turn", "h323", "sccp", "mgcp",
+    "ocsp", "portmap", "bittorrent", "zabbix", "dtls", "icap",
+    "ams", "rtps", "dlms", "rgoose", "pcom", "lon", "asterix", "nbss", "nbdgm", "smb1",
+    "collectd", "agentx", "kpasswd", "m3ua", "smpp", "xnap", "f1ap", "e1ap", "x2ap", "cql",
+    "drda", "p9", "isns", "srt", "proxyproto", "slp", "zep", "matter",
 ];
 
 /// Helper to extract and compile all ````frameassembly` and ````frasm` blocks in a file.
@@ -656,11 +663,11 @@ fn test_reverse_decompiler_per_protocol_file_symmetry() {
     }
 }
 
-/// Gate 7: Verifies v3.3.2 release packaging hygiene (no stray `output.pcap` or legacy `.vsix`
-/// files), verifies `frameassembly-vscode/frameassembly-vscode-3.3.2.vsix` bundles the WASM-powered
+/// Gate 7: Verifies v3.4.0 release packaging hygiene (no stray `output.pcap` or legacy `.vsix`
+/// files), verifies `frameassembly-vscode/frameassembly-vscode-3.4.0.vsix` bundles the WASM-powered
 /// live diagnostics extension assets without overwriting it, checks `llms.txt` (`< 512` lines, `< 25 KB`),
-/// and verifies the prompt-injection context in `llms-full.txt` (`60–250 KB`, zero NULs, all
-/// v3.3.2 markers/grammars, and zero contributor-internal leaks).
+/// and verifies the prompt-injection context in `llms-full.txt` (`60–450 KB`, zero NULs, all
+/// v3.4.0 markers/grammars, and zero contributor-internal leaks).
 #[test]
 fn test_gate7_release_packaging_and_llms_bundle_sync() {
     for stray in [
@@ -682,24 +689,25 @@ fn test_gate7_release_packaging_and_llms_bundle_sync() {
         "frameassembly-vscode/frameassembly-vscode-3.2.2.vsix",
         "frameassembly-vscode/frameassembly-vscode-3.3.0.vsix",
         "frameassembly-vscode/frameassembly-vscode-3.3.1.vsix",
+        "frameassembly-vscode/frameassembly-vscode-3.3.2.vsix",
     ] {
         assert!(
             !Path::new(stray).exists(),
-            "Stray or legacy artifact {} must not exist in v3.3.2",
+            "Stray or legacy artifact {} must not exist in v3.4.0",
             stray
         );
     }
 
-    let vsix_v332 = Path::new("frameassembly-vscode/frameassembly-vscode-3.3.2.vsix");
+    let vsix_v340 = Path::new("frameassembly-vscode/frameassembly-vscode-3.4.0.vsix");
     assert!(
-        vsix_v332.exists(),
-        "Bundled frameassembly-vscode/frameassembly-vscode-3.3.2.vsix must exist"
+        vsix_v340.exists(),
+        "Bundled frameassembly-vscode/frameassembly-vscode-3.4.0.vsix must exist"
     );
     #[cfg(unix)]
     {
         let py_check_vsix = r#"
 import zipfile
-with zipfile.ZipFile("frameassembly-vscode/frameassembly-vscode-3.3.2.vsix", "r") as zf:
+with zipfile.ZipFile("frameassembly-vscode/frameassembly-vscode-3.4.0.vsix", "r") as zf:
     names = set(zf.namelist())
 for req in [
     "extension/package.json",
@@ -710,20 +718,20 @@ for req in [
     "extension/icon.png",
     "extension/icons/frasm.svg",
 ]:
-    assert req in names, f"Missing {req} in frameassembly-vscode-3.3.2.vsix"
+    assert req in names, f"Missing {req} in frameassembly-vscode-3.4.0.vsix"
 "#;
         let status = std::process::Command::new("python3")
             .arg("-c")
             .arg(py_check_vsix)
             .status()
             .expect("Failed to execute python3 for read-only VSIX verification");
-        assert!(status.success(), "Read-only VSIX v3.3.2 inspection failed");
+        assert!(status.success(), "Read-only VSIX v3.4.0 inspection failed");
     }
     #[cfg(windows)]
     {
         let ps_check_vsix = r#"
 Add-Type -AssemblyName System.IO.Compression.FileSystem
-$zip = [System.IO.Compression.ZipFile]::OpenRead("frameassembly-vscode/frameassembly-vscode-3.3.2.vsix")
+$zip = [System.IO.Compression.ZipFile]::OpenRead("frameassembly-vscode/frameassembly-vscode-3.4.0.vsix")
 try {
     $names = @($zip.Entries | ForEach-Object { $_.FullName })
     foreach ($req in @(
@@ -735,7 +743,7 @@ try {
         "extension/icon.png",
         "extension/icons/frasm.svg"
     )) {
-        if ($names -notcontains $req) { throw "Missing $req in frameassembly-vscode-3.3.2.vsix" }
+        if ($names -notcontains $req) { throw "Missing $req in frameassembly-vscode-3.4.0.vsix" }
     }
 } finally {
     $zip.Dispose()
@@ -745,14 +753,14 @@ try {
             .args(["-NoProfile", "-Command", ps_check_vsix])
             .status()
             .expect("Failed to execute powershell for read-only VSIX verification");
-        assert!(status.success(), "Read-only VSIX v3.3.2 inspection failed");
+        assert!(status.success(), "Read-only VSIX v3.4.0 inspection failed");
     }
 
     let llms_txt = fs::read_to_string("llms.txt").expect("Missing llms.txt");
     let llms_lines = llms_txt.lines().count();
     assert!(
-        llms_lines < 512 && llms_txt.len() < 25_000 && llms_txt.contains("3.3.2"),
-        "llms.txt must be < 512 lines, < 25,000 bytes, and reference 3.3.2 (got {} lines, {} bytes)",
+        llms_lines < 512 && llms_txt.len() < 25_000 && llms_txt.contains("3.4.0"),
+        "llms.txt must be < 512 lines, < 25,000 bytes, and reference 3.4.0 (got {} lines, {} bytes)",
         llms_lines,
         llms_txt.len()
     );
@@ -764,8 +772,8 @@ try {
         "llms-full.txt must contain zero 0x00 NUL bytes"
     );
     assert!(
-        (60_000..250_000).contains(&full_bytes.len()),
-        "llms-full.txt must remain prompt-window friendly between 60 KB and 250 KB (got {} bytes)",
+        (60_000..450_000).contains(&full_bytes.len()),
+        "llms-full.txt must remain prompt-window friendly between 60 KB and 450 KB (got {} bytes)",
         full_bytes.len()
     );
     let full_txt = String::from_utf8(full_bytes).expect("llms-full.txt must be valid UTF-8");
@@ -774,7 +782,7 @@ try {
         "llms-full.txt missing default root CLI invocation (`frameassembly <input.frasm>`)"
     );
     for required_marker in [
-        "3.3.2",
+        "3.4.0",
         "frameassembly show",
         "frameassembly reverse",
         "frameassembly update",
@@ -785,7 +793,7 @@ try {
     ] {
         assert!(
             full_txt.contains(required_marker),
-            "llms-full.txt missing required v3.3.2 marker `{required_marker}`"
+            "llms-full.txt missing required v3.4.0 marker `{required_marker}`"
         );
     }
     for leaked_internal in ["file_lock.sh", "PreToolUse", "// PROMPT:"] {

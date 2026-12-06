@@ -1,10 +1,11 @@
-//! Remote Authentication Dial-In User Service (`radius`, RFC 2865 / RFC 2866) Layer 7 PCAP-to-`.frasm` decompiler.
+//! Remote Authentication Dial-In User Service (`radius`, RFC 2865 / RFC 2866 / RFC 5176) Layer 7 PCAP-to-`.frasm` decompiler.
 //!
-//! This module implements the fuzz-safe reverse dissector for RFC 2865 Authentication and RFC 2866
-//! Accounting `radius` packets carried over UDP ports `1812`, `1813`, `1645`, and `1646`. It
-//! decodes the 20-byte RADIUS header (`accessrequest`, `accessaccept`, `accessreject`,
-//! `accountingrequest`, `accountingresponse`, `accesschallenge`, and packet `id`) and standard
-//! TLV attribute-value pairs (`user`, `nasip`, `servicetype`, `framedip`).
+//! This module implements the fuzz-safe reverse dissector for RFC 2865 Authentication, RFC 2866
+//! Accounting, and RFC 5176 Dynamic Authorization `radius` packets carried over UDP ports `1812`,
+//! `1813`, `1645`, `1646`, and `3799`. It decodes the 20-byte RADIUS header (`accessrequest`,
+//! `accessaccept`, `accessreject`, `accountingrequest`, `accountingresponse`, `accesschallenge`,
+//! `disconnectrequest`, `disconnectack`, `disconnectnak`, `coarequest`, `coaack`, `coanak`, and
+//! packet `id`) and standard TLV attribute-value pairs (`user`, `nasip`, `servicetype`, `framedip`).
 
 use alloc::format;
 use alloc::string::ToString;
@@ -32,6 +33,12 @@ pub(crate) fn dissect_radius(payload: &[u8]) -> Option<ProtocolDissection> {
         4 => "accountingrequest",
         5 => "accountingresponse",
         11 => "accesschallenge",
+        40 => "disconnectrequest",
+        41 => "disconnectack",
+        42 => "disconnectnak",
+        43 => "coarequest",
+        44 => "coaack",
+        45 => "coanak",
         _ => return None,
     };
 

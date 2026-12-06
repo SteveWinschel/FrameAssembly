@@ -50,6 +50,22 @@ pub fn protocol_requires_ip(protocol: &Protocol) -> bool {
             | Protocol::Goose
             | Protocol::Sv
             | Protocol::Ethercat
+            | Protocol::Cfm
+            | Protocol::Hsr
+            | Protocol::Prp
+            | Protocol::Mrp
+            | Protocol::Epl
+            | Protocol::Sercosiii
+            | Protocol::Gptp
+            | Protocol::Rtag
+            | Protocol::Avtp
+            | Protocol::Mka
+            | Protocol::Efmoam
+            | Protocol::Fcoe
+            | Protocol::Fip
+            | Protocol::Udld
+            | Protocol::Vtp
+            | Protocol::Dtp
     )
 }
 
@@ -92,6 +108,16 @@ fn supports_transport_override(protocol: &Protocol, tp: TransportProto) -> bool 
             | Protocol::Mgcp
             | Protocol::Mssql
             | Protocol::Kafka
+            | Protocol::Portmap
+            | Protocol::Openvpn
+            | Protocol::Ams
+            | Protocol::Dlms
+            | Protocol::Asterix
+            | Protocol::Agentx
+            | Protocol::Kpasswd
+            | Protocol::Isns
+            | Protocol::Slp
+            | Protocol::Matter
     );
     match tp {
         TransportProto::Tcp => dual_tcp_udp,
@@ -102,7 +128,9 @@ fn supports_transport_override(protocol: &Protocol, tp: TransportProto) -> bool 
                     Protocol::Profinet | Protocol::Ethercat | Protocol::L2tp
                 )
         }
-        TransportProto::Sctp => is_l7_protocol(protocol),
+        TransportProto::Sctp | TransportProto::Dccp | TransportProto::Udplite => {
+            is_l7_protocol(protocol)
+        }
     }
 }
 
@@ -159,16 +187,54 @@ fn is_l7_protocol(protocol: &Protocol) -> bool {
             | Protocol::Lisp
             | Protocol::Glbp
             | Protocol::Gtpu
+            | Protocol::Cfm
+            | Protocol::Eigrp
+            | Protocol::Pcep
+            | Protocol::Nhrp
+            | Protocol::Babel
+            | Protocol::Capwap
+            | Protocol::Openvpn
             | Protocol::Tcp
             | Protocol::Udp
             | Protocol::Sctp
+            | Protocol::Dccp
+            | Protocol::Udplite
+            | Protocol::Hsr
+            | Protocol::Prp
+            | Protocol::Mrp
+            | Protocol::Epl
+            | Protocol::Sercosiii
+            | Protocol::Gptp
+            | Protocol::Rtag
+            | Protocol::Avtp
+            | Protocol::Mka
+            | Protocol::Efmoam
+            | Protocol::Fcoe
+            | Protocol::Fip
+            | Protocol::Udld
+            | Protocol::Vtp
+            | Protocol::Dtp
+            | Protocol::Lspping
+            | Protocol::Teredo
     )
 }
 
 /// Returns `true` if the frame resolves to a UDP header on the wire (explicit `udp`, UDP tunnel, or UDP L7).
 fn is_udp_packet(protocol: &Protocol, transport: Option<TransportProto>) -> bool {
-    if matches!(transport, Some(TransportProto::Tcp | TransportProto::Sctp))
-        || matches!(protocol, Protocol::Ngap | Protocol::S1ap)
+    if matches!(
+        transport,
+        Some(tp) if tp == TransportProto::Tcp || tp.is_universal_carrier()
+    ) || (transport.is_none()
+        && matches!(
+            protocol,
+            Protocol::Ngap
+                | Protocol::S1ap
+                | Protocol::M3ua
+                | Protocol::Xnap
+                | Protocol::F1ap
+                | Protocol::E1ap
+                | Protocol::X2ap
+        ))
     {
         return false;
     }
@@ -186,6 +252,11 @@ fn is_udp_packet(protocol: &Protocol, transport: Option<TransportProto>) -> bool
             | Protocol::Lisp
             | Protocol::Glbp
             | Protocol::Gtpu
+            | Protocol::Babel
+            | Protocol::Capwap
+            | Protocol::Openvpn
+            | Protocol::Lspping
+            | Protocol::Teredo
     ) {
         return true;
     }
@@ -208,7 +279,13 @@ fn format_modifier_key(mod_name: &str) -> String {
         "GTPU_", "IPIP_", "SRV6_", "RSVP_", "NTLM_", "NBNS_", "HART_", "FINS_", "DOIP_",
         "ROCE_", "IPMI_", "NVME_", "TURN_", "H323_", "ISIS_", "CDP_", "PFC_", "NSH_", "LDP_",
         "BMP_", "LISP_", "RDP_", "WSD_", "IRC_", "SYN_", "ROC_", "BSAP_", "KNX_", "ECAT_",
-        "VNC_", "PN_",
+        "VNC_", "PN_", "OCSP_", "PORTMAP_", "BITTORRENT_", "CFM_", "EIGRP_", "PCEP_", "NHRP_",
+        "BABEL_", "CAPWAP_", "OPENVPN_", "BFD_", "DCCP_", "UDPLITE_", "ZABBIX_", "DTLS_", "ICAP_",
+        "HSR_", "PRP_", "MRP_", "EPL_", "SERCOSIII_", "GPTP_", "RTAG_", "AVTP_", "MKA_", "EFMOAM_",
+        "FCOE_", "FIP_", "UDLD_", "VTP_", "DTP_", "LSPPING_", "TEREDO_", "AMS_", "RTPS_", "DLMS_",
+        "RGOOSE_", "PCOM_", "LON_", "ASTERIX_", "NBSS_", "NBDGM_", "SMB1_", "COLLECTD_", "AGENTX_",
+        "KPASSWD_", "M3UA_", "SMPP_", "XNAP_", "F1AP_", "E1AP_", "X2AP_", "CQL_", "DRDA_", "P9_",
+        "ISNS_", "SRT_", "PROXYPROTO_", "SLP_", "ZEP_", "MATTER_", "AMQP_",
     ];
     match mod_name {
         "PDUTYPE" => return "PDU type".to_string(),
@@ -263,6 +340,10 @@ fn format_modifier_key(mod_name: &str) -> String {
         "api_version" => return "version".to_string(),
         "api" => return "apikey".to_string(),
         "REAL_VALUE" => return "real".to_string(),
+        "CQL_QUERY_FLAG" => return "query".to_string(),
+        "AMS_DST_PORT" => return "dstamsport".to_string(),
+        "AMS_SRC_PORT" => return "srcamsport".to_string(),
+        "DTLS_SEQ_NUM" => return "seqnum".to_string(),
         _ => {}
     }
 
@@ -665,6 +746,20 @@ fn validate_frame_statement(stmt: &FrameStatement, src: &str) -> Result<(), Comp
                 stmt.span,
             )?;
         }
+        Some(ProtocolSpec::Rtps(rtps)) => {
+            if let Some(ref gp) = rtps.guid_prefix
+                && gp.len() != 12
+            {
+                return sem_err(
+                    src,
+                    stmt.span,
+                    alloc::format!(
+                        "Invalid RTPS guidprefix length: expected 12 bytes (24 hex digits), got {} bytes",
+                        gp.len()
+                    ),
+                );
+            }
+        }
         _ => {}
     }
 
@@ -728,11 +823,19 @@ fn validate_frame_statement(stmt: &FrameStatement, src: &str) -> Result<(), Comp
         && !supports_transport_override(&stmt.protocol, tp)
     {
         let msg = match tp {
-            TransportProto::Sctp => alloc::format!(
-                "Invalid cross-protocol modifier: 'transport sctp' is only supported on Layer 7 application protocols, not '{proto_name}'"
-            ),
+            TransportProto::Sctp | TransportProto::Dccp | TransportProto::Udplite => {
+                let name = match tp {
+                    TransportProto::Sctp => "sctp",
+                    TransportProto::Dccp => "dccp",
+                    TransportProto::Udplite => "udplite",
+                    TransportProto::Tcp | TransportProto::Udp => unreachable!(),
+                };
+                alloc::format!(
+                    "Invalid cross-protocol modifier: 'transport {name}' is only supported on Layer 7 application protocols, not '{proto_name}'"
+                )
+            }
             TransportProto::Tcp | TransportProto::Udp => alloc::format!(
-                "Invalid cross-protocol modifier: 'transport' is only supported on multi-transport protocols (dns, sip, syslog, kerberos, nfs, memcached, modbus, dnp3, ethernetip, ldap, snmp1, snmp2, snmp3, radius, coap, mqtt, rtsp, ntp, ldp, llmnr, twamp, rocplus, bsap, synchrophasor, hartip, fins, melsec, someip, doip, c1222, turn, h323, mgcp, mssql, kafka; and 'transport udp' on profinet, ethercat, l2tp), not '{proto_name}'"
+                "Invalid cross-protocol modifier: 'transport' is only supported on multi-transport protocols (dns, sip, syslog, kerberos, nfs, memcached, modbus, dnp3, ethernetip, ldap, snmp1, snmp2, snmp3, radius, coap, mqtt, rtsp, ntp, ldp, llmnr, twamp, rocplus, bsap, synchrophasor, hartip, fins, melsec, someip, doip, c1222, turn, h323, mgcp, mssql, kafka, portmap, openvpn; and 'transport udp' on profinet, ethercat, l2tp), not '{proto_name}'"
             ),
         };
         return sem_err(src, stmt.span, msg);
@@ -758,8 +861,21 @@ fn validate_frame_statement(stmt: &FrameStatement, src: &str) -> Result<(), Comp
         );
     }
 
-    let is_tcp = stmt.l4.transport != Some(TransportProto::Sctp)
-        && !matches!(stmt.protocol, Protocol::Ngap | Protocol::S1ap)
+    let is_tcp = !stmt
+        .l4
+        .transport
+        .is_some_and(TransportProto::is_universal_carrier)
+        && !(stmt.l4.transport.is_none()
+            && matches!(
+                stmt.protocol,
+                Protocol::Ngap
+                    | Protocol::S1ap
+                    | Protocol::M3ua
+                    | Protocol::Xnap
+                    | Protocol::F1ap
+                    | Protocol::E1ap
+                    | Protocol::X2ap
+            ))
         && crate::backend::is_tcp_protocol(&stmt.protocol, stmt.l4.transport);
     if !is_tcp {
         if !stmt.flags.is_empty() {
@@ -776,27 +892,36 @@ fn validate_frame_statement(stmt: &FrameStatement, src: &str) -> Result<(), Comp
                 src,
                 stmt.span,
                 alloc::format!(
-                    "Invalid cross-protocol modifier: TCP options (mss, wscale, sackperm, tsval, tsecr) cannot be used with '{proto_name}'"
+                    "Invalid cross-protocol modifier: TCP options (mss, wscale, sackperm, tsval, tsecr, tcpao, mptcp) cannot be used with '{proto_name}'"
                 ),
             );
         }
-        let allows_seq = stmt.l4.transport == Some(TransportProto::Sctp)
-            || matches!(
-                stmt.protocol,
-                Protocol::Sctp
-                    | Protocol::Ngap
-                    | Protocol::S1ap
-                    | Protocol::Icmp
-                    | Protocol::Gre
-                    | Protocol::Ipsec
-                    | Protocol::Esp
-                    | Protocol::Ah
-                    | Protocol::Rtp
-                    | Protocol::Sflow
-                    | Protocol::Netflow
-                    | Protocol::Ipfix
-            );
-        if stmt.ack_num.is_some()
+        let allows_seq = matches!(
+            stmt.l4.transport,
+            Some(TransportProto::Sctp | TransportProto::Dccp)
+        ) || matches!(
+            stmt.protocol,
+            Protocol::Sctp
+                | Protocol::Dccp
+                | Protocol::Ngap
+                | Protocol::S1ap
+                | Protocol::M3ua
+                | Protocol::Xnap
+                | Protocol::F1ap
+                | Protocol::E1ap
+                | Protocol::X2ap
+                | Protocol::Icmp
+                | Protocol::Gre
+                | Protocol::Ipsec
+                | Protocol::Esp
+                | Protocol::Ah
+                | Protocol::Rtp
+                | Protocol::Sflow
+                | Protocol::Netflow
+                | Protocol::Ipfix
+        );
+        let allows_ack = stmt.protocol == Protocol::Dccp;
+        if (!allows_ack && stmt.ack_num.is_some())
             || stmt.win.is_some()
             || stmt.urgent.is_some()
             || (stmt.seq.is_some() && !allows_seq)
@@ -809,6 +934,58 @@ fn validate_frame_statement(stmt: &FrameStatement, src: &str) -> Result<(), Comp
                 ),
             );
         }
+    }
+
+    if let Some(ProtocolSpec::Dccp(ref spec)) = stmt.protocol_spec {
+        if let Some(v) = spec.ccval
+            && v > 15
+        {
+            return sem_err(
+                src,
+                stmt.span,
+                alloc::format!("Invalid DCCP modifier: 'ccval {v}' must be 0..=15"),
+            );
+        }
+        if let Some(v) = spec.cscov
+            && v > 15
+        {
+            return sem_err(
+                src,
+                stmt.span,
+                alloc::format!("Invalid DCCP modifier: 'cscov {v}' must be 0..=15"),
+            );
+        }
+        if let Some(seq) = spec.seq
+            && seq > 0xFFFF_FFFF_FFFF
+        {
+            return sem_err(
+                src,
+                stmt.span,
+                alloc::format!("Invalid DCCP sequence number: {seq} exceeds 48-bit limit"),
+            );
+        }
+        if let Some(ack) = spec.ack_num
+            && ack > 0xFFFF_FFFF_FFFF
+        {
+            return sem_err(
+                src,
+                stmt.span,
+                alloc::format!("Invalid DCCP acknowledgement number: {ack} exceeds 48-bit limit"),
+            );
+        }
+    }
+
+    if let Some(ProtocolSpec::Udplite(ref spec)) = stmt.protocol_spec
+        && let Some(cov) = spec.coverage
+        && (1..=7).contains(&cov)
+    {
+        return sem_err(
+            src,
+            stmt.span,
+            alloc::format!(
+                "Invalid UDP-Lite checksum coverage {cov}: must be 0 (full packet) or >= 8 bytes"
+            ),
+        );
     }
 
     match stmt.protocol {

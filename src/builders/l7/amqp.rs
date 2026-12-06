@@ -1,11 +1,11 @@
-//! Advanced Message Queuing Protocol v0-9-1 (AMQP 0-9-1) wire payload builder.
+//! Advanced Message Queuing Protocol (AMQP 0-9-1 and AMQP 1.0) wire payload builder.
 //!
 //! This module implements [`build_amqp_payload`], which serializes an [`AmqpSpec`]
-//! AST node into an AMQP 0-9-1 wire frame over TCP port 5672 (or 5671 for AMQPS). Depending on the
-//! selected flags, it emits the 8-byte `AMQP\x00\x00\x09\x01` protocol header, a Type 8 Heartbeat
-//! frame, or a Type 1 Method frame (1-byte type, 16-bit channel, 32-bit size, 16-bit Class ID,
-//! 16-bit Method ID, bounded `shortstr` exchange/routing-key arguments, and trailing `0xCE`
-//! frame-end marker) for `Connection.Start`, `Channel.Open`, `Basic.Publish`, and `Basic.Deliver`.
+//! AST node into an AMQP 0-9-1 or AMQP 1.0 wire frame over TCP port 5672 (or 5671 for AMQPS).
+//! For AMQP 0-9-1, it emits the 8-byte `AMQP\x00\x00\x09\x01` protocol header, Type 8 Heartbeat,
+//! or Type 1 Method frames (`Connection.Start`, `Channel.Open`, `Basic.Publish`, `Basic.Deliver`).
+//! When `version 1` is selected, it emits the AMQP 1.0 protocol header (`AMQP\x00\x01\x00\x00`) or
+//! the 8-byte AMQP 1.0 empty heartbeat frame (`[0, 0, 0, 8, 2, 0, 0, 0]`).
 
 use crate::ast::*;
 use crate::builders::WireContext;
@@ -19,12 +19,23 @@ fn push_amqp_shortstr(out: &mut Vec<u8>, s: &str) {
     out.extend_from_slice(&bytes[..len]);
 }
 
-/// Builds an AMQP 0-9-1 protocol header or frame payload.
-pub fn build_amqp_payload(
-    _ctx: &WireContext,
-    spec: &AmqpSpec,
-    payload_bytes: &[u8],
-) -> Vec<u8> {
+/// Builds an AMQP 0-9-1 or AMQP 1.0 protocol header or frame payload.
+pub fn build_amqp_payload(_ctx: &WireContext, spec: &AmqpSpec, payload_bytes: &[u8]) -> Vec<u8> {
+    if spec.version == Some(1) {
+        if spec.is_heartbeat {
+            let mut pkt = alloc::vec![0x00, 0x00, 0x00, 0x08, 0x02, 0x00, 0x00, 0x00];
+            if !payload_bytes.is_empty() {
+                pkt.extend_from_slice(payload_bytes);
+            }
+            return pkt;
+        }
+        let mut pkt = b"AMQP\x00\x01\x00\x00".to_vec();
+        if !payload_bytes.is_empty() {
+            pkt.extend_from_slice(payload_bytes);
+        }
+        return pkt;
+    }
+
     let has_method_or_frame = spec.is_connection_start
         || spec.is_channel_open
         || spec.is_basic_publish

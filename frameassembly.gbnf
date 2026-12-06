@@ -1,8 +1,8 @@
 # ============================================================================
 # FrameAssembly GBNF Constrained Decoding Grammar (llama.cpp / XGrammar)
-# Version: 3.3.2 — Strict-lowercase [a-z0-9]+ built-in keywords, optional
+# Version: 3.4.0 — Strict-lowercase [a-z0-9]+ built-in keywords, optional
 # flow blocks (2-block host + compile or reusable flow templates), repeat
-# blocks, and all 146 native Layer 2 through Layer 7 protocols & modifiers.
+# blocks, and all 161 native Layer 2 through Layer 7 protocols & modifiers.
 # Usage: llama-server -m model.gguf --grammar-file frameassembly.gbnf
 # ============================================================================
 
@@ -29,15 +29,15 @@ run-stmt ::= run-repeat | flow-call | frame-stmt
 run-repeat ::= "repeat" ws1 uint-lit ws "{" ws run-stmt* "}" ws
 flow-call ::= ident ws "(" ws param-list? ")" ws
 
-# Frame fields & 146 protocol keywords
+# Frame fields & 161 protocol keywords
 frame-field ::= protocol-kw | universal-mod | l2-mod | l3-mod | l4-mod | l2-proto-field | l3-proto-field | l4-proto-field | snmp-proto-field | l7-proto-field
 protocol-kw ::= l2-proto | l3-proto | l4-proto | snmp-proto | l7-infra-proto | l7-app-proto | l7-data-proto | l7-telco-proto | l7-ot-proto
-l2-proto ::= "arp" | "vlan" | "qinq" | "lldp" | "stp" | "lacp" | "eapol" | "mpls" | "cdp" | "isis" | "macsec" | "pfc" | "pppoe" | "nsh" | "profinet" | "goose" | "sv" | "ethercat"
-l3-proto ::= "icmp" | "ndp" | "igmp" | "mld" | "gre" | "vxlan" | "geneve" | "ipsec" | "esp" | "ah" | "ikev2" | "wireguard" | "ospf" | "bgp" | "rip" | "vrrp" | "hsrp" | "pim" | "bfd" | "openflow" | "ipip" | "srv6" | "erspan" | "rsvp" | "ldp" | "bmp" | "rpkirtr" | "l2tp" | "lisp" | "glbp" | "gtpu"
-l4-proto ::= "tcp" | "udp" | "sctp"
+l2-proto ::= "arp" | "vlan" | "qinq" | "lldp" | "stp" | "lacp" | "eapol" | "mpls" | "cdp" | "isis" | "macsec" | "pfc" | "pppoe" | "nsh" | "profinet" | "goose" | "sv" | "ethercat" | "cfm"
+l3-proto ::= "icmp" | "ndp" | "igmp" | "mld" | "gre" | "vxlan" | "geneve" | "ipsec" | "esp" | "ah" | "ikev2" | "wireguard" | "ospf" | "bgp" | "rip" | "vrrp" | "hsrp" | "pim" | "bfd" | "openflow" | "ipip" | "srv6" | "erspan" | "rsvp" | "ldp" | "bmp" | "rpkirtr" | "l2tp" | "lisp" | "glbp" | "gtpu" | "eigrp" | "pcep" | "nhrp" | "babel" | "capwap" | "openvpn"
+l4-proto ::= "tcp" | "udp" | "sctp" | "dccp" | "udplite"
 snmp-proto ::= "snmp1" | "snmp2" | "snmp3"
-l7-infra-proto ::= "dns" | "mdns" | "dhcp" | "ntp" | "ptp" | "radius" | "tacacs" | "syslog" | "netflow" | "ipfix" | "sflow" | "llmnr" | "nbns" | "doh" | "wsdiscovery" | "twamp" | "netconf" | "ipmi"
-l7-app-proto ::= "tftp" | "ftp" | "ssh" | "telnet" | "http" | "http2" | "grpc" | "websocket" | "tls" | "quic" | "stun" | "turn" | "sip" | "rtp" | "rtcp" | "rtsp" | "h323" | "sccp" | "mgcp" | "smtp" | "imap" | "pop3" | "irc" | "kerberos" | "ldap" | "ntlm" | "smb" | "nfs" | "dcerpc" | "rdp" | "socks" | "vnc" | "ssdp" | "whois"
+l7-infra-proto ::= "dns" | "mdns" | "dhcp" | "ntp" | "ptp" | "radius" | "tacacs" | "syslog" | "netflow" | "ipfix" | "sflow" | "llmnr" | "nbns" | "doh" | "wsdiscovery" | "twamp" | "netconf" | "ipmi" | "portmap" | "zabbix"
+l7-app-proto ::= "tftp" | "ftp" | "ssh" | "telnet" | "http" | "http2" | "grpc" | "websocket" | "tls" | "dtls" | "quic" | "stun" | "turn" | "sip" | "rtp" | "rtcp" | "rtsp" | "h323" | "sccp" | "mgcp" | "smtp" | "imap" | "pop3" | "irc" | "kerberos" | "ldap" | "ntlm" | "smb" | "nfs" | "dcerpc" | "rdp" | "socks" | "vnc" | "ssdp" | "whois" | "icap" | "ocsp" | "bittorrent"
 l7-data-proto ::= "redis" | "memcached" | "mysql" | "postgres" | "mssql" | "mongodb" | "tns" | "kafka" | "mqtt" | "coap" | "amqp" | "iscsi" | "nvmetcp" | "rocev2"
 l7-telco-proto ::= "gtpc" | "pfcp" | "diameter" | "ngap" | "s1ap"
 l7-ot-proto ::= "modbus" | "bacnet" | "dnp3" | "s7comm" | "ethernetip" | "opcua" | "iec104" | "mms" | "s7commplus" | "synchrophasor" | "hartip" | "fins" | "melsec" | "someip" | "doip" | "c1222" | "gesrtp" | "rocplus" | "bsap" | "knxnetip"
@@ -46,16 +46,17 @@ l7-ot-proto ::= "modbus" | "bacnet" | "dnp3" | "s7comm" | "ethernetip" | "opcua"
 universal-mod ::= "wait" ws1 duration-lit | "payload" ws1 string-lit | "hexpayload" ws1 hex-string-lit | "comment" ws1 string-lit
 l2-mod ::= "srcmac" ws1 mac-addr | "dstmac" ws1 mac-addr | "ethertype" ws1 uint-lit | "vlan" (ws1 uint-lit)? | "pcp" ws1 uint-lit | "dei" ws1 uint-lit | "qinq" (ws1 uint-lit)? | "innervlan" ws1 uint-lit | "mpls" (ws1 uint-lit)? | "label" ws1 uint-lit | ("exp" | "tc") ws1 uint-lit | "bos" ws1 uint-lit | "mplsttl" ws1 uint-lit | "fcs" | "badfcs"
 l3-mod ::= "ttl" ws1 uint-lit | "dscp" ws1 uint-lit | "ecn" ws1 uint-lit | "flowlabel" ws1 uint-lit | "ipid" ws1 uint-lit | "df" | "mf" | "fragoffset" ws1 uint-lit | "routeralert" | "badipchecksum" | "nextheader" ws1 uint-lit
-l4-mod ::= "srcport" ws1 uint-lit | "dstport" ws1 uint-lit | "transport" ws1 ("tcp" | "udp" | "sctp") | "badchecksum" | "nochecksum" | tcp-flag | "seq" ws1 uint-lit | "acknum" ws1 uint-lit | ("win" | "window") ws1 uint-lit | "urgent" ws1 uint-lit | "mss" ws1 uint-lit | "wscale" ws1 uint-lit | "sackperm" | "sackblock" ws1 uint-lit ws1 uint-lit | "tsval" ws1 uint-lit | "tsecr" ws1 uint-lit | "tcpmd5" ws1 hex-string-lit | "tfo" ws1 hex-string-lit
+l4-mod ::= "srcport" ws1 uint-lit | "dstport" ws1 uint-lit | "transport" ws1 ("tcp" | "udp" | "sctp" | "dccp" | "udplite") | "badchecksum" | "nochecksum" | tcp-flag | "seq" ws1 uint-lit | "acknum" ws1 uint-lit | ("win" | "window") ws1 uint-lit | "urgent" ws1 uint-lit | "mss" ws1 uint-lit | "wscale" ws1 uint-lit | "sackperm" | "sackblock" ws1 uint-lit ws1 uint-lit | "tsval" ws1 uint-lit | "tsecr" ws1 uint-lit | "tcpmd5" ws1 hex-string-lit | "tfo" ws1 hex-string-lit | "tcpao" ws1 hex-string-lit | "mptcp" ws1 hex-string-lit
 tcp-flag ::= "syn" | "ack" | "fin" | "rst" | "psh" | "urg" | "ece" | "cwr"
 
-# Layer 2 protocol-specific fields (18 protocols; vlan/qinq/mpls in l2-mod)
-l2-proto-field ::= arp-field | cdp-field | eapol-field | ethercat-field | goose-field | isis-field | lacp-field | lldp-field | macsec-field | nsh-field | pfc-field | pppoe-field | profinet-field | stp-field | sv-field
+# Layer 2 protocol-specific fields (19 protocols; vlan/qinq/mpls in l2-mod)
+l2-proto-field ::= arp-field | cdp-field | cfm-field | eapol-field | ethercat-field | goose-field | isis-field | lacp-field | lldp-field | macsec-field | nsh-field | pfc-field | pppoe-field | profinet-field | stp-field | sv-field
 eapol-pkt-type ::= "start" | "logoff" | "key" | "eappacket"
 isis-pdu-type ::= "l1iih" | "hello" | "l2iih" | "p2piih" | "l1lsp" | "l2lsp" | "l1csnp" | "l2csnp" | "l1psnp" | "l2psnp"
 pppoe-stage ::= "padi" | "pado" | "padr" | "pads" | "padt" | "session"
 arp-field ::= "request" | "reply" | "gratuitous" | "garp" | ("sha" | "sendermac") ws1 mac-addr | ("spa" | "senderip") ws1 ip-addr | ("tha" | "targetmac") ws1 mac-addr | ("tpa" | "targetip") ws1 ip-addr
 cdp-field ::= "version" ws1 uint-lit | "deviceid" ws1 any-str | "addr" ws1 ip-addr | "portid" ws1 any-str | "capabilities" ws1 uint-lit | "swversion" ws1 any-str | "platform" ws1 any-str | "nativevlan" ws1 uint-lit
+cfm-field ::= "ccm" | "lbm" | "lbr" | "ltm" | "ltr" | "dmm" | "dmr" | "raps" | "mdlevel" ws1 uint-lit | "mepid" ws1 uint-lit | "maid" ws1 str-or-ident | "seqnum" ws1 uint-lit
 eapol-field ::= "version" ws1 uint-lit | "eapcode" ws1 uint-lit | "eapid" ws1 uint-lit | "eapmethod" ws1 uint-lit | "identity" ws1 str-or-ident | ("type" ws1)? eapol-pkt-type
 ethercat-field ::= "cmd" ws1 any-str | "nop" | "read" | "write" | "idx" ws1 uint-lit | "adp" ws1 uint-lit | ("ado" | "offset") ws1 uint-lit | "addr" ws1 uint-lit | "irq" ws1 uint-lit | "wkc" ws1 uint-lit
 goose-field ::= "appid" ws1 uint-lit | "gocbref" ws1 str-or-ident | "timetolive" ws1 uint-lit | "datset" ws1 str-or-ident | "goid" ws1 str-or-ident | "stnum" ws1 uint-lit | "sqnum" ws1 uint-lit | "simulation" | "confrev" ws1 uint-lit | "ndscom" | "numdatsetentries" ws1 uint-lit
@@ -70,14 +71,17 @@ profinet-field ::= "frameid" ws1 uint-lit | "cycle" ws1 uint-lit | "datastatus" 
 stp-field ::= "rootid" ws1 any-str | "bridgeid" ws1 any-str | "portid" ws1 (uint-lit | str-or-ident) | "cost" ws1 uint-lit | "maxage" ws1 uint-lit | "hellotime" ws1 uint-lit | "forwarddelay" ws1 uint-lit | "rstp" | "flags" ws1 uint-lit
 sv-field ::= "appid" ws1 uint-lit | "svid" ws1 str-or-ident | "datset" ws1 str-or-ident | "smpcnt" ws1 uint-lit | "confrev" ws1 uint-lit | "smpsynch" ws1 uint-lit | "smprate" ws1 uint-lit | "simulation"
 
-# Layer 3 protocol-specific fields (31 protocols; ah/esp have no extra fields)
-l3-proto-field ::= bfd-field | bgp-field | bmp-field | erspan-field | geneve-field | glbp-field | gre-field | gtpu-field | hsrp-field | icmp-field | igmp-field | ikev2-field | ipip-field | ipsec-field | l2tp-field | ldp-field | lisp-field | mld-field | ndp-field | openflow-field | ospf-field | pim-field | rip-field | rpkirtr-field | rsvp-field | srv6-field | vrrp-field | vxlan-field | wireguard-field
+# Layer 3 protocol-specific fields (37 protocols; ah/esp have no extra fields)
+l3-proto-field ::= babel-field | bfd-field | bgp-field | bmp-field | capwap-field | eigrp-field | erspan-field | geneve-field | glbp-field | gre-field | gtpu-field | hsrp-field | icmp-field | igmp-field | ikev2-field | ipip-field | ipsec-field | l2tp-field | ldp-field | lisp-field | mld-field | ndp-field | nhrp-field | openflow-field | openvpn-field | ospf-field | pcep-field | pim-field | rip-field | rpkirtr-field | rsvp-field | srv6-field | vrrp-field | vxlan-field | wireguard-field
 ikev2-exchange-mode ::= "sainit" | "auth" | "createchildsa" | "informational"
 wireguard-pkt-type ::= "initiation" | "response" | "cookie" | "data"
 openflow-pkt-type ::= "hello" | "featuresreq" | "featuresreply" | "packetin" | "packetout" | "flowmod" | "echoreq" | "echorequest" | "echoreply"
-bfd-field ::= "state" ws1 uint-lit | "diag" ws1 uint-lit | "mydisc" ws1 uint-lit | "yourdisc" ws1 uint-lit | "mintx" ws1 uint-lit | "minrx" ws1 uint-lit | "mult" ws1 uint-lit
+babel-field ::= "hello" | "ihu" | "update" | "routereq" | "seqnoreq" | "seqno" ws1 uint-lit | "interval" ws1 uint-lit | "metric" ws1 uint-lit | "prefix" ws1 ip-addr | "plen" ws1 uint-lit
+bfd-field ::= "sbfd" | "flags" ws1 uint-lit | "state" ws1 uint-lit | "diag" ws1 uint-lit | "mydisc" ws1 uint-lit | "yourdisc" ws1 uint-lit | "mintx" ws1 uint-lit | "minrx" ws1 uint-lit | "mult" ws1 uint-lit
 bgp-field ::= "open" | "update" | "notification" | "keepalive" | "asn" ws1 uint-lit | "holdtime" ws1 uint-lit | "bgpid" ws1 ip-addr | ("prefix" | "nlri") ws1 any-str | "nexthop" ws1 ip-addr
 bmp-field ::= "routemon" | "statsreport" | "peerdown" | "peerup" | "initiation" | "termination" | "version" ws1 uint-lit | "peertype" ws1 uint-lit | "flags" ws1 uint-lit | "peerip" ws1 ip-addr | "asn" ws1 uint-lit | "bgpid" ws1 ip-addr | "sysname" ws1 str-or-ident | "sysdesc" ws1 str-or-ident | "reason" ws1 uint-lit
+capwap-field ::= "discoveryreq" | "discoveryresp" | "joinreq" | "joinresp" | "echoreq" | "echoresp" | "data" | "msgtype" ws1 uint-lit | "seqnum" ws1 uint-lit | "wtpname" ws1 str-or-ident
+eigrp-field ::= "hello" | "update" | "query" | "reply" | "ack" | "asnum" ws1 uint-lit | "seq" ws1 uint-lit | "acknum" ws1 uint-lit | "k1" ws1 uint-lit | "holdtime" ws1 uint-lit
 erspan-field ::= "v2" | "v3" | "version" ws1 uint-lit | "sessionid" ws1 uint-lit | "vid" ws1 uint-lit | "cos" ws1 uint-lit | "greseq" ws1 uint-lit | "index" ws1 uint-lit | "timestamp" ws1 uint-lit | "direction" ws1 uint-lit
 geneve-field ::= ("vni" | "vnid") ws1 uint-lit | "optclass" ws1 uint-lit | "opttype" ws1 uint-lit | "protocoltype" ws1 uint-lit
 glbp-field ::= "hello" | "request" | "response" | "version" ws1 uint-lit | "group" ws1 uint-lit | "ownerid" ws1 mac-addr | "state" ws1 uint-lit | "priority" ws1 uint-lit | "weight" ws1 uint-lit | "forwarder" ws1 uint-lit | "hellotime" ws1 uint-lit | "holdtime" ws1 uint-lit | "redirect" ws1 uint-lit | "timeout" ws1 uint-lit | "vip" ws1 ip-addr | "vmac" ws1 mac-addr | "auth" ws1 str-or-ident
@@ -94,8 +98,11 @@ ldp-field ::= "hello" | "init" | "keepalive" | "notification" | "labelmapping" |
 lisp-field ::= "data" | "maprequest" | "mapreply" | "mapregister" | "mapnotify" | "ecm" | "flags" ws1 uint-lit | "iid" ws1 uint-lit | "nonce" ws1 uint-lit | "eid" ws1 any-str | "rloc" ws1 ip-addr | "priority" ws1 uint-lit | "weight" ws1 uint-lit
 mld-field ::= "query" | "report" | "done" | "multicastaddr" ws1 ip-addr | "maxrespdelay" ws1 uint-lit
 ndp-field ::= "routersolicit" | "routeradvert" | "neighborsolicit" | "neighboradvert" | "redirect" | "target" ws1 ip-addr | "slla" ws1 mac-addr | "tlla" ws1 mac-addr | "routerlifetime" ws1 uint-lit
+nhrp-field ::= "resolutionreq" | "resolutionrep" | "registrationreq" | "registrationrep" | "purgereq" | "trafficind" | "directip" | "reqid" ws1 uint-lit | "nbma" ws1 ip-addr | "protoaddr" ws1 ip-addr
 openflow-field ::= "version" ws1 uint-lit | "xid" ws1 uint-lit | "dpid" ws1 uint-lit | "tableid" ws1 uint-lit | "priority" ws1 uint-lit | ("type" ws1)? openflow-pkt-type
+openvpn-field ::= "hardresetclientv2" | "hardresetserverv2" | "controlv1" | "ackv1" | "datav1" | "datav2" | "keyid" ws1 uint-lit | "sessionid" ws1 uint-lit | "pktid" ws1 uint-lit | "peerid" ws1 uint-lit
 ospf-field ::= "hello" | "dbd" | "lsr" | "lsu" | "lsack" | "routerid" ws1 ip-addr | "areaid" ws1 (uint-lit | ip-addr) | "hellointerval" ws1 uint-lit | "deadinterval" ws1 uint-lit | "priority" ws1 uint-lit
+pcep-field ::= "open" | "keepalive" (ws1 uint-lit)? | "pcreq" | "pcrep" | "pcinitiate" | "pcupd" | "pcrpt" | "close" | "sid" ws1 uint-lit | "deadtimer" ws1 uint-lit
 pim-field ::= "hello" | "joinprune" | "register" | "group" ws1 ip-addr | "source" ws1 ip-addr | "rp" ws1 ip-addr | "holdtime" ws1 uint-lit | "drpriority" ws1 uint-lit
 rip-field ::= "request" | "reply" | "response" | "command" ws1 any-str | "metric" ws1 uint-lit | "prefix" ws1 ip-addr | "nexthop" ws1 ip-addr | "tag" ws1 uint-lit
 rpkirtr-field ::= "serialnotify" | "serialquery" | "resetquery" | "cacheresponse" | "ipv4prefix" | "ipv6prefix" | "endofdata" | "cachereset" | "errorreport" | "version" ws1 uint-lit | "sessionid" ws1 uint-lit | "serial" ws1 uint-lit | "announce" | "withdraw" | "flags" ws1 uint-lit | "prefix" ws1 any-str | "maxlen" ws1 uint-lit | "asn" ws1 uint-lit | "refresh" ws1 uint-lit | "retry" ws1 uint-lit | "expire" ws1 uint-lit | "errcode" ws1 uint-lit | "errmsg" ws1 str-or-ident
@@ -105,8 +112,10 @@ vrrp-field ::= "vrid" ws1 uint-lit | "priority" ws1 uint-lit | "advint" ws1 uint
 vxlan-field ::= ("vni" | "vnid") ws1 uint-lit
 wireguard-field ::= ("type" ws1)? wireguard-pkt-type | "sender" ws1 uint-lit | "receiver" ws1 uint-lit | "counter" ws1 uint-lit
 
-# Layer 4 protocol-specific fields (tcp/udp in l4-mod; sctp below)
-l4-proto-field ::= sctp-field
+# Layer 4 protocol-specific fields (tcp/udp in l4-mod; sctp/dccp/udplite below)
+l4-proto-field ::= sctp-field | dccp-field | udplite-field
+dccp-field ::= "request" | "response" | "data" | "ack" | "dataack" | "closereq" | "close" | "reset" | "sync" | "syncack" | "servicecode" ws1 uint-lit | "seq" ws1 uint-lit | "acknum" ws1 uint-lit | "ccval" ws1 uint-lit | "cscov" ws1 uint-lit | "resetcode" ws1 uint-lit
+udplite-field ::= "coverage" ws1 uint-lit
 sctp-field ::= "vtag" ws1 uint-lit | "stream" ws1 uint-lit | "ssn" ws1 uint-lit | "ppid" ws1 uint-lit | "tsn" ws1 uint-lit | "chunk" ws1 any-str | "data" | "init" | "initack" | "sack" | "heartbeat" | "heartbeatack" | "abort" | "shutdown" | "shutdownack" | "shutdowncomplete" | "cookieecho" | "cookieack"
 
 # SNMP v1/v2c/v3 USM & VarBind fields
@@ -116,10 +125,10 @@ varbind-val ::= "nullval" | "null" | "string" ws1 string-lit | "int" ws1 int-lit
 snmp-auth-algo ::= "md5" | "sha" | "sha256" | "sha384" | "sha512"
 snmp-priv-algo ::= "des" | "aes"
 
-# Layer 7 protocol-specific fields (91 non-SNMP L7 protocols)
+# Layer 7 protocol-specific fields (97 non-SNMP L7 protocols)
 l7-proto-field ::= l7-infra-field | l7-app-field | l7-data-field | l7-telco-field | l7-ot-field
-l7-infra-field ::= dns-field | mdns-field | dhcp-field | ntp-field | ptp-field | radius-field | tacacs-field | syslog-field | netflow-field | ipfix-field | sflow-field | llmnr-field | nbns-field | doh-field | wsdiscovery-field | twamp-field | netconf-field | ipmi-field
-l7-app-field ::= tftp-field | ftp-field | ssh-field | telnet-field | http-field | http2-field | grpc-field | websocket-field | tls-field | quic-field | stun-field | turn-field | sip-field | rtp-field | rtcp-field | rtsp-field | h323-field | sccp-field | mgcp-field | smtp-field | imap-field | pop3-field | irc-field | kerberos-field | ldap-field | ntlm-field | smb-field | nfs-field | dcerpc-field | rdp-field | socks-field | vnc-field | ssdp-field | whois-field
+l7-infra-field ::= dns-field | mdns-field | dhcp-field | ntp-field | ptp-field | radius-field | tacacs-field | syslog-field | netflow-field | ipfix-field | sflow-field | llmnr-field | nbns-field | doh-field | wsdiscovery-field | twamp-field | netconf-field | ipmi-field | portmap-field | zabbix-field
+l7-app-field ::= tftp-field | ftp-field | ssh-field | telnet-field | http-field | http2-field | grpc-field | websocket-field | tls-field | dtls-field | quic-field | stun-field | turn-field | sip-field | rtp-field | rtcp-field | rtsp-field | h323-field | sccp-field | mgcp-field | smtp-field | imap-field | pop3-field | irc-field | kerberos-field | ldap-field | ntlm-field | smb-field | nfs-field | dcerpc-field | rdp-field | socks-field | vnc-field | ssdp-field | whois-field | icap-field | ocsp-field | bittorrent-field
 l7-data-field ::= redis-field | memcached-field | mysql-field | postgres-field | mssql-field | mongodb-field | tns-field | kafka-field | mqtt-field | coap-field | amqp-field | iscsi-field | nvmetcp-field | rocev2-field
 l7-telco-field ::= gtpc-field | pfcp-field | diameter-field | ngap-field | s1ap-field
 l7-ot-field ::= modbus-field | bacnet-field | dnp3-field | s7comm-field | ethernetip-field | opcua-field | iec104-field | mms-field | s7commplus-field | synchrophasor-field | hartip-field | fins-field | melsec-field | someip-field | doip-field | c1222-field | gesrtp-field | rocplus-field | bsap-field | knxnetip-field
@@ -141,9 +150,11 @@ llmnr-field ::= "query" | "response" | "txid" ws1 uint-lit | "qname" ws1 any-str
 nbns-field ::= "query" | "register" | "release" | "refresh" | "response" | "group" | "opcode" ws1 any-str | "txid" ws1 uint-lit | "qname" ws1 any-str | "nbtype" ws1 uint-lit | "qtype" ws1 any-str | "scope" ws1 str-or-ident | "rdata" ws1 any-str | "rcode" ws1 uint-lit | "ansttl" ws1 uint-lit | "flags" ws1 uint-lit
 doh-field ::= "get" | "post" | "method" ws1 any-str | "uri" ws1 str-or-ident | "hosthdr" ws1 str-or-ident | "useragent" ws1 str-or-ident | "status" ws1 uint-lit | "reason" ws1 str-or-ident | "query" | "response" | "txid" ws1 uint-lit | "qname" ws1 any-str | "qtype" ws1 any-str | "rdata" ws1 any-str | "rcode" ws1 uint-lit | "ansttl" ws1 uint-lit | "edns0" | "udpsize" ws1 uint-lit | "dobit"
 wsdiscovery-field ::= "probe" | "hello" | "msgtype" ws1 any-str | "msgid" ws1 str-or-ident | "types" ws1 str-or-ident | "scopes" ws1 str-or-ident | "xaddrs" ws1 str-or-ident | "addr" ws1 any-str
-twamp-field ::= "sender" | "reflector" | "greeting" | "setupresponse" | "serverstart" | "requestsession" | "acceptsession" | "startsessions" | "startack" | "stopsessions" | "msgtype" ws1 any-str | "seqnum" ws1 uint-lit | "timestamp" ws1 uint-lit | "errorestimate" ws1 uint-lit | "senderttl" ws1 uint-lit | "mode" ws1 uint-lit | "count" ws1 uint-lit | "status" ws1 uint-lit | "port" ws1 uint-lit | "padding" ws1 uint-lit
+twamp-field ::= "sender" | "reflector" | "stamp" | "greeting" | "setupresponse" | "serverstart" | "requestsession" | "acceptsession" | "startsessions" | "startack" | "stopsessions" | "msgtype" ws1 any-str | "seqnum" ws1 uint-lit | "timestamp" ws1 uint-lit | "errorestimate" ws1 uint-lit | "senderttl" ws1 uint-lit | "mode" ws1 uint-lit | "count" ws1 uint-lit | "status" ws1 uint-lit | "port" ws1 uint-lit | "padding" ws1 uint-lit | "ssid" ws1 uint-lit | "tlvtype" ws1 uint-lit | "tlvflags" ws1 uint-lit | "tlvvalue" ws1 hex-bytes
 netconf-field ::= "hello" | "rpc" | "rpcreply" | "reply" | "notification" | "msgtype" ws1 any-str | "msgid" ws1 any-str | "sessionid" ws1 uint-lit | "operation" ws1 str-or-ident | "capability" ws1 str-or-ident | "chunked" | "body" ws1 str-or-ident
 ipmi-field ::= "ping" | "pong" | "msgtype" ws1 any-str | "version" ws1 uint-lit | "request" | "response" | "netfn" ws1 uint-lit | "cmd" ws1 uint-lit | "lun" ws1 uint-lit | "rqseq" ws1 uint-lit | "sessionid" ws1 uint-lit | "seqnum" ws1 uint-lit | "status" ws1 uint-lit
+portmap-field ::= "null" | "set" | "unset" | "getport" | "dump" | "reply" | "xid" ws1 uint-lit | "prog" ws1 uint-lit | "vers" ws1 uint-lit | "prot" ws1 uint-lit | "port" ws1 uint-lit
+zabbix-field ::= "request" | "response" | "activechecks" | "senderdata" | "key" ws1 any-str | "hostname" ws1 any-str | "value" ws1 any-str
 
 # L7 web, transfer, auth & media
 tftp-field ::= "rrq" | "wrq" | "data" | "ack" | "err" | "error" | "filename" ws1 str-or-ident | "mode" ws1 str-or-ident | "block" ws1 uint-lit | "errcode" ws1 uint-lit | "errmsg" ws1 str-or-ident
@@ -155,6 +166,7 @@ http2-field ::= "preface" | "settings" | "headers" | "data" | "windowupdate" | "
 grpc-field ::= "service" ws1 str-or-ident | "method" ws1 any-str | "grpcstatus" ws1 uint-lit
 websocket-field ::= "text" | "binary" | "ping" | "pong" | "close" | "opcode" ws1 any-str | "finbit" ws1 uint-lit | "maskkey" ws1 uint-lit
 tls-field ::= "clienthello" | "serverhello" | "certificate" | "finished" | "appdata" | "alert" | "recordversion" ws1 uint-lit | "handshakeversion" ws1 uint-lit | "sni" ws1 str-or-ident | "ciphersuite" ws1 uint-lit | "alpn" ws1 str-or-ident
+dtls-field ::= "clienthello" | "helloverifyrequest" | "serverhello" | "certificate" | "finished" | "appdata" | "alert" | "epoch" ws1 uint-lit | "seqnum" ws1 uint-lit | "cookie" ws1 hex-bytes | "sni" ws1 any-str | "ciphersuite" ws1 uint-lit | "alpn" ws1 any-str
 quic-field ::= "initial" | "zerortt" | "handshake" | "retry" | "short" | "version" ws1 uint-lit | "dcid" ws1 (uint-lit | str-or-ident) | "scid" ws1 (uint-lit | str-or-ident) | "token" ws1 str-or-ident | "pktnum" ws1 uint-lit
 stun-field ::= "bindingrequest" | "bindingresponse" | "bindingerror" | "txid" ws1 uint-lit | "xormappedaddr" ws1 ip-addr (ws1 uint-lit)? | "software" ws1 str-or-ident
 turn-field ::= "allocate" | "refresh" | "createpermission" | "channelbind" | "channeldata" | "sendindication" | "dataindication" | "msgtype" ws1 any-str | "request" | "response" | "error" | "txid" ws1 uint-lit | "channel" ws1 uint-lit | "lifetime" ws1 uint-lit | "requestedtransport" ws1 ("udp" | "tcp" | uint-lit) | "xormappedaddr" ws1 ip-addr (ws1 uint-lit)? | "xorrelayedaddr" ws1 ip-addr (ws1 uint-lit)? | "xorpeeraddr" ws1 ip-addr (ws1 uint-lit)? | "errcode" ws1 uint-lit | "software" ws1 str-or-ident
@@ -180,6 +192,9 @@ socks-field ::= "greeting" | "reply" | "connect" | "bind" | "udpassociate" | "cm
 vnc-field ::= "msgtype" ws1 any-str | "version" ws1 str-or-ident | "securitytype" ws1 uint-lit | "width" ws1 uint-lit | "height" ws1 uint-lit | "desktop" ws1 str-or-ident | "key" ws1 uint-lit | "flags" ws1 uint-lit | "xpos" ws1 uint-lit | "ypos" ws1 uint-lit
 ssdp-field ::= "msearch" | "notify" | "hosthdr" ws1 str-or-ident | "man" ws1 str-or-ident | "mx" ws1 uint-lit | "st" ws1 str-or-ident | "nt" ws1 str-or-ident | "nts" ws1 str-or-ident | "usn" ws1 str-or-ident | "location" ws1 str-or-ident
 whois-field ::= "domain" ws1 any-str | "registrar" ws1 str-or-ident | "query" | "response"
+icap-field ::= "options" | "reqmod" | "respmod" | "response" | "status" ws1 uint-lit | "uri" ws1 any-str | "service" ws1 any-str | "istag" ws1 any-str
+ocsp-field ::= "request" | "response" | "certstatus" ws1 any-str | "serial" ws1 any-str | "issuerkeyhash" ws1 any-str | "uri" ws1 str-or-ident | "hosthdr" ws1 str-or-ident
+bittorrent-field ::= "handshake" | "keepalive" | "choke" | "unchoke" | "interested" | "have" | "request" | "piece" | "infohash" ws1 any-str | "peerid" ws1 any-str | "pieceindex" ws1 uint-lit
 
 # L7 databases, messaging & storage
 redis-field ::= "get" | "set" | "cmd" ws1 any-str | "key" ws1 str-or-ident | "args" ws1 str-or-ident | "replytype" ws1 any-str | "value" ws1 str-or-ident

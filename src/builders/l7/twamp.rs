@@ -8,7 +8,7 @@
 //! omitted, compliant RFC 5357 defaults are automatically populated.
 //!
 //! Canonical `.frasm` syntax:
-//! `a -> b twamp [sender | reflector | greeting | setupresponse | serverstart | requestsession | acceptsession | startsessions | startack | stopsessions | msgtype <str>] [seqnum <u32>] [timestamp <u64>] [errorestimate <u16>] [senderttl <u8>] [mode <u32>] [count <u32>] [status <u8>] [port <u16>] [padding <u16>] [transport tcp]`
+//! `a -> b twamp [sender | reflector | stamp | greeting | setupresponse | serverstart | requestsession | acceptsession | startsessions | startack | stopsessions | msgtype <str>] [seqnum <u32>] [timestamp <u64>] [errorestimate <u16>] [senderttl <u8>] [mode <u32>] [count <u32>] [status <u8>] [port <u16>] [padding <u16>] [ssid <u16>] [tlvtype <u8>] [tlvflags <u8>] [tlvvalue <hex>] [transport tcp]`
 
 use alloc::vec::Vec;
 use core::net::IpAddr;
@@ -125,11 +125,14 @@ fn build_twamp_control_payload(ctx: &WireContext, spec: &TwampSpec, mtype: &str)
     }
 }
 
-/// Builds an RFC 5357 TWAMP-Test (UDP `862`) or TWAMP-Control (TCP `862`) packet payload.
+/// Builds an RFC 5357 TWAMP / RFC 8762 & RFC 8972 STAMP (`twamp`) payload.
 ///
-/// Syntax mapping: `twamp [sender | reflector | greeting | setupresponse | serverstart | requestsession | acceptsession | startsessions | startack | stopsessions | msgtype <str>] [seqnum <u32>] [timestamp <u64>] [errorestimate <u16>] [senderttl <u8>] [mode <u32>] [count <u32>] [status <u8>] [port <u16>] [padding <u16>] [transport tcp]`
+/// Syntax mapping: `twamp [sender | reflector | stamp | greeting | setupresponse | serverstart | requestsession | acceptsession | startsessions | startack | stopsessions | msgtype <str>] [seqnum <u32>] [timestamp <u64>] [errorestimate <u16>] [senderttl <u8>] [mode <u32>] [count <u32>] [status <u8>] [port <u16>] [padding <u16>] [ssid <u16>] [tlvtype <u8>] [tlvflags <u8>] [tlvvalue <hex>] [transport tcp]`
 #[doc(alias = "TWAMP")]
+#[doc(alias = "STAMP")]
 #[doc(alias = "RFC5357")]
+#[doc(alias = "RFC8762")]
+#[doc(alias = "RFC8972")]
 pub fn build_twamp_payload(
     ctx: &WireContext,
     spec: &TwampSpec,
@@ -154,27 +157,52 @@ pub fn build_twamp_payload(
     let seq = spec.seq_num.unwrap_or(1);
     let ts = spec.timestamp.unwrap_or(0);
     let err_est = spec.error_estimate.unwrap_or(0x8001);
+    let is_stamp = spec.stamp
+        || mtype == "STAMP"
+        || spec.ssid.is_some()
+        || spec.tlv_type.is_some()
+        || spec.tlv_flags.is_some()
+        || spec.tlv_value.is_some();
 
     if mtype == "REFLECTOR" {
         let sender_ttl = spec.sender_ttl.unwrap_or(255);
-        let mut pkt = Vec::with_capacity(41 + payload_bytes.len());
+        let mut pkt = Vec::with_capacity(44 + payload_bytes.len());
         pkt.extend_from_slice(&seq.to_be_bytes());
         pkt.extend_from_slice(&ts.to_be_bytes());
         pkt.extend_from_slice(&err_est.to_be_bytes());
-        pkt.extend_from_slice(&[0u8; 2]); // MBZ
+        if is_stamp {
+            pkt.extend_from_slice(&spec.ssid.unwrap_or(0).to_be_bytes());
+        } else {
+            pkt.extend_from_slice(&[0u8; 2]); // MBZ
+        }
         pkt.extend_from_slice(&ts.to_be_bytes()); // Receive Timestamp
         pkt.extend_from_slice(&seq.to_be_bytes()); // Sender Sequence Number
         pkt.extend_from_slice(&ts.to_be_bytes()); // Sender Timestamp
         pkt.extend_from_slice(&err_est.to_be_bytes()); // Sender Error Estimate
         pkt.extend_from_slice(&[0u8; 2]); // MBZ
         pkt.push(sender_ttl);
-        if !payload_bytes.is_empty() {
+        if is_stamp {
+            pkt.extend_from_slice(&[0u8; 3]); // MBZ to reach STAMP TLV offset 44
+            append_stamp_tlv_tail(&mut pkt, spec, payload_bytes);
+        } else if !payload_bytes.is_empty() {
             pkt.extend_from_slice(payload_bytes);
         } else if let Some(pad) = spec.padding
             && pad > 0
         {
             pkt.resize(pkt.len() + usize::from(pad), 0);
         }
+        return pkt;
+    }
+
+    if is_stamp {
+        // RFC 8762 STAMP Session-Sender 44-byte base header + optional RFC 8972 TLV at offset 44.
+        let mut pkt = Vec::with_capacity(44 + payload_bytes.len());
+        pkt.extend_from_slice(&seq.to_be_bytes());
+        pkt.extend_from_slice(&ts.to_be_bytes());
+        pkt.extend_from_slice(&err_est.to_be_bytes());
+        pkt.extend_from_slice(&spec.ssid.unwrap_or(0).to_be_bytes());
+        pkt.extend_from_slice(&[0u8; 28]); // MBZ (bytes 16..44)
+        append_stamp_tlv_tail(&mut pkt, spec, payload_bytes);
         return pkt;
     }
 
@@ -195,4 +223,26 @@ pub fn build_twamp_payload(
         pkt.resize(pkt.len() + pad_len, 0);
     }
     pkt
+}
+
+/// Appends an optional RFC 8972 STAMP TLV at offset 44 followed by residual payload or padding.
+fn append_stamp_tlv_tail(pkt: &mut Vec<u8>, spec: &TwampSpec, payload_bytes: &[u8]) {
+    if spec.tlv_type.is_some() || spec.tlv_flags.is_some() || spec.tlv_value.is_some() {
+        let flags = spec.tlv_flags.unwrap_or(0);
+        let tlv_type = spec.tlv_type.unwrap_or(1);
+        let val = spec.tlv_value.as_deref().unwrap_or(&[]);
+        let tlv_len = val.len().min(usize::from(u16::MAX));
+        pkt.push(flags);
+        pkt.push(tlv_type);
+        pkt.extend_from_slice(&(tlv_len as u16).to_be_bytes());
+        pkt.extend_from_slice(&val[..tlv_len]);
+    }
+    if !payload_bytes.is_empty() {
+        pkt.extend_from_slice(payload_bytes);
+    }
+    if let Some(pad) = spec.padding
+        && pad > 0
+    {
+        pkt.resize(pkt.len() + usize::from(pad), 0);
+    }
 }

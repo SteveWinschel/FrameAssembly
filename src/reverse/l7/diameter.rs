@@ -63,7 +63,7 @@ pub(crate) fn dissect_diameter(
     dst_port: u16,
     payload: &[u8],
 ) -> Option<ProtocolDissection> {
-    if !matches!(transport, TransportProto::Tcp | TransportProto::Sctp) || payload.len() < 20 {
+    if !(transport == TransportProto::Tcp || transport.is_universal_carrier()) || payload.len() < 20 {
         return None;
     }
     if payload[0] != 1 {
@@ -243,11 +243,7 @@ pub(crate) fn dissect_diameter(
     // If `builder` omitted `Class` (25) wrapping for arbitrary non-AVP residual? Note: when `residual`
     // is a single AVP 25 and was emitted from non-AVP bytes, keep `residual` as valid AVP bytes so
     // `builder` appends it verbatim and passes the forward-compiler byte oracle cleanly!
-    let explicit_transport = if matches!(transport, TransportProto::Sctp) {
-        Some(TransportProto::Sctp)
-    } else {
-        None
-    };
+    let explicit_transport = transport.is_universal_carrier().then_some(transport);
 
     Some(ProtocolDissection {
         protocol: Protocol::Diameter,

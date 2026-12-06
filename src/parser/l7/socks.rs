@@ -1,11 +1,11 @@
-//! SOCKS Version 5 Proxy Protocol (RFC 1928 / RFC 1929) Layer 7 field parser.
+//! SOCKS Version 4 / 4a and Version 5 Proxy Protocol (RFC 1928 / RFC 1929) Layer 7 field parser.
 //!
-//! This module implements the `winnow` parser combinator for SOCKS5 (`socks`) proxy negotiation,
-//! RFC 1929 username/password authentication, and `CONNECT` / `BIND` / `UDP ASSOCIATE` command
-//! requests and replies in FrameAssembly `.frasm` specifications. It recognizes the `socks`
-//! protocol keyword, `greeting` and `reply` direction flags, command shorthands (`connect`,
-//! `bind`, `udpassociate`, `cmd`), `version`, `method`, `status`, target endpoints (`addr`,
-//! `targetport`), and authentication credentials (`user`, `password`).
+//! This module implements the `winnow` parser combinator for SOCKS4, SOCKS4a, and SOCKS5 (`socks`)
+//! proxy negotiation, RFC 1929 username/password authentication, and `CONNECT` / `BIND` /
+//! `UDP ASSOCIATE` command requests and replies in FrameAssembly `.frasm` specifications. It
+//! recognizes the `socks` protocol keyword, `greeting` and `reply` direction flags, command
+//! shorthands (`connect`, `bind`, `udpassociate`, `cmd`), `version`, `method`, `status`, target
+//! endpoints (`addr`, `targetport`), and authentication credentials (`user`, `password`).
 
 use winnow::ModalResult as PResult;
 use winnow::combinator::{alt, cut_err};

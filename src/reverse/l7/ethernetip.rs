@@ -86,7 +86,7 @@ pub(crate) fn dissect_ethernetip(
     if payload.len() < 24
         || !matches!(
             transport,
-            TransportProto::Tcp | TransportProto::Udp | TransportProto::Sctp
+            TransportProto::Tcp | TransportProto::Udp | TransportProto::Sctp | TransportProto::Dccp | TransportProto::Udplite
         )
     {
         return None;

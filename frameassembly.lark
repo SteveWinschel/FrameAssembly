@@ -1,8 +1,8 @@
 // ============================================================================
 // FrameAssembly Lark Grammar (Outlines / vLLM / Guidance / XGrammar / llguidance)
-// Version: 3.3.2 — Strict-lowercase [a-z0-9]+ built-in keywords, optional
+// Version: 3.4.0 — Strict-lowercase [a-z0-9]+ built-in keywords, optional
 // flow blocks (2-block host + compile or reusable flow templates), and all
-// 146 native Layer 2 through Layer 7 protocols, modifiers, and literals.
+// 161 native Layer 2 through Layer 7 protocols, modifiers, and literals.
 // Synchronized 1:1 with src/lexer/mod.rs, grammar.ebnf, and frameassembly.gbnf.
 // ============================================================================
 
@@ -47,7 +47,7 @@ frame_field: protocol_kw
            | snmp_proto_field
            | l7_proto_field
 
-// 5. All 146 Native Protocol Keywords
+// 5. All 161 Native Protocol Keywords
 protocol_kw: l2_proto
            | l3_proto
            | l4_proto
@@ -56,24 +56,26 @@ protocol_kw: l2_proto
            | l7_app_proto
            | l7_ot_proto
 l2_proto: "arp" | "vlan" | "qinq" | "lldp" | "stp" | "lacp" | "eapol" | "mpls" | "cdp"
-          | "ethercat" | "goose" | "isis" | "macsec" | "nsh" | "pfc" | "pppoe" | "profinet" | "sv"
+          | "cfm" | "ethercat" | "goose" | "isis" | "macsec" | "nsh" | "pfc" | "pppoe" | "profinet" | "sv"
 l3_proto: "icmp" | "ndp" | "igmp" | "mld" | "gre" | "vxlan" | "geneve" | "ipsec"
           | "esp" | "ah" | "ikev2" | "wireguard" | "ospf" | "bgp" | "rip" | "vrrp"
-          | "hsrp" | "pim" | "bfd" | "openflow" | "bmp" | "erspan" | "glbp" | "gtpu"
-          | "ipip" | "l2tp" | "ldp" | "lisp" | "rpkirtr" | "rsvp" | "srv6"
-l4_proto: "tcp" | "udp" | "sctp"
+          | "hsrp" | "pim" | "bfd" | "openflow" | "babel" | "bmp" | "capwap" | "eigrp"
+          | "erspan" | "glbp" | "gtpu" | "ipip" | "l2tp" | "ldp" | "lisp" | "nhrp"
+          | "openvpn" | "pcep" | "rpkirtr" | "rsvp" | "srv6"
+l4_proto: "tcp" | "udp" | "sctp" | "dccp" | "udplite"
 snmp_proto: "snmp1" | "snmp2" | "snmp3"
 l7_infra_proto: "dns" | "mdns" | "dhcp" | "ntp" | "ptp" | "radius" | "tacacs"
                 | "syslog" | "netflow" | "ipfix" | "sflow" | "llmnr" | "nbns" | "doh"
-                | "diameter" | "netconf" | "twamp" | "ngap" | "s1ap"
+                | "diameter" | "netconf" | "twamp" | "ngap" | "s1ap" | "portmap" | "zabbix"
 l7_app_proto: "tftp" | "ftp" | "ssh" | "telnet" | "http" | "http2" | "grpc"
-              | "websocket" | "tls" | "quic" | "stun" | "turn" | "sip" | "rtp"
+              | "websocket" | "tls" | "dtls" | "quic" | "stun" | "turn" | "sip" | "rtp"
               | "rtcp" | "rtsp" | "smtp" | "imap" | "pop3" | "kerberos" | "ldap"
               | "ntlm" | "dcerpc" | "smb" | "nfs" | "iscsi" | "nvmetcp" | "redis"
               | "memcached" | "mysql" | "postgres" | "mssql" | "mongodb" | "tns" | "mqtt"
               | "coap" | "amqp" | "kafka" | "ssdp" | "wsdiscovery" | "whois" | "h323"
               | "mgcp" | "sccp" | "gtpc" | "pfcp" | "rocev2" | "rdp" | "vnc"
               | "socks" | "ipmi" | "irc" | "doip" | "someip" | "knxnetip" | "c1222"
+              | "icap" | "ocsp" | "bittorrent"
 l7_ot_proto: "modbus" | "bacnet" | "dnp3" | "s7comm" | "s7commplus" | "ethernetip" | "opcua"
              | "iec104" | "fins" | "melsec" | "gesrtp" | "mms" | "bsap" | "hartip"
              | "rocplus" | "synchrophasor"
@@ -114,7 +116,7 @@ l3_mod: "ttl" UINT_LIT
 
 l4_mod: "srcport" UINT_LIT
       | "dstport" UINT_LIT
-      | "transport" ("tcp" | "udp" | "sctp")
+      | "transport" ("tcp" | "udp" | "sctp" | "dccp" | "udplite")
       | "badchecksum"
       | "nochecksum"
       | tcp_flag
@@ -130,10 +132,12 @@ l4_mod: "srcport" UINT_LIT
       | "tsecr" UINT_LIT
       | "tcpmd5" HEX_STRING_LIT
       | "tfo" HEX_STRING_LIT
+      | "tcpao" HEX_STRING_LIT
+      | "mptcp" HEX_STRING_LIT
 
 tcp_flag: "syn" | "ack" | "fin" | "rst" | "psh" | "urg" | "ece" | "cwr"
 
-// 7. Layer 2 Protocol Sub-Keywords (18 protocols)
+// 7. Layer 2 Protocol Sub-Keywords (19 protocols)
 l2_proto_field: "request"
               | "reply"
               | "gratuitous" | "garp"
@@ -237,8 +241,12 @@ l2_proto_field: "request"
               | "service" any_str
               | "xid" UINT_LIT
               | "hostname" any_str
+              | "ccm" | "lbm" | "lbr" | "ltm" | "ltr" | "dmm" | "dmr" | "raps"
+              | "mdlevel" UINT_LIT
+              | "mepid" UINT_LIT
+              | "maid" str_or_ident
 
-// 8. Layer 3 Protocol Sub-Keywords (31 protocols)
+// 8. Layer 3 Protocol Sub-Keywords (37 protocols)
 l3_proto_field: "echorequest" | "echoreply" | "destunreach" | "timeexceeded" | "redirect" UINT_LIT?
               | "type" (UINT_LIT | any_str)
               | "code" any_str
@@ -369,8 +377,32 @@ l3_proto_field: "echorequest" | "echoreply" | "destunreach" | "timeexceeded" | "
               | "lspid" UINT_LIT
               | "segleft" UINT_LIT
               | "sid" ip_addr
+              | "sbfd"
+              | "query"
+              | "ack"
+              | "asnum" UINT_LIT
+              | "seq" UINT_LIT
+              | "acknum" UINT_LIT
+              | "k1" UINT_LIT
+              | "pcreq" | "pcrep" | "pcinitiate" | "pcupd" | "pcrpt" | "close"
+              | "deadtimer" UINT_LIT
+              | "resolutionreq" | "resolutionrep" | "registrationreq" | "registrationrep" | "purgereq" | "trafficind" | "directip"
+              | "reqid" UINT_LIT
+              | "nbma" ip_addr
+              | "protoaddr" ip_addr
+              | "ihu" | "routereq" | "seqnoreq"
+              | "seqno" UINT_LIT
+              | "interval" UINT_LIT
+              | "metric" UINT_LIT
+              | "plen" UINT_LIT
+              | "discoveryreq" | "discoveryresp" | "joinreq" | "joinresp" | "echoresp"
+              | "wtpname" str_or_ident
+              | "hardresetclientv2" | "hardresetserverv2" | "controlv1" | "ackv1" | "datav1" | "datav2"
+              | "keyid" UINT_LIT
+              | "pktid" UINT_LIT
+              | "peerid" UINT_LIT
 
-// 9. Layer 4 SCTP Sub-Keywords
+// 9. Layer 4 SCTP, DCCP & UDP-Lite Sub-Keywords
 l4_proto_field: "vtag" UINT_LIT
               | "stream" UINT_LIT
               | "ssn" UINT_LIT
@@ -379,6 +411,14 @@ l4_proto_field: "vtag" UINT_LIT
               | "chunk" any_str
               | "data" | "init" | "initack" | "sack" | "heartbeat" | "heartbeatack"
               | "abort" | "shutdown" | "shutdownack" | "shutdowncomplete" | "cookieecho" | "cookieack"
+              | "request" | "response" | "ack" | "dataack" | "closereq" | "close" | "reset" | "sync" | "syncack"
+              | "servicecode" UINT_LIT
+              | "seq" UINT_LIT
+              | "acknum" UINT_LIT
+              | "ccval" UINT_LIT
+              | "cscov" UINT_LIT
+              | "resetcode" UINT_LIT
+              | "coverage" UINT_LIT
 
 // 10. SNMPv1 / SNMPv2c / SNMPv3 Sub-Keywords
 snmp_proto_field: "trap" | "inform" | "get" | "getnext" | "getbulk" | "set"
@@ -412,7 +452,7 @@ varbind_val: "nullval" | "null"
            | "gauge32" UINT_LIT
            | "counter64" UINT_LIT
 
-// 11. Layer 7 Sub-Keywords (91 protocols)
+// 11. Layer 7 Sub-Keywords (97 non-SNMP L7 protocols)
 l7_proto_field: "txid" UINT_LIT
               | "qname" any_str
               | "qtype" any_str
@@ -817,6 +857,26 @@ l7_proto_field: "txid" UINT_LIT
               | "getnamelist" | "conclude"
               | "item" str_or_ident
               | "fracsec" UINT_LIT
+              | "stamp"
+              | "ssid" UINT_LIT
+              | "tlvtype" UINT_LIT
+              | "tlvflags" UINT_LIT
+              | "tlvvalue" (HEX_STRING_LIT | UINT_LIT)
+              | "null" | "set" | "unset" | "getport" | "dump"
+              | "prog" UINT_LIT
+              | "prot" UINT_LIT
+              | "activechecks" | "senderdata"
+              | "helloverifyrequest"
+              | "epoch" UINT_LIT
+              | "reqmod" | "respmod"
+              | "istag" any_str
+              | "certstatus" any_str
+              | "serial" any_str
+              | "issuerkeyhash" any_str
+              | "choke" | "unchoke" | "interested" | "have" | "piece"
+              | "infohash" any_str
+              | "peerid" any_str
+              | "pieceindex" UINT_LIT
 
 // 12. Lexical Terminals & Priority Disambiguation
 ident_or_kw: IDENT | contextual_keyword
@@ -826,115 +886,126 @@ int_lit: UINT_LIT | NEG_INT_LIT
 str_or_ident: string_lit | IDENT | contextual_keyword
 any_str: str_or_ident | int_lit | ip_addr | MAC_ADDR | oid_lit
 contextual_keyword: "abort" | "accept" | "acceptsession" | "accessaccept" | "accesschallenge" | "accessreject" | "accessrequest" | "accookie"
-                    | "accountingrequest" | "accountingresponse" | "acct" | "ack" | "acknum" | "ackreq" | "acks" | "acname"
-                    | "actorkey" | "actorport" | "actorstate" | "actorsys" | "addr" | "ado" | "adp" | "advertise"
-                    | "advint" | "aes" | "agentip" | "ah" | "alert" | "alerting" | "alivecheckreq" | "alivecheckresp"
-                    | "allocate" | "alpn" | "altercontext" | "amfueid" | "amqp" | "an" | "announce" | "announcement"
-                    | "ansttl" | "apikey" | "apiversions" | "apn" | "app" | "appdata" | "appid" | "area"
-                    | "areaid" | "arg" | "args" | "arp" | "asn" | "asrep" | "asreq" | "associationsetuprequest"
-                    | "associationsetupresponse" | "attention" | "aucx" | "auep" | "auth" | "authen" | "authenticate" | "authok"
-                    | "author" | "bacnet" | "badchecksum" | "badfcs" | "badipchecksum" | "banner" | "basedn" | "basicdeliver"
-                    | "basicpublish" | "bfd" | "bgp" | "bgpid" | "binary" | "bind" | "bindack" | "bindingerror"
-                    | "bindingrequest" | "bindingresponse" | "bindnak" | "bindreq" | "bindres" | "block" | "bmp" | "body"
-                    | "bos" | "bridgeid" | "bsap" | "button" | "bye" | "c1222" | "c2hdata" | "ca"
-                    | "cachereset" | "cacheresponse" | "calledap" | "calledid" | "calledparty" | "callid" | "callingap" | "callingid"
-                    | "callingparty" | "callproceeding" | "callref" | "callstate" | "cancel" | "capabilities" | "capability" | "cas"
-                    | "cause" | "cca" | "ccr" | "cdp" | "cea" | "cer" | "certificate" | "chaddr"
-                    | "challenge" | "changed" | "channel" | "channelbind" | "channeldata" | "channelopen" | "chassisid" | "checksum"
-                    | "chunk" | "chunked" | "chunktype" | "ciaddr" | "cipattr" | "cipclass" | "ciphersuite" | "cipinstance"
-                    | "cipservice" | "circuittype" | "clienthello" | "clientid" | "clockid" | "close" | "cmd" | "cmdsn"
-                    | "cname" | "coap" | "code" | "collection" | "command" | "commandcomplete" | "comment" | "community"
-                    | "compile" | "complexack" | "compound" | "con" | "conclude" | "confirm" | "confrev" | "connack"
-                    | "connect" | "connectionstart" | "connid" | "contact" | "contentformat" | "contenttype" | "context" | "contextname"
-                    | "cookie" | "cookieack" | "cookieecho" | "correlationid" | "cos" | "cost" | "cot" | "count"
-                    | "counter" | "counter32" | "counter64" | "crc" | "crcx" | "create" | "createchildsa" | "created"
-                    | "createpermission" | "createsessionrequest" | "createsessionresponse" | "criticality" | "cseq" | "ctxid" | "cwr" | "cycle"
-                    | "da1" | "da2" | "data" | "dataindication" | "datastatus" | "datset" | "db" | "dbd"
-                    | "dbnum" | "dcerpc" | "dcf" | "dcid" | "deadinterval" | "dei" | "delayreq" | "delayresp"
-                    | "delete" | "deletesessionrequest" | "deletesessionresponse" | "des" | "describe" | "desktop" | "destqp" | "destunreach"
-                    | "device" | "deviceid" | "devicename" | "df" | "dhcp" | "diag" | "diagack" | "diagnack"
-                    | "diagnostic" | "diameter" | "direction" | "directoperate" | "disconnect" | "discover" | "dlcx" | "dna"
-                    | "dnp3" | "dns" | "dnsserver" | "do" | "dobit" | "doh" | "doip" | "domain"
-                    | "domainid" | "done" | "dont" | "downlinknastransport" | "dpid" | "drpriority" | "drq" | "dscp"
-                    | "dst" | "dsthost" | "dstip" | "dstmac" | "dstport" | "dstrealm" | "dwa" | "dwr"
-                    | "eapcode" | "eapid" | "eapmethod" | "eapol" | "eappacket" | "ece" | "echoreply" | "echoreq"
-                    | "echorequest" | "echoresponse" | "ecm" | "ecn" | "edclass" | "edns0" | "ehlo" | "eid"
-                    | "enable" | "enbid" | "enbname" | "enbueid" | "endcode" | "endid" | "endmarker" | "endofdata"
-                    | "endpoint" | "endpointip" | "endpointport" | "endpointurl" | "engineboots" | "engineid" | "enginetime" | "enterprise"
-                    | "eof" | "epsemctrl" | "err" | "errcode" | "errmsg" | "error" | "errorestimate" | "errorindication"
-                    | "errorreport" | "errorresponse" | "erspan" | "esp" | "ethercat" | "ethernetip" | "ethertype" | "etype"
-                    | "exchange" | "exp" | "expire" | "exptime" | "facility" | "fault" | "fcs" | "featuresreply"
-                    | "featuresreq" | "fetch" | "filename" | "filter" | "fin" | "finbit" | "findservice" | "finished"
-                    | "fins" | "flags" | "flow" | "flowlabel" | "flowmod" | "followup" | "forwarddelay" | "forwarder"
-                    | "fracsec" | "fraction" | "fragoffset" | "framedip" | "frameid" | "from" | "ftp" | "func"
-                    | "garp" | "gateway" | "gauge32" | "gcf" | "geneve" | "gentrap" | "gesrtp" | "get"
-                    | "getbulk" | "getnamelist" | "getnext" | "gid" | "glbp" | "gnbid" | "goaway" | "gocbref"
-                    | "goid" | "goose" | "gpdu" | "gratuitous" | "gre" | "greeting" | "grekey" | "greproto"
-                    | "greseq" | "group" | "grpc" | "grpcstatus" | "grq" | "gtpc" | "gtpu" | "h2cdata"
-                    | "h323" | "handshake" | "handshakeversion" | "hartip" | "head" | "header" | "headers" | "heartbeat"
-                    | "heartbeatack" | "heartbeatrequest" | "heartbeatresponse" | "height" | "hello" | "hellointerval" | "hellotime" | "helo"
-                    | "hexpayload" | "holdtime" | "hopid" | "host" | "hosthdr" | "hostname" | "hostuniq" | "hsrp"
-                    | "http" | "http2" | "iam" | "icf" | "icmp" | "icreq" | "icresp" | "icv"
-                    | "id" | "identify" | "identity" | "idx" | "iec104" | "ifacever" | "igmp" | "iid"
-                    | "ikev2" | "imap" | "imsi" | "index" | "inform" | "informational" | "init" | "initack"
-                    | "initial" | "initialuemessage" | "initiation" | "initiator" | "initiatorspi" | "innerdscp" | "innerttl" | "innervlan"
-                    | "instanceid" | "int" | "invite" | "invokeid" | "invversion" | "io" | "ioa" | "ip"
+                    | "accountingrequest" | "accountingresponse" | "acct" | "ack" | "acknum" | "ackreq" | "acks" | "ackv1"
+                    | "acname" | "activechecks" | "actorkey" | "actorport" | "actorstate" | "actorsys" | "addr" | "ado"
+                    | "adp" | "advertise" | "advint" | "aes" | "agentip" | "ah" | "alert" | "alerting"
+                    | "alivecheckreq" | "alivecheckresp" | "allocate" | "alpn" | "altercontext" | "amfueid" | "amqp" | "an"
+                    | "announce" | "announcement" | "ansttl" | "apikey" | "apiversions" | "apn" | "app" | "appdata"
+                    | "appid" | "area" | "areaid" | "arg" | "args" | "arp" | "asn" | "asnum"
+                    | "asrep" | "asreq" | "associationsetuprequest" | "associationsetupresponse" | "attention" | "aucx" | "auep" | "auth"
+                    | "authen" | "authenticate" | "authok" | "author" | "babel" | "bacnet" | "badchecksum" | "badfcs"
+                    | "badipchecksum" | "banner" | "basedn" | "basicdeliver" | "basicpublish" | "bfd" | "bgp" | "bgpid"
+                    | "binary" | "bind" | "bindack" | "bindingerror" | "bindingrequest" | "bindingresponse" | "bindnak" | "bindreq"
+                    | "bindres" | "bittorrent" | "block" | "bmp" | "body" | "bos" | "bridgeid" | "bsap"
+                    | "button" | "bye" | "c1222" | "c2hdata" | "ca" | "cachereset" | "cacheresponse" | "calledap"
+                    | "calledid" | "calledparty" | "callid" | "callingap" | "callingid" | "callingparty" | "callproceeding" | "callref"
+                    | "callstate" | "cancel" | "capabilities" | "capability" | "capwap" | "cas" | "cause" | "cca"
+                    | "ccm" | "ccr" | "ccval" | "cdp" | "cea" | "cer" | "certificate" | "certstatus"
+                    | "cfm" | "chaddr" | "challenge" | "changed" | "channel" | "channelbind" | "channeldata" | "channelopen"
+                    | "chassisid" | "checksum" | "choke" | "chunk" | "chunked" | "chunktype" | "ciaddr" | "cipattr"
+                    | "cipclass" | "ciphersuite" | "cipinstance" | "cipservice" | "circuittype" | "clienthello" | "clientid" | "clockid"
+                    | "close" | "closereq" | "cmd" | "cmdsn" | "cname" | "coap" | "code" | "collection"
+                    | "command" | "commandcomplete" | "comment" | "community" | "compile" | "complexack" | "compound" | "con"
+                    | "conclude" | "confirm" | "confrev" | "connack" | "connect" | "connectionstart" | "connid" | "contact"
+                    | "contentformat" | "contenttype" | "context" | "contextname" | "controlv1" | "cookie" | "cookieack" | "cookieecho"
+                    | "correlationid" | "cos" | "cost" | "cot" | "count" | "counter" | "counter32" | "counter64"
+                    | "coverage" | "crc" | "crcx" | "create" | "createchildsa" | "created" | "createpermission" | "createsessionrequest"
+                    | "createsessionresponse" | "criticality" | "cscov" | "cseq" | "ctxid" | "cwr" | "cycle" | "da1"
+                    | "da2" | "data" | "dataack" | "dataindication" | "datastatus" | "datav1" | "datav2" | "datset"
+                    | "db" | "dbd" | "dbnum" | "dccp" | "dcerpc" | "dcf" | "dcid" | "deadinterval"
+                    | "deadtimer" | "dei" | "delayreq" | "delayresp" | "delete" | "deletesessionrequest" | "deletesessionresponse" | "des"
+                    | "describe" | "desktop" | "destqp" | "destunreach" | "device" | "deviceid" | "devicename" | "df"
+                    | "dhcp" | "diag" | "diagack" | "diagnack" | "diagnostic" | "diameter" | "direction" | "directip"
+                    | "directoperate" | "disconnect" | "discover" | "discoveryreq" | "discoveryresp" | "dlcx" | "dmm" | "dmr"
+                    | "dna" | "dnp3" | "dns" | "dnsserver" | "do" | "dobit" | "doh" | "doip"
+                    | "domain" | "domainid" | "done" | "dont" | "downlinknastransport" | "dpid" | "drpriority" | "drq"
+                    | "dscp" | "dst" | "dsthost" | "dstip" | "dstmac" | "dstport" | "dstrealm" | "dtls"
+                    | "dump" | "dwa" | "dwr" | "eapcode" | "eapid" | "eapmethod" | "eapol" | "eappacket"
+                    | "ece" | "echoreply" | "echoreq" | "echorequest" | "echoresp" | "echoresponse" | "ecm" | "ecn"
+                    | "edclass" | "edns0" | "ehlo" | "eid" | "eigrp" | "enable" | "enbid" | "enbname"
+                    | "enbueid" | "endcode" | "endid" | "endmarker" | "endofdata" | "endpoint" | "endpointip" | "endpointport"
+                    | "endpointurl" | "engineboots" | "engineid" | "enginetime" | "enterprise" | "eof" | "epoch" | "epsemctrl"
+                    | "err" | "errcode" | "errmsg" | "error" | "errorestimate" | "errorindication" | "errorreport" | "errorresponse"
+                    | "erspan" | "esp" | "ethercat" | "ethernetip" | "ethertype" | "etype" | "exchange" | "exp"
+                    | "expire" | "exptime" | "facility" | "fault" | "fcs" | "featuresreply" | "featuresreq" | "fetch"
+                    | "filename" | "filter" | "fin" | "finbit" | "findservice" | "finished" | "fins" | "flags"
+                    | "flow" | "flowlabel" | "flowmod" | "followup" | "forwarddelay" | "forwarder" | "fracsec" | "fraction"
+                    | "fragoffset" | "framedip" | "frameid" | "from" | "ftp" | "func" | "garp" | "gateway"
+                    | "gauge32" | "gcf" | "geneve" | "gentrap" | "gesrtp" | "get" | "getbulk" | "getnamelist"
+                    | "getnext" | "getport" | "gid" | "glbp" | "gnbid" | "goaway" | "gocbref" | "goid"
+                    | "goose" | "gpdu" | "gratuitous" | "gre" | "greeting" | "grekey" | "greproto" | "greseq"
+                    | "group" | "grpc" | "grpcstatus" | "grq" | "gtpc" | "gtpu" | "h2cdata" | "h323"
+                    | "handshake" | "handshakeversion" | "hardresetclientv2" | "hardresetserverv2" | "hartip" | "have" | "head" | "header"
+                    | "headers" | "heartbeat" | "heartbeatack" | "heartbeatrequest" | "heartbeatresponse" | "height" | "hello" | "hellointerval"
+                    | "hellotime" | "helloverifyrequest" | "helo" | "hexpayload" | "holdtime" | "hopid" | "host" | "hosthdr"
+                    | "hostname" | "hostuniq" | "hsrp" | "http" | "http2" | "iam" | "icap" | "icf"
+                    | "icmp" | "icreq" | "icresp" | "icv" | "id" | "identify" | "identity" | "idx"
+                    | "iec104" | "ifacever" | "igmp" | "ihu" | "iid" | "ikev2" | "imap" | "imsi"
+                    | "index" | "infohash" | "inform" | "informational" | "init" | "initack" | "initial" | "initialuemessage"
+                    | "initiation" | "initiator" | "initiatorspi" | "innerdscp" | "innerttl" | "innervlan" | "instanceid" | "int"
+                    | "interested" | "interval" | "invite" | "invokeid" | "invversion" | "io" | "ioa" | "ip"
                     | "ipfix" | "ipid" | "ipip" | "ipmi" | "ipsec" | "ipv4prefix" | "ipv6prefix" | "ipval"
-                    | "irc" | "irq" | "iscsi" | "isis" | "isresponse" | "item" | "itt" | "iv"
-                    | "jitter" | "join" | "joinprune" | "kafka" | "keepalive" | "keepaliveack" | "kerberos" | "kexinit"
-                    | "key" | "keypadbutton" | "knxnetip" | "krberror" | "l1csnp" | "l1iih" | "l1lsp" | "l1psnp"
-                    | "l2csnp" | "l2iih" | "l2lsp" | "l2psnp" | "l2tp" | "label" | "labelmapping" | "labelrelease"
-                    | "labelrequest" | "labelspace" | "labelwithdraw" | "lacp" | "lanid" | "ldap" | "ldp" | "leasetime"
+                    | "irc" | "irq" | "iscsi" | "isis" | "isresponse" | "issuerkeyhash" | "istag" | "item"
+                    | "itt" | "iv" | "jitter" | "join" | "joinprune" | "joinreq" | "joinresp" | "k1"
+                    | "kafka" | "keepalive" | "keepaliveack" | "kerberos" | "kexinit" | "key" | "keyid" | "keypadbutton"
+                    | "knxnetip" | "krberror" | "l1csnp" | "l1iih" | "l1lsp" | "l1psnp" | "l2csnp" | "l2iih"
+                    | "l2lsp" | "l2psnp" | "l2tp" | "label" | "labelmapping" | "labelrelease" | "labelrequest" | "labelspace"
+                    | "labelwithdraw" | "lacp" | "lanid" | "lbm" | "lbr" | "ldap" | "ldp" | "leasetime"
                     | "leave" | "li" | "lifetime" | "line" | "lisp" | "listidentity" | "listinterfaces" | "listservices"
                     | "lldp" | "llmnr" | "localopts" | "location" | "login" | "logoff" | "logon" | "logout"
-                    | "lost" | "lsack" | "lspid" | "lsr" | "lsrid" | "lsu" | "lun" | "m"
-                    | "mac" | "macsec" | "mailfrom" | "majorver" | "man" | "mapnotify" | "mapregister" | "mapreply"
-                    | "maprequest" | "marker" | "maskkey" | "maxage" | "maxlen" | "maxrepetitions" | "maxresp" | "maxrespdelay"
-                    | "mcs" | "md5" | "mdcx" | "mdns" | "mdtype" | "mediaport" | "melsec" | "memcached"
-                    | "metadata" | "method" | "methodid" | "metric" | "mf" | "mgcp" | "minorver" | "minrx"
-                    | "mintx" | "mld" | "mmeueid" | "mms" | "modbus" | "mode" | "modifybearerrequest" | "modifybearerresponse"
-                    | "mongodb" | "mpls" | "mplsttl" | "mqtt" | "ms" | "msearch" | "msg" | "msgcode"
-                    | "msgid" | "msgtype" | "mss" | "mssql" | "mult" | "multicastaddr" | "mx" | "mydisc"
-                    | "mysql" | "nack" | "nasip" | "naspdu" | "nativevlan" | "nbns" | "nbtype" | "ndp"
-                    | "ndscom" | "negotiate" | "neighboradvert" | "neighborsolicit" | "netconf" | "netflow" | "netfn" | "network"
-                    | "newkeys" | "nextheader" | "nexthop" | "nextpayload" | "nextproto" | "nfs" | "ngap" | "ngsetupfailure"
-                    | "ngsetuprequest" | "ngsetupresponse" | "nick" | "nlri" | "nochecksum" | "nodeid" | "non" | "nonce"
+                    | "lost" | "lsack" | "lspid" | "lsr" | "lsrid" | "lsu" | "ltm" | "ltr"
+                    | "lun" | "m" | "mac" | "macsec" | "maid" | "mailfrom" | "majorver" | "man"
+                    | "mapnotify" | "mapregister" | "mapreply" | "maprequest" | "marker" | "maskkey" | "maxage" | "maxlen"
+                    | "maxrepetitions" | "maxresp" | "maxrespdelay" | "mcs" | "md5" | "mdcx" | "mdlevel" | "mdns"
+                    | "mdtype" | "mediaport" | "melsec" | "memcached" | "mepid" | "metadata" | "method" | "methodid"
+                    | "metric" | "mf" | "mgcp" | "minorver" | "minrx" | "mintx" | "mld" | "mmeueid"
+                    | "mms" | "modbus" | "mode" | "modifybearerrequest" | "modifybearerresponse" | "mongodb" | "mpls" | "mplsttl"
+                    | "mptcp" | "mqtt" | "ms" | "msearch" | "msg" | "msgcode" | "msgid" | "msgtype"
+                    | "mss" | "mssql" | "mult" | "multicastaddr" | "mx" | "mydisc" | "mysql" | "nack"
+                    | "nasip" | "naspdu" | "nativevlan" | "nbma" | "nbns" | "nbtype" | "ndp" | "ndscom"
+                    | "negotiate" | "neighboradvert" | "neighborsolicit" | "netconf" | "netflow" | "netfn" | "network" | "newkeys"
+                    | "nextheader" | "nexthop" | "nextpayload" | "nextproto" | "nfs" | "ngap" | "ngsetupfailure" | "ngsetuprequest"
+                    | "ngsetupresponse" | "nhrp" | "nick" | "nlri" | "nochecksum" | "nodeid" | "non" | "nonce"
                     | "nonrepeaters" | "nop" | "notfound" | "notification" | "notify" | "npdu" | "nr" | "ns"
                     | "nsh" | "nsid" | "nt" | "ntfy" | "ntlm" | "ntp" | "nts" | "null"
-                    | "nullval" | "numdatsetentries" | "nvmetcp" | "oam" | "objectinstance" | "objecttype" | "octets" | "offer"
-                    | "offerservice" | "offhook" | "offset" | "oid" | "oidval" | "ok" | "onhook" | "opaque"
-                    | "opcode" | "opcua" | "open" | "openflow" | "openreceivechannel" | "openreceivechannelack" | "operate" | "operation"
-                    | "opnum" | "optclass" | "option" | "options" | "opttype" | "originhost" | "ospf" | "ownerid"
-                    | "p2piih" | "packetin" | "packetout" | "packets" | "padding" | "padi" | "pado" | "padr"
-                    | "pads" | "padt" | "param" | "partition" | "partnerkey" | "partnerport" | "partnerstate" | "partnersys"
-                    | "password" | "patch" | "path" | "patherr" | "pathtear" | "payload" | "pc" | "pcp"
-                    | "pduref" | "peerdown" | "peerip" | "peertype" | "peerup" | "pfc" | "pfcp" | "pim"
-                    | "ping" | "pingreq" | "pingresp" | "pkey" | "pktid" | "pktnum" | "pkttype" | "platform"
-                    | "play" | "plccontrol" | "plmn" | "pn" | "poll" | "pong" | "pop3" | "port"
-                    | "portid" | "post" | "postgres" | "ppid" | "pppoe" | "pppproto" | "precision" | "preface"
-                    | "prefix" | "prelogin" | "pri" | "priority" | "priv" | "privmsg" | "probe" | "proc"
-                    | "proccode" | "procid" | "produce" | "profinet" | "propertyid" | "proto" | "protocolheader" | "protocoltype"
-                    | "protoid" | "protover" | "psh" | "pt" | "ptp" | "puback" | "publish" | "put"
-                    | "q0" | "q1" | "q2" | "q3" | "q4" | "q5" | "q6" | "q7"
-                    | "qfi" | "qid" | "qinq" | "qname" | "qos" | "qtype" | "quanta" | "query"
-                    | "quic" | "quit" | "r2t" | "radius" | "ranname" | "ranueid" | "rasaddr" | "rat"
-                    | "rcf" | "rcode" | "rcptto" | "rdata" | "rdp" | "read" | "readcoils" | "readdiscreteinputs"
-                    | "readholdingregisters" | "readinputregisters" | "readproperty" | "readvar" | "readyforquery" | "real" | "realm" | "reason"
-                    | "receiver" | "recordversion" | "recovery" | "redirect" | "redis" | "refid" | "reflector" | "refresh"
-                    | "refuse" | "register" | "registerack" | "registersession" | "registrar" | "release" | "releasecomplete" | "repeat"
-                    | "reply" | "replytype" | "report" | "reqid" | "request" | "requestedtransport" | "requestnoreply" | "requestsession"
-                    | "resetquery" | "responderspi" | "response" | "responseto" | "resultcode" | "resv" | "resvconf" | "resverr"
-                    | "resvtear" | "retain" | "retry" | "returncode" | "rip" | "rloc" | "rocev2" | "rocplus"
-                    | "rootid" | "rosctr" | "routemon" | "router" | "routeradvert" | "routeralert" | "routerid" | "routerlifetime"
-                    | "routersolicit" | "routingkey" | "routingreq" | "routingresp" | "rp" | "rpc" | "rpcreply" | "rpkirtr"
-                    | "rqnt" | "rqseq" | "rr" | "rrq" | "rsip" | "rst" | "rstp" | "rsvp"
-                    | "rtcp" | "rtp" | "rtsp" | "rxseq" | "s" | "s1ap" | "s1setupfailure" | "s1setuprequest"
-                    | "s1setupresponse" | "s7comm" | "s7commplus" | "sa1" | "sa2" | "sack" | "sackblock" | "sackperm"
-                    | "sainit" | "samples" | "scccn" | "sccp" | "sccrp" | "sccrq" | "sci" | "scid"
-                    | "scope" | "scopes" | "sctp" | "sdes" | "sdservice" | "sdttl" | "searchdone" | "searchentry"
-                    | "searchreq" | "securechannelid" | "securitytype" | "segleft" | "seid" | "select" | "sender" | "senderip"
-                    | "sendermac" | "senderttl" | "sendindication" | "sendrrdata" | "sendunitdata" | "seq" | "seqid" | "seqnum"
-                    | "serial" | "serialnotify" | "serialquery" | "serverhello" | "serverstart" | "serverversion" | "service" | "serviceid"
+                    | "nullval" | "numdatsetentries" | "nvmetcp" | "oam" | "objectinstance" | "objecttype" | "ocsp" | "octets"
+                    | "offer" | "offerservice" | "offhook" | "offset" | "oid" | "oidval" | "ok" | "onhook"
+                    | "opaque" | "opcode" | "opcua" | "open" | "openflow" | "openreceivechannel" | "openreceivechannelack" | "openvpn"
+                    | "operate" | "operation" | "opnum" | "optclass" | "option" | "options" | "opttype" | "originhost"
+                    | "ospf" | "ownerid" | "p2piih" | "packetin" | "packetout" | "packets" | "padding" | "padi"
+                    | "pado" | "padr" | "pads" | "padt" | "param" | "partition" | "partnerkey" | "partnerport"
+                    | "partnerstate" | "partnersys" | "password" | "patch" | "path" | "patherr" | "pathtear" | "payload"
+                    | "pc" | "pcep" | "pcinitiate" | "pcp" | "pcrep" | "pcreq" | "pcrpt" | "pcupd"
+                    | "pduref" | "peerdown" | "peerid" | "peerip" | "peertype" | "peerup" | "pfc" | "pfcp"
+                    | "piece" | "pieceindex" | "pim" | "ping" | "pingreq" | "pingresp" | "pkey" | "pktid"
+                    | "pktnum" | "pkttype" | "platform" | "play" | "plccontrol" | "plen" | "plmn" | "pn"
+                    | "poll" | "pong" | "pop3" | "port" | "portid" | "portmap" | "post" | "postgres"
+                    | "ppid" | "pppoe" | "pppproto" | "precision" | "preface" | "prefix" | "prelogin" | "pri"
+                    | "priority" | "priv" | "privmsg" | "probe" | "proc" | "proccode" | "procid" | "produce"
+                    | "profinet" | "prog" | "propertyid" | "prot" | "proto" | "protoaddr" | "protocolheader" | "protocoltype"
+                    | "protoid" | "protover" | "psh" | "pt" | "ptp" | "puback" | "publish" | "purgereq"
+                    | "put" | "q0" | "q1" | "q2" | "q3" | "q4" | "q5" | "q6"
+                    | "q7" | "qfi" | "qid" | "qinq" | "qname" | "qos" | "qtype" | "quanta"
+                    | "query" | "quic" | "quit" | "r2t" | "radius" | "ranname" | "ranueid" | "raps"
+                    | "rasaddr" | "rat" | "rcf" | "rcode" | "rcptto" | "rdata" | "rdp" | "read"
+                    | "readcoils" | "readdiscreteinputs" | "readholdingregisters" | "readinputregisters" | "readproperty" | "readvar" | "readyforquery" | "real"
+                    | "realm" | "reason" | "receiver" | "recordversion" | "recovery" | "redirect" | "redis" | "refid"
+                    | "reflector" | "refresh" | "refuse" | "register" | "registerack" | "registersession" | "registrar" | "registrationrep"
+                    | "registrationreq" | "release" | "releasecomplete" | "repeat" | "reply" | "replytype" | "report" | "reqid"
+                    | "reqmod" | "request" | "requestedtransport" | "requestnoreply" | "requestsession" | "reset" | "resetcode" | "resetquery"
+                    | "resolutionrep" | "resolutionreq" | "respmod" | "responderspi" | "response" | "responseto" | "resultcode" | "resv"
+                    | "resvconf" | "resverr" | "resvtear" | "retain" | "retry" | "returncode" | "rip" | "rloc"
+                    | "rocev2" | "rocplus" | "rootid" | "rosctr" | "routemon" | "router" | "routeradvert" | "routeralert"
+                    | "routereq" | "routerid" | "routerlifetime" | "routersolicit" | "routingkey" | "routingreq" | "routingresp" | "rp"
+                    | "rpc" | "rpcreply" | "rpkirtr" | "rqnt" | "rqseq" | "rr" | "rrq" | "rsip"
+                    | "rst" | "rstp" | "rsvp" | "rtcp" | "rtp" | "rtsp" | "rxseq" | "s"
+                    | "s1ap" | "s1setupfailure" | "s1setuprequest" | "s1setupresponse" | "s7comm" | "s7commplus" | "sa1" | "sa2"
+                    | "sack" | "sackblock" | "sackperm" | "sainit" | "samples" | "sbfd" | "scccn" | "sccp"
+                    | "sccrp" | "sccrq" | "sci" | "scid" | "scope" | "scopes" | "sctp" | "sdes"
+                    | "sdservice" | "sdttl" | "searchdone" | "searchentry" | "searchreq" | "securechannelid" | "securitytype" | "segleft"
+                    | "seid" | "select" | "sender" | "senderdata" | "senderip" | "sendermac" | "senderttl" | "sendindication"
+                    | "sendrrdata" | "sendunitdata" | "seq" | "seqid" | "seqno" | "seqnoreq" | "seqnum" | "serial"
+                    | "serialnotify" | "serialquery" | "serverhello" | "serverstart" | "serverversion" | "service" | "servicecode" | "serviceid"
                     | "servicename" | "servicetype" | "session" | "sessiondeletionrequest" | "sessiondeletionresponse" | "sessionestablishmentrequest" | "sessionestablishmentresponse" | "sessionhandle"
                     | "sessionid" | "sessionmodificationrequest" | "sessionmodificationresponse" | "sessionsetup" | "set" | "settings" | "setup" | "setupcomm"
                     | "setupresponse" | "severity" | "sflow" | "sframe" | "sha" | "sha256" | "sha384" | "sha512"
@@ -943,31 +1014,31 @@ contextual_keyword: "abort" | "accept" | "acceptsession" | "accessaccept" | "acc
                     | "smtp" | "sna" | "sname" | "sni" | "snmp1" | "snmp2" | "snmp3" | "socks"
                     | "software" | "solicit" | "someip" | "source" | "spa" | "spectrap" | "spi" | "spid"
                     | "sql" | "sqnum" | "sr" | "src" | "srcip" | "srcmac" | "srcport" | "srv6"
-                    | "ssdp" | "ssh" | "ssn" | "ssrc" | "st" | "start" | "startack" | "startdt"
-                    | "startsessions" | "starttone" | "startup" | "state" | "station" | "statsn" | "statsreport" | "status"
-                    | "stnum" | "stopccn" | "stopdt" | "stopsessions" | "stoptone" | "stp" | "stratum" | "stream"
-                    | "streamid" | "string" | "stun" | "suback" | "subagentid" | "subcmd" | "subnetmask" | "subscribe"
-                    | "subscribeack" | "sv" | "svid" | "swversion" | "syn" | "sync" | "synchrophasor" | "sysdesc"
-                    | "sysid" | "syslog" | "sysname" | "sysuptime" | "szl" | "tableid" | "tac" | "tacacs"
-                    | "tag" | "target" | "targetip" | "targetmac" | "targetport" | "tc" | "tci" | "tcp"
-                    | "tcpmd5" | "teardown" | "teid" | "telnet" | "terminate" | "termination" | "testfr" | "text"
-                    | "tfo" | "tftp" | "tgsrep" | "tgsreq" | "tha" | "timeexceeded" | "timeout" | "timer"
-                    | "timestamp" | "timeticks" | "timetolive" | "tlla" | "tls" | "tns" | "to" | "token"
-                    | "tokenid" | "tone" | "topic" | "tpa" | "transferstatus" | "transport" | "transporthdr" | "trap"
+                    | "ssdp" | "ssh" | "ssid" | "ssn" | "ssrc" | "st" | "stamp" | "start"
+                    | "startack" | "startdt" | "startsessions" | "starttone" | "startup" | "state" | "station" | "statsn"
+                    | "statsreport" | "status" | "stnum" | "stopccn" | "stopdt" | "stopsessions" | "stoptone" | "stp"
+                    | "stratum" | "stream" | "streamid" | "string" | "stun" | "suback" | "subagentid" | "subcmd"
+                    | "subnetmask" | "subscribe" | "subscribeack" | "sv" | "svid" | "swversion" | "syn" | "sync"
+                    | "syncack" | "synchrophasor" | "sysdesc" | "sysid" | "syslog" | "sysname" | "sysuptime" | "szl"
+                    | "tableid" | "tac" | "tacacs" | "tag" | "target" | "targetip" | "targetmac" | "targetport"
+                    | "tc" | "tci" | "tcp" | "tcpao" | "tcpmd5" | "teardown" | "teid" | "telnet"
+                    | "terminate" | "termination" | "testfr" | "text" | "tfo" | "tftp" | "tgsrep" | "tgsreq"
+                    | "tha" | "timeexceeded" | "timeout" | "timer" | "timestamp" | "timeticks" | "timetolive" | "tlla"
+                    | "tls" | "tlvflags" | "tlvtype" | "tlvvalue" | "tns" | "to" | "token" | "tokenid"
+                    | "tone" | "topic" | "tpa" | "trafficind" | "transferstatus" | "transport" | "transporthdr" | "trap"
                     | "treeconnect" | "treedisconnect" | "treeid" | "tsecr" | "tsn" | "tsval" | "ttl" | "tunnelid"
                     | "turn" | "twamp" | "txid" | "txseq" | "txtimestamp" | "type" | "typeid" | "types"
-                    | "udp" | "udpassociate" | "udpsize" | "uecontextreleasecommand" | "uecontextreleasecomplete" | "unbindreq" | "unitid" | "unregistersession"
-                    | "unsolicitedresponse" | "update" | "uplinknastransport" | "uptime" | "urg" | "urgent" | "uri" | "uripath"
-                    | "us" | "user" | "useragent" | "usn" | "uuid" | "v1" | "v2" | "v3"
-                    | "v4" | "v6" | "value" | "varbind" | "variation" | "vehicleeid" | "vehicleid" | "vehiclevin"
-                    | "vers" | "version" | "via" | "vid" | "vin" | "vip" | "vlan" | "vmac"
-                    | "vn" | "vnc" | "vni" | "vnid" | "vrid" | "vrrp" | "vtag" | "vxlan"
-                    | "wait" | "websocket" | "weight" | "whois" | "width" | "will" | "win" | "window"
-                    | "windowupdate" | "wireguard" | "withdraw" | "wkc" | "wont" | "workstation" | "write" | "writemultipleregisters"
-                    | "writeproperty" | "writesinglecoil" | "writesingleregister" | "writevar" | "wrq" | "wscale" | "wsdiscovery" | "x224cc"
-                    | "x224cr" | "xaddrs" | "xid" | "xormappedaddr" | "xorpeeraddr" | "xorrelayedaddr" | "xpos" | "yiaddr"
-                    | "yourdisc" | "ypos" | "zerortt"
-
+                    | "udp" | "udpassociate" | "udplite" | "udpsize" | "uecontextreleasecommand" | "uecontextreleasecomplete" | "unbindreq" | "unchoke"
+                    | "unitid" | "unregistersession" | "unset" | "unsolicitedresponse" | "update" | "uplinknastransport" | "uptime" | "urg"
+                    | "urgent" | "uri" | "uripath" | "us" | "user" | "useragent" | "usn" | "uuid"
+                    | "v1" | "v2" | "v3" | "v4" | "v6" | "value" | "varbind" | "variation"
+                    | "vehicleeid" | "vehicleid" | "vehiclevin" | "vers" | "version" | "via" | "vid" | "vin"
+                    | "vip" | "vlan" | "vmac" | "vn" | "vnc" | "vni" | "vnid" | "vrid"
+                    | "vrrp" | "vtag" | "vxlan" | "wait" | "websocket" | "weight" | "whois" | "width"
+                    | "will" | "win" | "window" | "windowupdate" | "wireguard" | "withdraw" | "wkc" | "wont"
+                    | "workstation" | "write" | "writemultipleregisters" | "writeproperty" | "writesinglecoil" | "writesingleregister" | "writevar" | "wrq"
+                    | "wscale" | "wsdiscovery" | "wtpname" | "x224cc" | "x224cr" | "xaddrs" | "xid" | "xormappedaddr"
+                    | "xorpeeraddr" | "xorrelayedaddr" | "xpos" | "yiaddr" | "yourdisc" | "ypos" | "zabbix" | "zerortt"
 duration_lit: DURATION_LIT | UINT_LIT time_unit
 time_unit: "ns" | "us" | "ms" | "s" | "m"
 ip_addr: IPV4_ADDR | IPV6_ADDR

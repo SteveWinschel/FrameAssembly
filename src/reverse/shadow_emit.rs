@@ -57,6 +57,10 @@ struct ExistingTokens {
     has_tsval: bool,
     /// Whether `tsecr` is already present.
     has_tsecr: bool,
+    /// Whether `tcpao` is already present.
+    has_tcp_ao: bool,
+    /// Whether `mptcp` is already present.
+    has_mptcp: bool,
     /// Whether `transport` is already present.
     has_transport: bool,
     /// Whether `srcport` is already present.
@@ -115,10 +119,15 @@ impl ExistingTokens {
         let mut out = Self::default();
         let mut seen_netflow_ipfix = false;
         let mut seen_tacacs = false;
+        let mut seen_eigrp = false;
+        let mut seen_srt_or_zep = false;
         for tok in Token::lexer(tokens_str).flatten() {
             match tok {
                 Token::Netflow | Token::Ipfix => seen_netflow_ipfix = true,
                 Token::Tacacs => seen_tacacs = true,
+                Token::Eigrp => seen_eigrp = true,
+                Token::Srt | Token::Zep => seen_srt_or_zep = true,
+                Token::Ack if seen_eigrp || seen_srt_or_zep => {}
                 Token::Syn
                 | Token::Ack
                 | Token::Fin
@@ -132,11 +141,13 @@ impl ExistingTokens {
                 Token::SackPerm => out.has_sack_perm = true,
                 Token::Tsval => out.has_tsval = true,
                 Token::Tsecr => out.has_tsecr = true,
+                Token::TcpAo => out.has_tcp_ao = true,
+                Token::Mptcp => out.has_mptcp = true,
                 Token::Transport => out.has_transport = true,
                 Token::SrcPort if !seen_netflow_ipfix => out.has_srcport = true,
                 Token::DstPort if !seen_netflow_ipfix => out.has_dstport = true,
-                Token::Seq if !seen_tacacs => out.has_seq = true,
-                Token::AckNum => out.has_acknum = true,
+                Token::Seq if !seen_tacacs && !seen_eigrp => out.has_seq = true,
+                Token::AckNum if !seen_eigrp => out.has_acknum = true,
                 Token::Win => out.has_win = true,
                 Token::Urgent => out.has_urgent = true,
                 Token::SrcMac => out.has_srcmac = true,
@@ -188,6 +199,7 @@ pub(crate) fn emit_fasm_program(
 
     let mut endpoint_ports: HashMap<PortPairKey, EndpointPairPorts> = HashMap::new();
     let mut tcp_connections: HashMap<Canonical4Tuple, TcpStreamState> = HashMap::new();
+    let mut sctp_associations: HashMap<(String, String), (u32, u32)> = HashMap::new();
     let mut oracle_cache = OracleCache::default();
 
     for (idx, pkt) in packets.iter().enumerate() {
@@ -225,6 +237,7 @@ pub(crate) fn emit_fasm_program(
             wait_opt.as_deref(),
             &endpoint_ports,
             &tcp_connections,
+            &sctp_associations,
         );
 
         let verified = verify_with_oracle_cached(
@@ -244,6 +257,7 @@ pub(crate) fn emit_fasm_program(
             &verified.statement_body,
             &mut endpoint_ports,
             &mut tcp_connections,
+            &mut sctp_associations,
         );
 
         let emitted_body = match comments
@@ -380,6 +394,20 @@ fn is_l2tp_v3_tokens(tokens_str: &str) -> bool {
     false
 }
 
+/// Returns `true` when `tokens_str` selects Seamless BFD (`sbfd`, UDP port `7784`).
+fn is_bfd_sbfd_tokens(tokens_str: &str) -> bool {
+    Token::lexer(tokens_str)
+        .flatten()
+        .any(|t| matches!(t, Token::Sbfd))
+}
+
+/// Returns `true` when `tokens_str` selects CAPWAP data tunnel frames (`data`, UDP port `5247`).
+fn is_capwap_data_tokens(tokens_str: &str) -> bool {
+    Token::lexer(tokens_str)
+        .flatten()
+        .any(|t| matches!(t, Token::Data))
+}
+
 /// Mirrors `src/backend/mod.rs::statement_uses_tcp` using reverse token metadata.
 fn shadow_uses_tcp(
     protocol: &Protocol,
@@ -433,6 +461,8 @@ fn effective_default_srv_port(
         (Protocol::L2tp, false) if is_l2tp_v3_tokens(tokens_str) => 0,
         (Protocol::H323, true) => 1719,
         (Protocol::H323, false) if is_h323_ras_tokens(tokens_str) => 1719,
+        (Protocol::Bfd, _) if is_bfd_sbfd_tokens(tokens_str) => 7784,
+        (Protocol::Capwap, _) if is_capwap_data_tokens(tokens_str) => 5247,
         _ => stage1_default_dst_port(protocol, tokens_str),
     }
 }
@@ -467,6 +497,22 @@ fn l7_builder_port_overrides(
             };
             (None, Some(dport))
         }
+        Protocol::Bfd => (
+            None,
+            Some(if is_bfd_sbfd_tokens(tokens_str) {
+                7784
+            } else {
+                3784
+            }),
+        ),
+        Protocol::Capwap => (
+            None,
+            Some(if is_capwap_data_tokens(tokens_str) {
+                5247
+            } else {
+                5246
+            }),
+        ),
         Protocol::Dhcp => {
             let is_server_reply = Token::lexer(tokens_str)
                 .flatten()
@@ -494,10 +540,26 @@ fn l7_builder_port_overrides(
             }
         }
         Protocol::Radius => {
-            let is_acct = Token::lexer(tokens_str)
+            let port = Token::lexer(tokens_str)
                 .flatten()
-                .any(|t| matches!(t, Token::AccountingRequest | Token::AccountingResponse));
-            (None, Some(if is_acct { 1813 } else { 1812 }))
+                .find_map(|t| match t {
+                    Token::AccountingRequest | Token::AccountingResponse => Some(1813),
+                    Token::DisconnectRequest
+                    | Token::DisconnectAck
+                    | Token::DisconnectNak
+                    | Token::CoaRequest
+                    | Token::CoaAck
+                    | Token::CoaNak => Some(3799),
+                    _ => None,
+                })
+                .unwrap_or(1812);
+            (None, Some(port))
+        }
+        Protocol::Zabbix => {
+            let is_trapper = Token::lexer(tokens_str)
+                .flatten()
+                .any(|t| matches!(t, Token::ActiveChecks | Token::SenderData));
+            (None, Some(if is_trapper { 10051 } else { 10050 }))
         }
         Protocol::Ethernetip
             if transport_override == Some(TransportProto::Udp)
@@ -602,15 +664,40 @@ fn predict_wire_ports(
         Protocol::Geneve => dst_port = 6081,
         Protocol::Wireguard => dst_port = 51820,
         Protocol::Ikev2 => dst_port = 500,
-        Protocol::Bfd => dst_port = 3784,
         _ => {}
     }
 
     (src_port, dst_port, src_is_server)
 }
 
+/// Returns `true` when the emitted `.frasm` statement tracks stateful SCTP association TSNs.
+fn shadow_uses_sctp(
+    protocol: &Protocol,
+    tokens_str: &str,
+    transport_override: Option<TransportProto>,
+) -> bool {
+    !matches!(
+        protocol,
+        Protocol::Tcp | Protocol::Udp | Protocol::Sctp | Protocol::Dccp | Protocol::Udplite
+    ) && (transport_override == Some(TransportProto::Sctp)
+        || tokens_str.contains("transport sctp")
+        || (transport_override.is_none()
+            && !tokens_str.contains("transport ")
+            && crate::backend::is_native_sctp(protocol)))
+}
+
+/// Computes the canonical unordered `(host_a, host_b)` SCTP association key and forward flag.
+fn canonical_assoc_key(src_lower: &str, dst_lower: &str) -> ((String, String), bool) {
+    if src_lower <= dst_lower {
+        ((src_lower.to_string(), dst_lower.to_string()), true)
+    } else {
+        ((dst_lower.to_string(), src_lower.to_string()), false)
+    }
+}
+
 /// Builds the candidate statement body (everything after `<caller> ->|<- <callee> `) with
 /// shadow-state field elision applied.
+#[allow(clippy::too_many_arguments)]
 fn build_candidate_statement_body(
     pkt: &DissectedPacket,
     caller: &DiscoveredHost,
@@ -619,6 +706,7 @@ fn build_candidate_statement_body(
     wait_opt: Option<&str>,
     endpoint_ports: &HashMap<PortPairKey, EndpointPairPorts>,
     tcp_connections: &HashMap<Canonical4Tuple, TcpStreamState>,
+    sctp_associations: &HashMap<(String, String), (u32, u32)>,
 ) -> String {
     let existing = ExistingTokens::scan(&pkt.dissection.tokens);
     let mut prefix_parts: Vec<String> = Vec::new();
@@ -629,12 +717,14 @@ fn build_candidate_statement_body(
     let transport_override = pkt.dissection.explicit_transport.or(pkt.l4.transport);
     if !existing.has_transport
         && let Some(tp) = transport_override
-        && !(matches!(protocol, Protocol::Ngap | Protocol::S1ap) && tp == TransportProto::Sctp)
+        && !(crate::backend::is_native_sctp(protocol) && tp == TransportProto::Sctp)
     {
         match tp {
             TransportProto::Tcp => parts.push(String::from("transport tcp")),
             TransportProto::Udp => parts.push(String::from("transport udp")),
             TransportProto::Sctp => parts.push(String::from("transport sctp")),
+            TransportProto::Dccp => parts.push(String::from("transport dccp")),
+            TransportProto::Udplite => parts.push(String::from("transport udplite")),
         }
     }
 
@@ -833,6 +923,36 @@ fn build_candidate_statement_body(
             {
                 parts.push(format!("tsecr {tse}"));
             }
+            super::l4::tcp::append_tcp_ao_mptcp_tokens(
+                &mut parts,
+                opts,
+                existing.has_tcp_ao,
+                existing.has_mptcp,
+            );
+        }
+    } else if transport_override == Some(TransportProto::Dccp)
+        && *protocol != Protocol::Dccp
+        && !existing.has_seq
+        && let Some(actual_seq) = pkt.seq
+        && actual_seq != DEFAULT_TCP_ISN
+    {
+        parts.push(format!("seq {actual_seq}"));
+    } else if shadow_uses_sctp(protocol, &pkt.dissection.tokens, transport_override)
+        && !existing.has_seq
+        && let Some(actual_tsn) = pkt.seq
+    {
+        let (assoc_key, is_assoc_forward) = canonical_assoc_key(&src_name_lower, &dst_name_lower);
+        let expected_tsn = sctp_associations
+            .get(&assoc_key)
+            .map_or(DEFAULT_TCP_ISN, |&(t1, t2)| {
+                if is_assoc_forward { t1 } else { t2 }
+            });
+        if actual_tsn != expected_tsn {
+            if *protocol == Protocol::Tacacs {
+                prefix_parts.push(format!("seq {actual_tsn}"));
+            } else {
+                parts.push(format!("seq {actual_tsn}"));
+            }
         }
     }
 
@@ -932,6 +1052,8 @@ fn build_candidate_statement_body(
             || (*protocol == Protocol::Rip && is_ipv6)
         {
             255
+        } else if *protocol == Protocol::Eigrp {
+            2
         } else if matches!(
             protocol,
             Protocol::Igmp
@@ -941,6 +1063,7 @@ fn build_candidate_statement_body(
                 | Protocol::Hsrp
                 | Protocol::Glbp
                 | Protocol::Llmnr
+                | Protocol::Babel
         ) || (*protocol == Protocol::Rip && !is_ipv6)
         {
             1
@@ -1018,6 +1141,7 @@ fn build_candidate_statement_body(
 
 /// Updates the shadow `EndpointPairPorts` and `TcpStreamState` tables after `verified_body` is
 /// selected by the oracle, mirroring `execute_statement` in `src/backend/mod.rs`.
+#[allow(clippy::too_many_arguments)]
 fn update_shadow_state_after_statement(
     pkt: &DissectedPacket,
     caller: &DiscoveredHost,
@@ -1026,6 +1150,7 @@ fn update_shadow_state_after_statement(
     verified_body: &str,
     endpoint_ports: &mut HashMap<PortPairKey, EndpointPairPorts>,
     tcp_connections: &mut HashMap<Canonical4Tuple, TcpStreamState>,
+    sctp_associations: &mut HashMap<(String, String), (u32, u32)>,
 ) {
     let scanned = ExistingTokens::scan(verified_body);
     let first_tok = Token::lexer(verified_body).flatten().next();
@@ -1033,6 +1158,8 @@ fn update_shadow_state_after_statement(
         Some(Token::Tcp) => Protocol::Tcp,
         Some(Token::Udp) => Protocol::Udp,
         Some(Token::Sctp) => Protocol::Sctp,
+        Some(Token::Dccp) => Protocol::Dccp,
+        Some(Token::Udplite) => Protocol::Udplite,
         Some(Token::Vlan) => Protocol::Vlan,
         Some(Token::Qinq) => Protocol::Qinq,
         Some(Token::Mpls) => Protocol::Mpls,
@@ -1190,5 +1317,21 @@ fn update_shadow_state_after_statement(
         if pkt.l4.tcp_flags.contains(&TcpFlag::Fin) || pkt.l4.tcp_flags.contains(&TcpFlag::Rst) {
             stream.closed = true;
         }
+    } else if shadow_uses_sctp(&effective_protocol, verified_body, transport_override) {
+        let (assoc_key, is_assoc_forward) = canonical_assoc_key(&src_name_lower, &dst_name_lower);
+        let assoc = sctp_associations
+            .entry(assoc_key)
+            .or_insert((DEFAULT_TCP_ISN, DEFAULT_TCP_ISN));
+        let sender_tsn = if is_assoc_forward {
+            &mut assoc.0
+        } else {
+            &mut assoc.1
+        };
+        let tsn_val = if scanned.has_seq {
+            pkt.seq.unwrap_or(*sender_tsn)
+        } else {
+            *sender_tsn
+        };
+        *sender_tsn = (*sender_tsn).max(tsn_val.wrapping_add(1));
     }
 }

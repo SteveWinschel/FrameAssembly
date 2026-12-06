@@ -382,7 +382,7 @@ pub(crate) fn dissect_kafka(
     dst_port: u16,
     payload: &[u8],
 ) -> Option<ProtocolDissection> {
-    if !matches!(transport, TransportProto::Tcp | TransportProto::Sctp)
+    if !(transport == TransportProto::Tcp || transport.is_universal_carrier())
         || !(src_port == 9092 || dst_port == 9092)
         || payload.len() < 8
     {

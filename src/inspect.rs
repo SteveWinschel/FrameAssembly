@@ -8,7 +8,7 @@
 //! industrial and metro EtherTypes (PPPoE, MACsec, PFC, NSH, PROFINET, GOOSE, SV, EtherCAT),
 //! IPv4 options (`IHL >= 20`), IPv6 extension headers (stopping cleanly at SRv6 Routing Type
 //! `4`), L3/L4 tunnels (IP-in-IP, GRE/ERSPAN, RSVP, L2TPv3, SCTP chunks & PPIDs), and
-//! L7 port/payload disambiguation across all 146 native protocols.
+//! L7 port/payload disambiguation across all 161 native protocols.
 
 use alloc::format;
 use alloc::string::{String, ToString};
@@ -50,10 +50,13 @@ pub fn port_to_l7_name(port: u16, is_tcp: bool) -> Option<&'static str> {
         (80 | 8000 | 8080, true) => Some("HTTP"),
         (88, _) => Some("KERBEROS"),
         (102, true) => Some("S7COMM"),
+        (102, false) => Some("RGOOSE"),
         (110 | 995, true) => Some("POP3"),
+        (111, _) => Some("PORTMAP"),
         (123, false) => Some("NTP"),
         (135, true) => Some("DCERPC"),
         (137, false) => Some("NBNS"),
+        (138, false) => Some("NBDGM"),
         (139 | 445, true) => Some("SMB"),
         (143 | 993, true) => Some("IMAP"),
         (161 | 162 | 10161 | 10162, false) => Some("SNMP"),
@@ -61,26 +64,34 @@ pub fn port_to_l7_name(port: u16, is_tcp: bool) -> Option<&'static str> {
         (319 | 320, false) => Some("PTP"),
         (323, true) => Some("RPKIRTR"),
         (389, _) | (636 | 3268, true) => Some("LDAP"),
+        (427, _) => Some("SLP"),
         (443 | 6443 | 8443, true) => Some("TLS"),
         (443 | 4433, false) => Some("QUIC"),
+        (446 | 50000, true) => Some("DRDA"),
+        (464, _) => Some("KPASSWD"),
         (500 | 4500, false) => Some("IKEV2"),
         (502, _) => Some("MODBUS"),
         (514 | 6514, _) => Some("SYSLOG"),
         (520 | 521, false) => Some("RIP"),
         (554 | 8554, true) => Some("RTSP"),
+        (564, true) => Some("P9"),
         (623, false) => Some("IPMI"),
         (646, _) => Some("LDP"),
+        (705, _) => Some("AGENTX"),
         (830, true) => Some("NETCONF"),
         (862, _) => Some("TWAMP"),
         (1080, true) => Some("SOCKS"),
         (1153, _) => Some("C1222"),
+        (1194, _) => Some("OPENVPN"),
         (1234, _) => Some("BSAP"),
+        (1344, true) => Some("ICAP"),
         (1433, _) => Some("MSSQL"),
         (1521 | 2483 | 2484, true) => Some("TNS"),
+        (1628, false) => Some("LON"),
         (1701, false) => Some("L2TP"),
         (1719 | 1720, _) => Some("H323"),
         (1790, true) => Some("BMP"),
-        (1645 | 1646 | 1812 | 1813, false) => Some("RADIUS"),
+        (1645 | 1646 | 1812 | 1813 | 3799, false) => Some("RADIUS"),
         (1883 | 8883, true) => Some("MQTT"),
         (1900, false) => Some("SSDP"),
         (1985 | 2029, false) => Some("HSRP"),
@@ -92,17 +103,24 @@ pub fn port_to_l7_name(port: u16, is_tcp: bool) -> Option<&'static str> {
         (2222, false) | (44818, _) => Some("ETHERNETIP"),
         (2404, true) => Some("IEC104"),
         (2427 | 2727, _) => Some("MGCP"),
+        (2775, true) => Some("SMPP"),
+        (3205, _) => Some("ISNS"),
         (3222, false) => Some("GLBP"),
         (3260, true) => Some("ISCSI"),
         (3306, true) => Some("MYSQL"),
         (3389, true) => Some("RDP"),
         (3478, true) => Some("TURN"),
         (3478, false) => Some("STUN"),
+        (3503, false) => Some("LSPPING"),
+        (3544, false) => Some("TEREDO"),
         (3671, _) => Some("KNXNETIP"),
         (3702, false) => Some("WSDISCOVERY"),
-        (3784 | 4784, false) => Some("BFD"),
+        (3784 | 4784 | 6784 | 7784, false) => Some("BFD"),
         (3868, true) => Some("DIAMETER"),
         (4000, _) => Some("ROCPLUS"),
+        (4059, _) => Some("DLMS"),
+        (4189, true) => Some("PCEP"),
+        (4200, false) => Some("SRT"),
         (4341 | 4342, false) => Some("LISP"),
         (4420 | 8009, true) => Some("NVMETCP"),
         (4712, _) => Some("SYNCHROPHASOR"),
@@ -115,9 +133,11 @@ pub fn port_to_l7_name(port: u16, is_tcp: bool) -> Option<&'static str> {
         (5005, false) => Some("RTCP"),
         (5060, _) | (5061, true) => Some("SIP"),
         (5094, _) => Some("HARTIP"),
+        (5246 | 5247, false) => Some("CAPWAP"),
         (5353, false) => Some("MDNS"),
         (5355, _) => Some("LLMNR"),
         (5432, true) => Some("POSTGRES"),
+        (5540, _) => Some("MATTER"),
         (5671 | 5672, true) => Some("AMQP"),
         (5683 | 5684, false) => Some("COAP"),
         (5900..=5909, true) => Some("VNC"),
@@ -126,18 +146,29 @@ pub fn port_to_l7_name(port: u16, is_tcp: bool) -> Option<&'static str> {
         (6379 | 26379, true) => Some("REDIS"),
         (6633 | 6653, true) => Some("OPENFLOW"),
         (6665..=6669 | 6697, true) => Some("IRC"),
+        (6696, false) => Some("BABEL"),
+        (6881, true) => Some("BITTORRENT"),
+        (7400, false) => Some("RTPS"),
+        (8600, _) => Some("ASTERIX"),
         (8805, false) => Some("PFCP"),
+        (9042, true) => Some("CQL"),
         (9092, _) => Some("KAFKA"),
         (9600, _) => Some("FINS"),
+        (10050 | 10051, true) => Some("ZABBIX"),
+        (10080, true) => Some("PROXYPROTO"),
         (11211, _) => Some("MEMCACHED"),
         (13400, _) => Some("DOIP"),
+        (17754, false) => Some("ZEP"),
         (18245, true) => Some("GESRTP"),
         (20000, _) => Some("DNP3"),
+        (20256, true) => Some("PCOM"),
+        (25826, false) => Some("COLLECTD"),
         (27017..=27019, true) => Some("MONGODB"),
         (30490, _) => Some("SOMEIP"),
         (34964, false) => Some("PROFINET"),
         (34980, false) => Some("ETHERCAT"),
         (47808, false) => Some("BACNET"),
+        (48898, _) => Some("AMS"),
         (50051, true) => Some("GRPC"),
         (51820, false) => Some("WIREGUARD"),
         _ => None,
@@ -199,6 +230,17 @@ fn is_supported_eompls_inner(dst_bytes: &[u8], inner_et: u16, inner_llc: &[u8]) 
             | 0x88B8
             | 0x88BA
             | 0x88A4
+            | 0x8902
+            | 0x892F
+            | 0x88FB
+            | 0x88E3
+            | 0x88AB
+            | 0x88CD
+            | 0x88F7
+            | 0xF1C1
+            | 0x22F0
+            | 0x8906
+            | 0x8914
     );
     let inner_is_stp = dst_bytes == [0x01, 0x80, 0xC2, 0x00, 0x00, 0x00] && inner_et <= 1500;
     let inner_is_llc = (3..=1500).contains(&inner_et)
@@ -296,6 +338,27 @@ pub fn summarize_frame(data: &[u8]) -> (String, String, String) {
         let l2_end = offset.saturating_add(usize::from(etype)).min(data.len());
         let llc = &data[offset.min(l2_end)..l2_end];
         let tag_prefix = format_tag_prefix(&l2_tags);
+        if llc.starts_with(&[0xAA, 0xAA, 0x03, 0x00, 0x00, 0x0C, 0x01, 0x11]) {
+            return (
+                format!("{src_mac} -> {dst_mac}"),
+                "UDLD".to_string(),
+                format!("{tag_prefix}Cisco Unidirectional Link Detection frame"),
+            );
+        }
+        if llc.starts_with(&[0xAA, 0xAA, 0x03, 0x00, 0x00, 0x0C, 0x20, 0x03]) {
+            return (
+                format!("{src_mac} -> {dst_mac}"),
+                "VTP".to_string(),
+                format!("{tag_prefix}Cisco VLAN Trunking Protocol frame"),
+            );
+        }
+        if llc.starts_with(&[0xAA, 0xAA, 0x03, 0x00, 0x00, 0x0C, 0x20, 0x04]) {
+            return (
+                format!("{src_mac} -> {dst_mac}"),
+                "DTP".to_string(),
+                format!("{tag_prefix}Cisco Dynamic Trunking Protocol frame"),
+            );
+        }
         if llc.starts_with(&[0xAA, 0xAA, 0x03, 0x00, 0x00, 0x0C, 0x20, 0x00]) {
             let detail = if llc.len() >= 10 {
                 format!(
@@ -455,16 +518,38 @@ pub fn summarize_frame(data: &[u8]) -> (String, String, String) {
             "LLDP".to_string(),
             format!("{}Link Layer Discovery Protocol frame", format_tag_prefix(&l2_tags)),
         ),
-        0x8809 => (
-            format!("{src_mac} -> {dst_mac}"),
-            "LACP".to_string(),
-            format!("{}Link Aggregation Control Protocol PDU", format_tag_prefix(&l2_tags)),
-        ),
-        0x888E => (
-            format!("{src_mac} -> {dst_mac}"),
-            "EAPOL".to_string(),
-            format!("{}IEEE 802.1X EAP over LAN frame", format_tag_prefix(&l2_tags)),
-        ),
+        0x8809 => {
+            let tag_prefix = format_tag_prefix(&l2_tags);
+            if frame_data.get(offset) == Some(&0x03) {
+                (
+                    format!("{src_mac} -> {dst_mac}"),
+                    "EFMOAM".to_string(),
+                    format!("{tag_prefix}IEEE 802.3ah EFM OAM Slow Protocols PDU"),
+                )
+            } else {
+                (
+                    format!("{src_mac} -> {dst_mac}"),
+                    "LACP".to_string(),
+                    format!("{tag_prefix}Link Aggregation Control Protocol PDU"),
+                )
+            }
+        }
+        0x888E => {
+            let tag_prefix = format_tag_prefix(&l2_tags);
+            if frame_data.get(offset + 1) == Some(&5) {
+                (
+                    format!("{src_mac} -> {dst_mac}"),
+                    "MKA".to_string(),
+                    format!("{tag_prefix}IEEE 802.1X MACsec Key Agreement (EAPOL-MKA)"),
+                )
+            } else {
+                (
+                    format!("{src_mac} -> {dst_mac}"),
+                    "EAPOL".to_string(),
+                    format!("{tag_prefix}IEEE 802.1X EAP over LAN frame"),
+                )
+            }
+        }
         0x88E5 => {
             let tag_prefix = format_tag_prefix(&l2_tags);
             let ms = frame_data.get(offset..).unwrap_or(&[]);
@@ -584,6 +669,70 @@ pub fn summarize_frame(data: &[u8]) -> (String, String, String) {
                 detail,
             )
         }
+        0x8902 => {
+            let tag_prefix = format_tag_prefix(&l2_tags);
+            let cfm = frame_data.get(offset..).unwrap_or(&[]);
+            let detail = if cfm.len() >= 2 {
+                format!(
+                    "{tag_prefix}CFM OAM (mdlevel={}, opcode={})",
+                    cfm[0] >> 5,
+                    cfm[1]
+                )
+            } else {
+                format!("{tag_prefix}CFM OAM frame")
+            };
+            (format!("{src_mac} -> {dst_mac}"), "CFM".to_string(), detail)
+        }
+        0x892F => (
+            format!("{src_mac} -> {dst_mac}"),
+            "HSR".to_string(),
+            format!("{}IEC 62439-3 HSR tag", format_tag_prefix(&l2_tags)),
+        ),
+        0x88FB => (
+            format!("{src_mac} -> {dst_mac}"),
+            "PRP".to_string(),
+            format!("{}IEC 62439-3 PRP Supervision", format_tag_prefix(&l2_tags)),
+        ),
+        0x88E3 => (
+            format!("{src_mac} -> {dst_mac}"),
+            "MRP".to_string(),
+            format!("{}IEC 62439-2 MRP ring frame", format_tag_prefix(&l2_tags)),
+        ),
+        0x88AB => (
+            format!("{src_mac} -> {dst_mac}"),
+            "EPL".to_string(),
+            format!("{}Ethernet POWERLINK frame", format_tag_prefix(&l2_tags)),
+        ),
+        0x88CD => (
+            format!("{src_mac} -> {dst_mac}"),
+            "SERCOSIII".to_string(),
+            format!("{}Sercos III industrial frame", format_tag_prefix(&l2_tags)),
+        ),
+        0x88F7 => (
+            format!("{src_mac} -> {dst_mac}"),
+            "GPTP".to_string(),
+            format!("{}IEEE 802.1AS gPTP message", format_tag_prefix(&l2_tags)),
+        ),
+        0xF1C1 => (
+            format!("{src_mac} -> {dst_mac}"),
+            "RTAG".to_string(),
+            format!("{}IEEE 802.1CB FRER R-TAG frame", format_tag_prefix(&l2_tags)),
+        ),
+        0x22F0 => (
+            format!("{src_mac} -> {dst_mac}"),
+            "AVTP".to_string(),
+            format!("{}IEEE 1722 AVTP stream frame", format_tag_prefix(&l2_tags)),
+        ),
+        0x8906 => (
+            format!("{src_mac} -> {dst_mac}"),
+            "FCOE".to_string(),
+            format!("{}T11 FC-BB-5 FCoE frame", format_tag_prefix(&l2_tags)),
+        ),
+        0x8914 => (
+            format!("{src_mac} -> {dst_mac}"),
+            "FIP".to_string(),
+            format!("{}FCoE Initialization Protocol", format_tag_prefix(&l2_tags)),
+        ),
         _ => {
             let tag_prefix = format_tag_prefix(&l2_tags);
             let proto = if dst_mac == "01:80:c2:00:00:00" {
@@ -690,6 +839,13 @@ fn is_doh_http_payload(payload: &[u8]) -> bool {
             || (payload.starts_with(b"GET ")
                 && (find_subslice(payload, b"?dns=").is_some()
                     || find_subslice(payload, b"&dns=").is_some())))
+}
+
+/// Returns `true` when an HTTP message carries an RFC 6960 OCSP request or response.
+fn is_ocsp_http_payload(payload: &[u8]) -> bool {
+    starts_with_http(payload)
+        && (contains_ascii_ci(payload, b"application/ocsp-request")
+            || contains_ascii_ci(payload, b"application/ocsp-response"))
 }
 
 /// Returns `true` when an HTTP message upgrades a connection to WebSocket.
@@ -858,13 +1014,52 @@ fn detect_turn_or_stun(payload: &[u8]) -> Option<&'static str> {
             _ => None,
         };
     }
+    if payload.len() >= 68 && payload.starts_with(b"\x13BitTorrent protocol") {
+        return Some("BITTORRENT");
+    }
+
     None
+}
+
+/// Returns `true` when `payload` is a complete RFC 6347 / RFC 9147 DTLS record.
+fn is_dtls_record(payload: &[u8]) -> bool {
+    payload.len() >= 13
+        && matches!(payload[0], 20..=25)
+        && matches!(payload.get(1..3), Some(&[0xfe, 0xfd]) | Some(&[0xfe, 0xff]) | Some(&[0xfe, 0xfc]))
+        && 13usize.saturating_add(usize::from(u16::from_be_bytes([payload[11], payload[12]]))) == payload.len()
 }
 
 /// Inspects a non-empty stream payload for signature-based L7 protocols and port disambiguation.
 fn detect_stream_l7(sport: u16, dport: u16, payload: &[u8]) -> Option<&'static str> {
+    if payload.starts_with(b"\x0D\x0A\x0D\x0A\x00\x0D\x0AQUIT\x0A")
+        || payload.starts_with(b"PROXY TCP4 ")
+        || payload.starts_with(b"PROXY TCP6 ")
+        || payload.starts_with(b"PROXY UNKNOWN")
+    {
+        return Some("PROXYPROTO");
+    }
+    if payload.get(4..8) == Some(b"\xFFSMB") || payload.starts_with(b"\xFFSMB") {
+        return Some("SMB1");
+    }
+    if (sport == 139 || dport == 139) && matches!(payload.first(), Some(0x81..=0x85)) {
+        return Some("NBSS");
+    }
     if payload.starts_with(b"PRI * HTTP/2.0") {
         return Some("HTTP2");
+    }
+    if is_dtls_record(payload) {
+        return Some("DTLS");
+    }
+    if payload.starts_with(b"ZBXD\x01") && payload.len() >= 13 {
+        return Some("ZABBIX");
+    }
+    if payload.starts_with(b"ICAP/1.0 ")
+        || payload
+            .split(|&b| b == b'\n')
+            .next()
+            .is_some_and(|line| line.strip_suffix(b"\r").unwrap_or(line).ends_with(b" ICAP/1.0"))
+    {
+        return Some("ICAP");
     }
 
     let is_http_port =
@@ -875,6 +1070,9 @@ fn detect_stream_l7(sport: u16, dport: u16, payload: &[u8]) -> Option<&'static s
         }
         if is_doh_http_payload(payload) {
             return Some("DOH");
+        }
+        if is_ocsp_http_payload(payload) {
+            return Some("OCSP");
         }
         if is_websocket_http_upgrade(payload) {
             return Some("WEBSOCKET");
@@ -922,7 +1120,24 @@ fn detect_stream_l7(sport: u16, dport: u16, payload: &[u8]) -> Option<&'static s
         return Some("ROCPLUS");
     }
 
+    if payload.len() >= 68 && payload.starts_with(b"\x13BitTorrent protocol") {
+        return Some("BITTORRENT");
+    }
+
     None
+}
+
+/// Infers an L7 protocol label for universal L4 carriers (`sctp`, `dccp`, `udplite`).
+fn infer_universal_l7_label(sport: u16, dport: u16, payload: &[u8]) -> Option<&'static str> {
+    if !payload.is_empty()
+        && let Some(detected) = detect_stream_l7(sport, dport, payload)
+    {
+        return Some(detected);
+    }
+    port_to_l7_name(dport, true)
+        .or_else(|| port_to_l7_name(sport, true))
+        .or_else(|| port_to_l7_name(dport, false))
+        .or_else(|| port_to_l7_name(sport, false))
 }
 
 /// Maps an RFC 9260 SCTP chunk type identifier to its concise uppercase name.
@@ -1019,7 +1234,9 @@ pub fn summarize_l4(proto: u8, l4: &[u8], tag_prefix: &str) -> (String, String) 
             let dport = u16::from_be_bytes([l4[2], l4[3]]);
             let payload_len = l4.len().saturating_sub(8);
             let payload = &l4[8..];
-            let disambiguated = if (sport == 3478 || dport == 3478) && !payload.is_empty() {
+            let disambiguated = if is_dtls_record(payload) {
+                Some("DTLS")
+            } else if (sport == 3478 || dport == 3478) && !payload.is_empty() {
                 detect_turn_or_stun(payload)
             } else {
                 None
@@ -1114,9 +1331,23 @@ pub fn summarize_l4(proto: u8, l4: &[u8], tag_prefix: &str) -> (String, String) 
                         format!("{tag_prefix}ERSPAN Encapsulated Frame (proto=0x{gre_proto:04x})"),
                     );
                 }
+                if gre_proto == 0x2001 {
+                    return (
+                        "NHRP".to_string(),
+                        format!("{tag_prefix}NHRP over DMVPN GRE (proto=0x2001)"),
+                    );
+                }
             }
             ("GRE".to_string(), format!("{tag_prefix}GRE Tunnel Packet"))
         }
+        54 => (
+            "NHRP".to_string(),
+            format!("{tag_prefix}Next Hop Resolution Protocol"),
+        ),
+        88 => (
+            "EIGRP".to_string(),
+            format!("{tag_prefix}Enhanced Interior Gateway Routing Protocol"),
+        ),
         50 => (
             "ESP".to_string(),
             format!("{tag_prefix}IPsec Encapsulating Security Payload"),
@@ -1161,6 +1392,11 @@ pub fn summarize_l4(proto: u8, l4: &[u8], tag_prefix: &str) -> (String, String) 
                         60 => Some("NGAP"),
                         18 => Some("S1AP"),
                         46 => Some("DIAMETER"),
+                        3 => Some("M3UA"),
+                        61 => Some("XNAP"),
+                        62 => Some("F1AP"),
+                        64 => Some("E1AP"),
+                        27 => Some("X2AP"),
                         _ => None,
                     };
                     let port_proto = if sport == 38412 || dport == 38412 {
@@ -1169,22 +1405,22 @@ pub fn summarize_l4(proto: u8, l4: &[u8], tag_prefix: &str) -> (String, String) 
                         Some("S1AP")
                     } else if sport == 3868 || dport == 3868 {
                         Some("DIAMETER")
+                    } else if sport == 2905 || dport == 2905 {
+                        Some("M3UA")
+                    } else if sport == 38422 || dport == 38422 {
+                        Some("XNAP")
+                    } else if sport == 38472 || dport == 38472 {
+                        Some("F1AP")
+                    } else if sport == 38462 || dport == 38462 {
+                        Some("E1AP")
+                    } else if sport == 36422 || dport == 36422 {
+                        Some("X2AP")
                     } else {
                         None
                     };
                     let l7_proto = ppid_proto
                         .or(port_proto)
-                        .or_else(|| {
-                            if !data_payload.is_empty() {
-                                detect_stream_l7(sport, dport, data_payload)
-                            } else {
-                                None
-                            }
-                        })
-                        .or_else(|| port_to_l7_name(dport, true))
-                        .or_else(|| port_to_l7_name(sport, true))
-                        .or_else(|| port_to_l7_name(dport, false))
-                        .or_else(|| port_to_l7_name(sport, false));
+                        .or_else(|| infer_universal_l7_label(sport, dport, data_payload));
                     let label = l7_proto.unwrap_or("SCTP").to_string();
                     return (
                         label,
@@ -1203,6 +1439,46 @@ pub fn summarize_l4(proto: u8, l4: &[u8], tag_prefix: &str) -> (String, String) 
             (
                 "SCTP".to_string(),
                 format!("{tag_prefix}{sport} -> {dport}"),
+            )
+        }
+        33 if l4.len() >= 16 => {
+            let sport = u16::from_be_bytes([l4[0], l4[1]]);
+            let dport = u16::from_be_bytes([l4[2], l4[3]]);
+            let doff_words = l4[4];
+            let ccval = l4[5] >> 4;
+            let cscov = l4[5] & 0x0F;
+            let pkt_type = (l4[8] >> 1) & 0x0F;
+            let x_bit = l4[8] & 0x01;
+            let type_name = crate::ast::DccpType::from_code(pkt_type)
+                .map_or("Unknown", crate::ast::DccpType::keyword);
+            if x_bit == 1 && pkt_type == 2 && doff_words == 4 && ccval == 0 && cscov == 0 && l4.len() > 16 {
+                let data_payload = &l4[16..];
+                let label = infer_universal_l7_label(sport, dport, data_payload)
+                    .unwrap_or("DCCP")
+                    .to_string();
+                return (
+                    label,
+                    format!("{tag_prefix}{sport} -> {dport} DCCP-Data (len={})", data_payload.len()),
+                );
+            }
+            (
+                "DCCP".to_string(),
+                format!("{tag_prefix}{sport} -> {dport} {type_name} (hdr={})", usize::from(doff_words) * 4),
+            )
+        }
+        136 if l4.len() >= 8 => {
+            let sport = u16::from_be_bytes([l4[0], l4[1]]);
+            let dport = u16::from_be_bytes([l4[2], l4[3]]);
+            let cscov = u16::from_be_bytes([l4[4], l4[5]]);
+            let data_payload = &l4[8..];
+            let label = if cscov == 0 && !data_payload.is_empty() {
+                infer_universal_l7_label(sport, dport, data_payload).unwrap_or("UDPLITE")
+            } else {
+                "UDPLITE"
+            };
+            (
+                label.to_string(),
+                format!("{tag_prefix}{sport} -> {dport} Cov={cscov} (len={})", data_payload.len()),
             )
         }
         other => (

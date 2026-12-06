@@ -1,12 +1,16 @@
 //! Layer 3 Network, Routing, Tunneling, Redundancy, and Security protocol wire builders.
 //!
-//! This module contains the deterministic wire-format packet encoders for all 31 Layer 3
-//! network, overlay tunneling, first-hop redundancy, dynamic routing, and cryptographic VPN
-//! protocols supported by the FrameAssembly compiler backend:
+//! This module contains the deterministic wire-format packet encoders for all 39 Layer 3
+//! network, overlay tunneling, first-hop redundancy, dynamic routing, wireless, MPLS, and VPN
+//! protocols supported by the FrameAssembly compiler backend (across 38 modules, with [`ipsec`]
+//! serving both `ipsec` and `esp`):
 //! - **AH** (`build_ipsec_ah_payload`, RFC 4302 over IP protocol `51`)
-//! - **BFD** (`build_bfd_payload`, RFC 5880 over UDP port `3784`)
+//! - **Babel** (`build_babel_payload`, RFC 8966 over UDP port `6696`)
+//! - **BFD / S-BFD** (`build_bfd_payload`, RFC 5880 / RFC 7880 over UDP `3784` / `7784`)
 //! - **BGP** (`build_bgp_payload`, RFC 4271 over TCP port `179`)
 //! - **BMP** (`build_bmp_payload`, RFC 7854 over TCP port `1790`)
+//! - **CAPWAP** (`build_capwap_payload`, RFC 5415 over UDP ports `5246` / `5247`)
+//! - **EIGRP** (`build_eigrp_payload`, RFC 7868 over IP protocol `88`)
 //! - **ERSPAN** (`build_erspan_payload`, GRE protocol `0x88BE` / `0x22EB` over IP protocol `47`)
 //! - **ESP / IPsec** (`build_ipsec_esp_payload` in [`ipsec`], RFC 4303 over IP protocol `50`)
 //! - **GENEVE** (`build_geneve_payload`, RFC 8926 over UDP port `6081`)
@@ -21,15 +25,20 @@
 //! - **L2TP** (`build_l2tp_payload`, RFC 2661 / RFC 3931 over UDP `1701` or IP protocol `115`)
 //! - **LDP** (`build_ldp_payload`, RFC 5036 over TCP/UDP port `646`)
 //! - **LISP** (`build_lisp_payload`, RFC 9300 / RFC 9301 over UDP port `4341` / `4342`)
+//! - **LSP Ping** (`build_lspping_payload`, RFC 8029 over UDP port `3503`)
 //! - **MLD** (`build_mld_payload`, RFC 2710 / RFC 3810 over ICMPv6 `58`)
 //! - **NDP** (`build_ndp_payload`, RFC 4861 over ICMPv6 `58`)
+//! - **NHRP** (`build_nhrp_payload`, RFC 2332 over GRE / IP protocol `54`)
 //! - **OpenFlow** (`build_openflow_payload`, ONF OpenFlow v1.3+ over TCP port `6653`)
+//! - **OpenVPN** (`build_openvpn_payload`, OpenVPN over UDP/TCP port `1194`)
 //! - **OSPF** (`build_ospf_payload`, RFC 2328 / RFC 5340 over IP protocol `89`)
+//! - **PCEP** (`build_pcep_payload`, RFC 5440 over TCP port `4189`)
 //! - **PIM** (`build_pim_payload`, RFC 7761 over IP protocol `103`)
 //! - **RIP** (`build_rip_payload`, RFC 2453 / RFC 2080 over UDP port `520` / `521`)
 //! - **RPKI-RTR** (`build_rpkirtr_payload`, RFC 6810 / RFC 8210 over TCP port `323`)
 //! - **RSVP** (`build_rsvp_payload`, RFC 2205 / RFC 3209 over IP protocol `46`)
 //! - **SRv6** (`build_srv6_payload`, RFC 8754 IPv6 Segment Routing Header over IP protocol `43`)
+//! - **Teredo** (`build_teredo_payload`, RFC 4380 IPv6-over-UDP tunneling over UDP port `3544`)
 //! - **VRRP** (`build_vrrp_payload`, RFC 5798 over IP protocol `112`)
 //! - **VXLAN** (`build_vxlan_payload`, RFC 7348 over UDP port `4789`)
 //! - **WireGuard** (`build_wireguard_payload`, Noise_IK VPN over UDP port `51820`)

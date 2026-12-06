@@ -7,16 +7,19 @@
 //! Node.js test harnesses, and web-based code editors (Monaco, CodeMirror, VS Code Web) via
 //! `wasm-bindgen`. The 2.x export names `validate_fasm` (`validateFasm`), `inspect_fasm`, and
 //! `compile_fasm_to_pcapng` (`compileFasm`) remain available as compatibility aliases. It compiles
-//! strict-lowercase `.frasm` specifications across all 161 native Layer 2 through Layer 7 protocols
-//! (`19` L2, `37` L3, `5` L4, `100` L7) into deterministic classic `.pcap` and nanosecond-resolution
-//! `PCAPNG` byte arrays (`Uint8Array`), decompiles binary `.pcap` and `.pcapng` packet captures
-//! back into canonical lowercase `.frasm` code in memory via
-//! [`frameassembly::reverse::reverse_pcap_bytes`], delegates Ethernet/VLAN/QinQ/MPLS/LLC and
-//! Layer 3/4/7 frame dissection to [`frameassembly::inspect::summarize_frame`], serializes
-//! structured JS outputs as plain objects (`serialize_maps_as_objects(true)`), enforces bounded
-//! browser input sizes ([`MAX_WASM_SOURCE_BYTES`] and [`MAX_WASM_PCAP_BYTES`]), and maps compiler
-//! diagnostic byte spans (including LF, CRLF, and bare CR line breaks) into zero-based UTF-16
-//! line and column coordinates.
+//! strict-lowercase `.frasm` specifications across all 206 native Layer 2 through Layer 7 protocols
+//! (`34` L2, `39` L3, `5` L4, `128` L7; `1,495` strict-lowercase keywords) into deterministic
+//! classic `.pcap` and nanosecond-resolution `PCAPNG` byte arrays (`Uint8Array`), including
+//! industrial OT/TSN (`hsr`, `prp`, `gptp`, `ams`, `dlms`, `rgoose`), campus/SAN (`mka`, `fcoe`,
+//! `udld`, `vtp`), telecom/5G (`m3ua`, `xnap`, `f1ap`, `e1ap`, `x2ap`), database/storage/IoT
+//! (`cql`, `drda`, `p9`, `isns`, `proxyproto`, `matter`), `socks` v4/v4a, `radius` CoA (`3799`),
+//! and `amqp` v1.0. It decompiles binary `.pcap` and `.pcapng` packet captures back into
+//! lowercase `.frasm` code in memory via [`frameassembly::reverse::reverse_pcap_bytes`], delegates
+//! Ethernet/VLAN/QinQ/MPLS/LLC and Layer 3/4/7 frame dissection to
+//! [`frameassembly::inspect::summarize_frame`], serializes structured JS outputs as plain objects
+//! (`serialize_maps_as_objects(true)`), enforces bounded browser input sizes
+//! ([`MAX_WASM_SOURCE_BYTES`] and [`MAX_WASM_PCAP_BYTES`]), and maps compiler diagnostic byte spans
+//! (including LF, CRLF, and bare CR line breaks) into zero-based UTF-16 line and column coordinates.
 
 use std::fmt::Write;
 

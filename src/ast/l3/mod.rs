@@ -1,12 +1,15 @@
 //! Layer 3 Network, Routing, Tunneling, and Security protocols and modifiers for FrameAssembly AST.
 //!
 //! This module defines the abstract syntax tree structures for IPv4 (RFC 791) and IPv6 (RFC 8200)
-//! packet header modifiers alongside thirty-one Layer 3 control, routing, overlay tunneling,
-//! redundancy, and cryptographic security protocols:
+//! packet header modifiers alongside all 39 Layer 3 control, routing, overlay tunneling,
+//! redundancy, wireless/MPLS, and cryptographic security protocols:
 //! - **AH** (RFC 4302 IPsec Authentication Header, IP protocol `51`)
-//! - **BFD** (RFC 5880 Bidirectional Forwarding Detection over UDP port `3784`)
+//! - **Babel** (RFC 8966 Babel Routing Protocol over UDP port `6696`)
+//! - **BFD / S-BFD** (RFC 5880 / RFC 7880 Bidirectional Forwarding Detection over UDP `3784` / `7784`)
 //! - **BGP** (RFC 4271 Border Gateway Protocol v4 over TCP port `179`)
 //! - **BMP** (RFC 7854 / RFC 8671 / RFC 9069 BGP Monitoring Protocol over TCP port `1790`)
+//! - **CAPWAP** (RFC 5415 Control And Provisioning of Wireless Access Points over UDP `5246` / `5247`)
+//! - **EIGRP** (RFC 7868 Enhanced Interior Gateway Routing Protocol, IP protocol `88`)
 //! - **ERSPAN** (Encapsulated Remote Switch Port Analyzer Type II & III over GRE IP protocol `47`)
 //! - **ESP / IPsec** (RFC 4303 IPsec Encapsulating Security Payload, IP protocol `50`)
 //! - **GENEVE** (RFC 8926 Generic Network Virtualization Encapsulation over UDP port `6081`)
@@ -21,15 +24,20 @@
 //! - **L2TP** (RFC 2661 L2TPv2 over UDP port `1701` / RFC 3931 L2TPv3 over IP protocol `115`)
 //! - **LDP** (RFC 5036 Label Distribution Protocol over TCP/UDP port `646`)
 //! - **LISP** (RFC 9300 / RFC 9301 Locator/ID Separation Protocol over UDP ports `4341` / `4342`)
+//! - **LSP Ping** (RFC 8029 MPLS Label Switched Path Echo Request/Reply over UDP port `3503`)
 //! - **MLD** (RFC 2710 / RFC 3810 Multicast Listener Discovery for IPv6 over ICMPv6 `58`)
 //! - **NDP** (RFC 4861 IPv6 Neighbor Discovery Protocol over ICMPv6 `58`)
+//! - **NHRP** (RFC 2332 Next Hop Resolution Protocol over GRE / IP protocol `54`)
 //! - **OpenFlow** (ONF OpenFlow Switch Protocol v1.3+ over TCP port `6653`)
+//! - **OpenVPN** (OpenVPN Wire Protocol over UDP/TCP port `1194`)
 //! - **OSPF** (RFC 2328 OSPFv2 / RFC 5340 OSPFv3 over IP protocol `89`)
+//! - **PCEP** (RFC 5440 Path Computation Element Communication Protocol over TCP port `4189`)
 //! - **PIM** (RFC 7761 Protocol Independent Multicast Sparse Mode, IP protocol `103`)
 //! - **RIP** (RFC 2453 RIPv2 over UDP `520` / RFC 2080 RIPng over UDP `521`)
 //! - **RPKI-RTR** (RFC 6810 / RFC 8210 RPKI to Router Protocol over TCP port `323`)
 //! - **RSVP** (RFC 2205 / RFC 3209 Resource Reservation Protocol over IP protocol `46`)
 //! - **SRv6** (RFC 8754 Segment Routing over IPv6 Segment Routing Header, Routing Type `4` / `43`)
+//! - **Teredo** (RFC 4380 IPv6-over-IPv4/UDP tunneling over UDP port `3544`)
 //! - **VRRP** (RFC 5798 Virtual Router Redundancy Protocol v3, IP protocol `112`)
 //! - **VXLAN** (RFC 7348 Virtual eXtensible Local Area Network over UDP port `4789`)
 //! - **WireGuard** (Noise_IK cryptographic VPN tunnel over UDP port `51820`)

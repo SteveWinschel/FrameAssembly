@@ -1,4 +1,4 @@
-//! **FrameAssembly** (`frameassembly` v3.4.0) is an offline, rootless PCAP generator & Packets-as-Code DSL and optimizing compiler that compiles declarative `.frasm` code into deterministic `.pcap` and `.pcapng` packet captures—and decompiles `.pcap` / `.pcapng` captures back into canonical `.frasm` code—across **161 native Layer 2 through Layer 7 protocols**.
+//! **FrameAssembly** (`frameassembly` v3.4.0) is an offline, rootless PCAP generator & Packets-as-Code DSL and optimizing compiler that compiles declarative `.frasm` code into deterministic `.pcap` and `.pcapng` packet captures—and decompiles `.pcap` / `.pcapng` captures back into canonical `.frasm` code—across **206 native Layer 2 through Layer 7 protocols**.
 //!
 //! * **Official Website & Browser Playground:** [frameassembly-lang.dev](https://frameassembly-lang.dev/) (compile `.frasm` <-> `.pcap`/`.pcapng` and inspect packets in the browser with zero install)
 //! * **Canonical Repository & CLI:** [github.com/SteveWinschel/FrameAssembly](https://github.com/SteveWinschel/FrameAssembly)
@@ -171,7 +171,7 @@
 //! ## Six-Stage Zero-Copy Compiler Pipeline
 //!
 //! 1. **Stage 1 — Zero-Copy Lexical Analysis ([`lexer`])**: [`logos`]-powered DFA scanner
-//!    ([`lexer::lex`]) recognizing 1,230+ strict-lowercase `[a-z0-9]+` DSL keywords, all 161 protocols,
+//!    ([`lexer::lex`]) recognizing 1,495 strict-lowercase `[a-z0-9]+` DSL keywords, all 206 protocols,
 //!    nanosecond-to-minute time units (`ns`, `us`, `ms`, `s`, `m`), IPv4/IPv6/MAC literals, and
 //!    ASN.1 OIDs without heap string allocations.
 //! 2. **Stage 2 — Two-Phase Token-Slice Parsing ([`parser`], [`ast`])**: [`winnow`] combinator
@@ -203,17 +203,17 @@
 //!    `topology.rs`, `oracle.rs`, `shadow_emit.rs`, and `src/reverse/{l2,l3,l4,l7}/<protocol>.rs`)
 //!    with per-packet self-checking compiler oracle verification.
 //!
-//! ## Supported Protocol Matrix (161 Native Protocols)
+//! ## Supported Protocol Matrix (206 Native Protocols)
 //!
 //! | OSI Layer | Count | Supported Protocols |
 //! | :--- | :---: | :--- |
-//! | **Layer 2 (Data Link & Switching)** | 19 | `arp`, `vlan` (802.1Q), `qinq` (802.1ad), `mpls`, `lldp`, `stp` / `rstp`, `lacp`, `eapol` (802.1X), `cdp`, `isis`, `macsec`, `pfc`, `pppoe`, `nsh`, `profinet`, `goose`, `sv`, `ethercat`, `cfm` |
-//! | **Layer 3 (Control, Tunnel, VPN, Routing)** | 37 | `icmp` / `ICMPv6`, `ndp`, `igmp`, `mld`, `gre`, `vxlan`, `geneve`, `ipip`, `srv6`, `erspan`, `ipsec`, `esp`, `ah`, `ikev2`, `wireguard`, `ospf`, `bgp`, `rip`, `vrrp`, `hsrp`, `glbp`, `pim`, `bfd`, `openflow`, `rsvp`, `ldp`, `bmp`, `rpkirtr`, `l2tp`, `lisp`, `gtpu`, `eigrp`, `pcep`, `nhrp`, `babel`, `capwap`, `openvpn` |
-//! | **Layer 4 (Transport)** | 5 | `tcp`, `udp`, `sctp`, `dccp`, `udplite` |
-//! | **Layer 7 (SNMP, Infra, Naming, Time, AAA, Telemetry)** | 21 | `snmp1`, `snmp2`, `snmp3`, `dns`, `mdns`, `llmnr`, `nbns`, `dhcp` / `DHCPv6`, `ntp`, `ptp`, `radius`, `tacacs`, `syslog`, `netflow`, `ipfix`, `sflow`, `ipmi`, `netconf`, `twamp`, `portmap`, `zabbix` |
-//! | **Layer 7 (Web, Cloud, Proxy, Telecom Core, VoIP)** | 36 | `http`, `http2`, `grpc`, `websocket`, `doh`, `ocsp`, `wsdiscovery`, `icap`, `tls`, `dtls`, `quic`, `tftp`, `ftp`, `ssh`, `telnet`, `whois`, `socks`, `rdp`, `vnc`, `irc`, `sip`, `rtp`, `rtcp`, `rtsp`, `stun`, `turn`, `ssdp`, `h323`, `sccp`, `mgcp`, `gtpc`, `pfcp`, `diameter`, `ngap`, `s1ap`, `bittorrent` |
-//! | **Layer 7 (Mail, Auth, Storage, Fabrics, DB, Brokers)** | 23 | `smtp`, `imap`, `pop3`, `kerberos`, `ldap`, `ntlm`, `dcerpc`, `smb`, `nfs`, `iscsi`, `nvmetcp`, `rocev2`, `postgres`, `mysql`, `mssql`, `mongodb`, `tns`, `redis`, `memcached`, `mqtt`, `coap`, `amqp`, `kafka` |
-//! | **Layer 7 (Industrial OT, Substation, Utility & Automotive)** | 20 | `modbus`, `bacnet`, `dnp3`, `s7comm`, `s7commplus`, `ethernetip`, `opcua`, `iec104`, `mms`, `synchrophasor`, `hartip`, `fins`, `melsec`, `someip`, `doip`, `c1222`, `gesrtp`, `rocplus`, `bsap`, `knxnetip` |
+//! | **Layer 2 (Data Link, TSN, SAN & Switching)** | 34 | `arp`, `vlan` (802.1Q), `qinq` (802.1ad), `mpls`, `lldp`, `stp` / `rstp`, `lacp`, `eapol` (802.1X), `cdp`, `isis`, `macsec`, `pfc`, `pppoe`, `nsh`, `profinet`, `goose`, `sv`, `ethercat`, `cfm`, `hsr`, `prp`, `mrp`, `epl`, `sercosiii`, `gptp`, `rtag`, `avtp`, `mka`, `efmoam`, `fcoe`, `fip`, `udld`, `vtp`, `dtp` |
+//! | **Layer 3 (Control, Tunnel, VPN, Routing)** | 39 | `icmp` / `ICMPv6`, `ndp`, `igmp`, `mld`, `gre`, `vxlan`, `geneve`, `ipip`, `srv6`, `erspan`, `ipsec`, `esp`, `ah`, `ikev2`, `wireguard`, `ospf`, `bgp`, `rip`, `vrrp`, `hsrp`, `glbp`, `pim`, `bfd` / `sbfd`, `openflow`, `rsvp`, `ldp`, `bmp`, `rpkirtr`, `l2tp`, `lisp`, `gtpu`, `eigrp`, `pcep`, `nhrp`, `babel`, `capwap`, `openvpn`, `lspping`, `teredo` |
+//! | **Layer 4 (Transport)** | 5 | `tcp` (MPTCP/TCP-AO), `udp`, `sctp`, `dccp`, `udplite` |
+//! | **Layer 7 (SNMP, Infra, Naming, Time, AAA, Telemetry)** | 27 | `snmp1`, `snmp2`, `snmp3`, `dns`, `mdns`, `llmnr`, `nbns`, `nbss`, `nbdgm`, `dhcp` / `DHCPv6`, `ntp`, `ptp`, `radius` (CoA), `kpasswd`, `tacacs`, `syslog`, `netflow`, `ipfix`, `sflow`, `collectd`, `agentx`, `ipmi`, `netconf`, `twamp` (`stamp`), `portmap`, `slp`, `zabbix` |
+//! | **Layer 7 (Web, Cloud, Proxy, Telecom Core, VoIP)** | 44 | `http`, `http2`, `grpc`, `websocket`, `proxyproto`, `doh`, `ocsp`, `wsdiscovery`, `icap`, `tls`, `dtls`, `quic`, `tftp`, `ftp`, `ssh`, `telnet`, `whois`, `socks` (v4/v5), `rdp`, `vnc`, `irc`, `sip`, `rtp`, `rtcp`, `rtsp`, `srt`, `stun`, `turn`, `ssdp`, `h323`, `sccp`, `mgcp`, `gtpc`, `pfcp`, `diameter`, `ngap`, `s1ap`, `m3ua`, `smpp`, `xnap`, `f1ap`, `e1ap`, `x2ap`, `bittorrent` (`7` `native_sctp` PPIDs: `ngap`/`s1ap`/`m3ua`/`xnap`/`f1ap`/`e1ap`/`x2ap`) |
+//! | **Layer 7 (Mail, Auth, Storage, Fabrics, DB, Brokers, IoT)** | 30 | `smtp`, `imap`, `pop3`, `kerberos`, `ldap`, `ntlm`, `dcerpc`, `smb`, `smb1`, `nfs`, `p9`, `iscsi`, `isns`, `nvmetcp`, `rocev2`, `postgres`, `mysql`, `mssql`, `mongodb`, `tns`, `cql`, `drda`, `redis`, `memcached`, `mqtt`, `coap`, `amqp` (0-9-1/1.0), `kafka`, `zep`, `matter` |
+//! | **Layer 7 (Industrial OT, Substation, Utility & Automotive)** | 27 | `modbus`, `bacnet`, `dnp3`, `s7comm`, `s7commplus`, `ethernetip`, `opcua`, `iec104`, `mms`, `synchrophasor`, `hartip`, `fins`, `melsec`, `someip`, `doip`, `c1222`, `gesrtp`, `rocplus`, `bsap`, `knxnetip`, `ams`, `rtps`, `dlms`, `rgoose`, `pcom`, `lon`, `asterix` |
 //!
 //! ## Documentation & Use Cases
 //!

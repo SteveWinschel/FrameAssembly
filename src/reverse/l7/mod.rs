@@ -1,24 +1,27 @@
 //! Layer 7 application, network management, telemetry, web, security, VoIP, telecom, storage,
 //! database, message broker, and industrial OT protocol PCAP-to-`.frasm` decompilers.
 //!
-//! This module organizes all 100 Layer 7 protocol dissectors (covering 98 Layer 7 files across
-//! SNMPv1/v2c/v3) into 1-to-1 per-protocol files mirroring `src/ast/l7/`, `src/parser/l7/`, and
-//! `src/builders/l7/`. The top-level [`dissect_l7`] dispatcher routes TCP, UDP, SCTP, DCCP, and
+//! This module organizes all 128 Layer 7 protocol dissectors (1-to-1 per-protocol files across 125
+//! non-SNMP modules plus `snmp1`, `snmp2`, and `snmp3`) mirroring `src/ast/l7/`, `src/parser/l7/`,
+//! and `src/builders/l7/`. The top-level [`dissect_l7`] dispatcher routes TCP, UDP, SCTP, DCCP, and
 //! UDP-Lite application payloads across three domain tiers:
 //! 1. **Infrastructure, Naming, Management & Telemetry**: `snmp1`, `snmp2`, `snmp3`, `dns`,
-//!    `mdns`, `llmnr`, `nbns`, `dhcp`, `ntp`, `ptp`, `radius`, `tacacs`, `syslog`, `netflow`,
-//!    `ipfix`, `sflow`, `ipmi`, `gtpc`, `pfcp`, `portmap`, `zabbix`.
+//!    `mdns`, `llmnr`, `nbns`, `nbss`, `nbdgm`, `dhcp`, `ntp`, `ptp`, `radius`, `tacacs`, `syslog`,
+//!    `netflow`, `ipfix`, `sflow`, `collectd`, `agentx`, `ipmi`, `gtpc`, `pfcp`, `portmap`, `slp`,
+//!    `zabbix`.
 //! 2. **Web, Security, Remote Access, Telecom, Media & VoIP**: `ntlm`, `doh`, `ocsp`, `http`,
-//!    `http2`, `grpc`, `websocket`, `icap`, `tls`, `dtls`, `quic`, `tftp`, `ftp`, `netconf`,
-//!    `ssh`, `telnet`, `whois`, `dcerpc`, `rdp`, `socks`, `vnc`, `wsdiscovery`, `irc`, `sip`, `rtp`,
-//!    `rtcp`, `turn`, `stun`, `ssdp`, `rtsp`, `twamp`, `h323`, `sccp`, `mgcp`, `rocev2`,
-//!    `bittorrent`.
+//!    `http2`, `grpc`, `websocket`, `proxyproto`, `icap`, `tls`, `dtls`, `quic`, `tftp`, `ftp`,
+//!    `netconf`, `ssh`, `telnet`, `whois`, `dcerpc`, `rdp`, `socks`, `vnc`, `wsdiscovery`, `irc`,
+//!    `sip`, `rtp`, `rtcp`, `turn`, `stun`, `ssdp`, `rtsp`, `srt`, `twamp`, `h323`, `sccp`,
+//!    `mgcp`, `rocev2`, `bittorrent`.
 //! 3. **Mail, Directory, Storage, Databases, Telecom Control, Messaging & Industrial OT**: `smtp`,
-//!    `imap`, `pop3`, `kerberos`, `ldap`, `smb`, `nfs`, `redis`, `memcached`, `mysql`, `postgres`,
-//!    `mssql`, `kafka`, `mongodb`, `tns`, `iscsi`, `nvmetcp`, `mqtt`, `coap`, `amqp`, `diameter`,
-//!    `ngap`, `s1ap`, `modbus`, `bacnet`, `dnp3`, `s7comm`, `s7commplus`, `mms`, `iec104`,
-//!    `ethernetip`, `opcua`, `synchrophasor`, `hartip`, `fins`, `melsec`, `someip`, `doip`, `c1222`,
-//!    `gesrtp`, `rocplus`, `bsap`, `knxnetip`.
+//!    `imap`, `pop3`, `kerberos`, `kpasswd`, `ldap`, `smb`, `smb1`, `nfs`, `p9`, `redis`,
+//!    `memcached`, `mysql`, `postgres`, `mssql`, `cql`, `drda`, `kafka`, `mongodb`, `tns`, `iscsi`,
+//!    `isns`, `nvmetcp`, `mqtt`, `coap`, `amqp`, `rtps`, `zep`, `matter`, `diameter`, `ngap`,
+//!    `s1ap`, `m3ua`, `smpp`, `xnap`, `f1ap`, `e1ap`, `x2ap`, `modbus`, `bacnet`, `dnp3`, `s7comm`,
+//!    `s7commplus`, `mms`, `iec104`, `ethernetip`, `opcua`, `synchrophasor`, `hartip`, `fins`,
+//!    `melsec`, `someip`, `doip`, `c1222`, `gesrtp`, `rocplus`, `bsap`, `knxnetip`, `ams`, `dlms`,
+//!    `rgoose`, `pcom`, `lon`, `asterix`.
 
 pub(crate) mod agentx;
 pub(crate) mod amqp;

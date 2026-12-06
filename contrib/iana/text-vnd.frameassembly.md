@@ -261,7 +261,7 @@ Short Description (1-2 sentences):
 A .frasm file is a declarative network traffic specification written in the FrameAssembly Domain-Specific Language. It defines network hosts, directional packet flows, and compilation targets compiled into deterministic .pcap and .pcapng packet captures.
 
 Long Description:
-FrameAssembly (.frasm) is a human-readable language designed for network engineers, security researchers, and test engineers. Instead of writing complex Python scripts or using raw sockets, users declare network endpoints (host), protocol sequences (flow), and output schedules (compile). The FrameAssembly compiler (frameassembly) parses .frasm files offline in userspace and emits bit-exact .pcap or .pcapng captures across 161 native Layer 2 through Layer 7 protocols (including Ethernet, VLAN, QinQ, MPLS, MACsec, PROFINET, CFM, IPv4, IPv6, SRv6, TCP, UDP, SCTP, DCCP, UDP-Lite, SNMPv1/v2c/v3, DNS, DHCP, TLS, DTLS, HTTP/2, Modbus, DNP3, IEC 60870-5-104, NGAP, S1AP, and BGP).
+FrameAssembly (.frasm) is a human-readable language designed for network engineers, security researchers, and test engineers. Instead of writing complex Python scripts or using raw sockets, users declare network endpoints (host), protocol sequences (flow), and output schedules (compile). The FrameAssembly compiler (frameassembly) parses .frasm files offline in userspace and emits bit-exact .pcap or .pcapng captures across 206 native Layer 2 through Layer 7 protocols (including Ethernet, VLAN, QinQ, MPLS, MACsec, HSR, PRP, PROFINET, CFM, IPv4, IPv6, SRv6, TCP, UDP, SCTP, DCCP, UDP-Lite, SNMPv1/v2c/v3, DNS, DHCP, TLS, DTLS, HTTP/2, Modbus, DNP3, IEC 60870-5-104, NGAP, S1AP, XnAP, M3UA, and BGP).
 
 Format Disambiguation:
 FrameAssembly v3.0.0 uses .frasm (prior v1/v2 releases used .fasm, which collided with two unrelated formats):
@@ -319,7 +319,7 @@ Developer: Steve Winschel / FrameAssembly
 File Category: Source Code / Network Data
 
 Overview:
-FrameAssembly specification (.frasm) is a source code file used to generate deterministic .pcap and .pcapng network packet captures across 161 protocols (Ethernet, IPv4/IPv6, TCP, UDP, SCTP, DCCP, UDP-Lite, SNMPv1/v2c/v3, TLS, DTLS, HTTP/2, Modbus, DNP3, NGAP, etc.).
+FrameAssembly specification (.frasm) is a source code file used to generate deterministic .pcap and .pcapng network packet captures across 206 protocols (Ethernet, IPv4/IPv6, TCP, UDP, SCTP, DCCP, UDP-Lite, SNMPv1/v2c/v3, TLS, DTLS, HTTP/2, Modbus, DNP3, NGAP, etc.).
 
 Distinction from legacy .fasm files:
 - FrameAssembly (.frasm): Uses '//' comments, 'host { ip|mac ... }', 'flow(...) { ... }', 'compile { ... }' keywords.

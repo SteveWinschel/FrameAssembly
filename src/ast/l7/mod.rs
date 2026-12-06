@@ -1,19 +1,23 @@
 //! Layer 7 (Application, Session, Presentation, Industrial OT, and Network Management) AST modules.
 //!
-//! This module organizes the zero-copy Abstract Syntax Tree (AST) specifications for all 100
-//! Layer 7 protocols supported by FrameAssembly, spanning core internet services (`dns`, `mdns`,
-//! `llmnr`, `nbns`, `doh`, `ocsp`, `dhcp`, `ntp`, `ptp`, `syslog`, `netflow`, `ipfix`, `sflow`,
-//! `twamp`, `portmap`, `zabbix`, `tftp`, `whois`, `ssdp`, `wsdiscovery`), web, remote access, and
-//! real-time media (`http`, `http2`, `grpc`, `websocket`, `icap`, `tls`, `dtls`, `quic`, `stun`,
-//! `turn`, `sip`, `rtp`, `rtcp`, `rtsp`, `h323`, `sccp`, `mgcp`, `ssh`, `telnet`, `ftp`, `rdp`,
-//! `vnc`, `socks`, `irc`, `dcerpc`, `ntlm`, `bittorrent`), mail, directory, and management (`smtp`,
-//! `imap`, `pop3`, `kerberos`, `ldap`, `radius`, `tacacs`, `netconf`, `ipmi`, `snmp` v1/v2c/v3),
-//! telecom and mobile core (`diameter`, `gtpc`, `pfcp`, `ngap`, `s1ap`), storage, streaming, and
-//! databases (`smb`, `nfs`, `iscsi`, `nvmetcp`, `rocev2`, `redis`, `memcached`, `mysql`, `postgres`,
-//! `mssql`, `mongodb`, `tns`, `kafka`, `mqtt`, `coap`, `amqp`), and industrial/automotive/grid
-//! operational technology (`modbus`, `bacnet`, `dnp3`, `s7comm`, `s7commplus`, `ethernetip`,
-//! `opcua`, `iec104`, `mms`, `synchrophasor`, `hartip`, `fins`, `melsec`, `someip`, `doip`,
-//! `c1222`, `gesrtp`, `rocplus`, `bsap`, `knxnetip`).
+//! This module organizes the zero-copy Abstract Syntax Tree (AST) specifications for all 128
+//! Layer 7 protocols supported by FrameAssembly (across 126 modules with `snmp` covering
+//! `snmp1`/`snmp2`/`snmp3`), spanning core internet services (`dns`, `mdns`, `llmnr`, `nbns`,
+//! `nbss`, `nbdgm`, `doh`, `ocsp`, `dhcp`, `ntp`, `ptp`, `syslog`, `netflow`, `ipfix`, `sflow`,
+//! `collectd`, `agentx`, `twamp`, `portmap`, `zabbix`, `tftp`, `whois`, `ssdp`, `wsdiscovery`,
+//! `slp`), web, remote access, and real-time media (`http`, `http2`, `grpc`, `websocket`,
+//! `proxyproto`, `icap`, `tls`, `dtls`, `quic`, `stun`, `turn`, `sip`, `rtp`, `rtcp`, `rtsp`,
+//! `srt`, `h323`, `sccp`, `mgcp`, `ssh`, `telnet`, `ftp`, `rdp`, `vnc`, `socks`, `irc`, `dcerpc`,
+//! `ntlm`, `bittorrent`), mail, directory, and management (`smtp`, `imap`, `pop3`, `kerberos`,
+//! `kpasswd`, `ldap`, `radius`, `tacacs`, `netconf`, `ipmi`, `snmp` v1/v2c/v3), telecom and mobile
+//! core (`diameter`, `gtpc`, `pfcp`, `ngap`, `s1ap`, `m3ua`, `smpp`, `xnap`, `f1ap`, `e1ap`,
+//! `x2ap`), storage, streaming, databases, and smart-home (`smb`, `smb1`, `nfs`, `p9`, `iscsi`,
+//! `isns`, `nvmetcp`, `rocev2`, `redis`, `memcached`, `mysql`, `postgres`, `mssql`, `mongodb`,
+//! `tns`, `cql`, `drda`, `kafka`, `mqtt`, `coap`, `amqp`, `rtps`, `zep`, `matter`), and
+//! industrial/automotive/grid/ATM operational technology (`modbus`, `bacnet`, `dnp3`, `s7comm`,
+//! `s7commplus`, `ethernetip`, `opcua`, `iec104`, `mms`, `synchrophasor`, `hartip`, `fins`,
+//! `melsec`, `someip`, `doip`, `c1222`, `gesrtp`, `rocplus`, `bsap`, `knxnetip`, `ams`, `dlms`,
+//! `rgoose`, `pcom`, `lon`, `asterix`).
 
 pub mod amqp;
 pub mod bacnet;

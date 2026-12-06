@@ -3,8 +3,11 @@
 All notable changes to the `frameassembly-vscode` extension are documented in this file.
 
 ## [3.4.0] - 2026-12-06
-- Expanded syntax highlighting (`syntaxes/frameassembly.tmLanguage.json`) and bundled `frameassembly-wasm` (`3.4.0`) validation with 15 new Layer 2 through Layer 7 protocols (`cfm`, `eigrp`, `pcep`, `nhrp`, `babel`, `capwap`, `openvpn`, `dccp`, `udplite`, `zabbix`, `dtls`, `icap`, `ocsp`, `portmap`, `bittorrent`), bringing native support from 146 to 161 protocols (`19` L2, `37` L3, `5` L4, `100` L7).
-- Added syntax highlighting and validation for universal `transport dccp` and `transport udplite` Layer 7 carriers, TCP-AO (`tcpao`) and Multipath TCP (`mptcp`) options, Seamless BFD (`bfd sbfd`, `flags`) over UDP `7784`, and RFC 8762/8972 STAMP (`twamp stamp`, `ssid`, `tlvtype`, `tlvflags`, `tlvvalue`).
+- Expanded syntax highlighting (`syntaxes/frameassembly.tmLanguage.json`) and bundled `frameassembly-wasm` (`3.4.0`) validation with 60 new Layer 2 through Layer 7 protocols (`1,495` keywords), bringing native support from 146 to 206 protocols (`34` L2, `39` L3, `5` L4, `128` L7):
+  - Wave 1 (15 protocols): `cfm`, `eigrp`, `pcep`, `nhrp`, `babel`, `capwap`, `openvpn`, `dccp`, `udplite`, `zabbix`, `dtls`, `icap`, `ocsp`, `portmap`, `bittorrent`.
+  - Waves 2–3 L2 & L3 (17 protocols): industrial TSN & Ethernet (`hsr`, `prp`, `mrp`, `epl`, `sercosiii`, `gptp`, `rtag`, `avtp`), campus/SAN links (`mka`, `efmoam`, `fcoe`, `fip`, `udld`, `vtp`, `dtp`), and L3 tunnels/diagnostics (`lspping`, `teredo`).
+  - Waves 2–4 L7 (28 protocols): OT/grid/aviation (`ams`, `rtps`, `dlms`, `rgoose`, `pcom`, `lon`, `asterix`), campus/SMB/telemetry (`nbss`, `nbdgm`, `smb1`, `collectd`, `agentx`, `kpasswd`), telecom/5G/SIGTRAN (`m3ua`, `smpp`, `xnap`, `f1ap`, `e1ap`, `x2ap`), and databases/storage/IoT/cloud (`cql`, `drda`, `p9`, `isns`, `srt`, `proxyproto`, `slp`, `zep`, `matter`).
+- Added syntax highlighting and validation for universal `transport dccp` and `transport udplite` Layer 7 carriers, TCP-AO (`tcpao`) and Multipath TCP (`mptcp`) options, Seamless BFD (`bfd sbfd`, `flags`) over UDP `7784`, RFC 8762/8972 STAMP (`twamp stamp`, `ssid`, `tlvtype`, `tlvflags`, `tlvvalue`), SOCKS4/SOCKS4a (`socks version 4`), RADIUS CoA/Disconnect (`coarequest`/`coaack`/`coanak`, `disconnectrequest`/`disconnectack`/`disconnectnak` over UDP `3799`), and AMQP 1.0 (`amqp version 1`, `heartbeat`).
 - Synchronized extension version, documentation, and `.vsix` packaging to `3.4.0`.
 
 ## [3.3.2] - 2026-11-29

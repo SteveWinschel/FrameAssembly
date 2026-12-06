@@ -2,17 +2,20 @@
 //!
 //! This module implements the Layer 3 protocol decompilation stage for FrameAssembly's PCAP and
 //! PCAPNG to `.frasm` decompiler across IPv4/IPv6 Layer 3 headers ([`ip`], [`ipv6`]), unified
-//! `ICMPv6` dispatch ([`icmpv6`]), and all 31 supported Layer 3 network protocols:
+//! `ICMPv6` dispatch ([`icmpv6`]), and all 39 supported Layer 3 network protocols (42 modules total):
 //! - Direct IP-encapsulated protocols ([`dissect_l3_ip_protocol`]): `icmp` (`1` / `58`), `ndp`
 //!   (`58`), `mld` (`58`), `igmp` (`2`), `ipip` (`4` / `41`), `srv6` (`43` type `4`), `rsvp` (`46`),
 //!   `erspan` (`47` GRE `0x88BE` / `0x22EB`), `gre` (`47`), `esp` / `ipsec` (`50`), `ah` (`51`),
-//!   `ospf` (`89`), `pim` (`103`), `vrrp` (`112`), and `l2tp` (`115`).
+//!   `nhrp` (`54` / GRE `0x2001`), `eigrp` (`88`), `ospf` (`89`), `pim` (`103`), `vrrp` (`112`),
+//!   and `l2tp` (`115`).
 //! - Transport-encapsulated Layer 3 protocols ([`dissect_l3_over_l4`]): `bgp` (TCP `179`),
-//!   `openflow` (TCP `6653` / `6633`), `bmp` (TCP `1790`), `rpkirtr` (TCP `323`), `ldp` (TCP/UDP
-//!   `646`), `vxlan` (UDP `4789`), `geneve` (UDP `6081`), `ikev2` (UDP `500` / `4500`), `wireguard`
-//!   (UDP `51820`), `rip` (UDP `520` / `521`), `hsrp` (UDP `1985` / `2029`), `bfd` (UDP `3784` /
-//!   `4784`), `l2tp` (UDP `1701`), `lisp` (UDP `4341` / `4342`), `glbp` (UDP `3222`), `gtpu` (UDP
-//!   `2152`), plus L2-over-UDP tunnels (`profinet` `34964`, `ethercat` `34980`).
+//!   `openflow` (TCP `6653` / `6633`), `bmp` (TCP `1790`), `rpkirtr` (TCP `323`), `pcep` (TCP
+//!   `4189`), `ldp` (TCP/UDP `646`), `openvpn` (UDP/TCP `1194`), `vxlan` (UDP `4789`), `geneve`
+//!   (UDP `6081`), `ikev2` (UDP `500` / `4500`), `wireguard` (UDP `51820`), `rip` (UDP `520` /
+//!   `521`), `hsrp` (UDP `1985` / `2029`), `bfd` / `sbfd` (UDP `3784` / `4784` / `7784`), `l2tp`
+//!   (UDP `1701`), `lisp` (UDP `4341` / `4342`), `glbp` (UDP `3222`), `gtpu` (UDP `2152`),
+//!   `babel` (UDP `6696`), `capwap` (UDP `5246` / `5247`), `lspping` (UDP `3503`), `teredo` (UDP
+//!   `3544`), plus L2-over-UDP tunnels (`profinet` `34964`, `ethercat` `34980`).
 
 pub(crate) mod ah;
 pub(crate) mod babel;

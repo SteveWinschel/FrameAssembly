@@ -1,18 +1,19 @@
 //! Layer 2 data-link framing and protocol PCAP-to-`.frasm` decompilers.
 //!
-//! This module implements the Stage 2 entry point ([`dissect_packet`]) and all 18 Layer 2 protocol
+//! This module implements the Stage 2 entry point ([`dissect_packet`]) and all 34 Layer 2 protocol
 //! decompilers for FrameAssembly's PCAP and PCAPNG to `.frasm` reverse decompiler:
 //! - Outer tag, multi-label stack, 802.3 LLC/SNAP, and IEEE 802.3 FCS detectors: [`vlan`] (IEEE
 //!   802.1Q `0x8100` / `0x9100`), [`qinq`] (IEEE 802.1ad `0x88A8`), and [`mpls`] (RFC 3032 multi-label
 //!   `0x8847` / `0x8848` stacks and RFC 4448 EoMPLS control words).
-//! - Native Layer 2 control, discovery, security, tunneling, and industrial protocols: [`arp`] (RFC
-//!   826 / 5227 `0x0806`), [`lldp`] (IEEE 802.1AB `0x88CC`), [`stp`] (IEEE 802.1D / 802.1w BPDU over
-//!   LLC `0x424203`), [`lacp`] (IEEE 802.3ad `0x8809`), [`eapol`] (IEEE 802.1X `0x888E`), [`cdp`]
-//!   (IEEE 802.3 LLC/SNAP `0x00000C:0x2000`), [`isis`] (ISO/IEC 10589 over LLC `0xFEFE03`),
-//!   [`macsec`] (IEEE 802.1AE `0x88E5`), [`pfc`] (IEEE 802.1Qbb `0x8808` opcode `0x0101`),
-//!   [`pppoe`] (RFC 2516 `0x8863` / `0x8864`), [`nsh`] (RFC 8300 `0x894F`), [`profinet`] (IEC
-//!   61158-6-10 `0x8892` + UDP `34964`), [`goose`] (IEC 61850 `0x88B8`), [`sv`] (IEC 61850-9-2
-//!   `0x88BA`), and [`ethercat`] (IEC 61158 `0x88A4` + UDP `34980`).
+//! - Native Layer 2 control, discovery, redundancy, TSN, SAN, security, tunneling, and industrial
+//!   protocols: [`arp`] (`0x0806`), [`avtp`] (`0x22F0`), [`lldp`] (`0x88CC`), [`stp`] (`0x424203`),
+//!   [`lacp`] (`0x8809`), [`eapol`] (`0x888E`), [`cdp`] (`0x2000`), [`cfm`] (`0x8902`), [`dtp`]
+//!   (`0x2004`), [`efmoam`] (`0x8809`), [`epl`] (`0x88AB`), [`fcoe`] (`0x8906`), [`fip`]
+//!   (`0x8914`), [`gptp`] (`0x88F7`), [`hsr`] (`0x892F`), [`isis`] (`0xFEFE03`), [`macsec`]
+//!   (`0x88E5`), [`mka`] (`0x888E`), [`mrp`] (`0x88E3`), [`pfc`] (`0x8808`), [`pppoe`]
+//!   (`0x8863` / `0x8864`), [`prp`] (`0x88FB`), [`nsh`] (`0x894F`), [`profinet`] (`0x8892` + UDP
+//!   `34964`), [`goose`] (`0x88B8`), [`rtag`] (`0xF1C1`), [`sercosiii`] (`0x88CD`), [`sv`]
+//!   (`0x88BA`), [`udld`] (`0x0111`), [`vtp`] (`0x2003`), and [`ethercat`] (`0x88A4` + UDP `34980`).
 //! - Guards fragmented IPv4/IPv6 packets (`frag_offset > 0`) against L4 dissection and delegates
 //!   unfragmented IPv4/IPv6 headers and payloads to [`crate::reverse::l3`], [`crate::reverse::l4`],
 //!   and [`crate::reverse::l7`].

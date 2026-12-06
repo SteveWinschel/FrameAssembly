@@ -3,7 +3,7 @@
 //! Built on the [`logos`] deterministic finite-automaton generator, this module defines the
 //! [`Token`] enumeration and [`lex`] entry point for scanning `.frasm` source files into
 //! byte-spanned token streams. Every built-in structural keyword (`host`, `flow`, `compile`),
-//! all 161 Layer 2 through Layer 7 protocol identifiers, header and payload modifiers, and time
+//! all 206 Layer 2 through Layer 7 protocol identifiers, header and payload modifiers, and time
 //! units (`ns`, `us`, `ms`, `s`, `m`) are strictly lowercase alphanumeric (`[a-z0-9]+` without
 //! `_` or `-`), while user-defined endpoint and flow identifiers permit flexible casing, `_`, and
 //! internal `-` (`fw-dmz-01`, `core_sw`).

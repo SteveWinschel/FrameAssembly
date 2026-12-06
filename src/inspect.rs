@@ -8,7 +8,7 @@
 //! industrial and metro EtherTypes (PPPoE, MACsec, PFC, NSH, PROFINET, GOOSE, SV, EtherCAT),
 //! IPv4 options (`IHL >= 20`), IPv6 extension headers (stopping cleanly at SRv6 Routing Type
 //! `4`), L3/L4 tunnels (IP-in-IP, GRE/ERSPAN, RSVP, L2TPv3, SCTP chunks & PPIDs), and
-//! L7 port/payload disambiguation across all 161 native protocols.
+//! L7 port/payload disambiguation across all 206 native protocols.
 
 use alloc::format;
 use alloc::string::{String, ToString};

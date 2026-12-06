@@ -2,7 +2,7 @@
 (* FrameAssembly Formal Grammar Specification (ISO/IEC 14977 EBNF)           *)
 (* Version: 3.4.0 — Strict-lowercase [a-z0-9]+ built-in keywords, optional   *)
 (* flow blocks (2-block host + compile or reusable flow templates), repeat   *)
-(* blocks, and all 161 native Layer 2 through Layer 7 protocols & modifiers. *)
+(* blocks, and all 206 native Layer 2 through Layer 7 protocols & modifiers. *)
 (* Synchronized 1:1 with src/lexer/mod.rs and src/parser/.                   *)
 (*                                                                           *)
 (* Lexical whitespace & comments (skipped anywhere between tokens):          *)
@@ -38,7 +38,7 @@ flow_invocation             = ident_or_kw , "(" , [ arg_list ] , ")" ;
 arg_list                    = ident_or_kw , { "," , ident_or_kw } ;
 
 (* ------------------------------------------------------------------------- *)
-(* 2. Frame Fields & 161 Native Protocol Keywords (19 L2/37 L3/5 L4/100 L7)  *)
+(* 2. Frame Fields & 206 Native Protocol Keywords (34 L2/39 L3/5 L4/128 L7)  *)
 (* ------------------------------------------------------------------------- *)
 
 frame_field                 = protocol_keyword
@@ -64,28 +64,35 @@ protocol_keyword            = l2_protocol
 
 l2_protocol                 = "arp" | "vlan" | "qinq" | "lldp" | "stp" | "lacp" | "eapol" | "mpls"
                             | "cdp" | "isis" | "macsec" | "pfc" | "pppoe" | "nsh" | "profinet" | "goose"
-                            | "sv" | "ethercat" | "cfm" ;
+                            | "sv" | "ethercat" | "cfm" | "hsr" | "prp" | "mrp" | "epl" | "sercosiii"
+                            | "gptp" | "rtag" | "avtp" | "mka" | "efmoam" | "fcoe" | "fip" | "udld"
+                            | "vtp" | "dtp" ;
 l3_protocol                 = "icmp" | "ndp" | "igmp" | "mld" | "gre" | "vxlan" | "geneve" | "ipsec"
                             | "esp" | "ah" | "ikev2" | "wireguard" | "ospf" | "bgp" | "rip" | "vrrp"
                             | "hsrp" | "pim" | "bfd" | "openflow" | "ipip" | "srv6" | "erspan" | "rsvp"
                             | "ldp" | "bmp" | "rpkirtr" | "l2tp" | "lisp" | "glbp" | "gtpu" | "eigrp"
-                            | "pcep" | "nhrp" | "babel" | "capwap" | "openvpn" ;
+                            | "pcep" | "nhrp" | "babel" | "capwap" | "openvpn" | "lspping" | "teredo" ;
 l4_protocol                 = "tcp" | "udp" | "sctp" | "dccp" | "udplite" ;
 snmp_protocol               = "snmp1" | "snmp2" | "snmp3" ;
 l7_infra_protocol           = "dns" | "mdns" | "dhcp" | "ntp" | "ptp" | "radius" | "tacacs" | "syslog"
                             | "netflow" | "ipfix" | "sflow" | "llmnr" | "nbns" | "doh" | "wsdiscovery"
-                            | "twamp" | "netconf" | "ipmi" | "portmap" | "zabbix" ;
+                            | "twamp" | "netconf" | "ipmi" | "portmap" | "zabbix" | "nbss" | "nbdgm"
+                            | "collectd" | "agentx" | "kpasswd" | "slp" ;
 l7_app_protocol             = "tftp" | "ftp" | "ssh" | "telnet" | "http" | "http2" | "grpc" | "websocket"
                             | "tls" | "dtls" | "quic" | "stun" | "turn" | "sip" | "rtp" | "rtcp" | "rtsp"
                             | "h323" | "sccp" | "mgcp" | "smtp" | "imap" | "pop3" | "irc" | "kerberos"
-                            | "ldap" | "ntlm" | "smb" | "nfs" | "dcerpc" | "rdp" | "socks" | "vnc"
-                            | "ssdp" | "whois" | "icap" | "ocsp" | "bittorrent" ;
+                            | "ldap" | "ntlm" | "smb" | "smb1" | "nfs" | "dcerpc" | "rdp" | "socks"
+                            | "vnc" | "ssdp" | "whois" | "icap" | "ocsp" | "bittorrent" | "p9" | "srt"
+                            | "proxyproto" | "zep" | "matter" ;
 l7_data_protocol            = "redis" | "memcached" | "mysql" | "postgres" | "mssql" | "mongodb" | "tns"
-                            | "kafka" | "mqtt" | "coap" | "amqp" | "iscsi" | "nvmetcp" | "rocev2" ;
-l7_telco_protocol           = "gtpc" | "pfcp" | "diameter" | "ngap" | "s1ap" ;
+                            | "kafka" | "mqtt" | "coap" | "amqp" | "iscsi" | "nvmetcp" | "rocev2"
+                            | "rtps" | "cql" | "drda" | "isns" ;
+l7_telco_protocol           = "gtpc" | "pfcp" | "diameter" | "ngap" | "s1ap" | "m3ua" | "smpp"
+                            | "xnap" | "f1ap" | "e1ap" | "x2ap" ;
 l7_ot_protocol              = "modbus" | "bacnet" | "dnp3" | "s7comm" | "ethernetip" | "opcua" | "iec104"
                             | "mms" | "s7commplus" | "synchrophasor" | "hartip" | "fins" | "melsec"
-                            | "someip" | "doip" | "c1222" | "gesrtp" | "rocplus" | "bsap" | "knxnetip" ;
+                            | "someip" | "doip" | "c1222" | "gesrtp" | "rocplus" | "bsap" | "knxnetip"
+                            | "ams" | "dlms" | "rgoose" | "pcom" | "lon" | "asterix" ;
 
 (* ------------------------------------------------------------------------- *)
 (* 3. Universal Timing, Payload & Layer 2/3/4 Frame Modifiers                *)
@@ -148,25 +155,40 @@ l4_modifier                 = ( "srcport" , unsigned_int )
 tcp_flag                    = "syn" | "ack" | "fin" | "rst" | "psh" | "urg" | "ece" | "cwr" ;
 
 (* ------------------------------------------------------------------------- *)
-(* 4. Layer 2 Protocol-Specific Fields (19 Protocols; vlan/qinq/mpls above)  *)
+(* 4. Layer 2 Protocol-Specific Fields (34 Protocols; vlan/qinq/mpls above)  *)
 (* ------------------------------------------------------------------------- *)
 
 l2_protocol_field           = arp_field
+                            | avtp_field
                             | cdp_field
                             | cfm_field
+                            | dtp_field
                             | eapol_field
+                            | efmoam_field
+                            | epl_field
                             | ethercat_field
+                            | fcoe_field
+                            | fip_field
                             | goose_field
+                            | gptp_field
+                            | hsr_field
                             | isis_field
                             | lacp_field
                             | lldp_field
                             | macsec_field
+                            | mka_field
+                            | mrp_field
                             | nsh_field
                             | pfc_field
                             | pppoe_field
                             | profinet_field
+                            | prp_field
+                            | rtag_field
+                            | sercosiii_field
                             | stp_field
-                            | sv_field ;
+                            | sv_field
+                            | udld_field
+                            | vtp_field ;
 eapol_pkt_type              = "start" | "logoff" | "key" | "eappacket" ;
 isis_pdu_type               = "l1iih" | "hello" | "l2iih" | "p2piih" | "l1lsp" | "l2lsp" | "l1csnp"
                             | "l2csnp" | "l1psnp" | "l2psnp" ;
@@ -234,9 +256,43 @@ sv_field                    = ( "appid" , unsigned_int ) | ( "svid" , str_or_ide
                             | ( "datset" , str_or_ident ) | ( "smpcnt" , unsigned_int )
                             | ( "confrev" , unsigned_int ) | ( "smpsynch" , unsigned_int )
                             | ( "smprate" , unsigned_int ) | "simulation" ;
+hsr_field                   = ( "pathid" , unsigned_int ) | ( "seqnum" , unsigned_int )
+                            | ( "netid" , unsigned_int ) | ( "innerethertype" , unsigned_int ) ;
+prp_field                   = "duplicateaccept" | "duplicatediscard" | ( "seqnum" , unsigned_int )
+                            | ( "macaddress" , mac_address ) ;
+mrp_field                   = "test" | "topologychange" | "linkdown" | "linkup"
+                            | ( "prio" , unsigned_int ) | ( "sa" , mac_address )
+                            | ( "portrole" , unsigned_int ) | ( "ringstate" , unsigned_int )
+                            | ( "seqid" , unsigned_int ) ;
+epl_field                   = "soc" | "preq" | "pres" | "soa" | "asnd"
+                            | ( "dstnode" , unsigned_int ) | ( "srcnode" , unsigned_int ) ;
+sercosiii_field             = "mst" | "mdt" | "at" | ( "phase" , unsigned_int )
+                            | ( "cyclecnt" , unsigned_int ) ;
+gptp_field                  = "sync" | "followup" | "pdelayreq" | "pdelayresp" | "announce"
+                            | ( "domain" , unsigned_int ) | ( "seqid" , unsigned_int )
+                            | ( "clockid" , unsigned_int ) ;
+rtag_field                  = ( "seqnum" , unsigned_int ) | ( "innerethertype" , unsigned_int ) ;
+avtp_field                  = "aaf" | "iec61883" | "cvf" | "ntcf" | "tscfa" | "maap"
+                            | ( "streamid" , unsigned_int ) | ( "seqnum" , unsigned_int )
+                            | ( "avtptime" , unsigned_int ) ;
+mka_field                   = ( "prio" , unsigned_int ) | ( "ckn" , hex_bytes )
+                            | ( "mi" , hex_bytes ) | ( "mn" , unsigned_int ) ;
+efmoam_field                = "info" | "event" | "varreq" | "varresp" | "loopback"
+                            | ( "flags" , unsigned_int ) | ( "revision" , unsigned_int ) ;
+fcoe_field                  = ( "sof" , unsigned_int ) | ( "eof" , unsigned_int )
+                            | ( "did" , unsigned_int ) | ( "sid" , unsigned_int )
+                            | ( "oxid" , unsigned_int ) ;
+fip_field                   = "vlanreq" | "vlanrep" | "sol" | "adv" | "flogi"
+                            | ( "fcfmac" , mac_address ) | ( "vlanid" , unsigned_int ) ;
+udld_field                  = "probe" | "echo" | "flush" | ( "deviceid" , str_or_ident )
+                            | ( "portid" , str_or_ident ) ;
+vtp_field                   = "summaryadv" | "subsetadv" | "advreq" | "join"
+                            | ( "domain" , str_or_ident ) | ( "revision" , unsigned_int ) ;
+dtp_field                   = ( "domain" , str_or_ident ) | ( "trunkstatus" , unsigned_int )
+                            | ( "trunktype" , unsigned_int ) | ( "neighbor" , mac_address ) ;
 
 (* ------------------------------------------------------------------------- *)
-(* 5. Layer 3 Protocol-Specific Fields (37 Protocols; ah/esp have no extras) *)
+(* 5. Layer 3 Protocol-Specific Fields (39 Protocols; ah/esp have no extras) *)
 (* ------------------------------------------------------------------------- *)
 
 l3_protocol_field           = babel_field
@@ -259,6 +315,7 @@ l3_protocol_field           = babel_field
                             | l2tp_field
                             | ldp_field
                             | lisp_field
+                            | lspping_field
                             | mld_field
                             | ndp_field
                             | nhrp_field
@@ -271,6 +328,7 @@ l3_protocol_field           = babel_field
                             | rpkirtr_field
                             | rsvp_field
                             | srv6_field
+                            | teredo_field
                             | vrrp_field
                             | vxlan_field
                             | wireguard_field ;
@@ -410,6 +468,11 @@ vrrp_field                  = ( "vrid" , unsigned_int ) | ( "priority" , unsigne
 vxlan_field                 = ( ( "vni" | "vnid" ) , unsigned_int ) ;
 wireguard_field             = ( [ "type" ] , wireguard_pkt_type ) | ( "sender" , unsigned_int )
                             | ( "receiver" , unsigned_int ) | ( "counter" , unsigned_int ) ;
+lspping_field               = "request" | "reply" | ( "replymode" , unsigned_int )
+                            | ( "returncode" , unsigned_int ) | ( "handle" , unsigned_int )
+                            | ( "seqnum" , unsigned_int ) | ( "fec" , ip_address ) ;
+teredo_field                = "auth" | "origin" | ( "clientport" , unsigned_int )
+                            | ( "clientip" , ip_address ) | ( "inneripv6" , ip_address ) ;
 
 (* ------------------------------------------------------------------------- *)
 (* 6. Layer 4 Protocol-Specific Fields (tcp/udp modifiers; sctp/dccp/udplite)*)
@@ -457,7 +520,7 @@ snmp_auth_algo              = "md5" | "sha" | "sha256" | "sha384" | "sha512" ;
 snmp_priv_algo              = "des" | "aes" ;
 
 (* ------------------------------------------------------------------------- *)
-(* 8. Layer 7 Protocol Fields (97 Non-SNMP L7 Protocols Across 5 Categories) *)
+(* 8. Layer 7 Protocol Fields (125 Non-SNMP L7 Protocols Across 5 Categories)*)
 (* ------------------------------------------------------------------------- *)
 
 l7_protocol_field           = l7_infra_field
@@ -485,7 +548,13 @@ l7_infra_field              = dns_field
                             | netconf_field
                             | ipmi_field
                             | portmap_field
-                            | zabbix_field ;
+                            | zabbix_field
+                            | nbss_field
+                            | nbdgm_field
+                            | collectd_field
+                            | agentx_field
+                            | kpasswd_field
+                            | slp_field ;
 l7_app_field                = tftp_field
                             | ftp_field
                             | ssh_field
@@ -514,6 +583,7 @@ l7_app_field                = tftp_field
                             | ldap_field
                             | ntlm_field
                             | smb_field
+                            | smb1_field
                             | nfs_field
                             | dcerpc_field
                             | rdp_field
@@ -523,7 +593,12 @@ l7_app_field                = tftp_field
                             | whois_field
                             | icap_field
                             | ocsp_field
-                            | bittorrent_field ;
+                            | bittorrent_field
+                            | p9_field
+                            | srt_field
+                            | proxyproto_field
+                            | zep_field
+                            | matter_field ;
 l7_data_field               = redis_field
                             | memcached_field
                             | mysql_field
@@ -537,12 +612,22 @@ l7_data_field               = redis_field
                             | amqp_field
                             | iscsi_field
                             | nvmetcp_field
-                            | rocev2_field ;
+                            | rocev2_field
+                            | rtps_field
+                            | cql_field
+                            | drda_field
+                            | isns_field ;
 l7_telco_field              = gtpc_field
                             | pfcp_field
                             | diameter_field
                             | ngap_field
-                            | s1ap_field ;
+                            | s1ap_field
+                            | m3ua_field
+                            | smpp_field
+                            | xnap_field
+                            | f1ap_field
+                            | e1ap_field
+                            | x2ap_field ;
 l7_ot_field                 = modbus_field
                             | bacnet_field
                             | dnp3_field
@@ -562,7 +647,13 @@ l7_ot_field                 = modbus_field
                             | gesrtp_field
                             | rocplus_field
                             | bsap_field
-                            | knxnetip_field ;
+                            | knxnetip_field
+                            | ams_field
+                            | dlms_field
+                            | rgoose_field
+                            | pcom_field
+                            | lon_field
+                            | asterix_field ;
 tacacs_pkt_type             = "authen" | "author" | "acct" ;
 
 (* 8a. L7 Infrastructure & Management Protocols *)
@@ -588,7 +679,9 @@ ptp_field                   = ( "msgtype" , str_or_ident ) | "sync" | "delayreq"
                             | "delayresp" | "announce" | ( "domain" , unsigned_int )
                             | ( "seqid" , unsigned_int ) | ( "clockid" , any_str ) ;
 radius_field                = "accessrequest" | "accessaccept" | "accessreject" | "accesschallenge"
-                            | "accountingrequest" | "accountingresponse" | ( "code" , str_or_ident )
+                            | "accountingrequest" | "accountingresponse"
+                            | "disconnectrequest" | "disconnectack" | "disconnectnak"
+                            | "coarequest" | "coaack" | "coanak" | ( "code" , str_or_ident )
                             | ( "id" , unsigned_int ) | ( "user" , str_or_ident )
                             | ( "nasip" , ip_address ) | ( "servicetype" , unsigned_int )
                             | ( "framedip" , ip_address ) ;
@@ -652,6 +745,23 @@ portmap_field               = "null" | "set" | "unset" | "getport" | "dump" | "r
 zabbix_field                = "request" | "response" | "activechecks" | "senderdata"
                             | ( "key" , any_str ) | ( "hostname" , any_str )
                             | ( "value" , any_str ) ;
+nbss_field                  = "sessionreq" | "posresp" | "negresp" | "retarget" | "keepalive"
+                            | "message" | ( "calledname" , str_or_ident )
+                            | ( "callingname" , str_or_ident ) ;
+nbdgm_field                 = "directunique" | "directgroup" | "broadcast" | "error" | "queryreq"
+                            | ( "dgmid" , unsigned_int ) | ( "srcname" , str_or_ident )
+                            | ( "dstname" , str_or_ident ) ;
+collectd_field              = ( "hostname" , str_or_ident ) | ( "plugin" , str_or_ident )
+                            | ( "type" , str_or_ident ) | "gauge" | "counter"
+                            | ( "value" , any_str ) | ( "interval" , unsigned_int ) ;
+agentx_field                = "open" | "close" | "register" | "notify" | "ping" | "response"
+                            | ( "sessionid" , unsigned_int ) | ( "transid" , unsigned_int )
+                            | ( "pktid" , unsigned_int ) | ( "oid" , ( oid_val | str_or_ident ) ) ;
+kpasswd_field               = "request" | "reply" | ( "version" , unsigned_int )
+                            | ( "resultcode" , unsigned_int ) ;
+slp_field                   = "srvrqst" | "srvrply" | "srvreg" | "attrrqst" | "srvtyperqst"
+                            | ( "xid" , unsigned_int ) | ( "srvtype" , str_or_ident )
+                            | ( "url" , str_or_ident ) | ( "scopelist" , str_or_ident ) ;
 
 (* 8b. L7 Web, Transfer, Transport, Auth, Directory & Conferencing Protocols *)
 tftp_field                  = "rrq" | "wrq" | "data" | "ack" | "err" | "error"
@@ -808,6 +918,26 @@ ocsp_field                  = "request" | "response" | ( "certstatus" , any_str 
 bittorrent_field            = "handshake" | "keepalive" | "choke" | "unchoke" | "interested"
                             | "have" | "request" | "piece" | ( "infohash" , any_str )
                             | ( "peerid" , any_str ) | ( "pieceindex" , unsigned_int ) ;
+smb1_field                  = "negotiate" | "sessionsetup" | "treeconnect" | "echo" | "trans2"
+                            | "response" | ( "ntstatus" , unsigned_int ) | ( "tid" , unsigned_int )
+                            | ( "uid" , unsigned_int ) | ( "mid" , unsigned_int )
+                            | ( "dialect" , str_or_ident ) ;
+p9_field                    = "tversion" | "rversion" | "tattach" | "rattach" | "twalk" | "rwalk"
+                            | "treaddir" | ( "tag" , unsigned_int ) | ( "fid" , unsigned_int )
+                            | ( "msize" , unsigned_int ) | ( "version" , str_or_ident )
+                            | ( "uname" , str_or_ident ) ;
+srt_field                   = "handshake" | "data" | "ack" | "nak" | "keepalive" | "shutdown"
+                            | ( "sockid" , unsigned_int ) | ( "seqnum" , unsigned_int )
+                            | ( "ts" , unsigned_int ) | ( "streamid" , str_or_ident ) ;
+proxyproto_field            = "v1" | "v2" | "local" | ( "clientip" , ip_address )
+                            | ( "serverip" , ip_address ) | ( "clientport" , unsigned_int )
+                            | ( "serverport" , unsigned_int ) ;
+zep_field                   = "ack" | ( "channel" , unsigned_int ) | ( "deviceid" , unsigned_int )
+                            | ( "lqi" , unsigned_int ) | ( "seqnum" , unsigned_int )
+                            | ( "panid" , unsigned_int ) ;
+matter_field                = "pbkdfparamreq" | "pbkdfparamresp" | "pasepake1" | "mrpack"
+                            | ( "exchangeid" , unsigned_int ) | ( "msgcounter" , unsigned_int )
+                            | ( "srcnodeid" , unsigned_int ) ;
 
 (* 8c. L7 Databases, Caching, Messaging & Storage Fabric Protocols *)
 redis_field                 = "get" | "set" | ( "cmd" , any_str ) | ( "key" , str_or_ident )
@@ -855,9 +985,10 @@ coap_field                  = "con" | "non" | "ack" | "rst" | ( "msgtype" , any_
                             | ( "code" , any_str ) | ( "msgid" , unsigned_int )
                             | ( "token" , ( unsigned_int | str_or_ident ) )
                             | ( "uripath" , str_or_ident ) | ( "contentformat" , unsigned_int ) ;
-amqp_field                  = "protocolheader" | "connectionstart" | "channelopen" | "basicpublish"
-                            | "basicdeliver" | "heartbeat" | ( "channel" , unsigned_int )
-                            | ( "exchange" , str_or_ident ) | ( "routingkey" , str_or_ident ) ;
+amqp_field                  = ( "version" , unsigned_int ) | "protocolheader" | "connectionstart"
+                            | "channelopen" | "basicpublish" | "basicdeliver" | "heartbeat"
+                            | ( "channel" , unsigned_int ) | ( "exchange" , str_or_ident )
+                            | ( "routingkey" , str_or_ident ) ;
 iscsi_field                 = "login" | "logout" | "read" | "write" | "nop" | "response" | "data"
                             | "text" | ( "cmd" , any_str ) | ( "opcode" , unsigned_int )
                             | ( "initiator" , str_or_ident ) | ( "target" , str_or_ident )
@@ -876,6 +1007,17 @@ rocev2_field                = "read" | "write" | ( "opcode" , any_str ) | ( "pke
                             | ( "addr" , unsigned_int ) | ( "key" , unsigned_int )
                             | ( "count" , unsigned_int ) | ( "status" , unsigned_int )
                             | ( "msgid" , unsigned_int ) | ( "crc" , unsigned_int ) ;
+rtps_field                  = "data" | "heartbeat" | "acknack" | "gap" | "infots" | "infodst"
+                            | ( "guidprefix" , hex_bytes ) | ( "readerid" , unsigned_int )
+                            | ( "writerid" , unsigned_int ) | ( "seqnum" , unsigned_int ) ;
+cql_field                   = "options" | "supported" | "startup" | "ready" | "result"
+                            | "authresponse" | ( "streamid" , unsigned_int )
+                            | ( "query" , [ string_literal ] ) ;
+drda_field                  = "excsat" | "excsatrd" | "accsec" | "secchk" | "accrdb"
+                            | ( "correlid" , unsigned_int ) | ( "srvnam" , str_or_ident )
+                            | ( "rdbnam" , str_or_ident ) ;
+isns_field                  = "devattrreg" | "devattrqry" | "devgetnext" | "scn" | "response"
+                            | ( "txid" , unsigned_int ) | ( "iscsiname" , str_or_ident ) ;
 
 (* 8d. L7 3GPP / Telco Core Control-Plane Protocols *)
 gtpc_field                  = "echorequest" | "echoreply" | "echoresponse" | "createsessionrequest"
@@ -916,6 +1058,25 @@ s1ap_field                  = "s1setuprequest" | "s1setupresponse" | "s1setupfai
                             | ( "enbueid" , unsigned_int ) | ( "plmn" , any_str )
                             | ( "enbid" , unsigned_int ) | ( "tac" , unsigned_int )
                             | ( "enbname" , any_str ) | ( "naspdu" , hex_bytes ) ;
+m3ua_field                  = "aspup" | "aspupack" | "aspactive" | "aspactiveack" | "beat"
+                            | "beatack" | "data" | ( "routingctx" , unsigned_int )
+                            | ( "opc" , unsigned_int ) | ( "dpc" , unsigned_int ) ;
+smpp_field                  = "bindtransceiver" | "submitsm" | "deliversm" | "enquirelink"
+                            | "unbind" | "response" | ( "status" , unsigned_int )
+                            | ( "seqnum" , unsigned_int ) | ( "systemid" , str_or_ident )
+                            | ( "srcaddr" , str_or_ident ) | ( "dstaddr" , str_or_ident )
+                            | ( "message" , str_or_ident ) ;
+xnap_field                  = "xnsetupreq" | "xnsetupresp" | "handoverreq" | "ngreset"
+                            | ( "gnbid" , unsigned_int ) | ( "mcc" , str_or_ident )
+                            | ( "mnc" , str_or_ident ) ;
+f1ap_field                  = "f1setupreq" | "f1setupresp" | "reset" | "gnbduconfigupd"
+                            | ( "transid" , unsigned_int ) | ( "gnbduid" , unsigned_int )
+                            | ( "gnbduname" , str_or_ident ) ;
+e1ap_field                  = "e1setupreq" | "e1setupresp" | "reset" | "bearerctxsetupreq"
+                            | ( "transid" , unsigned_int ) | ( "gnbcuupname" , str_or_ident ) ;
+x2ap_field                  = "x2setupreq" | "x2setupresp" | "handoverreq" | "reset"
+                            | ( "enbid" , unsigned_int ) | ( "mcc" , str_or_ident )
+                            | ( "mnc" , str_or_ident ) ;
 
 (* 8e. L7 OT / ICS / Energy / Automotive / Building Automation Protocols *)
 modbus_field                = "readcoils" | "readdiscreteinputs" | "readholdingregisters"
@@ -1028,6 +1189,25 @@ knxnetip_field              = "connect" | "connack" | "disconnect" | ( "service"
                             | ( "channel" , unsigned_int ) | ( "seqnum" , unsigned_int )
                             | ( "status" , unsigned_int ) | ( "src" , unsigned_int )
                             | ( "dst" , unsigned_int ) | "read" | "write" | ( "value" , unsigned_int ) ;
+ams_field                   = "readdeviceinfo" | "read" | "write" | "readstate" | "writectrl"
+                            | "readwrite" | "response" | ( "targetnetid" , any_str )
+                            | ( "srcnetid" , any_str ) | ( "dstamsport" , unsigned_int )
+                            | ( "srcamsport" , unsigned_int ) | ( "indexgroup" , unsigned_int )
+                            | ( "indexoffset" , unsigned_int ) | ( "invokeid" , unsigned_int ) ;
+dlms_field                  = "aarq" | "aare" | "getrequest" | "getresponse" | "setrequest"
+                            | "actionrequest" | ( "clientwport" , unsigned_int )
+                            | ( "serverwport" , unsigned_int ) | ( "invokeid" , unsigned_int )
+                            | ( "obis" , any_str ) ;
+rgoose_field                = "sv" | ( "spduid" , unsigned_int ) | ( "gocbref" , any_str )
+                            | ( "datset" , any_str ) | ( "goid" , any_str )
+                            | ( "stnum" , unsigned_int ) | ( "sqnum" , unsigned_int ) ;
+pcom_field                  = "ascii" | "binary" | ( "transid" , unsigned_int )
+                            | ( "unitid" , unsigned_int ) | ( "command" , any_str ) ;
+lon_field                   = "data" | "config" | "statusreq" | "statusresp"
+                            | ( "sessionid" , unsigned_int ) | ( "subnet" , unsigned_int )
+                            | ( "node" , unsigned_int ) ;
+asterix_field               = ( "cat" , unsigned_int ) | ( "sac" , unsigned_int )
+                            | ( "sic" , unsigned_int ) ;
 
 (* ------------------------------------------------------------------------- *)
 (* 9. Identifiers, Literals & Lexical Terminals (src/lexer/mod.rs parity)    *)

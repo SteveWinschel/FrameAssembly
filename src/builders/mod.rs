@@ -1,15 +1,12 @@
 //! Multi-Layer Wire Packet Builders for the FrameAssembly Compiler.
 //!
-//! This module hierarchy implements deterministic wire-format packet synthesis across all 161
-//! native protocols spanning OSI Layer 2 ([`l2`]: `arp`, `vlan`, `qinq`, `lldp`, `stp`, `lacp`,
-//! `eapol`, `mpls`, `cdp`, `isis`, `macsec`, `pfc`, `pppoe`, `nsh`, `profinet`, `goose`, `sv`,
-//! `ethercat`, and `cfm`), Layer 3 ([`l3`]: `icmp`, `ndp`, `igmp`, `mld`, `gre`, `vxlan`,
-//! `geneve`, `ipsec`, `esp`, `ah`, `ikev2`, `wireguard`, `ospf`, `bgp`, `rip`, `vrrp`, `hsrp`,
-//! `pim`, `bfd`, `openflow`, `ipip`, `srv6`, `erspan`, `rsvp`, `ldp`, `bmp`, `rpkirtr`, `l2tp`,
-//! `lisp`, `glbp`, `gtpu`, `eigrp`, `pcep`, `nhrp`, `babel`, `capwap`, and `openvpn`), Layer 4
-//! ([`l4`]: `tcp`, `udp`, `sctp`, `dccp`, and `udplite`), and Layer 7 ([`l7`]: 100 infrastructure,
-//! web, cloud, mail, directory, storage, database, messaging, industrial OT/ICS, telecom, and
-//! `snmp1`/`snmp2`/`snmp3` protocols).
+//! This module hierarchy implements deterministic wire-format packet synthesis across all 206
+//! native protocols spanning OSI Layer 2 ([`l2`]: 34 Ethernet, switching, TSN, redundancy, SAN,
+//! and industrial data-link protocols), Layer 3 ([`l3`]: 39 control, tunnel, VPN, first-hop
+//! redundancy, and dynamic routing protocols), Layer 4 ([`l4`]: `tcp`, `udp`, `sctp`, `dccp`, and
+//! `udplite`), and Layer 7 ([`l7`]: 128 infrastructure, web, cloud, mail, directory, storage,
+//! database, messaging, industrial OT/ICS, telecom, smart-home, and `snmp1`/`snmp2`/`snmp3`
+//! protocols).
 
 use crate::ast::{L2Modifiers, L3Modifiers, L4Modifiers, TransportProto};
 use core::net::IpAddr;

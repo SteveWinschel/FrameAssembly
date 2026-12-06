@@ -1,6 +1,6 @@
 {
   "version": "3.4.0",
-  "description": "Compile .frasm network traffic code into .pcap/.pcapng captures and reverse captures back to .frasm across 161 L2-L7 protocols",
+  "description": "Compile .frasm network traffic code into .pcap/.pcapng captures and reverse captures back to .frasm across 206 L2-L7 protocols",
   "homepage": "https://github.com/SteveWinschel/FrameAssembly",
   "license": "MIT",
   "architecture": {

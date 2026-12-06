@@ -226,7 +226,7 @@ Title: Add text/vnd.frameassembly MIME type for FrameAssembly packet specificati
 ### Summary
 Adds the `text/vnd.frameassembly` MIME type for FrameAssembly (`.frasm`) network packet specifications.
 
-FrameAssembly is a declarative domain-specific language for synthesizing deterministic `.pcap` / `.pcapng` packet capture fixtures across 161 Layer 2–7 protocols.
+FrameAssembly is a declarative domain-specific language for synthesizing deterministic `.pcap` / `.pcapng` packet capture fixtures across 206 Layer 2–7 protocols.
 
 ### Specifications & Registrations
 - Published Specification: https://frameassembly-lang.dev/docs

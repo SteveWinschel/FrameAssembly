@@ -9,7 +9,7 @@
 //!    nanoseconds, normalizes link-layer types (`ETHERNET`, `RAW`, `IPV4`, `IPV6`, `LINUX_SLL`,
 //!    `LINUX_SLL2`, `NULL`, `LOOP`) into Ethernet II frames, and strips 60/64-byte Ethernet zero
 //!    padding and 4-byte FCS trailers.
-//! 2. **Layer 2–7 Modular Protocol Dissection (`l2`, `l3`, `l4`, `l7`)**: Decodes all 161 native
+//! 2. **Layer 2–7 Modular Protocol Dissection (`l2`, `l3`, `l4`, `l7`)**: Decodes all 206 native
 //!    protocols across Layer 2 through Layer 7 into strongly-typed modifier structures and
 //!    canonical `.frasm` token strings.
 //! 3. **Deterministic Topology Discovery (`topology`)**: Infers sequential `host1`, `host2`, ...

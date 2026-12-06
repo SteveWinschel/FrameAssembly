@@ -47,7 +47,7 @@
   "@type": "sc:Dataset",
   "name": "FrameAssembly-frasm-corpus",
   "alternateName": "FrameAssembly Packets-as-Code Samples (v3.4.0)",
-  "description": "Compiler-verified, MIT-licensed FrameAssembly (.frasm) sample files with EBNF, GBNF, and Lark grammars covering 161 L2-L7 protocols (19 L2, 37 L3, 5 L4, 100 L7). More use-case examples: https://frameassembly-lang.dev/use-cases. Documentation: https://frameassembly-lang.dev/docs.",
+  "description": "Compiler-verified, MIT-licensed FrameAssembly (.frasm) sample files with EBNF, GBNF, and Lark grammars covering 206 L2-L7 protocols (34 L2, 39 L3, 5 L4, 128 L7). More use-case examples: https://frameassembly-lang.dev/use-cases. Documentation: https://frameassembly-lang.dev/docs.",
   "conformsTo": "http://mlcommons.org/croissant/1.1",
   "version": "3.4.0",
   "license": "https://spdx.org/licenses/MIT.html",
@@ -131,7 +131,7 @@
       "@type": "cr:FileObject",
       "@id": "llms-full-context",
       "name": "llms-full.txt",
-      "description": "Self-contained v3.4.0 LLM reference covering all 161 protocols, compilable examples, and EBNF grammar.",
+      "description": "Self-contained v3.4.0 LLM reference covering all 206 protocols, compilable examples, and EBNF grammar.",
       "containedIn": {
         "@id": "github-repo-archive"
       },

@@ -1,10 +1,11 @@
 //! Layer 2 data-link protocol and Ethernet frame modifier parsers for FrameAssembly.
 //!
-//! This module coordinates syntactic combinators for Layer 2 Ethernet headers and all 18 native
+//! This module coordinates syntactic combinators for Layer 2 Ethernet headers and all 34 native
 //! data-link protocols: `arp`, `vlan`, `qinq`, `mpls`, `lldp`, `stp`/`rstp`, `lacp`, `eapol`,
-//! `cdp`, `isis`, `macsec`, `pfc`, `pppoe`, `nsh`, `profinet`, `goose`, `sv`, and `ethercat`,
-//! alongside link-layer source/destination MAC overrides (`srcmac`, `dstmac`), explicit
-//! `ethertype`, and trailing `fcs`/`badfcs` Frame Check Sequence directives.
+//! `cdp`, `isis`, `macsec`, `pfc`, `pppoe`, `nsh`, `profinet`, `goose`, `sv`, `ethercat`, `cfm`,
+//! `hsr`, `prp`, `mrp`, `epl`, `sercosiii`, `gptp`, `rtag`, `avtp`, `mka`, `efmoam`, `fcoe`,
+//! `fip`, `udld`, `vtp`, and `dtp`, alongside link-layer source/destination MAC overrides (`srcmac`,
+//! `dstmac`), explicit `ethertype`, and trailing `fcs`/`badfcs` Frame Check Sequence directives.
 
 use winnow::ModalResult as PResult;
 use winnow::combinator::{alt, cut_err};

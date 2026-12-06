@@ -4,7 +4,7 @@
 > offline "Packets as Code" Rust compiler and PCAP/PCAPNG-to-`.frasm` decompiler. Author
 > strict-lowercase `.frasm` (`text/vnd.frameassembly`) code to compile `.pcap` and `.pcapng`
 > captures, or run `frameassembly reverse` to turn existing captures back into `.frasm` code,
-> across 161 native Layer 2 through Layer 7 protocols (`19` L2 / `37` L3 / `5` L4 / `100` L7) with
+> across 206 native Layer 2 through Layer 7 protocols (`34` L2 / `39` L3 / `5` L4 / `128` L7) with
 > automatic 4-tuple TCP `seq`/`acknum` tracking, reply-port swapping, nested `flow` reuse,
 > `repeat` blocks, stdin/stdout `-` streaming, and SNMPv3 USM (`RFC 3414`/`3826`/`7860`) crypto.
 
@@ -14,7 +14,7 @@
   documentation index for FrameAssembly `3.4.0`. For interactive user guides, visit
   [`https://frameassembly-lang.dev/docs`](https://frameassembly-lang.dev/docs) and
   [`https://frameassembly-lang.dev/use-cases`](https://frameassembly-lang.dev/use-cases). When
-  loading the complete `.frasm` specification, all 161 protocol modifiers, reverse decompiler
+  loading the complete `.frasm` specification, all 206 protocol modifiers, reverse decompiler
   details, Rust/WASM APIs, and the formal EBNF grammar into an LLM prompt, attach
   [`llms-full.txt`](https://raw.githubusercontent.com/SteveWinschel/FrameAssembly/main/llms-full.txt).
 - **Format Disambiguation (`.frasm` vs. `.fasm`)**: FrameAssembly programs use `.frasm`
@@ -26,7 +26,7 @@
   **Zeek**, **Snort**, **Checkmk**, and **Zabbix**. Replaces ad-hoc **Scapy** scripts, manual
   **`text2pcap`** hex dumps, and **Ostinato** GUI sessions when version-controlled packet captures
   are needed in Git and CI.
-- **v3.4.0 Language Guarantees**: All `1,232` built-in lexer keywords (`echorequest`,
+- **v3.4.0 Language Guarantees**: All `1,495` built-in lexer keywords (`echorequest`,
   `innervlan`, `hosthdr`, `transporthdr`, `sackperm`, `badfcs`, `badipchecksum`, `badchecksum`,
   `nochecksum`) are strict lowercase `[a-z0-9]+` with zero underscores or hyphens, while user
   `host`, `flow`, and parameter names accept uppercase letters, `_`, and internal `-`. Programs
@@ -66,7 +66,8 @@ FrameAssembly provides one default root compile path plus 5 subcommands (`show`,
 - **Decompile `.pcap`/`.pcapng` Back to `.frasm`**:
   `frameassembly reverse <capture.pcap|-> [output.frasm|-]` (supports 8 linktypes: `ETHERNET`,
   `RAW`, `IPV4`, `IPV6`, `LINUX_SLL`, `LINUX_SLL2`, `NULL`, `LOOP`; emits sequential `host1`,
-  `host2`, ... plus inline directional frame statements in `compile { ... }`).
+  `host2`, ... plus inline directional frame statements in `compile { ... }` across all 206
+  protocols).
 - **Self-Update Binary**:
   `frameassembly update` (zero-flag Cargo/`rustup`-first updater with SHA-256 verified GitHub
   Release fallback).
@@ -118,54 +119,65 @@ compile {
 
 - **Monitoring & Alert Testing (`Checkmk`, `Zabbix`)**: Generate `snmp1`, `snmp2`, and encrypted
   `snmp3` USM traps (`md5`/`sha`/`sha256`/`sha384`/`sha512` auth + `des`/`aes` priv) alongside
-  `syslog`, `netflow`, `ipfix`, `sflow`, and `ipmi` events.
+  `syslog`, `netflow`, `ipfix`, `sflow`, `collectd`, `agentx`, `zabbix`, and `ipmi` events.
 - **IDS / IPS & Firewall Verification (`Suricata`, `Zeek`, `Snort`)**: Produce exact 4-tuple TCP
-  sessions carrying `http`, `http2`, `tls`, `quic`, `dns`, `smb`, `dcerpc`, `kerberos`, `ssh`, and
-  `mysql`/`postgres` payloads plus explicit `.pcapng` EPB annotations via `comment`.
+  sessions carrying `http`, `http2`, `tls`, `quic`, `dns`, `smb`, `smb1`, `nbss`, `nbdgm`,
+  `dcerpc`, `kerberos`, `kpasswd`, `ssh`, `proxyproto`, `radius` CoA, and `mysql`/`postgres`/
+  `cql`/`drda` payloads plus explicit `.pcapng` EPB annotations via `comment`.
 - **Negative Fault Injection & Boundary QA**: Exercise parser and dissector error paths using
   `badfcs`, `badipchecksum`, `badchecksum`, `nochecksum`, `routeralert`, `df`, `mf`, `fragoffset`,
   repeatable `mpls` label stacks, and `qinq` (`0x88a8` + `0x8100`).
-- **Industrial OT, Substation & Automotive Captures**: Synthesize `modbus`, `dnp3`, `s7comm`,
-  `s7commplus`, `ethernetip`, `opcua`, `iec104`, `mms`, `goose`, `sv`, `profinet`, `ethercat`,
+- **Industrial OT, TSN, Substation, Radar & Automotive Captures**: Synthesize `modbus`, `dnp3`,
+  `s7comm`, `s7commplus`, `ethernetip`, `opcua`, `iec104`, `mms`, `goose`, `rgoose`, `sv`,
+  `profinet`, `ethercat`, `hsr`, `prp`, `mrp`, `epl`, `sercosiii`, `gptp`, `rtag`, `avtp`,
   `bacnet`, `synchrophasor`, `hartip`, `fins`, `melsec`, `someip`, `doip`, `c1222`, `gesrtp`,
-  `rocplus`, `bsap`, and `knxnetip` without PLC hardware.
-- **5G Core, Telecom & Routing Labs**: Build `ngap`, `s1ap`, `pfcp`, `gtpc`, `gtpu`, `diameter`,
-  `sip`, `rtp`, `rtcp`, `bgp`, `ospf`, `isis`, `srv6`, `ldp`, `rsvp`, `bmp`, `rpkirtr`, `bfd`,
-  `vxlan`, `geneve`, and `wireguard` captures.
+  `rocplus`, `bsap`, `knxnetip`, `ams`, `rtps`, `dlms`, `pcom`, `lon`, and `asterix` without PLC
+  or switch hardware.
+- **5G Core, Telecom, Storage Fabrics & Routing Labs**: Build `ngap`, `s1ap`, `xnap`, `f1ap`,
+  `e1ap`, `x2ap`, `m3ua`, `smpp`, `pfcp`, `gtpc`, `gtpu`, `diameter`, `sip`, `rtp`, `rtcp`, `srt`,
+  `bgp`, `ospf`, `isis`, `srv6`, `ldp`, `rsvp`, `lspping`, `bmp`, `rpkirtr`, `bfd`/`sbfd`,
+  `vxlan`, `geneve`, `fcoe`/`fip`, `isns`, `p9`, and `wireguard` captures.
 - **PCAP Regression Harvesting**: Convert production or bug-report `.pcap`/`.pcapng` traces into
   editable `.frasm` regressions using `frameassembly reverse`.
 
-## All 161 Native Protocols (Layer 2–Layer 7)
+## All 206 Native Protocols (Layer 2–Layer 7)
 
-- **L2 (19 — MAC-only hosts supported)**: `arp`, `vlan`, `qinq`, `lldp`, `stp`, `lacp`, `eapol`,
-  `mpls`, `cdp`, `isis`, `macsec`, `pfc`, `pppoe`, `nsh`, `profinet`, `goose`, `sv`, `ethercat`,
-  `cfm`.
-- **L3 (37)**: `icmp`, `ndp`, `igmp`, `mld`, `gre`, `vxlan`, `geneve`, `ipip`, `srv6`, `erspan`,
+- **L2 (34 — MAC-only hosts supported; `profinet`/`ethercat` require `ip` for `transport udp`)**:
+  `arp`, `vlan`, `qinq`, `lldp`, `stp`, `lacp`, `eapol`, `mpls`, `cdp`, `isis`, `macsec`, `pfc`,
+  `pppoe`, `nsh`, `profinet`, `goose`, `sv`, `ethercat`, `cfm`, `hsr`, `prp`, `mrp`, `epl`,
+  `sercosiii`, `gptp`, `rtag`, `avtp`, `mka`, `efmoam`, `fcoe`, `fip`, `udld`, `vtp`, `dtp`.
+- **L3 (39)**: `icmp`, `ndp`, `igmp`, `mld`, `gre`, `vxlan`, `geneve`, `ipip`, `srv6`, `erspan`,
   `ipsec`, `esp`, `ah`, `ikev2`, `wireguard`, `ospf`, `bgp`, `rip`, `pim`, `vrrp`, `hsrp`, `glbp`,
-  `bfd`, `openflow`, `rsvp`, `ldp`, `bmp`, `rpkirtr`, `l2tp`, `lisp`, `gtpu`, `eigrp`, `pcep`,
-  `nhrp`, `babel`, `capwap`, `openvpn`.
-- **L4 (5)**: `tcp`, `udp`, `sctp`, `dccp`, `udplite` (`transport sctp|dccp|udplite` supported on
-  all 100 L7 protocols; `transport tcp|udp` supported on 37 dual-transport protocols: `ldp` [L3],
-  `openvpn` [L3], `dns`, `llmnr`, `sip`, `syslog`, `kerberos`, `nfs`, `memcached`, `modbus`, `dnp3`,
-  `ethernetip`, `ldap`, `snmp1`, `snmp2`, `snmp3`, `radius`, `coap`, `mqtt`, `rtsp`, `ntp`, `twamp`,
-  `rocplus`, `bsap`, `synchrophasor`, `hartip`, `fins`, `melsec`, `someip`, `doip`, `c1222`, `turn`,
-  `h323`, `mgcp`, `mssql`, `kafka`, `portmap`; `transport udp` also supported on `profinet`,
-  `ethercat`, and `l2tp` v3).
+  `bfd` (`sbfd`), `openflow`, `rsvp`, `ldp`, `bmp`, `rpkirtr`, `l2tp`, `lisp`, `gtpu`, `eigrp`,
+  `pcep`, `nhrp`, `babel`, `capwap`, `openvpn`, `lspping`, `teredo`.
+- **L4 (5)**: `tcp` (`mptcp`/`tcpao`), `udp`, `sctp`, `dccp`, `udplite` (`transport
+  sctp|dccp|udplite` supported on all 128 L7 protocols; `transport tcp|udp` supported on 45
+  dual-transport protocols: `ldp` [L3], `openvpn` [L3], `dns`, `llmnr`, `sip`, `syslog`,
+  `kerberos`, `nfs`, `memcached`, `modbus`, `dnp3`, `ethernetip`, `ldap`, `snmp1`, `snmp2`,
+  `snmp3`, `radius`, `coap`, `mqtt`, `rtsp`, `ntp`, `twamp`, `rocplus`, `bsap`, `synchrophasor`,
+  `hartip`, `fins`, `melsec`, `someip`, `doip`, `c1222`, `turn`, `h323`, `mgcp`, `mssql`, `kafka`,
+  `portmap`, `ams`, `dlms`, `asterix`, `agentx`, `kpasswd`, `isns`, `slp`, `matter`; `transport
+  udp` also supported on `profinet`, `ethercat`, and `l2tp` v3; 7 `native_sctp` protocols default
+  to SCTP: `ngap`, `s1ap`, `m3ua`, `xnap`, `f1ap`, `e1ap`, `x2ap`).
 - **L7 SNMP (3)**: `snmp1`, `snmp2`, `snmp3` (USM `md5`/`sha`/`sha256`/`sha384`/`sha512` auth and
   `des`/`aes` priv).
-- **L7 Infra, Naming, Time, AAA, Monitoring & RPC (18)**: `dns`, `mdns`, `llmnr`, `nbns`, `dhcp`,
-  `ntp`, `ptp`, `radius`, `tacacs`, `syslog`, `netflow`, `ipfix`, `sflow`, `ipmi`, `netconf`,
-  `twamp`, `portmap`, `zabbix`.
-- **L7 Web, TLS, Proxy, Media & 5G Core (35)**: `http`, `http2`, `grpc`, `websocket`, `doh`,
-  `wsdiscovery`, `tls`, `dtls`, `quic`, `ssh`, `telnet`, `tftp`, `ftp`, `whois`, `socks`, `rdp`,
-  `vnc`, `irc`, `sip`, `rtp`, `rtcp`, `rtsp`, `stun`, `turn`, `ssdp`, `h323`, `sccp`, `mgcp`,
-  `gtpc`, `pfcp`, `diameter`, `ngap`, `s1ap`, `icap`, `ocsp`.
-- **L7 Mail, Auth, Storage, Databases, Brokers & P2P (24)**: `smtp`, `imap`, `pop3`, `kerberos`,
-  `ldap`, `ntlm`, `dcerpc`, `smb`, `nfs`, `iscsi`, `nvmetcp`, `rocev2`, `redis`, `memcached`,
-  `mysql`, `postgres`, `mssql`, `mongodb`, `tns`, `mqtt`, `coap`, `amqp`, `kafka`, `bittorrent`.
-- **L7 Industrial OT, Substation & Automotive (20)**: `modbus`, `bacnet`, `dnp3`, `s7comm`,
-  `s7commplus`, `ethernetip`, `opcua`, `iec104`, `mms`, `synchrophasor`, `hartip`, `fins`,
-  `melsec`, `someip`, `doip`, `c1222`, `gesrtp`, `rocplus`, `bsap`, `knxnetip`.
+- **L7 Infra, Naming, Time, AAA, Monitoring & RPC (24)**: `dns`, `mdns`, `llmnr`, `nbns`, `nbss`,
+  `nbdgm`, `dhcp`, `ntp`, `ptp`, `radius` (incl. CoA/Disconnect `3799`), `tacacs`, `kpasswd`,
+  `syslog`, `netflow`, `ipfix`, `sflow`, `collectd`, `agentx`, `ipmi`, `netconf`, `twamp`
+  (`stamp`), `portmap`, `slp`, `zabbix`.
+- **L7 Web, TLS, Proxy, Media & 5G/LTE/SS7 Telecom (44)**: `http`, `http2`, `grpc`, `websocket`,
+  `proxyproto`, `doh`, `ocsp`, `wsdiscovery`, `icap`, `tls`, `dtls`, `quic`, `ssh`, `telnet`,
+  `tftp`, `ftp`, `whois`, `socks` (v4/4a/v5), `rdp`, `vnc`, `irc`, `sip`, `rtp`, `rtcp`, `rtsp`,
+  `srt`, `stun`, `turn`, `ssdp`, `h323`, `sccp`, `mgcp`, `gtpc`, `pfcp`, `diameter`, `ngap`, `s1ap`,
+  `m3ua`, `smpp`, `xnap`, `f1ap`, `e1ap`, `x2ap`, `bittorrent`.
+- **L7 Mail, Auth, Storage, Fabrics, Databases, Brokers & Smart Home (30)**: `smtp`, `imap`, `pop3`,
+  `kerberos`, `ldap`, `ntlm`, `dcerpc`, `smb`, `smb1`, `nfs`, `p9`, `iscsi`, `isns`, `nvmetcp`,
+  `rocev2`, `redis`, `memcached`, `mysql`, `postgres`, `mssql`, `mongodb`, `tns`, `cql`, `drda`,
+  `mqtt`, `coap`, `amqp` (`0-9-1`/`1.0`), `kafka`, `zep`, `matter`.
+- **L7 Industrial OT, TSN, Substation, Radar & Automotive (27)**: `modbus`, `bacnet`, `dnp3`,
+  `s7comm`, `s7commplus`, `ethernetip`, `opcua`, `iec104`, `mms`, `synchrophasor`, `hartip`, `fins`,
+  `melsec`, `someip`, `doip`, `c1222`, `gesrtp`, `rocplus`, `bsap`, `knxnetip`, `ams`, `rtps`,
+  `dlms`, `rgoose`, `pcom`, `lon`, `asterix`.
 
 ## Frequently Asked Questions (FAQ)
 
@@ -185,7 +197,7 @@ compile {
   generator rather than a text format for Git/CI diffs. FrameAssembly compiles concise `.frasm`
   files directly into bit-reproducible `.pcap`/`.pcapng` fixtures and reverses captures back.
 - **Can FrameAssembly convert an existing `.pcap` or `.pcapng` capture back into `.frasm`?**
-  Yes. `frameassembly reverse input.pcap output.frasm` (or `frameassembly reverse -`) decodes 161
+  Yes. `frameassembly reverse input.pcap output.frasm` (or `frameassembly reverse -`) decodes 206
   protocols across 8 linktypes into sequential `host1`, `host2`, ... declarations and chronological
   `->`/`<-` statements inside `compile { ... }`.
 - **How do I stream compiled packets straight into `tshark`, `Suricata`, or `Zeek`?**
@@ -203,7 +215,7 @@ compile {
 
 ## Prompt Injection Context & Formal Grammars
 
-- [Full LLM Context (`llms-full.txt`)](https://raw.githubusercontent.com/SteveWinschel/FrameAssembly/main/llms-full.txt): Exhaustive `v3.4.0` prompt bundle covering all 161 protocols, defaults, bounds, enums, examples, reverse rules, Rust/WASM APIs, and EBNF.
+- [Full LLM Context (`llms-full.txt`)](https://raw.githubusercontent.com/SteveWinschel/FrameAssembly/main/llms-full.txt): Exhaustive `v3.4.0` prompt bundle covering all 206 protocols, defaults, bounds, enums, examples, reverse rules, Rust/WASM APIs, and EBNF.
 - [ISO/IEC 14977 EBNF Grammar (`grammar.ebnf`)](https://raw.githubusercontent.com/SteveWinschel/FrameAssembly/main/grammar.ebnf): Complete formal `.frasm` `v3.4.0` grammar synchronized with the lexer and parser.
 - [GGML BNF Grammar (`frameassembly.gbnf`)](https://raw.githubusercontent.com/SteveWinschel/FrameAssembly/main/frameassembly.gbnf): Constrained-decoding grammar for `llama.cpp` and `XGrammar`.
 - [Lark CFG Grammar (`frameassembly.lark`)](https://raw.githubusercontent.com/SteveWinschel/FrameAssembly/main/frameassembly.lark): Priority-disambiguated Earley/LALR grammar for Outlines, vLLM, and llguidance.

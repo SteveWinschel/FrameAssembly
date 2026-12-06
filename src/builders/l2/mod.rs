@@ -1,13 +1,16 @@
 //! Layer 2 Data Link and Carrier Ethernet protocol wire builders.
 //!
-//! This module contains the binary packet synthesizers for IEEE 802, IETF, and industrial
-//! Layer 2/2.5 protocols, assembling Ethernet II (`DIX`) and IEEE 802.3 LLC frames with optional
-//! IEEE 802.1Q VLAN (`0x8100`), IEEE 802.1ad QinQ (`0x88A8`), and RFC 3032 MPLS (`0x8847`)
-//! shim headers. Supported builders include ARP (`0x0806`), CDP (`0x2000` / 802.3 LLC), EAPOL
-//! (`0x888E`), EtherCAT (`0x88A4` / UDP `34980`), GOOSE (`0x88B8`), IS-IS (`0xFEFE03` / 802.3
-//! LLC), LACP (`0x8809`), LLDP (`0x88CC`), MACsec (`0x88E5`), MPLS (`0x8847`), NSH (`0x894F`),
-//! PFC (`0x8808`), PPPoE (`0x8863` / `0x8864`), PROFINET (`0x8892` / UDP `34964`), QinQ (`0x88A8`),
-//! STP/RSTP (`0x424203`), SV (`0x88BA`), and VLAN (`0x8100`).
+//! This module contains the binary packet synthesizers for all 34 IEEE 802, IETF, SAN, and
+//! industrial Layer 2/2.5 protocols, assembling Ethernet II (`DIX`) and IEEE 802.3 LLC frames with
+//! optional IEEE 802.1Q VLAN (`0x8100`), IEEE 802.1ad QinQ (`0x88A8`), and RFC 3032 MPLS
+//! (`0x8847`) shim headers. Supported builders include ARP (`0x0806`), AVTP (`0x22F0`), CDP
+//! (`0x2000` / 802.3 LLC), CFM (`0x8902`), DTP (`0x2004`), EAPOL (`0x888E`), EFM OAM (`0x8809`),
+//! EPL (`0x88AB`), EtherCAT (`0x88A4` / UDP `34980`), FCoE (`0x8906`), FIP (`0x8914`), GOOSE
+//! (`0x88B8`), gPTP (`0x88F7`), HSR (`0x892F`), IS-IS (`0xFEFE03` / 802.3 LLC), LACP (`0x8809`),
+//! LLDP (`0x88CC`), MACsec (`0x88E5`), MKA (`0x888E`), MPLS (`0x8847`), MRP (`0x88E3`), NSH
+//! (`0x894F`), PFC (`0x8808`), PPPoE (`0x8863` / `0x8864`), PROFINET (`0x8892` / UDP `34964`), PRP
+//! (`0x88FB`), QinQ (`0x88A8`), R-TAG (`0xF1C1`), Sercos III (`0x88CD`), STP/RSTP (`0x424203`), SV
+//! (`0x88BA`), UDLD (`0x0111`), VLAN (`0x8100`), and VTP (`0x2003`).
 
 pub mod arp;
 pub mod cdp;

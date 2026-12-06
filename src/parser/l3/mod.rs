@@ -1,11 +1,12 @@
 //! Layer 3 network-layer, routing, tunneling, and control-plane field parsers for FrameAssembly.
 //!
 //! This module coordinates syntactic combinators for Layer 3 network headers (`dscp`, `ecn`,
-//! `ttl`, `flowlabel`, `ipid`, `df`, `mf`, `fragoffset`, `nextheader`) and all 31 network-layer,
-//! tunneling, security, and routing protocols: `icmp`, `ndp`, `igmp`, `mld`, `gre`, `vxlan`,
-//! `geneve`, `ipsec`, `esp`, `ah`, `ikev2`, `wireguard`, `ospf`, `bgp`, `rip`, `vrrp`, `hsrp`,
-//! `pim`, `bfd`, `openflow`, `ipip`, `srv6`, `erspan`, `rsvp`, `ldp`, `bmp`, `rpkirtr`, `l2tp`,
-//! `lisp`, `glbp`, and `gtpu`.
+//! `ttl`, `flowlabel`, `ipid`, `df`, `mf`, `fragoffset`, `nextheader`) and all 39 network-layer,
+//! tunneling, security, wireless, and routing protocols: `icmp`, `ndp`, `igmp`, `mld`, `gre`,
+//! `vxlan`, `geneve`, `ipsec`, `esp`, `ah`, `ikev2`, `wireguard`, `ospf`, `bgp`, `rip`, `vrrp`,
+//! `hsrp`, `pim`, `bfd`, `openflow`, `ipip`, `srv6`, `erspan`, `rsvp`, `ldp`, `bmp`, `rpkirtr`,
+//! `l2tp`, `lisp`, `glbp`, `gtpu`, `eigrp`, `pcep`, `nhrp`, `babel`, `capwap`, `openvpn`,
+//! `lspping`, and `teredo`.
 
 use winnow::ModalResult as PResult;
 use winnow::combinator::{alt, cut_err};

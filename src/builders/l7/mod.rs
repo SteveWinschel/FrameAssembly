@@ -1,10 +1,11 @@
 //! Layer 7 (Application, Infrastructure, Industrial OT, Telecom, and Management) wire builders.
 //!
-//! This module aggregates the wire packet synthesis functions for all 94 Layer 7 protocols
-//! supported by FrameAssembly. Each submodule translates a protocol-specific zero-copy AST
-//! specification from [`crate::ast::l7`] and a [`crate::builders::WireContext`] into a
-//! deterministic, standards-compliant Layer 7 byte vector ready for encapsulation inside TCP, UDP,
-//! or SCTP transport segments by the top-level frame compiler.
+//! This module aggregates the wire packet synthesis functions for all 128 Layer 7 protocols
+//! supported by FrameAssembly (125 standalone modules plus [`snmp`] covering `snmp1`/`snmp2`/`snmp3`).
+//! Each submodule translates a protocol-specific zero-copy AST specification from [`crate::ast::l7`]
+//! and a [`crate::builders::WireContext`] into a deterministic, standards-compliant Layer 7 byte
+//! vector ready for encapsulation inside TCP, UDP, SCTP, DCCP, or UDP-Lite transport segments by the
+//! top-level frame compiler.
 
 pub mod amqp;
 pub mod bacnet;

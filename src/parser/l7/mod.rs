@@ -1,15 +1,18 @@
 //! Layer 7 application, infrastructure, telemetry, enterprise, 5G/4G telecom, storage, and OT parsers.
 //!
-//! This module organizes the syntactic combinator parsers for all 100 Layer 7 protocols supported by
-//! FrameAssembly across infrastructure services (`dns`, `mdns`, `llmnr`, `nbns`, `dhcp`, `ntp`,
-//! `ptp`), management (`SNMPv1`/`v2c`/`v3`, `radius`, `tacacs+`, `Syslog`, `netconf`, `ipmi`,
-//! `twamp`), web/RPC (`http`, `http2`, `doh`, `grpc`, `websocket`, `tls`, `quic`, `dcerpc`,
-//! `ntlm`, `rdp`, `socks`, `vnc`, `wsdiscovery`), media (`stun`, `turn`, `sip`, `rtp`, `rtcp`,
-//! `rtsp`, `h323`, `sccp`, `mgcp`), databases/queues (`mssql`, `kafka`, `mongodb`, `tns`,
-//! `mysql`, `postgres`, `redis`, `memcached`, `mqtt`, `coap`, `amqp`), storage (`iscsi`, `nvmetcp`,
-//! `smb`, `nfs`), telecom (`diameter`, `gtpc`, `pfcp`, `ngap`, `s1ap`), and OT/ICS (`modbus`,
-//! `bacnet`, `dnp3`, `s7comm`, `s7commplus`, `iec104`, `mms`, `synchrophasor`, `hartip`, `fins`,
-//! `melsec`, `someip`, `doip`, `c1222`, `gesrtp`, `rocplus`, `bsap`, `knxnetip`, `rocev2`).
+//! This module organizes the syntactic combinator parsers for all 128 Layer 7 protocols supported by
+//! FrameAssembly across infrastructure services (`dns`, `mdns`, `llmnr`, `nbns`, `nbss`, `nbdgm`,
+//! `dhcp`, `ntp`, `ptp`, `slp`, `portmap`), management (`SNMPv1`/`v2c`/`v3`, `radius`, `tacacs+`,
+//! `Syslog`, `netconf`, `ipmi`, `twamp`, `collectd`, `agentx`, `zabbix`), web/RPC (`http`,
+//! `http2`, `doh`, `ocsp`, `icap`, `proxyproto`, `grpc`, `websocket`, `tls`, `dtls`, `quic`,
+//! `dcerpc`, `ntlm`, `rdp`, `socks`, `vnc`, `wsdiscovery`), media (`stun`, `turn`, `sip`, `rtp`,
+//! `rtcp`, `rtsp`, `srt`, `h323`, `sccp`, `mgcp`), databases/queues/IoT (`mssql`, `cql`, `drda`,
+//! `kafka`, `mongodb`, `tns`, `mysql`, `postgres`, `redis`, `memcached`, `mqtt`, `coap`, `amqp`,
+//! `rtps`, `zep`, `matter`), storage (`iscsi`, `isns`, `smb`, `smb1`, `nfs`, `p9`), telecom
+//! (`diameter`, `gtpc`, `pfcp`, `ngap`, `s1ap`, `m3ua`, `smpp`, `xnap`, `f1ap`, `e1ap`, `x2ap`),
+//! and OT/ICS/ATM (`modbus`, `bacnet`, `dnp3`, `s7comm`, `s7commplus`, `iec104`, `mms`,
+//! `synchrophasor`, `hartip`, `fins`, `melsec`, `someip`, `doip`, `c1222`, `gesrtp`, `rocplus`,
+//! `bsap`, `knxnetip`, `rocev2`, `ams`, `dlms`, `rgoose`, `pcom`, `lon`, `asterix`).
 
 use winnow::ModalResult as PResult;
 use winnow::combinator::alt;

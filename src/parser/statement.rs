@@ -7,7 +7,7 @@
 //! [`parse_protocol_keyword`] and [`dispatch_protocol_field`] so shared modifier tokens resolve
 //! cleanly to the active protocol, tracks duplicate modifiers and deferred numeric bounds,
 //! resolves default transport and encapsulation protocols, and constructs the final strongly typed
-//! [`FrameStatement`] AST node across all 161 supported protocols.
+//! [`FrameStatement`] AST node across all 206 supported protocols.
 
 use alloc::string::{String, ToString};
 use alloc::vec::Vec;

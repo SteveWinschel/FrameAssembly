@@ -335,7 +335,7 @@ fn parse_error_help(message: &str, src: &str, span: (usize, usize)) -> String {
     {
         "Use 'ack' alone as a TCP flag, and use 'acknum <number>' to set the TCP acknowledgment number (for example: tcp ack acknum 100).".to_string()
     } else if message.contains("missing a protocol keyword") {
-        "Add one of FrameAssembly's 161 protocol keywords after the endpoints — for example: 'c -> s tcp syn', 'c -> s udp payload \"hello\"', or 'c -> s http get uri \"/\"'.".to_string()
+        "Add one of FrameAssembly's 206 protocol keywords after the endpoints — for example: 'c -> s tcp syn', 'c -> s udp payload \"hello\"', or 'c -> s http get uri \"/\"'.".to_string()
     } else if message.contains("time unit") || message.contains("wait duration") {
         "Attach a lowercase time unit directly to the integer: 'ns', 'us', 'ms', 's', or 'm' (for example: wait 5ms).".to_string()
     } else if message.contains("Declare a host block first") {

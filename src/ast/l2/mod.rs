@@ -1,24 +1,36 @@
 //! Layer 2 Data Link protocols and frame modifiers for FrameAssembly AST representation.
 //!
 //! This module defines the abstract syntax tree structures for IEEE 802.3 Ethernet framing
-//! overrides and all 18 Data Link layer control, industrial, and encapsulation protocols:
+//! overrides and all 34 Data Link layer control, industrial, TSN, SAN, and encapsulation protocols:
 //! - **ARP** (RFC 826 / RFC 5227, EtherType `0x0806`) with polymorphic IPv6 NDP adaptation
+//! - **AVTP** (IEEE 1722 Audio Video Transport Protocol, EtherType `0x22F0`)
 //! - **CDP** (Cisco Discovery Protocol v2 over 802.3 LLC/SNAP PID `0x2000`)
+//! - **CFM** (IEEE 802.1ag Connectivity Fault Management / ITU-T Y.1731 Ethernet OAM, `0x8902`)
+//! - **DTP** (Cisco Dynamic Trunking Protocol over 802.3 LLC/SNAP PID `0x2004`)
 //! - **EAPOL** (IEEE 802.1X-2020 Port-Based Network Access Control, EtherType `0x888E`)
+//! - **EFM OAM** (IEEE 802.3ah Clause 57 Ethernet in the First Mile OAM, `0x8809` subtype `0x03`)
+//! - **EPL** (EPSG DS 301 Ethernet POWERLINK, EtherType `0x88AB`)
 //! - **EtherCAT** (IEC 61158-4-12 real-time industrial Ethernet, EtherType `0x88A4` / UDP `34980`)
+//! - **FCoE / FIP** (FC-BB-5 Fibre Channel over Ethernet `0x8906` & Initialization Protocol `0x8914`)
 //! - **GOOSE** (IEC 61850-8-1 Generic Object Oriented Substation Event, EtherType `0x88B8`)
+//! - **gPTP** (IEEE 802.1AS Generalized Precision Time Protocol, EtherType `0x88F7`)
+//! - **HSR / PRP** (IEC 62439-3 High-availability Seamless Redundancy `0x892F` & Parallel Redundancy Protocol `0x88FB`)
 //! - **IS-IS** (ISO/IEC 10589 Intermediate System to Intermediate System over 802.3 LLC `0xFEFE03`)
 //! - **LACP** (IEEE 802.3ad / IEEE 802.1AX Link Aggregation Control Protocol, EtherType `0x8809`)
 //! - **LLDP** (IEEE 802.1AB Station and Media Access Control Connectivity Discovery, EtherType `0x88CC`)
-//! - **MACsec** (IEEE 802.1AE Media Access Control Security SecTAG, EtherType `0x88E5`)
+//! - **MACsec / MKA** (IEEE 802.1AE SecTAG `0x88E5` & IEEE 802.1X-2010 MKA Key Agreement `0x888E` v3)
 //! - **MPLS** (RFC 3032 Multi-Protocol Label Switching label stack encoding, EtherType `0x8847`)
+//! - **MRP** (IEC 62439-2 Media Redundancy Protocol, EtherType `0x88E3`)
 //! - **NSH** (RFC 8300 Network Service Header for Service Function Chaining, EtherType `0x894F`)
 //! - **PFC** (IEEE 802.1Qbb Priority-based Flow Control MAC Control frame, EtherType `0x8808`)
 //! - **PPPoE** (RFC 2516 Point-to-Point Protocol over Ethernet Discovery/Session, `0x8863` / `0x8864`)
 //! - **PROFINET** (IEC 61158-6-10 PROFINET IO Real-Time and Context Manager, `0x8892` / UDP `34964`)
 //! - **QinQ** (IEEE 802.1ad Provider Bridges double VLAN tagging, outer TPID `0x88A8`, inner TPID `0x8100`)
+//! - **R-TAG** (IEEE 802.1CB Frame Replication and Elimination for Reliability, EtherType `0xF1C1`)
+//! - **Sercos III** (IEC 61784-2 real-time industrial Ethernet, EtherType `0x88CD`)
 //! - **STP / RSTP** (IEEE 802.1D / IEEE 802.1w Spanning Tree Protocol BPDUs over 802.3 LLC `0x424203`)
 //! - **SV** (IEC 61850-9-2LE Sampled Values substation telemetry, EtherType `0x88BA`)
+//! - **UDLD / VTP** (Cisco Unidirectional Link Detection `0x0111` & VLAN Trunking Protocol `0x2003`)
 //! - **VLAN** (IEEE 802.1Q Virtual Bridged Local Area Networks 32-bit tag, TPID `0x8100`)
 
 pub mod arp;

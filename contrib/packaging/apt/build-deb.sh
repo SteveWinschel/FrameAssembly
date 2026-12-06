@@ -135,7 +135,7 @@ Maintainer: Steve Winschel <steve.winschel@users.noreply.github.com>
 Description: Compile .frasm network traffic code to .pcap/.pcapng and reverse captures
  FrameAssembly compiles .frasm network traffic code into nanosecond-precision
  .pcap and .pcapng packet captures and reverses captures back into .frasm code
- across 161 native Layer 2 through Layer 7 protocols for Wireshark, tcpreplay,
+ across 206 native Layer 2 through Layer 7 protocols for Wireshark, tcpreplay,
  Suricata, and Zeek.
 Homepage: https://github.com/SteveWinschel/FrameAssembly
 EOF

@@ -2,7 +2,7 @@
 
 [**CLI & Releases (`GitHub`)**](https://github.com/SteveWinschel/FrameAssembly) • [**Crates.io (`cargo install frameassembly`)**](https://crates.io/crates/frameassembly) • [**Documentation**](https://frameassembly-lang.dev/docs) • [**Use Cases**](https://frameassembly-lang.dev/use-cases)
 
-Official syntax highlighting and live error linting for [**FrameAssembly**](https://github.com/SteveWinschel/FrameAssembly) (`.frasm` v3.4.0) **Packets as Code** files across all 161 Layer 2 through Layer 7 network protocols.
+Official syntax highlighting and live error linting for [**FrameAssembly**](https://github.com/SteveWinschel/FrameAssembly) (`.frasm` v3.4.0) **Packets as Code** files across all 206 Layer 2 through Layer 7 network protocols (`34` L2, `39` L3, `5` L4, `128` L7; `1,495` keywords).
 
 Built for network engineers, firewall administrators, SOC/NDR analysts, pentesters, and OT/SCADA integrators writing `.frasm` traffic scenarios for **Wireshark**, **`tshark`**, **`tcpreplay`**, **Suricata**, **Zeek**, **Checkmk**, and **Zabbix**.
 
@@ -13,7 +13,7 @@ Built for network engineers, firewall administrators, SOC/NDR analysts, penteste
 This extension adds zero toolbar buttons, side panels, or startup popups and focuses on three capabilities:
 
 1. **Syntax Highlighting (`.frasm` & Markdown Runbooks):**
-   * Highlights `host`, `flow`, `repeat`, and `compile` blocks, all 161 protocol keywords, protocol modifiers, IPv4/IPv6 addresses, IEEE/Cisco MAC formats (`00:1a:2b:3c:4d:5e`, `00-1A-2B-3C-4D-5E`, `001a.2b3c.4d5e`), SNMP OIDs, hex values, and post-packet `wait` durations (`ns`, `us`, `ms`, `s`, `m`) using the dedicated `source.frameassembly` (`text/vnd.frameassembly`) grammar so x86 Flat Assembler (`;` comments) and FPGA bitstream (`#` comments) extensions never collide with your packet files.
+   * Highlights `host`, `flow`, `repeat`, and `compile` blocks, all 206 protocol keywords (`1,495` strict-lowercase keywords), protocol modifiers, IPv4/IPv6 addresses, IEEE/Cisco MAC formats (`00:1a:2b:3c:4d:5e`, `00-1A-2B-3C-4D-5E`, `001a.2b3c.4d5e`), SNMP OIDs, hex values, and post-packet `wait` durations (`ns`, `us`, `ms`, `s`, `m`) using the dedicated `source.frameassembly` (`text/vnd.frameassembly`) grammar so x86 Flat Assembler (`;` comments) and FPGA bitstream (`#` comments) extensions never collide with your packet files.
    * Highlights fenced ```` ```frameassembly ```` and ```` ```frasm ```` code blocks inside Markdown documentation and incident runbooks (`markdown.frameassembly.codeblock`).
    * Configures `//` line-comment toggling (`Ctrl+/` / `Cmd+/`), hyphen-aware identifier selection (`fw-dmz-01`), and `{...}`, `(...)`, `"..."` auto-closing pairs without inserting unsupported `'single quotes'` or `[brackets]`.
    * Displays the `.frasm` Explorer and editor-tab language file icon (`icons/frasm.svg`) alongside the `256x256` rounded-square FrameAssembly brand icon (`icon.png`).
@@ -148,22 +148,41 @@ compile {
 }
 ```
 
+### Validating TSN Redundancy, Industrial PLCs, SIGTRAN & Edge Proxies (`HSR`, `AMS`, `M3UA`, `PROXY`)
+
+Synthesize HSR ring frames, Beckhoff ADS/AMS PLC writes, SIGTRAN M3UA messages, and HAProxy PROXY v2 headers together in one `.frasm` file:
+
+```frameassembly
+// HSR ring tag, Beckhoff AMS/ADS PLC write, SIGTRAN M3UA data, and PROXY v2 header
+host hmi  { ip 172.24.1.10 mac 00:1b:21:24:01:10 }
+host plc  { ip 172.24.1.50 mac 00:0e:8c:24:01:32 }
+host edge { ip 10.60.5.10  mac 00:1a:2b:60:05:10 }
+host app  { ip 10.60.5.20  mac 00:1a:2b:60:05:20 }
+
+compile {
+    hmi -> plc hsr pathid 1 seqnum 42 netid 3 wait 1ms
+    hmi -> plc ams write indexgroup 0x4020 indexoffset 12 invokeid 9 wait 2ms
+    edge -> app m3ua data routingctx 7 opc 100 dpc 200 wait 2ms
+    edge -> app proxyproto v2 clientip 198.51.100.10 serverip 198.51.100.20
+}
+```
+
 ---
 
-## Protocol Coverage (161 Native Protocols)
+## Protocol Coverage (206 Native Protocols)
 
-All built-in keywords, protocols, modifiers, and duration units (`ns`, `us`, `ms`, `s`, `m`) in FrameAssembly 3.4.0 use lowercase without `_` or `-` (`echorequest`, `innervlan`, `clienthello`, `readholdingregisters`):
+All built-in keywords, protocols, modifiers, and duration units (`ns`, `us`, `ms`, `s`, `m`) in FrameAssembly 3.4.0 use lowercase without `_` or `-` (`1,495` keywords such as `echorequest`, `innervlan`, `clienthello`, `readholdingregisters`, `coarequest`):
 
 | OSI Layer | Count | Native Protocol Keywords |
 | :--- | :---: | :--- |
-| **Layer 2 (Switching, Discovery & Industrial Link)** | 19 | `arp`, `vlan` (802.1Q), `qinq` (802.1ad), `mpls`, `lldp`, `stp`, `lacp`, `eapol` (802.1X), `cdp`, `isis`, `macsec`, `pfc`, `pppoe`, `nsh`, `profinet`, `goose`, `sv`, `ethercat`, `cfm` |
-| **Layer 3 (Control, Tunnel, VPN & Routing)** | 37 | `icmp`, `ndp`, `igmp`, `mld`, `gre`, `vxlan`, `geneve`, `ipsec`, `esp`, `ah`, `ikev2`, `wireguard`, `ospf`, `bgp`, `rip`, `vrrp`, `hsrp`, `pim`, `bfd`, `openflow`, `ipip`, `srv6`, `erspan`, `rsvp`, `ldp`, `bmp`, `rpkirtr`, `l2tp`, `lisp`, `glbp`, `gtpu`, `eigrp`, `pcep`, `nhrp`, `babel`, `capwap`, `openvpn` |
+| **Layer 2 (Switching, Discovery, TSN & Industrial Link)** | 34 | `arp`, `vlan` (802.1Q), `qinq` (802.1ad), `mpls`, `lldp`, `stp`, `lacp`, `eapol` (802.1X), `cdp`, `isis`, `macsec`, `pfc`, `pppoe`, `nsh`, `profinet`, `goose`, `sv`, `ethercat`, `cfm`, `hsr`, `prp`, `mrp`, `epl`, `sercosiii`, `gptp`, `rtag`, `avtp`, `mka`, `efmoam`, `fcoe`, `fip`, `udld`, `vtp`, `dtp` |
+| **Layer 3 (Control, Tunnel, VPN & Routing)** | 39 | `icmp`, `ndp`, `igmp`, `mld`, `gre`, `vxlan`, `geneve`, `ipsec`, `esp`, `ah`, `ikev2`, `wireguard`, `ospf`, `bgp`, `rip`, `vrrp`, `hsrp`, `pim`, `bfd`, `openflow`, `ipip`, `srv6`, `erspan`, `rsvp`, `ldp`, `bmp`, `rpkirtr`, `l2tp`, `lisp`, `glbp`, `gtpu`, `eigrp`, `pcep`, `nhrp`, `babel`, `capwap`, `openvpn`, `lspping`, `teredo` |
 | **Layer 4 (Transport)** | 5 | `tcp`, `udp`, `sctp`, `dccp`, `udplite` |
-| **Layer 7 (SNMP, Infra, Naming, AAA & Telemetry)** | 23 | `snmp1`, `snmp2`, `snmp3`, `dns`, `mdns`, `llmnr`, `nbns`, `doh`, `dhcp`, `ntp`, `ptp`, `radius`, `tacacs`, `syslog`, `netflow`, `ipfix`, `sflow`, `twamp`, `netconf`, `ipmi`, `wsdiscovery`, `portmap`, `zabbix` |
-| **Layer 7 (Web, Cloud, Remote Access & VoIP/Media)** | 31 | `http`, `http2`, `grpc`, `websocket`, `tls`, `dtls`, `quic`, `tftp`, `ftp`, `ssh`, `telnet`, `whois`, `ssdp`, `icap`, `ocsp`, `bittorrent`, `rdp`, `vnc`, `socks`, `dcerpc`, `ntlm`, `irc`, `stun`, `turn`, `sip`, `rtp`, `rtcp`, `rtsp`, `h323`, `sccp`, `mgcp` |
-| **Layer 7 (Telecom & Mobile Core)** | 5 | `diameter`, `gtpc`, `pfcp`, `ngap`, `s1ap` |
-| **Layer 7 (Mail, Auth, Storage, Databases & Brokers)** | 21 | `smtp`, `imap`, `pop3`, `kerberos`, `ldap`, `smb`, `nfs`, `iscsi`, `nvmetcp`, `rocev2`, `redis`, `memcached`, `mysql`, `postgres`, `mssql`, `mongodb`, `tns`, `kafka`, `mqtt`, `coap`, `amqp` |
-| **Layer 7 (Industrial OT, Grid, Building & Automotive)** | 20 | `modbus`, `bacnet`, `dnp3`, `s7comm`, `s7commplus`, `ethernetip`, `opcua`, `iec104`, `mms`, `synchrophasor`, `hartip`, `fins`, `melsec`, `someip`, `doip`, `c1222`, `gesrtp`, `rocplus`, `bsap`, `knxnetip` |
+| **Layer 7 (SNMP, Infra, Naming, AAA & Telemetry)** | 26 | `snmp1`, `snmp2`, `snmp3`, `dns`, `mdns`, `llmnr`, `nbns`, `doh`, `dhcp`, `ntp`, `ptp`, `radius`, `tacacs`, `syslog`, `netflow`, `ipfix`, `sflow`, `twamp`, `netconf`, `ipmi`, `wsdiscovery`, `portmap`, `zabbix`, `collectd`, `agentx`, `slp` |
+| **Layer 7 (Web, Cloud, Remote Access & VoIP/Media)** | 33 | `http`, `http2`, `grpc`, `websocket`, `tls`, `dtls`, `quic`, `tftp`, `ftp`, `ssh`, `telnet`, `whois`, `ssdp`, `icap`, `ocsp`, `bittorrent`, `rdp`, `vnc`, `socks`, `dcerpc`, `ntlm`, `irc`, `stun`, `turn`, `sip`, `rtp`, `rtcp`, `rtsp`, `h323`, `sccp`, `mgcp`, `srt`, `proxyproto` |
+| **Layer 7 (Telecom & Mobile Core)** | 11 | `diameter`, `gtpc`, `pfcp`, `ngap`, `s1ap`, `m3ua`, `smpp`, `xnap`, `f1ap`, `e1ap`, `x2ap` |
+| **Layer 7 (Mail, Auth, Storage, Databases & Brokers)** | 29 | `smtp`, `imap`, `pop3`, `kerberos`, `kpasswd`, `ldap`, `smb`, `smb1`, `nbss`, `nbdgm`, `nfs`, `iscsi`, `isns`, `nvmetcp`, `rocev2`, `p9`, `redis`, `memcached`, `mysql`, `postgres`, `mssql`, `mongodb`, `tns`, `cql`, `drda`, `kafka`, `mqtt`, `coap`, `amqp` |
+| **Layer 7 (Industrial OT, Grid, Building, IoT & Aviation)** | 29 | `modbus`, `bacnet`, `dnp3`, `s7comm`, `s7commplus`, `ethernetip`, `opcua`, `iec104`, `mms`, `synchrophasor`, `hartip`, `fins`, `melsec`, `someip`, `doip`, `c1222`, `gesrtp`, `rocplus`, `bsap`, `knxnetip`, `ams`, `rtps`, `dlms`, `rgoose`, `pcom`, `lon`, `asterix`, `zep`, `matter` |
 
 ## License
 

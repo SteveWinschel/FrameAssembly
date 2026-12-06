@@ -7,20 +7,20 @@ class Frameassembly < Formula
   on_macos do
     if Hardware::CPU.arm?
       url "https://github.com/SteveWinschel/FrameAssembly/releases/download/v3.4.0/frameassembly-macos-arm64.tar.gz"
-      sha256 "f8f5477d80337231b07ebb8cdd8f3f197826b5a94ea58e99f4a699f74310ff5c"
+      sha256 "5e73196089e45a40e16a09bc03e796e29633820bfad92129aae5137a6dc9e57d"
     else
       url "https://github.com/SteveWinschel/FrameAssembly/releases/download/v3.4.0/frameassembly-macos-x64.tar.gz"
-      sha256 "84e055c4a122bd5d7c077ad643d27642438da79edc06e7c89e39d7712f194dcb"
+      sha256 "767c835bd93643f5504234197b586c6d3b7270f88b203854112612501b74660f"
     end
   end
 
   on_linux do
     if Hardware::CPU.arm?
       url "https://github.com/SteveWinschel/FrameAssembly/releases/download/v3.4.0/frameassembly-linux-arm64.tar.gz"
-      sha256 "06dc998106bb787b966822e70d34e6d4a08e0f45f036678f1d3f78172e1621cb"
+      sha256 "599d1d11ee24654cdca764a035b077d3b374224de0bfda1ae139f345ab8c39cd"
     else
       url "https://github.com/SteveWinschel/FrameAssembly/releases/download/v3.4.0/frameassembly-linux-x64.tar.gz"
-      sha256 "b9650f983e3c8e2a22e95bbce14df38093d9cb0824985c267a499ad877024194"
+      sha256 "15681ce192061a92964c987fc848c35866b8c921bbc1f4b43787146e7c3cce4e"
     end
   end
 

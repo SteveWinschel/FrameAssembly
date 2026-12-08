@@ -2,7 +2,7 @@
   "name": "frameassembly-vscode",
   "displayName": "FrameAssembly (.frasm)",
   "description": "Syntax highlighting and live error linting for FrameAssembly (.frasm) packet capture code across 206 Layer 2 through Layer 7 protocols.",
-  "version": "3.4.0",
+  "version": "3.4.1",
   "publisher": "SteveWinschel",
   "icon": "icon.png",
   "galleryBanner": {

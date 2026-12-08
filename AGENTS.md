@@ -1,6 +1,6 @@
 # AGENTS.md — FrameAssembly AI Agent & LLM Onboarding Guide
 
-**FrameAssembly** (`frameassembly` v3.4.0, website & playground: [`https://frameassembly-lang.dev/`](https://frameassembly-lang.dev/), repository: [`https://github.com/SteveWinschel/FrameAssembly`](https://github.com/SteveWinschel/FrameAssembly)) is a Rust 2024 Domain-Specific Language (DSL) and optimizing compiler that compiles `.frasm` network traffic specifications into deterministic, nanosecond-precision `.pcap` / `.pcapng` captures—and decompiles `.pcap` / `.pcapng` captures back into `.frasm` code—across **206 native Layer 2 through Layer 7 protocols** (`34` L2 / `39` L3 / `5` L4 / `128` L7; docs: [`https://frameassembly-lang.dev/docs`](https://frameassembly-lang.dev/docs), scenarios: [`https://frameassembly-lang.dev/use-cases`](https://frameassembly-lang.dev/use-cases)).
+**FrameAssembly** (`frameassembly` v3.4.1, website & playground: [`https://frameassembly-lang.dev/`](https://frameassembly-lang.dev/), repository: [`https://github.com/SteveWinschel/FrameAssembly`](https://github.com/SteveWinschel/FrameAssembly)) is a Rust 2024 Domain-Specific Language (DSL) and optimizing compiler that compiles `.frasm` network traffic specifications into deterministic, nanosecond-precision `.pcap` / `.pcapng` captures—and decompiles `.pcap` / `.pcapng` captures back into `.frasm` code—across **206 native Layer 2 through Layer 7 protocols** (`34` L2 / `39` L3 / `5` L4 / `128` L7; docs: [`https://frameassembly-lang.dev/docs`](https://frameassembly-lang.dev/docs), scenarios: [`https://frameassembly-lang.dev/use-cases`](https://frameassembly-lang.dev/use-cases)).
 
 ---
 
@@ -42,7 +42,7 @@ FrameAssembly enforces strict `<layer>/<protocol>` symmetry across `src/ast/`, `
 
 ---
 
-## 3. `.frasm` v3.4.0 Rules, Naming & Documentation Invariants
+## 3. `.frasm` v3.4.1 Rules, Naming & Documentation Invariants
 
 1. **Program Structure & Strict-Lowercase Keywords (`[a-z0-9]+`)**:
    - Minimal programs require `host <id> { [ip <ip>] [mac <mac>] }` and `compile { ... }` (`flow <id>(<params>) { ... }` is optional, supporting depth-`64` nested `flow`s and unshadowed global `host` refs; `repeat <u64> { ... }` loops up to `100,000` frames; `loop` removed in v2.0.0). MAC-only hosts work for all `34` L2 protocols (switching, TSN/redundancy `hsr`/`prp`/`mrp`/`gptp`/`rtag`/`avtp`/`epl`/`sercosiii`, SAN `fcoe`/`fip`, `mka`/`efmoam`/`udld`/`vtp`/`dtp`/`cfm`, etc.; `profinet`/`ethercat` need `ip` + `transport udp`); L3–L7 need `ip`.

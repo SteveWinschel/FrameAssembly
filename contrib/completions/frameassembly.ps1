@@ -1,4 +1,4 @@
-# PowerShell tab completion for frameassembly (FrameAssembly v3.4.0)
+# PowerShell tab completion for frameassembly (FrameAssembly v3.4.1)
 # https://github.com/SteveWinschel/FrameAssembly
 
 Register-ArgumentCompleter -Native -CommandName frameassembly -ScriptBlock {

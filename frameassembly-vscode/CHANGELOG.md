@@ -2,6 +2,10 @@
 
 All notable changes to the `frameassembly-vscode` extension are documented in this file.
 
+## [3.4.1] - 2026-12-08
+- Removed deprecated slogan phrasing and tag metadata from the extension README, manifests, and packaged `.vsix`.
+- Synchronized extension version, bundled `frameassembly-wasm` (`3.4.1`), and `.vsix` packaging to `3.4.1`.
+
 ## [3.4.0] - 2026-12-06
 - Expanded syntax highlighting (`syntaxes/frameassembly.tmLanguage.json`) and bundled `frameassembly-wasm` (`3.4.0`) validation with 60 new Layer 2 through Layer 7 protocols (`1,495` keywords), bringing native support from 146 to 206 protocols (`34` L2, `39` L3, `5` L4, `128` L7):
   - Wave 1 (15 protocols): `cfm`, `eigrp`, `pcep`, `nhrp`, `babel`, `capwap`, `openvpn`, `dccp`, `udplite`, `zabbix`, `dtls`, `icap`, `ocsp`, `portmap`, `bittorrent`.

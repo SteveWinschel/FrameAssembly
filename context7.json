@@ -1,7 +1,7 @@
 {
   "$schema": "https://context7.com/schema/context7.json",
   "projectTitle": "FrameAssembly",
-  "description": "Rootless Packets-as-Code DSL & Rust compiler (v3.4.0, MIT, https://frameassembly-lang.dev/) for .pcap/.pcapng compilation and reversal across 206 native L2-L7 protocols (34 L2, 39 L3, 5 L4, 128 L7).",
+  "description": "Rootless .frasm-to-.pcap/.pcapng compiler and decompiler in Rust (v3.4.0, MIT, https://frameassembly-lang.dev/) across 206 native L2-L7 protocols (34 L2, 39 L3, 5 L4, 128 L7).",
   "version": "3.4.0",
   "repository": "https://github.com/SteveWinschel/FrameAssembly",
   "folders": [],
@@ -37,7 +37,7 @@
     "*.vsix"
   ],
   "rules": [
-    "Official documentation: https://frameassembly-lang.dev/docs; use cases and example .frasm captures: https://frameassembly-lang.dev/use-cases.",
+    "Documentation: https://frameassembly-lang.dev/docs; use cases and example .frasm captures: https://frameassembly-lang.dev/use-cases.",
     "Start simple .frasm captures with 2 blocks: host <id> { [ip <ip>] [mac <mac>] } and compile { <a> -> <b> <proto> ... }; add flow <id>(<params>) { ... } for reusable flows.",
     "Built-in keywords, protocols, modifiers, and time units (ns, us, ms, s, m) are strict lowercase [a-z0-9]+ with zero '_' or '-'; user host/flow/param names allow '_', '-', A-Z.",
     "Inline wait <u32><ns|us|ms|s|m> is post-packet: frame 1 starts at 0ns and wait pauses after that packet before the next packet (10ms default gap); never write loop or +5ms.",

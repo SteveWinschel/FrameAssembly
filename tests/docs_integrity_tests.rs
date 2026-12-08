@@ -6,7 +6,7 @@
 //! stale documentation by enforcing three core invariants:
 //! 1. **No training metadata in human docs**: the corpus-only `// PROMPT:`, `// TOKENS:`, and
 //!    `// INSTRUCTION:` header comments never appear in `README.md`.
-//! 2. **MIME, Linguist & SEO hygiene**: the `.frasm` MIME XML, GitHub Linguist samples, and
+//! 2. **MIME, Linguist & manifest hygiene**: the `.frasm` MIME XML, GitHub Linguist samples, and
 //!    `Cargo.toml` metadata stay consistent with FrameAssembly v3.4.0 strict-lowercase syntax.
 //! 3. **Four-Way Ecosystem Version Lockstep (`3.4.0`)**: `Cargo.toml`, `src/lib.rs`, `llms.txt`,
 //!    `llms-full.txt`, `frameassembly-wasm`, `frameassembly-vscode`, `install.sh`, `install.ps1`,
@@ -449,4 +449,102 @@ fn test_ecosystem_v3_4_0_version_and_metadata_lockstep() {
             doc_path
         );
     }
+}
+
+/// Verifies that the deprecated marketing slogan and hyphenated forms are absent across
+/// documentation, manifests, metadata, source comments, and the packaged `.vsix`, and confirms
+/// the root `README.md` heading and solo hobby-project maintenance notices.
+#[test]
+fn test_no_packets_as_code_slogan_anywhere() {
+    let banned_slogans = [
+        concat!("packets", " as code"),
+        concat!("packets", "-as-code"),
+        concat!("packet", " as code"),
+        concat!("packet", "-as-code"),
+    ];
+    let check_paths = [
+        "README.md",
+        "Cargo.toml",
+        "src/lib.rs",
+        "src/main.rs",
+        "assets/FrameAssembly_logo.svg",
+        "llms.txt",
+        "llms-full.txt",
+        "context7.json",
+        "codemeta.json",
+        "CITATION.cff",
+        "AGENTS.md",
+        "CLAUDE.md",
+        ".github/SECURITY.md",
+        ".github/ISSUE_TEMPLATE/config.yml",
+        "frameassembly-vscode/README.md",
+        "frameassembly-vscode/package.json",
+        "frameassembly-vscode/wasm/package.json",
+        "frameassembly-wasm/README.md",
+        "frameassembly-wasm/package.json",
+        "contrib/iana/text-vnd.frameassembly.md",
+        "contrib/linguist/README.md",
+        "contrib/dataset/croissant.json",
+        "contrib/packaging/README.md",
+        "contrib/mime/README.md",
+    ];
+
+    for path in check_paths {
+        let lower = fs::read_to_string(path)
+            .unwrap_or_else(|e| panic!("Failed to read {path}: {e}"))
+            .to_ascii_lowercase();
+        for slogan in banned_slogans {
+            assert!(
+                !lower.contains(slogan),
+                "Found banned slogan '{slogan}' in {path}"
+            );
+        }
+    }
+
+    let py_vsix_check = r#"
+import zipfile
+
+banned = [
+    "packets" + " as code",
+    "packets" + "-as-code",
+    "packet" + " as code",
+    "packet" + "-as-code",
+]
+entries = [
+    "extension.vsixmanifest",
+    "extension/readme.md",
+    "extension/package.json",
+    "extension/wasm/package.json",
+]
+with zipfile.ZipFile("frameassembly-vscode/frameassembly-vscode-3.4.0.vsix", "r") as zf:
+    for entry in entries:
+        text = zf.read(entry).decode("utf-8").lower()
+        for slogan in banned:
+            assert slogan not in text, f"Found banned slogan {slogan!r} in VSIX entry {entry}"
+"#;
+    let status = std::process::Command::new("python3")
+        .arg("-c")
+        .arg(py_vsix_check)
+        .status()
+        .expect("Failed to invoke python3 for VSIX slogan verification");
+    assert!(status.success(), "Packaged VSIX slogan verification failed");
+
+    let readme = fs::read_to_string("README.md")
+        .expect("Failed to read README.md")
+        .replace("\r\n", "\n");
+    assert!(
+        readme.starts_with("# FrameAssembly"),
+        "README.md must start with '# FrameAssembly'"
+    );
+    assert!(
+        readme.contains("hobby project") && readme.contains("best-effort"),
+        "README.md must mention 'hobby project' and 'best-effort'"
+    );
+
+    let security = fs::read_to_string(".github/SECURITY.md")
+        .expect("Failed to read .github/SECURITY.md");
+    assert!(
+        security.contains("hobby project") && security.contains("best-effort"),
+        ".github/SECURITY.md must mention 'hobby project' and 'best-effort'"
+    );
 }

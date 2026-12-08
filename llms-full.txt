@@ -1,6 +1,6 @@
 # FrameAssembly v3.4.0 — Complete LLM Prompt-Injection Reference (`llms-full.txt`)
 
-> **FrameAssembly** (`frameassembly` v3.4.0, MIT License, official website & browser playground:
+> **FrameAssembly** (`frameassembly` v3.4.0, MIT License, website & browser playground:
 > [`https://frameassembly-lang.dev/`](https://frameassembly-lang.dev/), documentation:
 > [`https://frameassembly-lang.dev/docs`](https://frameassembly-lang.dev/docs), examples:
 > [`https://frameassembly-lang.dev/use-cases`](https://frameassembly-lang.dev/use-cases), CLI overview:

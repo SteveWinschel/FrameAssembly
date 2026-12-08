@@ -586,7 +586,7 @@ fn main() -> Result<()> {
     if is_standalone_windows_console() {
         if raw_args.len() <= 1 {
             println!(
-                "FrameAssembly {} — Packets as Code (.frasm <-> .pcap / .pcapng)\n\n\
+                "FrameAssembly {} (.frasm <-> .pcap / .pcapng)\n\n\
                  Quickstart (PowerShell / Command Prompt):\n  \
                    frameassembly demo.frasm              Compile .frasm code to demo.pcap\n  \
                    frameassembly show demo.frasm         Inspect the packet ladder table\n  \

@@ -2,7 +2,7 @@
 
 [**CLI & Releases (`GitHub`)**](https://github.com/SteveWinschel/FrameAssembly) • [**Crates.io (`cargo install frameassembly`)**](https://crates.io/crates/frameassembly) • [**Documentation**](https://frameassembly-lang.dev/docs) • [**Use Cases**](https://frameassembly-lang.dev/use-cases)
 
-Official syntax highlighting and live error linting for [**FrameAssembly**](https://github.com/SteveWinschel/FrameAssembly) (`.frasm` v3.4.0) **Packets as Code** files across all 206 Layer 2 through Layer 7 network protocols (`34` L2, `39` L3, `5` L4, `128` L7; `1,495` keywords).
+Syntax highlighting and live error linting for [**FrameAssembly**](https://github.com/SteveWinschel/FrameAssembly) (`.frasm` v3.4.0) files across all 206 Layer 2 through Layer 7 network protocols (`34` L2, `39` L3, `5` L4, `128` L7; `1,495` keywords).
 
 Built for network engineers, firewall administrators, SOC/NDR analysts, pentesters, and OT/SCADA integrators writing `.frasm` traffic scenarios for **Wireshark**, **`tshark`**, **`tcpreplay`**, **Suricata**, **Zeek**, **Checkmk**, and **Zabbix**.
 

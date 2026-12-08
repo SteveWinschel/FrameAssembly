@@ -48,7 +48,6 @@
     "tcpreplay",
     "packet-crafting",
     "packet-generator",
-    "packets-as-code",
     "networking",
     "network-testing",
     "firewall",

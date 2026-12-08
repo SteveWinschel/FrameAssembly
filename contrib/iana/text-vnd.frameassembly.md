@@ -90,7 +90,7 @@ For the normative technical specification referenced by all submissions, see the
   - FrameAssembly official website & interactive browser playground (https://frameassembly-lang.dev/)
   - FrameAssembly compiler and CLI (frameassembly, https://crates.io/crates/frameassembly and https://docs.rs/frameassembly)
   - FrameAssembly VS Code / Antigravity syntax and language extension (frameassembly-vscode)
-  - Upstream "Packets as Code" test fixture pipelines feeding Wireshark, tshark, tcpreplay, Suricata, Zeek, and CI/CD network validation suites
+  - Upstream `.frasm` packet capture test fixture pipelines feeding Wireshark, tshark, tcpreplay, Suricata, Zeek, and CI/CD network validation suites
   - Constrained LLM decoding engines (llama.cpp, XGrammar, Outlines, llguidance) via frameassembly.gbnf and frameassembly.lark
   ```
 
@@ -224,7 +224,7 @@ LAST|P277|Q575650|S854|"https://crates.io/crates/frameassembly"
 
 ## 4. Public File Extension & Preservation Registries
 
-To claim the `.frasm` file extension and ensure authoritative consumer and technician search results, maintainers should submit the following ready-to-paste entries across major file format databases:
+To claim the `.frasm` file extension across public file-format directories, maintainers should submit the following ready-to-paste entries across major file format databases:
 
 ### 4.1 `file-extensions.org` Submission Web Form Template
 

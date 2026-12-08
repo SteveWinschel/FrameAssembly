@@ -1,13 +1,13 @@
 # FrameAssembly Multi-Platform Packaging & Release Maintainer Guide
 
-This directory contains official packaging recipes, manifests, formulas, and distribution templates for **FrameAssembly** (`frameassembly` v3.4.0, official website & browser playground: [`https://frameassembly-lang.dev/`](https://frameassembly-lang.dev/), repository: [`https://github.com/SteveWinschel/FrameAssembly`](https://github.com/SteveWinschel/FrameAssembly)) across supported operating systems and package managers:
+This directory contains packaging recipes, manifests, formulas, and distribution templates for **FrameAssembly** (`frameassembly` v3.4.0, website & browser playground: [`https://frameassembly-lang.dev/`](https://frameassembly-lang.dev/), repository: [`https://github.com/SteveWinschel/FrameAssembly`](https://github.com/SteveWinschel/FrameAssembly)) across supported operating systems and package managers:
 
 - **Crates.io (`cargo install frameassembly` — Recommended CLI Install)**: Native source build from [`crates.io/crates/frameassembly`](https://crates.io/crates/frameassembly) across Linux, macOS, Windows, and BSD (`Rust 1.89+`)
 - **Debian / Ubuntu (`APT`)**: Standalone `.deb` package builder and control templates (`contrib/packaging/apt/`), bundling MIME (`postinst`/`postrm` `update-mime-database`), file magic, and Bash/Zsh/Fish Tab completions
 - **macOS & Linux (`Homebrew`)**: Multi-architecture Ruby formula for [`SteveWinschel/homebrew-tap-FrameAssembly`](https://github.com/SteveWinschel/homebrew-tap-FrameAssembly) (`contrib/packaging/homebrew/`)
 - **Windows (`Scoop` & PowerShell)**: Self-updating JSON manifest synced to [`SteveWinschel/homebrew-tap-FrameAssembly`](https://github.com/SteveWinschel/homebrew-tap-FrameAssembly) (`contrib/packaging/scoop/`), zero-Admin `install.ps1`, and Windows Explorer drag-and-drop support on `frameassembly.exe`
 - **WebAssembly (`frameassembly-wasm`)**: Internal browser/WASM compiler package powering `frameassembly-lang.dev` and `frameassembly-vscode` (`frameassembly-wasm/`)
-- **VS Code Marketplace**: Official extension `frameassembly-vscode` providing `.frasm` TextMate syntax highlighting, live inline WASM error checking, and 1-click typo Quick Fixes (`frameassembly-vscode/`)
+- **VS Code Marketplace**: Extension `frameassembly-vscode` providing `.frasm` TextMate syntax highlighting, live inline WASM error checking, and 1-click typo Quick Fixes (`frameassembly-vscode/`)
 
 ---
 

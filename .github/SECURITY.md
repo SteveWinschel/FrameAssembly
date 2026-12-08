@@ -8,7 +8,7 @@
 - **Zero kernel drivers or `libpcap` runtime bindings**: Compilation and reverse decompilation require no root/Administrator privileges, Npcap, WinPcap, or `libpcap` installation.
 - **Zero background telemetry or unrequested network connections**: Compilation, `show`, `reverse`, the WebAssembly build, and the VS Code extension make zero outbound network connections or crash/usage telemetry calls. The `frameassembly update` command initiates outbound HTTPS requests (GitHub Releases, Crates.io, or `rustup`) only when explicitly invoked by the user, and verifies downloaded release archives fail-closed against `SHA256SUMS.txt`.
 - **Encrypted payload handling**: When reversing `.pcap` or `.pcapng` captures, encrypted application traffic (such as TLS application data, SSH, IPsec ESP, or SNMPv3 `authPriv` PDUs) is preserved without attempting decryption.
-- **Artifact verification**: Every official release publishes [`SHA256SUMS.txt`](https://github.com/SteveWinschel/FrameAssembly/releases/latest) alongside GitHub SLSA build provenance attestations (`gh attestation verify`).
+- **Artifact verification**: Every GitHub release publishes [`SHA256SUMS.txt`](https://github.com/SteveWinschel/FrameAssembly/releases/latest) alongside GitHub SLSA build provenance attestations (`gh attestation verify`).
 
 ## Supported Versions
 
@@ -33,4 +33,4 @@ When submitting a report, please include:
 2. A minimal sanitized `.frasm` file, `.pcap` / `.pcapng` capture, or hex reproducer (`tshark -r sample.pcap -x`) with private IP addresses, hostnames, and credentials removed.
 3. Observed vs. expected behavior and any relevant backtrace or diagnostic output.
 
-We aim to acknowledge reports promptly, keep you informed during investigation, and credit reporters in release advisories (unless anonymity is requested).
+FrameAssembly is an open-source hobby project maintained by a solo developer on a best-effort basis, without support SLAs. Reports are reviewed as time permits, and reporters are credited in release advisories (unless anonymity is requested).

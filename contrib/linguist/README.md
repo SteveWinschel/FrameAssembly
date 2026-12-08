@@ -6,7 +6,7 @@ This directory contains the language definitions, disambiguation heuristics, and
 2. **[`sharkdp/bat`](https://github.com/sharkdp/bat)** (`assets/syntaxes/` TextMate `.tmLanguage.json` integration)
 3. **[`alecthomas/chroma`](https://github.com/alecthomas/chroma)** & **Pygments** CLI and static-site syntax highlighters
 
-For the normative technical specification and media type registration, see the [official documentation](https://frameassembly-lang.dev/docs), [`contrib/iana/text-vnd.frameassembly.md`](../iana/text-vnd.frameassembly.md), and the official website & browser playground at [`frameassembly-lang.dev`](https://frameassembly-lang.dev/). For Freedesktop desktop MIME integration, see [`contrib/mime/text-vnd.frameassembly.xml`](../mime/text-vnd.frameassembly.xml).
+For the normative technical specification and media type registration, see the [documentation](https://frameassembly-lang.dev/docs), [`contrib/iana/text-vnd.frameassembly.md`](../iana/text-vnd.frameassembly.md), and the website & browser playground at [`frameassembly-lang.dev`](https://frameassembly-lang.dev/). For Freedesktop desktop MIME integration, see [`contrib/mime/text-vnd.frameassembly.xml`](../mime/text-vnd.frameassembly.xml).
 
 ---
 
@@ -67,7 +67,7 @@ The assets organized in this directory map directly to upstream targets in the [
 FrameAssembly (v3.0.0–v3.4.0) uses the dedicated `.frasm` extension (`text/vnd.frameassembly`) to eliminate extension collisions with two legacy `.fasm` formats across software and hardware engineering:
 
 1. **FrameAssembly (`.frasm`, `text/vnd.frameassembly`)**:
-   - *Domain*: Network packet capture specification ("Packets as Code").
+   - *Domain*: Network packet capture specification.
    - *Comments*: Single-line `//` comments only.
    - *Top-Level Structure*: `host <id> { ip|mac ... }`, optional `flow <id>(...) { ... }` templates, and `compile { ... }` (minimal programs use 2-block `host + compile`).
    - *Operators & Protocols*: Directional arrows `->` and `<-` paired with strict-lowercase Layer 2 through Layer 7 protocol tokens (`tcp`, `http`, `snmp3`, `modbus`, `dns`, `vlan`, `mpls`).
@@ -114,7 +114,7 @@ When submitting the upstream pull request to `github-linguist/linguist`, copy an
 ### Language Name
 FrameAssembly
 
-### URL of the Language's Official Homepage / Repository
+### URL of the Language's Homepage / Repository
 https://frameassembly-lang.dev/ (Repository: https://github.com/SteveWinschel/FrameAssembly)
 
 ### URL of the TextMate Grammar Repository
@@ -128,7 +128,7 @@ https://frameassembly-lang.dev/docs
 https://github.com/search?q=path%3A*.frasm+NOT+fork%3Atrue&type=code
 
 ### Description
-FrameAssembly is a declarative domain-specific language and compiler for specifying deterministic network packet captures ("Packets as Code") across 206 native Layer 2 through Layer 7 protocols. Files use the `.frasm` extension and the registered IANA vendor candidate media type `text/vnd.frameassembly`.
+FrameAssembly is a declarative domain-specific language and compiler for specifying deterministic network packet captures across 206 native Layer 2 through Layer 7 protocols. Files use the `.frasm` extension and the registered IANA vendor candidate media type `text/vnd.frameassembly`.
 
 This pull request:
 1. Adds `FrameAssembly` to `lib/linguist/languages.yml` with color `#2b6cb0` and tm_scope `source.frameassembly`.

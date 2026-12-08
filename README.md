@@ -1,4 +1,4 @@
-# FrameAssembly: Packets as Code
+# FrameAssembly - A secret tongue to summon and transmutate PCAP and PCAPNG
 
 [![Try in Browser](https://img.shields.io/badge/Try%20in%20Browser-frameassembly--lang.dev-0ea5e9.svg)](https://frameassembly-lang.dev/)
 [![VS Code Extension](https://img.shields.io/badge/VS%20Code-Extension%20v3.4.0-007ACC.svg)](https://marketplace.visualstudio.com/items?itemName=SteveWinschel.frameassembly-vscode)
@@ -339,6 +339,8 @@ FrameAssembly compiles and decompiles **206 protocols across Layers 2–7**. Ful
 ## License
 
 Released under the [MIT License](LICENSE). Free for personal, academic, and commercial use.
+
+FrameAssembly is an open-source hobby project built and maintained by a solo developer on a best-effort basis, with no warranty or SLA.
 
 [nav-try]: https://frameassembly-lang.dev/
 [nav-dl]: #quick-download--try-now

@@ -714,7 +714,7 @@ fn test_tier1_release_workflow_full_matrix_and_secrets() {
     assert!(content.contains("frameassembly_${ARCH}.deb"));
 }
 
-/// Verifies `frameassembly-wasm` v3.4.0 manifest, dependencies, and README SEO formatting.
+/// Verifies `frameassembly-wasm` v3.4.0 manifest, dependencies, and README formatting.
 #[test]
 fn test_tier1_wasm_packaging_and_readme_seo() {
     let wasm_manifest =

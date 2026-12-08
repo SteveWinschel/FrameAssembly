@@ -1,7 +1,7 @@
-//! **FrameAssembly** (`frameassembly` v3.4.0) is an offline, rootless PCAP generator & Packets-as-Code DSL and optimizing compiler that compiles declarative `.frasm` code into deterministic `.pcap` and `.pcapng` packet captures—and decompiles `.pcap` / `.pcapng` captures back into canonical `.frasm` code—across **206 native Layer 2 through Layer 7 protocols**.
+//! **FrameAssembly** (`frameassembly` v3.4.0) is an offline, rootless network packet compiler and decompiler that compiles declarative `.frasm` code into deterministic `.pcap` and `.pcapng` packet captures—and decompiles `.pcap` / `.pcapng` captures back into canonical `.frasm` code—across **206 native Layer 2 through Layer 7 protocols**.
 //!
-//! * **Official Website & Browser Playground:** [frameassembly-lang.dev](https://frameassembly-lang.dev/) (compile `.frasm` <-> `.pcap`/`.pcapng` and inspect packets in the browser with zero install)
-//! * **Canonical Repository & CLI:** [github.com/SteveWinschel/FrameAssembly](https://github.com/SteveWinschel/FrameAssembly)
+//! * **Website & Browser Playground:** [frameassembly-lang.dev](https://frameassembly-lang.dev/) (compile `.frasm` <-> `.pcap`/`.pcapng` and inspect packets in the browser with zero install)
+//! * **Repository & CLI:** [github.com/SteveWinschel/FrameAssembly](https://github.com/SteveWinschel/FrameAssembly)
 //! * **Crates.io Package:** [crates.io/crates/frameassembly](https://crates.io/crates/frameassembly)
 //! * **API Documentation:** [docs.rs/frameassembly](https://docs.rs/frameassembly)
 //! * **`.frasm` Format Specification (`text/vnd.frameassembly`):** [frameassembly-lang.dev/docs](https://frameassembly-lang.dev/docs)
@@ -21,7 +21,7 @@
 //! pipeline—never a competitor to packet analyzers or live wire injectors:
 //!
 //! 1. **Compile, Inspect, Decompile & Update (`frameassembly` / `show` / `reverse` / `update`)**: Turn a declarative `.frasm`
-//!    ("Packets as Code") specification into a deterministic `.pcap` / `.pcapng` file with automatic
+//!    specification into a deterministic `.pcap` / `.pcapng` file with automatic
 //!    RFC defaults, 4-tuple TCP `SEQ`/`ACK` progression, bidirectional port inheritance across
 //!    `->` and `<-`, `repeat <count> { ... }` loops, IPv4/IPv6 dual-stack flow reuse, and full
 //!    SNMPv3 USM (`MD5`/`SHA-1`/`SHA-2` + `DES`/`AES`) cryptography (`frameassembly demo.frasm output.pcap`,
@@ -46,7 +46,7 @@
 //! | **Rootless / Offline** | Offline user space (no `libpcap` or raw sockets) | Requires Python + root for wire send | Offline user space | Requires daemon / agent setup |
 //! | **TCP `SEQ`/`ACK` & Ports** | Automatic 4-tuple `SEQ`/`ACK` & `<-` port swap | Manual per-packet sequence math | Manual hex recalculation | Manual per-stream configuration |
 //! | **SNMPv3 `authPriv` USM** | Built-in RFC 3414/3826/7860 `SHA-2` + `AES`/`DES` | Manual ASN.1 BER & crypto code | Impractical by hand | Not built-in |
-//! | **Version Control ("Packets as Code")** | Clean, diffable UTF-8 `.frasm` code | Code scripts coupled to Python env | Opaque hex blobs | Binary/protobuf stream files |
+//! | **Version Control** | Clean, diffable UTF-8 `.frasm` code | Code scripts coupled to Python env | Opaque hex blobs | Binary/protobuf stream files |
 //!
 //! ## Common Network Testing Scenarios
 //!
@@ -217,7 +217,7 @@
 //!
 //! ## Documentation & Use Cases
 //!
-//! * [Official Documentation](https://frameassembly-lang.dev/docs) — Getting started with `.frasm` code, defaults vs. overrides, automatic TCP `SEQ`/`ACK` & reply ports, per-layer protocol references (L2, L3, L4, SNMP, infrastructure & telemetry, web & cloud, mail/auth/storage/databases, industrial OT), multi-host dual-stack topologies, the `.frasm` media type specification (`text/vnd.frameassembly`), and compiler internals (Rust API, EBNF/GBNF/Lark grammars).
+//! * [Documentation](https://frameassembly-lang.dev/docs) — Getting started with `.frasm` code, defaults vs. overrides, automatic TCP `SEQ`/`ACK` & reply ports, per-layer protocol references (L2, L3, L4, SNMP, infrastructure & telemetry, web & cloud, mail/auth/storage/databases, industrial OT), multi-host dual-stack topologies, the `.frasm` media type specification (`text/vnd.frameassembly`), and compiler internals (Rust API, EBNF/GBNF/Lark grammars).
 //! * [Use Cases & Examples](https://frameassembly-lang.dev/use-cases) — Ready-to-run `.frasm` recipes for SNMPv1/v2c/v3 traps, firewall ACL verification, VLAN/QinQ/MPLS QoS tagging, IDS/IPS validation, OT/SCADA testing, and `.pcap` reversal.
 //!
 //! ## FrameAssembly DSL Syntax Example

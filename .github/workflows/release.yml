@@ -543,20 +543,10 @@ jobs:
         run: |
           cargo publish --locked --token "${{ secrets.CARGO_REGISTRY_TOKEN }}"
 
-      - name: Auto-sync manifest checksums onto main
+      - name: Stamp manifest checksums in runner workspace
         run: |
           TAG="${{ needs.prepare.outputs.tag }}"
-          git fetch origin main
-          git checkout -B main origin/main
           ./contrib/packaging/update-checksums.sh --sums-file dist/SHA256SUMS.txt "$TAG"
-          git config user.name "github-actions[bot]"
-          git config user.email "github-actions[bot]@users.noreply.github.com"
-          git add contrib/packaging/ install.sh install.ps1
-          if ! git diff --cached --quiet; then
-            git commit -m "chore(packaging): auto-sync release $TAG checksums [skip ci]"
-            git pull --rebase origin main
-            git push origin main
-          fi
 
       - name: Trigger Homebrew Tap and Scoop Bucket Sync (Optional)
         if: ${{ env.HOMEBREW_TAP_TOKEN != '' }}

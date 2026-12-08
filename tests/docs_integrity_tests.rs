@@ -475,6 +475,7 @@ fn test_no_packets_as_code_slogan_anywhere() {
         "CITATION.cff",
         "AGENTS.md",
         "CLAUDE.md",
+        ".github/copilot-instructions.md",
         ".github/SECURITY.md",
         ".github/ISSUE_TEMPLATE/config.yml",
         "frameassembly-vscode/README.md",

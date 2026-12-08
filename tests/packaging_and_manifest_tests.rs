@@ -712,6 +712,12 @@ fn test_tier1_release_workflow_full_matrix_and_secrets() {
     assert!(content.contains("cargo publish"));
     assert!(content.contains("update-checksums.sh"));
     assert!(content.contains("frameassembly_${ARCH}.deb"));
+    assert!(content.contains("Stamp manifest checksums in runner workspace"));
+    assert!(!content.contains("Auto-sync manifest checksums onto main"));
+    assert!(!content.contains("auto-sync release"));
+    assert!(!content.contains("git checkout -B main origin/main"));
+    assert!(!content.contains("git pull --rebase origin main"));
+    assert!(!content.contains("git add contrib/packaging/"));
 }
 
 /// Verifies `frameassembly-wasm` v3.4.0 manifest, dependencies, and README formatting.

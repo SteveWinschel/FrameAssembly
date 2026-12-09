@@ -1,6 +1,6 @@
-# FrameAssembly v3.4.1 — Complete LLM Prompt-Injection Reference (`llms-full.txt`)
+# FrameAssembly v3.4.2 — Complete LLM Prompt-Injection Reference (`llms-full.txt`)
 
-> **FrameAssembly** (`frameassembly` v3.4.1, MIT License, website & browser playground:
+> **FrameAssembly** (`frameassembly` v3.4.2, MIT License, website & browser playground:
 > [`https://frameassembly-lang.dev/`](https://frameassembly-lang.dev/), documentation:
 > [`https://frameassembly-lang.dev/docs`](https://frameassembly-lang.dev/docs), examples:
 > [`https://frameassembly-lang.dev/use-cases`](https://frameassembly-lang.dev/use-cases), CLI overview:
@@ -10,14 +10,14 @@
 > **206 native Layer 2 through Layer 7 protocols** (`34` L2 / `39` L3 / `5` L4 / `128` L7).
 
 This document is self-contained for prompt injection: every keyword, field bound, transport rule,
-default value, CLI option, API signature, and `.frasm` example matches `frameassembly 3.4.1`
+default value, CLI option, API signature, and `.frasm` example matches `frameassembly 3.4.2`
 (`1,495` strict-lowercase `[a-z0-9]+` lexer tokens). Constrained-decoding grammars live in
 [`grammar.ebnf`](grammar.ebnf) (embedded in full in Section 6),
 [`frameassembly.gbnf`](frameassembly.gbnf), and [`frameassembly.lark`](frameassembly.lark).
 
 ---
 
-## 1. Core `.frasm` v3.4.1 Language Architecture & Invariants
+## 1. Core `.frasm` v3.4.2 Language Architecture & Invariants
 
 ### 1.1 Program Structure (`host` + optional `flow` + `repeat` + `compile`)
 
@@ -123,18 +123,18 @@ optional, used for parameterized reusable sequences):
   (`SteveWinschel.frameassembly-vscode`), or online at
   [`https://frameassembly-lang.dev/`](https://frameassembly-lang.dev/). Details in
   [`README.md`](https://raw.githubusercontent.com/SteveWinschel/FrameAssembly/main/README.md).
-- **CLI Commands (`v3.4.1` — default root compile + 5 subcommands; zero `-o`/`--output` or `compile`)**:
+- **CLI Commands (`v3.4.2` — default root compile + 5 subcommands; zero `-o`/`--output` or `compile`)**:
   - `frameassembly demo.frasm [output.pcap|output.pcapng|-]` — Compile `.frasm` (`<stem>.pcap` libpcap
     by default, `.pcapng` nanosecond `IfTsResol(9)`, or `-` `stdin`->`stdout` PCAPNG).
   - `frameassembly show <demo.frasm|capture.pcap|capture.pcapng|->` — Print relative-timestamp ladder without disk writes.
   - `frameassembly reverse <capture.pcap|-> [out.frasm|-]` — Decompile PCAP/PCAPNG back into `.frasm` (`host1`/`host2`, inline `compile { ... }` statements).
   - `frameassembly update` — Self-update via Cargo/`rustup` or SHA-256 verified GitHub Release.
-  - `frameassembly help [subcommand]` | `frameassembly version` (`frameassembly 3.4.1`).
+  - `frameassembly help [subcommand]` | `frameassembly version` (`frameassembly 3.4.2`).
 - **Formal Grammars**: [`grammar.ebnf`](grammar.ebnf) (Section 6), [`frameassembly.gbnf`](frameassembly.gbnf), and [`frameassembly.lark`](frameassembly.lark).
 
 ### 1.7 Anti-Hallucination Guardrail Table
 
-| Invalid / Hallucinated Syntax | Valid FrameAssembly `v3.4.1` Syntax |
+| Invalid / Hallucinated Syntax | Valid FrameAssembly `v3.4.2` Syntax |
 | :--- | :--- |
 | `HOST a { ipv4 = 10.0.0.1/24 }` | `host a { ip 10.0.0.1 }` |
 | `flow handshake { ... }` (no params) | `flow handshake(c, s) { ... }` (or inline directly in `compile { ... }`) |
@@ -588,7 +588,7 @@ valid. Unless noted otherwise, omitted IPv4 TTL / IPv6 Hop Limit defaults to `64
 
 ## 3. Compiler-Verified `.frasm` Code Library Covering All 206 Protocols
 
-Every ````frameassembly` block below compiles cleanly under `frameassembly 3.4.1` and exercises **all
+Every ````frameassembly` block below compiles cleanly under `frameassembly 3.4.2` and exercises **all
 206 native protocols**, `repeat` loops, nested `flow` calls, global `host` refs inside `flow`,
 repeatable `mpls`, negative checksum/FCS overrides, `routeralert`, `comment`, `tcpao`/`mptcp`, and
 universal `transport sctp|dccp|udplite`.
@@ -866,7 +866,7 @@ flow http_session(c, s) {
     c -> s tcp syn srcport 54321 dstport 80 win 64240 mss 1460 sackperm wait 1ms
     c <- s tcp syn ack win 64240 mss 1460 sackperm wait 1ms
     c -> s tcp ack wait 1ms
-    c -> s http get uri "/api/v1/status" hosthdr "app.corp.local" useragent "ids-probe/3.4.1" comment "Suricata HTTP GET check" wait 2ms
+    c -> s http get uri "/api/v1/status" hosthdr "app.corp.local" useragent "ids-probe/3.4.2" comment "Suricata HTTP GET check" wait 2ms
     c <- s http status 200 reason "OK" contenttype "application/json" body "{\"status\":\"healthy\"}" wait 2ms
     c -> s tcp fin ack wait 1ms
     c <- s tcp fin ack wait 1ms
@@ -1222,7 +1222,7 @@ compile {
 
 ## 5. Public Rust & WASM API Signatures (`src/lib.rs` & `frameassembly-wasm`)
 
-Use FrameAssembly as a Rust library (`frameassembly = "3.4.1"`) or WebAssembly module
+Use FrameAssembly as a Rust library (`frameassembly = "3.4.2"`) or WebAssembly module
 (`frameassembly-wasm`) via the exact public symbols below.
 
 ### 5.1 Crate Root Modules & Re-Exports (`src/lib.rs`)
@@ -1660,7 +1660,7 @@ async function processProgram(source: string, captureBytes?: Uint8Array) {
 ```ebnf
 (* ========================================================================= *)
 (* FrameAssembly Formal Grammar Specification (ISO/IEC 14977 EBNF)           *)
-(* Version: 3.4.1 — Strict-lowercase [a-z0-9]+ built-in keywords, optional   *)
+(* Version: 3.4.2 — Strict-lowercase [a-z0-9]+ built-in keywords, optional   *)
 (* flow blocks (2-block host + compile or reusable flow templates), repeat   *)
 (* blocks, and all 206 native Layer 2 through Layer 7 protocols & modifiers. *)
 (* Synchronized 1:1 with src/lexer/mod.rs and src/parser/.                   *)

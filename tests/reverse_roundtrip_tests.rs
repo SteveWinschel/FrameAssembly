@@ -1,5 +1,5 @@
 //! Comprehensive end-to-end round-trip verification suite (`fasm -> pcap -> reverse -> fasm -> pcap`)
-//! for FrameAssembly v3.4.1's 5-stage PCAP and PCAPNG to `.frasm` reverse decompiler across all 206
+//! for FrameAssembly v3.4.2's 5-stage PCAP and PCAPNG to `.frasm` reverse decompiler across all 206
 //! native Layer 2 through Layer 7 protocols.
 //!
 //! This integration test suite verifies that every protocol supported by FrameAssembly compiles to

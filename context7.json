@@ -1,8 +1,8 @@
 {
   "$schema": "https://context7.com/schema/context7.json",
   "projectTitle": "FrameAssembly",
-  "description": "Rootless .frasm-to-.pcap/.pcapng compiler and decompiler in Rust (v3.4.1, MIT, https://frameassembly-lang.dev/) across 206 native L2-L7 protocols (34 L2, 39 L3, 5 L4, 128 L7).",
-  "version": "3.4.1",
+  "description": "Rootless .frasm-to-.pcap/.pcapng compiler and decompiler in Rust (v3.4.2, MIT, https://frameassembly-lang.dev/) across 206 native L2-L7 protocols (34 L2, 39 L3, 5 L4, 128 L7).",
+  "version": "3.4.2",
   "repository": "https://github.com/SteveWinschel/FrameAssembly",
   "folders": [],
   "excludeFolders": [

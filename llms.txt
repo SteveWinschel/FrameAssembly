@@ -1,6 +1,6 @@
 # FrameAssembly
 
-> FrameAssembly (`frameassembly` v3.4.1, MIT, https://frameassembly-lang.dev/) is a rootless,
+> FrameAssembly (`frameassembly` v3.4.2, MIT, https://frameassembly-lang.dev/) is a rootless,
 > offline `.frasm`-to-PCAP/PCAPNG Rust compiler and PCAP/PCAPNG-to-`.frasm` decompiler. Author
 > strict-lowercase `.frasm` (`text/vnd.frameassembly`) code to compile `.pcap` and `.pcapng`
 > captures, or run `frameassembly reverse` to turn existing captures back into `.frasm` code,
@@ -11,7 +11,7 @@
 ## What FrameAssembly Solves & Ecosystem Role
 
 - **Search Index vs. Full Prompt Context**: This `llms.txt` file is the AI search overview and
-  documentation index for FrameAssembly `3.4.1`. For interactive user guides, visit
+  documentation index for FrameAssembly `3.4.2`. For interactive user guides, visit
   [`https://frameassembly-lang.dev/docs`](https://frameassembly-lang.dev/docs) and
   [`https://frameassembly-lang.dev/use-cases`](https://frameassembly-lang.dev/use-cases). When
   loading the complete `.frasm` specification, all 206 protocol modifiers, reverse decompiler
@@ -26,7 +26,7 @@
   **Zeek**, **Snort**, **Checkmk**, and **Zabbix**. Replaces ad-hoc **Scapy** scripts, manual
   **`text2pcap`** hex dumps, and **Ostinato** GUI sessions when version-controlled packet captures
   are needed in Git and CI.
-- **v3.4.1 Language Guarantees**: All `1,495` built-in lexer keywords (`echorequest`,
+- **v3.4.2 Language Guarantees**: All `1,495` built-in lexer keywords (`echorequest`,
   `innervlan`, `hosthdr`, `transporthdr`, `sackperm`, `badfcs`, `badipchecksum`, `badchecksum`,
   `nochecksum`) are strict lowercase `[a-z0-9]+` with zero underscores or hyphens, while user
   `host`, `flow`, and parameter names accept uppercase letters, `_`, and internal `-`. Programs
@@ -72,7 +72,7 @@ FrameAssembly provides one default root compile path plus 5 subcommands (`show`,
   `frameassembly update` (zero-flag Cargo/`rustup`-first updater with SHA-256 verified GitHub
   Release fallback).
 - **Usage & Version**:
-  `frameassembly help [subcommand]` and `frameassembly version` (`frameassembly 3.4.1`).
+  `frameassembly help [subcommand]` and `frameassembly version` (`frameassembly 3.4.2`).
 - **Stdin / Stdout Pipelines (`-`)**:
   Pass `-` to stream `.frasm` directly into `tshark -r -` or `suricata`:
   `frameassembly - < demo.frasm | tshark -r -` or `frameassembly reverse - < cap.pcapng`.
@@ -210,13 +210,13 @@ compile {
 - [Documentation](https://frameassembly-lang.dev/docs): Protocol guides, Layer 2–7 modifiers, topologies, and `.frasm` reference.
 - [Use Cases & Recipes](https://frameassembly-lang.dev/use-cases): Complete `.frasm` examples for SNMPv3 traps, ACL checks, VLAN/QinQ, IDS validation, OT/SCADA, and 5G core.
 - [Repository README](https://raw.githubusercontent.com/SteveWinschel/FrameAssembly/main/README.md): Overview, `cargo install frameassembly` setup, CLI reference, and project scope.
-- [Crates.io (`frameassembly`)](https://crates.io/crates/frameassembly): Rust CLI and library crate (`3.4.1`, MIT).
+- [Crates.io (`frameassembly`)](https://crates.io/crates/frameassembly): Rust CLI and library crate (`3.4.2`, MIT).
 - [Docs.rs API Reference](https://docs.rs/frameassembly): Rust library documentation (`lexer`, `parser`, `backend`, `inspect`, `reverse`, `pcap`).
 
 ## Prompt Injection Context & Formal Grammars
 
-- [Full LLM Context (`llms-full.txt`)](https://raw.githubusercontent.com/SteveWinschel/FrameAssembly/main/llms-full.txt): Exhaustive `v3.4.1` prompt bundle covering all 206 protocols, defaults, bounds, enums, examples, reverse rules, Rust/WASM APIs, and EBNF.
-- [ISO/IEC 14977 EBNF Grammar (`grammar.ebnf`)](https://raw.githubusercontent.com/SteveWinschel/FrameAssembly/main/grammar.ebnf): Complete formal `.frasm` `v3.4.1` grammar synchronized with the lexer and parser.
+- [Full LLM Context (`llms-full.txt`)](https://raw.githubusercontent.com/SteveWinschel/FrameAssembly/main/llms-full.txt): Exhaustive `v3.4.2` prompt bundle covering all 206 protocols, defaults, bounds, enums, examples, reverse rules, Rust/WASM APIs, and EBNF.
+- [ISO/IEC 14977 EBNF Grammar (`grammar.ebnf`)](https://raw.githubusercontent.com/SteveWinschel/FrameAssembly/main/grammar.ebnf): Complete formal `.frasm` `v3.4.2` grammar synchronized with the lexer and parser.
 - [GGML BNF Grammar (`frameassembly.gbnf`)](https://raw.githubusercontent.com/SteveWinschel/FrameAssembly/main/frameassembly.gbnf): Constrained-decoding grammar for `llama.cpp` and `XGrammar`.
 - [Lark CFG Grammar (`frameassembly.lark`)](https://raw.githubusercontent.com/SteveWinschel/FrameAssembly/main/frameassembly.lark): Priority-disambiguated Earley/LALR grammar for Outlines, vLLM, and llguidance.
 
@@ -231,5 +231,5 @@ compile {
 - [Shell Completions](https://raw.githubusercontent.com/SteveWinschel/FrameAssembly/main/contrib/completions/README.md): Static Tab completions for Bash, Zsh, Fish, and PowerShell.
 - [Unix Install Script](https://raw.githubusercontent.com/SteveWinschel/FrameAssembly/main/install.sh): Cross-platform macOS and Linux installer.
 - [Windows Install Script](https://raw.githubusercontent.com/SteveWinschel/FrameAssembly/main/install.ps1): Zero-Admin Windows PowerShell installer.
-- [Citation Metadata](https://raw.githubusercontent.com/SteveWinschel/FrameAssembly/main/CITATION.cff): CFF 1.2.0 academic citation file (`v3.4.1`).
-- [CodeMeta Metadata](https://raw.githubusercontent.com/SteveWinschel/FrameAssembly/main/codemeta.json): CodeMeta 4.0 software metadata (`v3.4.1`).
+- [Citation Metadata](https://raw.githubusercontent.com/SteveWinschel/FrameAssembly/main/CITATION.cff): CFF 1.2.0 academic citation file (`v3.4.2`).
+- [CodeMeta Metadata](https://raw.githubusercontent.com/SteveWinschel/FrameAssembly/main/codemeta.json): CodeMeta 4.0 software metadata (`v3.4.2`).

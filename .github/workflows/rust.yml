@@ -15,19 +15,21 @@ jobs:
     runs-on: ubuntu-latest
     steps:
     - uses: actions/checkout@v7
+    - name: Verify WASM Cargo.lock sync
+      run: cargo metadata --locked --manifest-path frameassembly-wasm/Cargo.toml --no-deps --format-version 1 >/dev/null
     - name: Build
-      run: cargo build --verbose
+      run: cargo build --locked --verbose
     - name: Verify CLI commands
       run: |
         printf 'host a { ip 10.0.0.1 }\nhost b { ip 10.0.0.2 }\ncompile { a -> b icmp echorequest }\n' > /tmp/ci_smoke.frasm
-        cargo run --quiet -- version
-        cargo run --quiet -- /tmp/ci_smoke.frasm /tmp/ci_smoke.pcap
-        cargo run --quiet -- show /tmp/ci_smoke.frasm
-        cargo run --quiet -- reverse /tmp/ci_smoke.pcap /tmp/ci_smoke_rev.frasm
+        cargo run --locked --quiet -- version
+        cargo run --locked --quiet -- /tmp/ci_smoke.frasm /tmp/ci_smoke.pcap
+        cargo run --locked --quiet -- show /tmp/ci_smoke.frasm
+        cargo run --locked --quiet -- reverse /tmp/ci_smoke.pcap /tmp/ci_smoke_rev.frasm
         rm -f /tmp/ci_smoke.frasm /tmp/ci_smoke.pcap /tmp/ci_smoke_rev.frasm
     - name: Run tests
-      run: cargo test --verbose
+      run: cargo test --locked --verbose
     - name: Run clippy
-      run: cargo clippy --all-targets -- -D warnings
+      run: cargo clippy --locked --all-targets -- -D warnings
     - name: Run documentation check
-      run: RUSTDOCFLAGS="-D warnings" cargo doc --no-deps --verbose
+      run: RUSTDOCFLAGS="-D warnings" cargo doc --locked --no-deps --verbose

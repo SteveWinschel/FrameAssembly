@@ -9,7 +9,7 @@ on:
   workflow_dispatch:
     inputs:
       tag:
-        description: 'Existing git tag to build and publish (e.g. v3.4.1)'
+        description: 'Existing git tag to build and publish (e.g. v3.4.2)'
         required: false
         type: string
 
@@ -28,17 +28,22 @@ jobs:
     name: Prepare Tag & Version
     runs-on: ubuntu-24.04
     permissions:
-      contents: write
+      contents: read
     outputs:
       tag: ${{ steps.resolve.outputs.tag }}
       version: ${{ steps.resolve.outputs.version }}
+      checkout_ref: ${{ steps.resolve.outputs.checkout_ref }}
     steps:
       - name: Checkout repository
         uses: actions/checkout@v7
         with:
+          ref: ${{ inputs.tag || github.sha }}
           fetch-depth: 0
 
-      - name: Resolve release version and tag
+      - name: Install Rust stable toolchain
+        uses: dtolnay/rust-toolchain@stable
+
+      - name: Resolve release version and verify lockstep
         id: resolve
         run: |
           ROOT_VERSION=$(grep -m1 '^version[[:space:]]*=' Cargo.toml | sed -E 's/.*"([^"]+)".*/\1/')
@@ -54,22 +59,40 @@ jobs:
             TAG="v$VERSION"
           fi
 
+          CHECKOUT_REF="$(git rev-parse HEAD)"
+
           echo "tag=$TAG" >> "$GITHUB_OUTPUT"
           echo "version=$VERSION" >> "$GITHUB_OUTPUT"
-          echo "Resolved release TAG=$TAG, VERSION=$VERSION (root Cargo.toml=$ROOT_VERSION)"
+          echo "checkout_ref=$CHECKOUT_REF" >> "$GITHUB_OUTPUT"
+          echo "Resolved release TAG=$TAG, VERSION=$VERSION, CHECKOUT_REF=$CHECKOUT_REF (root Cargo.toml=$ROOT_VERSION)"
 
-          # When triggered by push to main or branch, auto-create and push tag if not already existing
-          if [[ "${{ github.ref }}" == refs/heads/* ]]; then
-            git fetch --tags origin || true
-            if git rev-parse "refs/tags/$TAG" >/dev/null 2>&1 || git ls-remote --tags origin "refs/tags/$TAG" | grep -q "$TAG"; then
-              echo "Git tag $TAG already exists; skipping tag creation."
-            else
-              echo "Creating and pushing git tag $TAG..."
-              git config user.name "github-actions[bot]"
-              git config user.email "github-actions[bot]@users.noreply.github.com"
-              git tag -a "$TAG" -m "Release $TAG"
-              git push origin "$TAG"
-            fi
+          if [ "$VERSION" != "$ROOT_VERSION" ]; then
+            echo "::error::Release version ($VERSION) does not match Cargo.toml version ($ROOT_VERSION)"
+            exit 1
+          fi
+
+          META_ROOT_VERSION="$(cargo metadata --locked --no-deps --format-version 1 | jq -r '.packages[] | select(.name == "frameassembly") | .version')"
+          if [ "$META_ROOT_VERSION" != "$VERSION" ]; then
+            echo "::error::Locked Cargo.lock frameassembly version ($META_ROOT_VERSION) does not match $VERSION"
+            exit 1
+          fi
+
+          META_WASM_VERSION="$(cargo metadata --locked --manifest-path frameassembly-wasm/Cargo.toml --no-deps --format-version 1 | jq -r '.packages[] | select(.name == "frameassembly-wasm") | .version')"
+          if [ "$META_WASM_VERSION" != "$VERSION" ]; then
+            echo "::error::Locked frameassembly-wasm Cargo.lock version ($META_WASM_VERSION) does not match $VERSION"
+            exit 1
+          fi
+
+          WASM_PKG_VERSION="$(jq -r '.version' frameassembly-wasm/package.json)"
+          if [ "$WASM_PKG_VERSION" != "$VERSION" ]; then
+            echo "::error::frameassembly-wasm/package.json version ($WASM_PKG_VERSION) does not match $VERSION"
+            exit 1
+          fi
+
+          VSCODE_PKG_VERSION="$(jq -r '.version' frameassembly-vscode/package.json)"
+          if [ "$VSCODE_PKG_VERSION" != "$VERSION" ]; then
+            echo "::error::frameassembly-vscode/package.json version ($VSCODE_PKG_VERSION) does not match $VERSION"
+            exit 1
           fi
 
   build:
@@ -121,20 +144,10 @@ jobs:
             run_tests: false
 
     steps:
-      - name: Checkout tagged commit
+      - name: Checkout release commit
         uses: actions/checkout@v7
         with:
-          ref: ${{ needs.prepare.outputs.tag }}
-
-      - name: Verify git tag matches Cargo.toml version
-        run: |
-          TAG="${{ needs.prepare.outputs.tag }}"
-          EXPECTED="${TAG#v}"
-          ACTUAL="$(cargo metadata --no-deps --format-version 1 | jq -r '.packages[] | select(.name == "frameassembly") | .version')"
-          if [ "$EXPECTED" != "$ACTUAL" ]; then
-            echo "::error::Tag version ($EXPECTED) does not match Cargo.toml version ($ACTUAL)"
-            exit 1
-          fi
+          ref: ${{ needs.prepare.outputs.checkout_ref }}
 
       - name: Install musl tools (Linux)
         if: runner.os == 'Linux'
@@ -147,13 +160,18 @@ jobs:
         with:
           targets: ${{ matrix.target }}
 
+      - name: Verify release commit matches locked Cargo.toml version
+        run: |
+          EXPECTED="${{ needs.prepare.outputs.version }}"
+          ACTUAL="$(cargo metadata --locked --no-deps --format-version 1 | jq -r '.packages[] | select(.name == "frameassembly") | .version')"
+          if [ "$EXPECTED" != "$ACTUAL" ]; then
+            echo "::error::Release version ($EXPECTED) does not match locked Cargo.toml version ($ACTUAL)"
+            exit 1
+          fi
+
       - name: Build release binary
         run: |
-          LOCKED_FLAG=""
-          if [ -f Cargo.lock ]; then
-            LOCKED_FLAG="--locked"
-          fi
-          cargo build --release $LOCKED_FLAG --bin frameassembly --target "${{ matrix.target }}"
+          cargo build --release --locked --bin frameassembly --target "${{ matrix.target }}"
 
       - name: Stage release bundle (binary, quickstart & completions)
         id: stage
@@ -255,34 +273,27 @@ jobs:
           retention-days: 5
 
   wasm:
-    name: Build & Package WebAssembly (NPM)
+    name: Build & Package WebAssembly
     needs: [prepare]
     runs-on: ubuntu-24.04
     permissions:
       contents: read
-      id-token: write
     env:
       CARGO_PROFILE_RELEASE_STRIP: none
-      NPM_TOKEN: ${{ secrets.NPM_TOKEN }}
     steps:
-      - name: Checkout tagged commit
+      - name: Checkout release commit
         uses: actions/checkout@v7
         with:
-          ref: ${{ needs.prepare.outputs.tag }}
-
-      - name: Sync version across Cargo.toml, WASM, and VS Code
-        run: |
-          VERSION="${{ needs.prepare.outputs.version }}"
-          echo "Syncing version $VERSION into WASM Cargo.toml, WASM package.json, and VS Code package.json..."
-          sed -i -E "s/^version = \".*\"/version = \"$VERSION\"/" frameassembly-wasm/Cargo.toml
-          sed -i -E "s/frameassembly = \{ path = \"\.\.\", version = \".*\" \}/frameassembly = { path = \"..\", version = \"$VERSION\" }/" frameassembly-wasm/Cargo.toml
-          sed -i -E "s/\"version\": \".*\"/\"version\": \"$VERSION\"/" frameassembly-wasm/package.json
-          sed -i -E "s/\"version\": \".*\"/\"version\": \"$VERSION\"/" frameassembly-vscode/package.json
+          ref: ${{ needs.prepare.outputs.checkout_ref }}
 
       - name: Install Rust stable
         uses: dtolnay/rust-toolchain@stable
         with:
           targets: wasm32-unknown-unknown
+
+      - name: Verify WASM Cargo.lock sync
+        run: |
+          cargo metadata --locked --manifest-path frameassembly-wasm/Cargo.toml --no-deps --format-version 1 >/dev/null
 
       - name: Install wasm-pack
         run: |
@@ -292,7 +303,6 @@ jobs:
         uses: actions/setup-node@v7
         with:
           node-version: '24'
-          registry-url: 'https://registry.npmjs.org'
 
       - name: Build WebAssembly package
         working-directory: frameassembly-wasm
@@ -330,41 +340,17 @@ jobs:
           if-no-files-found: error
           retention-days: 5
 
-      - name: Publish to NPM Registry via Token (Optional)
-        id: npm_token_publish
-        if: ${{ env.NPM_TOKEN != '' }}
-        continue-on-error: true
-        working-directory: frameassembly-wasm/pkg
-        env:
-          NODE_AUTH_TOKEN: ${{ secrets.NPM_TOKEN }}
-          NPM_TOKEN: ${{ secrets.NPM_TOKEN }}
-        run: |
-          echo "//registry.npmjs.org/:_authToken=${{ secrets.NPM_TOKEN }}" > ~/.npmrc
-          npm publish --provenance --access public
-
-      - name: Publish to NPM Registry via OIDC Trusted Publisher
-        if: ${{ (github.repository == 'SteveWinschel/FrameAssembly' && env.NPM_TOKEN == '') || steps.npm_token_publish.outcome == 'failure' }}
-        working-directory: frameassembly-wasm/pkg
-        run: |
-          npm install -g npm@latest
-          rm -f ~/.npmrc "$NPM_CONFIG_USERCONFIG"
-          unset NPM_TOKEN NODE_AUTH_TOKEN NPM_CONFIG_USERCONFIG
-          npm publish --provenance --access public
-
   vscode-extension:
-    name: Package & Publish VS Code Extension (.vsix)
+    name: Package VS Code Extension (.vsix)
     needs: [prepare, wasm]
     runs-on: ubuntu-24.04
     permissions:
       contents: read
-      id-token: write
-    env:
-      VSCE_PAT: ${{ secrets.VSCE_PAT }}
     steps:
-      - name: Checkout tagged commit
+      - name: Checkout release commit
         uses: actions/checkout@v7
         with:
-          ref: ${{ needs.prepare.outputs.tag }}
+          ref: ${{ needs.prepare.outputs.checkout_ref }}
 
       - name: Download release-wasm artifact
         uses: actions/download-artifact@v8
@@ -378,14 +364,11 @@ jobs:
           tar -xzf wasm-artifact/frameassembly-wasm-*.tar.gz -C wasm-extract
           cp -f wasm-extract/pkg/frameassembly_wasm.js \
                 wasm-extract/pkg/frameassembly_wasm_bg.wasm \
+                wasm-extract/pkg/frameassembly_wasm.d.ts \
+                wasm-extract/pkg/frameassembly_wasm_bg.wasm.d.ts \
+                wasm-extract/pkg/package.json \
                 frameassembly-vscode/wasm/
           rm -rf wasm-artifact wasm-extract
-
-      - name: Sync version in package.json
-        working-directory: frameassembly-vscode
-        run: |
-          VERSION="${{ needs.prepare.outputs.version }}"
-          sed -i -E "s/\"version\": \".*\"/\"version\": \"$VERSION\"/" package.json
 
       - name: Setup Node.js
         uses: actions/setup-node@v7
@@ -406,23 +389,6 @@ jobs:
           if-no-files-found: error
           retention-days: 5
 
-      - name: Publish to Visual Studio Marketplace via PAT (Optional)
-        id: vsce_pat_publish
-        if: ${{ env.VSCE_PAT != '' }}
-        continue-on-error: true
-        working-directory: frameassembly-vscode
-        env:
-          VSCE_PAT: ${{ secrets.VSCE_PAT }}
-        run: |
-          npx --yes @vscode/vsce@latest publish -p "${{ secrets.VSCE_PAT }}" --packagePath "frameassembly-vscode.vsix"
-
-      - name: Publish to Visual Studio Marketplace via OIDC Trusted Publisher
-        if: ${{ (github.repository == 'SteveWinschel/FrameAssembly' && env.VSCE_PAT == '') || steps.vsce_pat_publish.outcome == 'failure' }}
-        working-directory: frameassembly-vscode
-        run: |
-          unset VSCE_PAT
-          npx --yes @vscode/vsce@latest publish --oidc --packagePath "frameassembly-vscode.vsix"
-
   publish:
     name: Checksum, Attest & Publish Release
     needs: [prepare, build, wasm, vscode-extension]
@@ -437,15 +403,23 @@ jobs:
       id-token: write
       attestations: write
     env:
+      NPM_TOKEN: ${{ secrets.NPM_TOKEN }}
+      VSCE_PAT: ${{ secrets.VSCE_PAT }}
       CARGO_REGISTRY_TOKEN: ${{ secrets.CARGO_REGISTRY_TOKEN }}
       HOMEBREW_TAP_TOKEN: ${{ secrets.HOMEBREW_TAP_TOKEN }}
 
     steps:
-      - name: Checkout tagged release commit
+      - name: Checkout release commit
         uses: actions/checkout@v7
         with:
-          ref: ${{ needs.prepare.outputs.tag }}
+          ref: ${{ needs.prepare.outputs.checkout_ref }}
           fetch-depth: 0
+
+      - name: Download release-wasm artifact
+        uses: actions/download-artifact@v8
+        with:
+          name: release-wasm
+          path: wasm-dist
 
       - name: Download all target archives, Debian packages, and VSIX
         uses: actions/download-artifact@v8
@@ -497,6 +471,20 @@ jobs:
             dist/*.deb
             dist/*.vsix
 
+      - name: Create and push git tag
+        run: |
+          TAG="${{ needs.prepare.outputs.tag }}"
+          COMMIT_SHA="${{ needs.prepare.outputs.checkout_ref }}"
+          if git ls-remote --tags origin "refs/tags/$TAG" | grep -q "$TAG"; then
+            echo "Git tag $TAG already exists on origin; skipping tag creation."
+          else
+            echo "Creating and pushing git tag $TAG at $COMMIT_SHA..."
+            git config user.name "github-actions[bot]"
+            git config user.email "github-actions[bot]@users.noreply.github.com"
+            git tag -a "$TAG" "$COMMIT_SHA" -m "Release $TAG"
+            git push origin "$TAG"
+          fi
+
       - name: Publish GitHub Release
         uses: softprops/action-gh-release@v3
         with:
@@ -541,7 +529,73 @@ jobs:
         env:
           CARGO_REGISTRY_TOKEN: ${{ secrets.CARGO_REGISTRY_TOKEN }}
         run: |
+          if curl -fsSL "https://index.crates.io/fr/am/frameassembly" | grep -Fq "\"vers\":\"${{ needs.prepare.outputs.version }}\""; then
+            echo "frameassembly ${{ needs.prepare.outputs.version }} already published on Crates.io; skipping."
+            exit 0
+          fi
           cargo publish --locked --token "${{ secrets.CARGO_REGISTRY_TOKEN }}"
+
+      - name: Setup Node.js for NPM & VS Code publishing
+        uses: actions/setup-node@v7
+        with:
+          node-version: '24'
+          registry-url: 'https://registry.npmjs.org'
+
+      - name: Extract WebAssembly package tarball
+        run: |
+          tar -xzf wasm-dist/frameassembly-wasm-*.tar.gz -C wasm-dist
+
+      - name: Publish to NPM Registry via Token (Optional)
+        id: npm_token_publish
+        if: ${{ env.NPM_TOKEN != '' }}
+        continue-on-error: true
+        working-directory: wasm-dist/pkg
+        env:
+          NODE_AUTH_TOKEN: ${{ secrets.NPM_TOKEN }}
+          NPM_TOKEN: ${{ secrets.NPM_TOKEN }}
+        run: |
+          if [ "$(curl -s -o /dev/null -w '%{http_code}' "https://registry.npmjs.org/frameassembly-wasm/${{ needs.prepare.outputs.version }}")" = "200" ]; then
+            echo "frameassembly-wasm ${{ needs.prepare.outputs.version }} already published on NPM; skipping."
+            exit 0
+          fi
+          echo "//registry.npmjs.org/:_authToken=${{ secrets.NPM_TOKEN }}" > ~/.npmrc
+          npm publish --provenance --access public
+
+      - name: Publish to NPM Registry via OIDC Trusted Publisher
+        if: ${{ (github.repository == 'SteveWinschel/FrameAssembly' && env.NPM_TOKEN == '') || steps.npm_token_publish.outcome == 'failure' }}
+        working-directory: wasm-dist/pkg
+        run: |
+          if [ "$(curl -s -o /dev/null -w '%{http_code}' "https://registry.npmjs.org/frameassembly-wasm/${{ needs.prepare.outputs.version }}")" = "200" ]; then
+            echo "frameassembly-wasm ${{ needs.prepare.outputs.version }} already published on NPM; skipping."
+            exit 0
+          fi
+          npm install -g npm@latest
+          rm -f ~/.npmrc "$NPM_CONFIG_USERCONFIG"
+          unset NPM_TOKEN NODE_AUTH_TOKEN NPM_CONFIG_USERCONFIG
+          npm publish --provenance --access public
+
+      - name: Publish to Visual Studio Marketplace via PAT (Optional)
+        id: vsce_pat_publish
+        if: ${{ env.VSCE_PAT != '' }}
+        continue-on-error: true
+        env:
+          VSCE_PAT: ${{ secrets.VSCE_PAT }}
+        run: |
+          if npx --yes @vscode/vsce@latest show SteveWinschel.frameassembly-vscode --json 2>/dev/null | jq -e --arg v "${{ needs.prepare.outputs.version }}" '.versions[]? | select(.version == $v)' >/dev/null; then
+            echo "SteveWinschel.frameassembly-vscode ${{ needs.prepare.outputs.version }} already published; skipping."
+            exit 0
+          fi
+          npx --yes @vscode/vsce@latest publish -p "${{ secrets.VSCE_PAT }}" --packagePath "dist/frameassembly-vscode.vsix"
+
+      - name: Publish to Visual Studio Marketplace via OIDC Trusted Publisher
+        if: ${{ (github.repository == 'SteveWinschel/FrameAssembly' && env.VSCE_PAT == '') || steps.vsce_pat_publish.outcome == 'failure' }}
+        run: |
+          if npx --yes @vscode/vsce@latest show SteveWinschel.frameassembly-vscode --json 2>/dev/null | jq -e --arg v "${{ needs.prepare.outputs.version }}" '.versions[]? | select(.version == $v)' >/dev/null; then
+            echo "SteveWinschel.frameassembly-vscode ${{ needs.prepare.outputs.version }} already published; skipping."
+            exit 0
+          fi
+          unset VSCE_PAT
+          npx --yes @vscode/vsce@latest publish --oidc --packagePath "dist/frameassembly-vscode.vsix"
 
       - name: Stamp manifest checksums in runner workspace
         run: |

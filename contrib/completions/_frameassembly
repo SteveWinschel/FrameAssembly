@@ -1,5 +1,5 @@
 #compdef frameassembly
-# zsh completion for frameassembly(1) — FrameAssembly v3.4.1
+# zsh completion for frameassembly(1) — FrameAssembly v3.4.2
 # https://github.com/SteveWinschel/FrameAssembly
 
 _frameassembly() {

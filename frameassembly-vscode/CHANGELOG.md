@@ -2,6 +2,9 @@
 
 All notable changes to the `frameassembly-vscode` extension are documented in this file.
 
+## [3.4.2] - 2026-12-09
+- Hardened lockstep release packaging and synchronized bundled `frameassembly-wasm` (`3.4.2`), manifests, and `.vsix` to `3.4.2`.
+
 ## [3.4.1] - 2026-12-08
 - Removed deprecated slogan phrasing and tag metadata from the extension README, manifests, and packaged `.vsix`.
 - Synchronized extension version, bundled `frameassembly-wasm` (`3.4.1`), and `.vsix` packaging to `3.4.1`.

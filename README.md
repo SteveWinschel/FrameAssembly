@@ -10,7 +10,7 @@
 
 ## What Is FrameAssembly?
 
-At first you may think **FrameAssembly** is a programming language for software development, but in truth it is a language for the very people who tend to hate programming: **Networking & Cybersecurity professionals**.
+At first you may think **FrameAssembly** is a language for software development, but in truth it is a language for the very people who tend to hate programming: **Networking & Cybersecurity professionals**.
 
 Have you ever wished you could describe traffic in a few lines of simple networking keywords, get your own `.pcap`, and run a little SQL injection test onto your favorite coworker's lab machine with the help of `tcpreplay`?
 

@@ -1,6 +1,6 @@
 [package]
 name = "frameassembly"
-version = "3.4.2"
+version = "3.5.0"
 edition = "2024"
 rust-version = "1.89"
 description = "A language to create or edit .pcap and .pcapng captures across 206 native L2-L7 protocols for Wireshark, tcpreplay, firewall, SNMP, and IDS testing."
@@ -35,9 +35,6 @@ exclude = [
     "frameassembly.lark",
     "AGENTS.md",
     "CLAUDE.md",
-    "CITATION.cff",
-    "codemeta.json",
-    "context7.json",
     "demo.fasm",
     "demo.frasm",
     "install.sh",

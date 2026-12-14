@@ -1,4 +1,4 @@
-//! Command-line interface entry point for the FrameAssembly `v3.4.2` network packet compiler.
+//! Command-line interface entry point for the FrameAssembly `v3.5.0` network packet compiler.
 //!
 //! Compiling `.frasm` network traffic code to `.pcap` / `.pcapng` is the default root command,
 //! paired with five subcommands across **206 native Layer 2 through Layer 7 protocols**:
@@ -124,119 +124,45 @@ fn derive_default_output_path(input: &Path, default_ext: &str) -> PathBuf {
     }
 }
 
-/// Checks raw CLI arguments for legacy or invalid invocation patterns (`-o` / `--output`,
-/// `--show` / `--reverse`, legacy `.fasm` file paths, bare `.pcap` / `.pcapng` paths, removed
-/// `compile` subcommand, or `.frasm` passed as `OUTPUT.pcap`) and returns a clear migration or
-/// safety hint.
-fn check_legacy_cli_args<I, T>(args: I) -> std::result::Result<(), String>
+/// Guards root compilation against passing a bare `.pcap`/`.pcapng` capture or overwriting a
+/// `.frasm` source file as the positional output path.
+fn check_cli_safety_guards<I, T>(args: I) -> std::result::Result<(), String>
 where
     I: IntoIterator<Item = T>,
     T: AsRef<OsStr>,
 {
-    let collected: Vec<OsString> = args
-        .into_iter()
-        .map(|a| a.as_ref().to_os_string())
-        .collect();
-    if collected.len() <= 1 {
-        return Ok(());
-    }
-
     let mut positional: Vec<String> = Vec::new();
     let mut after_double_dash = false;
-    for arg in &collected[1..] {
-        let s = arg.to_string_lossy();
-        if !after_double_dash {
-            if s == "--" {
-                after_double_dash = true;
-                continue;
-            }
-            if s == "-o"
-                || s == "--output"
-                || s.starts_with("--output=")
-                || (s.starts_with("-o") && s.len() > 2 && !s.starts_with("--"))
-            {
-                return Err(
-                    "The '-o' / '--output' flag was replaced by an optional second positional path in FrameAssembly 2.0.\n  Compile: frameassembly <in.frasm> [out.pcap]\n  Reverse: frameassembly reverse <in.pcap> [out.frasm]"
-                        .to_string(),
-                );
-            }
-            if s == "--show" || s.starts_with("--show=") {
-                return Err(
-                    "The '--show' flag is not supported; use the 'show' subcommand instead:\n  frameassembly show <in.frasm>"
-                        .to_string(),
-                );
-            }
-            if s == "--reverse" || s.starts_with("--reverse=") {
-                return Err(
-                    "The '--reverse' flag is not supported; use the 'reverse' subcommand instead:\n  frameassembly reverse <in.pcap> [out.frasm]"
-                        .to_string(),
-                );
-            }
-            if s != "-" && s.starts_with('-') {
-                continue;
-            }
+    for arg in args.into_iter().skip(1) {
+        let s = arg.as_ref().to_string_lossy();
+        if !after_double_dash && s == "--" {
+            after_double_dash = true;
+            continue;
+        }
+        if !after_double_dash && s != "-" && s.starts_with('-') {
+            return Ok(());
         }
         positional.push(s.into_owned());
     }
-
     let Some(arg1) = positional.first() else {
         return Ok(());
     };
-
-    if !after_double_dash && arg1.eq_ignore_ascii_case("compile") && !Path::new(arg1).is_file() {
-        return Err(
-            "Compiling is the default command in FrameAssembly (there is no 'compile' subcommand); run:\n  frameassembly <in.frasm> [out.pcap]"
-                .to_string(),
-        );
-    }
-
-    if !after_double_dash && arg1 == "show" {
-        if let Some(arg2) = positional.get(1)
-            && arg2.to_ascii_lowercase().ends_with(".fasm")
-        {
-            let suggested = format!("{}.frasm", &arg2[..arg2.len() - 5]);
-            return Err(format!(
-                "FrameAssembly 3.0 uses '.frasm'; rename '{arg2}' to '{suggested}':\n  frameassembly show {suggested}"
-            ));
-        }
-        return Ok(());
-    }
-
-    if !after_double_dash && arg1 == "reverse" {
-        if let (Some(arg2), Some(arg3)) = (positional.get(1), positional.get(2))
-            && arg3.to_ascii_lowercase().ends_with(".fasm")
-        {
-            let suggested = format!("{}.frasm", &arg3[..arg3.len() - 5]);
-            return Err(format!(
-                "FrameAssembly 3.0 uses '.frasm'; rename '{arg3}' to '{suggested}':\n  frameassembly reverse {arg2} {suggested}"
-            ));
-        }
-        return Ok(());
-    }
-
     if after_double_dash || !SUBCOMMANDS.contains(&arg1.as_str()) {
-        let lower = arg1.to_ascii_lowercase();
-        if lower.ends_with(".pcap") || lower.ends_with(".pcapng") {
+        if arg1.to_ascii_lowercase().ends_with(".pcap")
+            || arg1.to_ascii_lowercase().ends_with(".pcapng")
+        {
             return Err(format!(
                 "Direct capture invocation is not supported; use the 'reverse' subcommand instead:\n  frameassembly reverse {arg1}"
             ));
         }
-        if lower.ends_with(".fasm") {
-            let suggested = format!("{}.frasm", &arg1[..arg1.len() - 5]);
+        if let Some(arg2) = positional.get(1)
+            && arg2.to_ascii_lowercase().ends_with(".frasm")
+        {
             return Err(format!(
-                "FrameAssembly 3.0 uses '.frasm'; rename '{arg1}' to '{suggested}':\n  frameassembly {suggested}"
+                "Refusing to write binary PCAP output to source file '{arg2}'; specify a '.pcap' or '.pcapng' output path instead:\n  frameassembly {arg1} [out.pcap]"
             ));
         }
-        if let Some(arg2) = positional.get(1) {
-            let out_lower = arg2.to_ascii_lowercase();
-            if out_lower.ends_with(".frasm") || out_lower.ends_with(".fasm") {
-                return Err(format!(
-                    "Refusing to write binary PCAP output to source file '{arg2}'; specify a '.pcap' or '.pcapng' output path instead:\n  frameassembly {arg1} [out.pcap]"
-                ));
-            }
-        }
     }
-
     Ok(())
 }
 
@@ -336,7 +262,7 @@ fn build_cli() -> Command {
 
 /// Executes the parsed CLI invocation for `raw_args`.
 fn run_cli(raw_args: Vec<OsString>) -> Result<()> {
-    if let Err(hint) = check_legacy_cli_args(&raw_args) {
+    if let Err(hint) = check_cli_safety_guards(&raw_args) {
         return Err(miette::miette!("{hint}"));
     }
 
@@ -488,9 +414,7 @@ fn run_cli(raw_args: Vec<OsString>) -> Result<()> {
                 && output_pcap
                     .extension()
                     .and_then(|e| e.to_str())
-                    .is_some_and(|e| {
-                        e.eq_ignore_ascii_case("frasm") || e.eq_ignore_ascii_case("fasm")
-                    })
+                    .is_some_and(|e| e.eq_ignore_ascii_case("frasm"))
             {
                 return Err(miette::miette!(
                     "Refusing to write binary PCAP output to source file '{}'; specify a '.pcap' or '.pcapng' output path instead",
@@ -577,8 +501,8 @@ fn run_cli(raw_args: Vec<OsString>) -> Result<()> {
 /// Entry point for the `frameassembly` CLI binary.
 ///
 /// # Errors
-/// Returns a [`miette::Result`] error if legacy 1.x flags are supplied, the input file cannot
-/// be read, parsing/validation/decompilation fails, or writing the output file fails.
+/// Returns a [`miette::Result`] error if CLI positional safety guards trigger, the input file
+/// cannot be read, parsing/validation/decompilation fails, or writing the output file fails.
 fn main() -> Result<()> {
     updater::cleanup_stale_windows_old_exe();
     let raw_args: Vec<OsString> = std::env::args_os().collect();
@@ -629,9 +553,9 @@ fn main() -> Result<()> {
     run_cli(raw_args)
 }
 
-/// Unit tests for FrameAssembly 3.3 default root compilation and five subcommands
-/// (`show`, `reverse`, `update`, `version`, `help`), hidden script compatibility flags, legacy
-/// migration hints, safety guards, and packet ladder formatting.
+/// Unit tests for default root compilation and five subcommands (`show`, `reverse`, `update`,
+/// `version`, `help`), hidden script compatibility flags, CLI safety guards, and packet ladder
+/// formatting.
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -801,82 +725,57 @@ mod tests {
         assert!(ver_sub.subcommand_matches("version").is_some());
     }
 
-    /// Verifies that legacy CLI flags (`-o`, `--output`, `--show`, `--reverse`), legacy `.fasm`
-    /// paths, bare `.pcap` paths, removed `compile` subcommands, and `.frasm` output typos
-    /// return clear hints.
+    /// Verifies that CLI safety guards reject bare `.pcap`/`.pcapng` root invocations and `.frasm`
+    /// output paths while permitting valid root and subcommand invocations, and verifies `clap`
+    /// rejects unknown flags (`-o`, `--output`, `--show`, `--reverse`) naturally.
     #[test]
-    fn test_legacy_cli_migration_hints_and_safety_guards() {
-        let dash_o = check_legacy_cli_args(["frameassembly", "demo.frasm", "-o", "a.pcap"])
-            .expect_err("-o should trigger hint");
-        assert!(dash_o.contains("Compile: frameassembly <in.frasm> [out.pcap]"));
-        assert!(dash_o.contains("Reverse: frameassembly reverse <in.pcap> [out.frasm]"));
+    fn test_cli_safety_guards_and_clap_flag_rejection() {
+        let bare_pcap = check_cli_safety_guards(["frameassembly", "trace.pcap"])
+            .expect_err("bare .pcap should trigger reverse hint");
+        assert_eq!(
+            bare_pcap,
+            "Direct capture invocation is not supported; use the 'reverse' subcommand instead:\n  frameassembly reverse trace.pcap"
+        );
 
-        let long_out =
-            check_legacy_cli_args(["frameassembly", "reverse", "a.pcap", "--output=a.frasm"])
-                .expect_err("--output should trigger hint");
-        assert!(long_out.contains("frameassembly reverse <in.pcap> [out.frasm]"));
-
-        let flag_show = check_legacy_cli_args(["frameassembly", "--show", "demo.frasm"])
-            .expect_err("--show should trigger hint");
-        assert!(flag_show.contains("frameassembly show <in.frasm>"));
-
-        let flag_rev = check_legacy_cli_args(["frameassembly", "--reverse", "trace.pcap"])
-            .expect_err("--reverse should trigger hint");
-        assert!(flag_rev.contains("frameassembly reverse <in.pcap> [out.frasm]"));
-
-        let bare_pcap = check_legacy_cli_args(["frameassembly", "trace.pcapng"])
+        let bare_pcapng = check_cli_safety_guards(["frameassembly", "trace.pcapng"])
             .expect_err("bare .pcapng should trigger reverse hint");
-        assert!(bare_pcap.contains("frameassembly reverse trace.pcapng"));
-
-        let old_compile_sub = check_legacy_cli_args(["frameassembly", "compile", "demo.frasm"])
-            .expect_err("removed compile subcommand should trigger safety guard");
-        assert!(old_compile_sub.contains("there is no 'compile' subcommand"));
-        assert!(old_compile_sub.contains("frameassembly <in.frasm> [out.pcap]"));
-
-        let legacy_fasm_compile = check_legacy_cli_args(["frameassembly", "demo.fasm"])
-            .expect_err("legacy .fasm input should return v3.0 .frasm rename hint");
-        assert!(
-            legacy_fasm_compile
-                .contains("FrameAssembly 3.0 uses '.frasm'; rename 'demo.fasm' to 'demo.frasm'")
+        assert_eq!(
+            bare_pcapng,
+            "Direct capture invocation is not supported; use the 'reverse' subcommand instead:\n  frameassembly reverse trace.pcapng"
         );
-        assert!(legacy_fasm_compile.contains("frameassembly demo.frasm"));
 
-        let legacy_fasm_show = check_legacy_cli_args(["frameassembly", "show", "dir/demo.fasm"])
-            .expect_err("legacy .fasm show input should return v3.0 .frasm rename hint");
-        assert!(legacy_fasm_show.contains(
-            "FrameAssembly 3.0 uses '.frasm'; rename 'dir/demo.fasm' to 'dir/demo.frasm'"
-        ));
-        assert!(legacy_fasm_show.contains("frameassembly show dir/demo.frasm"));
-
-        let legacy_fasm_rev =
-            check_legacy_cli_args(["frameassembly", "reverse", "cap.pcap", "cap.fasm"])
-                .expect_err("legacy .fasm reverse output should return v3.0 .frasm rename hint");
-        assert!(
-            legacy_fasm_rev
-                .contains("FrameAssembly 3.0 uses '.frasm'; rename 'cap.fasm' to 'cap.frasm'")
-        );
-        assert!(legacy_fasm_rev.contains("frameassembly reverse cap.pcap cap.frasm"));
-
-        let frasm_as_output = check_legacy_cli_args(["frameassembly", "a.frasm", "b.frasm"])
+        let frasm_as_output = check_cli_safety_guards(["frameassembly", "a.frasm", "b.frasm"])
             .expect_err(".frasm second positional arg should be rejected to protect source file");
-        assert!(frasm_as_output.contains("b.frasm"));
+        assert_eq!(
+            frasm_as_output,
+            "Refusing to write binary PCAP output to source file 'b.frasm'; specify a '.pcap' or '.pcapng' output path instead:\n  frameassembly a.frasm [out.pcap]"
+        );
 
-        let old_compile_upper = check_legacy_cli_args(["frameassembly", "COMPILE", "demo.frasm"])
-            .expect_err("uppercase COMPILE subcommand should trigger safety guard");
-        assert!(old_compile_upper.contains("there is no 'compile' subcommand"));
-
-        let stdin_bad_out = check_legacy_cli_args(["frameassembly", "-", "b.frasm"])
+        let stdin_bad_out = check_cli_safety_guards(["frameassembly", "-", "b.frasm"])
             .expect_err("- input with .frasm output should be rejected");
         assert!(stdin_bad_out.contains("b.frasm"));
 
-        assert!(check_legacy_cli_args(["frameassembly", "demo.frasm"]).is_ok());
-        assert!(check_legacy_cli_args(["frameassembly", "demo.frasm", "out.pcap"]).is_ok());
-        assert!(check_legacy_cli_args(["frameassembly", "reverse", "a.pcap", "a.frasm"]).is_ok());
-        assert!(check_legacy_cli_args(["frameassembly", "--version"]).is_ok());
-        assert!(check_legacy_cli_args(["frameassembly", "-"]).is_ok());
-        assert!(check_legacy_cli_args(["frameassembly", "-", "-"]).is_ok());
-        assert!(check_legacy_cli_args(["frameassembly", "show", "-"]).is_ok());
-        assert!(check_legacy_cli_args(["frameassembly", "reverse", "-", "-"]).is_ok());
+        for flag_invocation in [
+            ["frameassembly", "demo.frasm", "-o", "a.pcap"].as_slice(),
+            ["frameassembly", "reverse", "a.pcap", "--output=a.frasm"].as_slice(),
+            ["frameassembly", "--show", "demo.frasm"].as_slice(),
+            ["frameassembly", "--reverse", "trace.pcap"].as_slice(),
+        ] {
+            assert!(check_cli_safety_guards(flag_invocation.iter().copied()).is_ok());
+            let err = build_cli()
+                .try_get_matches_from(flag_invocation.iter().copied())
+                .expect_err("clap should reject unknown flag");
+            assert_eq!(err.kind(), ErrorKind::UnknownArgument);
+        }
+
+        assert!(check_cli_safety_guards(["frameassembly", "demo.frasm"]).is_ok());
+        assert!(check_cli_safety_guards(["frameassembly", "demo.frasm", "out.pcap"]).is_ok());
+        assert!(check_cli_safety_guards(["frameassembly", "reverse", "a.pcap", "a.frasm"]).is_ok());
+        assert!(check_cli_safety_guards(["frameassembly", "--version"]).is_ok());
+        assert!(check_cli_safety_guards(["frameassembly", "-"]).is_ok());
+        assert!(check_cli_safety_guards(["frameassembly", "-", "-"]).is_ok());
+        assert!(check_cli_safety_guards(["frameassembly", "show", "-"]).is_ok());
+        assert!(check_cli_safety_guards(["frameassembly", "reverse", "-", "-"]).is_ok());
     }
 
     /// Verifies packet ladder rendering and binary capture `show` ladder inspection.

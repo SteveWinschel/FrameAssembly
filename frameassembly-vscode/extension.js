@@ -276,8 +276,7 @@ function activate(context) {
     if (!doc || doc.languageId !== 'frameassembly') return;
     try {
       const wasm = await ensureWasm(context, outputChannel);
-      const validateFn =
-        wasm && (wasm.validateFrasm || wasm.validate_frasm || wasm.validateFasm || wasm.validate_fasm);
+      const validateFn = wasm && (wasm.validateFrasm || wasm.validate_frasm);
       if (typeof validateFn !== 'function') {
         throw new Error('FrameAssembly WASM module does not export validateFrasm');
       }

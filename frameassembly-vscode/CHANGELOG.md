@@ -2,6 +2,9 @@
 
 All notable changes to the `frameassembly-vscode` extension are documented in this file.
 
+## [3.5.0] - 2026-12-14
+- Synchronized extension version, WebAssembly validator (`3.5.0`), and dynamic `.vsix` packaging to `3.5.0`.
+
 ## [3.4.2] - 2026-12-09
 - Hardened lockstep release packaging and synchronized bundled `frameassembly-wasm` (`3.4.2`), manifests, and `.vsix` to `3.4.2`.
 

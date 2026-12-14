@@ -1,6 +1,6 @@
-# FrameAssembly v3.4.2 — Complete LLM Prompt-Injection Reference (`llms-full.txt`)
+# FrameAssembly v3.5.0 — Complete LLM Prompt-Injection Reference (`llms-full.txt`)
 
-> **FrameAssembly** (`frameassembly` v3.4.2, MIT License, website & browser playground:
+> **FrameAssembly** (`frameassembly` v3.5.0, MIT License, website & browser playground:
 > [`https://frameassembly-lang.dev/`](https://frameassembly-lang.dev/), documentation:
 > [`https://frameassembly-lang.dev/docs`](https://frameassembly-lang.dev/docs), examples:
 > [`https://frameassembly-lang.dev/use-cases`](https://frameassembly-lang.dev/use-cases), CLI overview:
@@ -10,14 +10,14 @@
 > **206 native Layer 2 through Layer 7 protocols** (`34` L2 / `39` L3 / `5` L4 / `128` L7).
 
 This document is self-contained for prompt injection: every keyword, field bound, transport rule,
-default value, CLI option, API signature, and `.frasm` example matches `frameassembly 3.4.2`
+default value, CLI option, API signature, and `.frasm` example matches `frameassembly 3.5.0`
 (`1,495` strict-lowercase `[a-z0-9]+` lexer tokens). Constrained-decoding grammars live in
 [`grammar.ebnf`](grammar.ebnf) (embedded in full in Section 6),
 [`frameassembly.gbnf`](frameassembly.gbnf), and [`frameassembly.lark`](frameassembly.lark).
 
 ---
 
-## 1. Core `.frasm` v3.4.2 Language Architecture & Invariants
+## 1. Core `.frasm` v3.5.0 Language Architecture & Invariants
 
 ### 1.1 Program Structure (`host` + optional `flow` + `repeat` + `compile`)
 
@@ -123,18 +123,18 @@ optional, used for parameterized reusable sequences):
   (`SteveWinschel.frameassembly-vscode`), or online at
   [`https://frameassembly-lang.dev/`](https://frameassembly-lang.dev/). Details in
   [`README.md`](https://raw.githubusercontent.com/SteveWinschel/FrameAssembly/main/README.md).
-- **CLI Commands (`v3.4.2` — default root compile + 5 subcommands; zero `-o`/`--output` or `compile`)**:
+- **CLI Commands (`v3.5.0` — default root compile + 5 subcommands; zero `-o`/`--output` or `compile`)**:
   - `frameassembly demo.frasm [output.pcap|output.pcapng|-]` — Compile `.frasm` (`<stem>.pcap` libpcap
     by default, `.pcapng` nanosecond `IfTsResol(9)`, or `-` `stdin`->`stdout` PCAPNG).
   - `frameassembly show <demo.frasm|capture.pcap|capture.pcapng|->` — Print relative-timestamp ladder without disk writes.
   - `frameassembly reverse <capture.pcap|-> [out.frasm|-]` — Decompile PCAP/PCAPNG back into `.frasm` (`host1`/`host2`, inline `compile { ... }` statements).
   - `frameassembly update` — Self-update via Cargo/`rustup` or SHA-256 verified GitHub Release.
-  - `frameassembly help [subcommand]` | `frameassembly version` (`frameassembly 3.4.2`).
+  - `frameassembly help [subcommand]` | `frameassembly version` (`frameassembly 3.5.0`).
 - **Formal Grammars**: [`grammar.ebnf`](grammar.ebnf) (Section 6), [`frameassembly.gbnf`](frameassembly.gbnf), and [`frameassembly.lark`](frameassembly.lark).
 
 ### 1.7 Anti-Hallucination Guardrail Table
 
-| Invalid / Hallucinated Syntax | Valid FrameAssembly `v3.4.2` Syntax |
+| Invalid / Hallucinated Syntax | Valid FrameAssembly `v3.5.0` Syntax |
 | :--- | :--- |
 | `HOST a { ipv4 = 10.0.0.1/24 }` | `host a { ip 10.0.0.1 }` |
 | `flow handshake { ... }` (no params) | `flow handshake(c, s) { ... }` (or inline directly in `compile { ... }`) |
@@ -588,7 +588,7 @@ valid. Unless noted otherwise, omitted IPv4 TTL / IPv6 Hop Limit defaults to `64
 
 ## 3. Compiler-Verified `.frasm` Code Library Covering All 206 Protocols
 
-Every ````frameassembly` block below compiles cleanly under `frameassembly 3.4.2` and exercises **all
+Every `frameassembly` block below compiles cleanly under `frameassembly 3.5.0` and exercises **all
 206 native protocols**, `repeat` loops, nested `flow` calls, global `host` refs inside `flow`,
 repeatable `mpls`, negative checksum/FCS overrides, `routeralert`, `comment`, `tcpao`/`mptcp`, and
 universal `transport sctp|dccp|udplite`.
@@ -866,7 +866,7 @@ flow http_session(c, s) {
     c -> s tcp syn srcport 54321 dstport 80 win 64240 mss 1460 sackperm wait 1ms
     c <- s tcp syn ack win 64240 mss 1460 sackperm wait 1ms
     c -> s tcp ack wait 1ms
-    c -> s http get uri "/api/v1/status" hosthdr "app.corp.local" useragent "ids-probe/3.4.2" comment "Suricata HTTP GET check" wait 2ms
+    c -> s http get uri "/api/v1/status" hosthdr "app.corp.local" useragent "ids-probe/3.5.0" comment "Suricata HTTP GET check" wait 2ms
     c <- s http status 200 reason "OK" contenttype "application/json" body "{\"status\":\"healthy\"}" wait 2ms
     c -> s tcp fin ack wait 1ms
     c <- s tcp fin ack wait 1ms
@@ -1222,44 +1222,30 @@ compile {
 
 ## 5. Public Rust & WASM API Signatures (`src/lib.rs` & `frameassembly-wasm`)
 
-Use FrameAssembly as a Rust library (`frameassembly = "3.4.2"`) or WebAssembly module
-(`frameassembly-wasm`) via the exact public symbols below.
+Use FrameAssembly as a Rust library (`frameassembly = "3.5.0"`) or WebAssembly module
+(`frameassembly-wasm`) via the high-level entry points below.
 
-### 5.1 Crate Root Modules & Re-Exports (`src/lib.rs`)
+### 5.1 Crate Root Modules (`src/lib.rs`)
 
 ```rust
 pub mod ast;      // Typed AST nodes and protocol specs
 pub mod backend;  // Stateful compiler, 4-tuple TCP, and L2-L7 dispatch
 pub mod builders; // Wire encoders for all 206 L2-L7 protocols
-pub mod error;    // Manual miette diagnostics and foreign-FASM detection
+pub mod error;    // Structured miette compiler diagnostics
 pub mod inspect;  // Zero-disk packet summary and packet ladder formatter
 pub mod lexer;    // Strict-lowercase zero-copy logos tokenizer
-pub mod packet;   // Low-level Ethernet/VLAN/MPLS/IPv4/IPv6/TCP/UDP/CRC helpers
+pub mod packet;   // Ethernet/VLAN/MPLS/IPv4/IPv6/TCP/UDP/checksum helpers
 pub mod parser;   // Two-phase winnow parser and semantic validator
 pub mod pcap;     // Classic libpcap and nanosecond PCAPNG writers
 pub mod reverse;  // Five-stage PCAP/PCAPNG-to-.frasm reverse decompiler
-
-pub use builders::snmp::builder as snmp_builder;
-pub use builders::snmp::crypto as snmp_crypto;
 ```
 
-### 5.2 Lexer, Parser & Diagnostics (`src/lexer/mod.rs`, `src/parser/`, `src/error.rs`)
+### 5.2 Parser, Semantics & Diagnostics (`src/parser/mod.rs`, `src/error.rs`)
 
 ```rust
-// src/lexer/mod.rs
-pub enum Token<'a> { /* 1,495 strict-lowercase [a-z0-9]+ keywords + punctuation, literals, Ident(&'a str) */ }
-pub fn lex<'a>(input: &'a str) -> Result<alloc::vec::Vec<(Token<'a>, std::ops::Range<usize>)>, crate::error::CompilerError>;
-
 // src/parser/mod.rs
-pub type Stream<'i, 'a> = &'i [(Token<'a>, core::ops::Range<usize>, &'a str)];
 pub fn parse_program<'a>(input_str: &'a str) -> Result<Program<'a>, CompilerError>;
-pub use validation::{protocol_requires_ip, validate_semantics};
-pub fn protocol_requires_ip(protocol: &Protocol) -> bool;
 pub fn validate_semantics(program: &Program, src: &str) -> Result<(), CompilerError>;
-
-// src/parser/ident.rs (re-exported via parser::unescape_string)
-pub fn unescape_string(s: &str) -> Result<String, String>;
-pub fn unescape_bytes(s: &str) -> Result<Vec<u8>, String>;
 
 // src/error.rs
 pub enum CompilerError {
@@ -1268,13 +1254,11 @@ pub enum CompilerError {
     SemanticError { message: String, src: String, span: (usize, usize) },
     BackendError(String),
 }
-pub fn detect_foreign_fasm(src: &str) -> Option<&'static str>;
 ```
 
-### 5.3 Backend Compiler & Wire Framing Helpers (`src/backend/mod.rs`, `src/packet.rs`)
+### 5.3 Backend Compiler (`src/backend/mod.rs`)
 
 ```rust
-// src/backend/mod.rs
 pub const MAX_EMITTED_FRAMES: usize = 100_000;
 
 pub struct CompiledFrame {
@@ -1283,166 +1267,19 @@ pub struct CompiledFrame {
     pub comment: Option<String>,
 }
 
-pub fn resolve_endpoint<'a>(
-    arg: &Argument<'a>,
-    env: &HashMap<&'a str, HostDef<'a>>,
-) -> Result<HostDef<'a>, String>;
-
 pub fn compile_program_with_metadata(
     program: &Program,
 ) -> Result<(Vec<CompiledFrame>, Vec<(String, IpAddr)>), String>;
 
 pub fn compile_program(program: &Program) -> Result<Vec<(Vec<u8>, u64)>, String>;
 pub fn generate_pcap(program: &Program, output_path: &str) -> Result<(), String>;
-
-// src/packet.rs
-pub fn ieee8023_crc32(data: &[u8]) -> u32;
-pub fn internet_checksum(data: &[&[u8]]) -> u16;
-pub fn l4_pseudo_checksum(
-    src_ip: IpAddr,
-    dst_ip: IpAddr,
-    proto: u8,
-    pseudo_len: usize,
-    covered_slices: &[&[u8]],
-) -> u16;
-
-pub fn build_ipv4_header(
-    src: [u8; 4],
-    dst: [u8; 4],
-    protocol: u8,
-    l3: &L3Modifiers,
-    l4_and_payload_len: usize,
-) -> Result<Vec<u8>, CompilerError>;
-
-pub fn build_ipv6_header(
-    src: [u8; 16],
-    dst: [u8; 16],
-    next_header: u8,
-    l3: &L3Modifiers,
-    l4_and_payload_len: usize,
-) -> Result<Vec<u8>, CompilerError>;
-
-pub fn build_tcp_segment(
-    src_ip: IpAddr,
-    dst_ip: IpAddr,
-    src_port: u16,
-    dst_port: u16,
-    flags: &[TcpFlag],
-    seq: Option<u32>,
-    ack_num: Option<u32>,
-    win: Option<u16>,
-    urgent: Option<u16>,
-    tcp_options: Option<&TcpOptions>,
-    payload: &[u8],
-) -> Result<Vec<u8>, CompilerError>;
-
-pub fn build_tcp_segment_with_opts(
-    src_ip: IpAddr,
-    dst_ip: IpAddr,
-    src_port: u16,
-    dst_port: u16,
-    flags: &[TcpFlag],
-    seq: Option<u32>,
-    ack_num: Option<u32>,
-    win: Option<u16>,
-    urgent: Option<u16>,
-    tcp_options: Option<&TcpOptions>,
-    payload: &[u8],
-    bad_checksum: bool,
-) -> Result<Vec<u8>, CompilerError>;
-
-pub fn build_udp_datagram(
-    src_ip: IpAddr,
-    dst_ip: IpAddr,
-    src_port: u16,
-    dst_port: u16,
-    payload: &[u8],
-) -> Result<Vec<u8>, CompilerError>;
-
-pub fn build_udp_datagram_with_opts(
-    src_ip: IpAddr,
-    dst_ip: IpAddr,
-    src_port: u16,
-    dst_port: u16,
-    payload: &[u8],
-    l4: &L4Modifiers,
-) -> Result<Vec<u8>, CompilerError>;
-
-pub fn build_ip_packet(
-    src_ip: IpAddr,
-    dst_ip: IpAddr,
-    protocol: u8,
-    l3: &L3Modifiers,
-    payload: &[u8],
-) -> Result<Vec<u8>, CompilerError>;
-
-pub fn build_ethernet_and_l2(
-    src_mac: [u8; 6],
-    dst_mac: [u8; 6],
-    l2: &L2Modifiers,
-    ip_ethertype: u16,
-    inner_packet: &[u8],
-) -> Vec<u8>;
-
-pub fn build_ieee8023_llc_frame(
-    src_mac: [u8; 6],
-    dst_mac: [u8; 6],
-    l2: &L2Modifiers,
-    dsap: u8,
-    ssap: u8,
-    ctrl: u8,
-    llc_payload: &[u8],
-) -> Vec<u8>;
-
-pub fn build_wire_packet(
-    src_ip: IpAddr,
-    dst_ip: IpAddr,
-    src_mac: [u8; 6],
-    dst_mac: [u8; 6],
-    l2: &L2Modifiers,
-    l3: &L3Modifiers,
-    l4: &L4Modifiers,
-    is_tcp: bool,
-    src_port: u16,
-    dst_port: u16,
-    flags: &[TcpFlag],
-    seq: Option<u32>,
-    ack_num: Option<u32>,
-    win: Option<u16>,
-    urgent: Option<u16>,
-    payload: Option<&[u8]>,
-) -> Result<Vec<u8>, CompilerError>;
-
-pub fn build_tcp_packet(
-    src_ip: IpAddr,
-    src_port: u16,
-    dst_ip: IpAddr,
-    dst_port: u16,
-    flags: &[crate::ast::TcpFlag],
-    seq: Option<u32>,
-    ack_num: Option<u32>,
-    win: Option<u16>,
-    payload: Option<&[u8]>,
-    src_mac: [u8; 6],
-    dst_mac: [u8; 6],
-) -> Result<Vec<u8>, CompilerError>;
-
-pub fn build_udp_packet(
-    src_ip: IpAddr,
-    src_port: u16,
-    dst_ip: IpAddr,
-    dst_port: u16,
-    payload: Option<&[u8]>,
-    src_mac: [u8; 6],
-    dst_mac: [u8; 6],
-) -> Result<Vec<u8>, CompilerError>;
 ```
 
-### 5.4 PCAP/PCAPNG Writer, Inspection Ladder & Reverse Decompiler (`src/pcap.rs`, `src/inspect.rs`, `src/reverse/mod.rs`)
+### 5.4 PCAP/PCAPNG Writer, Inspection & Reverse Decompiler (`src/pcap.rs`, `src/inspect.rs`, `src/reverse/mod.rs`)
 
 ```rust
 // src/pcap.rs
-pub struct PcapWriter { /* buffered libpcap writer */ }
+pub struct PcapWriter { /* buffered PCAPNG writer */ }
 impl PcapWriter {
     pub fn create(path: &str) -> io::Result<Self>;
     pub fn write_packet(&mut self, packet_data: &[u8], ts_nanos_total: u64) -> io::Result<()>;
@@ -1466,17 +1303,8 @@ pub struct FrameSummary {
     pub protocol: String,
     pub summary: String,
 }
-pub fn port_to_l7_name(port: u16, is_tcp: bool) -> Option<&'static str>;
 pub fn summarize_frame(data: &[u8]) -> (String, String, String);
 pub fn inspect_frame(data: &[u8]) -> FrameSummary;
-pub fn summarize_l4(proto: u8, l4: &[u8], tag_prefix: &str) -> (String, String);
-pub fn format_show_row(
-    idx: usize,
-    timestamp_ns: u64,
-    base_ts: u64,
-    data: &[u8],
-    ast_proto_label: Option<&str>,
-) -> String;
 pub fn format_packet_ladder(frames: &[(Vec<u8>, u64)], ast_protocols: &[Protocol]) -> String;
 
 // src/reverse/mod.rs
@@ -1489,12 +1317,6 @@ pub struct ReverseOutput {
 pub struct ShowCapturePacket {
     pub timestamp_ns: u64,
     pub raw_eth_frame: Vec<u8>,
-}
-pub struct ProtocolDissection {
-    pub protocol: Protocol,
-    pub tokens: String,
-    pub residual_payload: Vec<u8>,
-    pub explicit_transport: Option<TransportProto>,
 }
 pub fn reverse_pcap_reader<R: std::io::Read>(reader: R) -> Result<ReverseOutput, CompilerError>;
 pub fn reverse_pcap_bytes(bytes: &[u8]) -> Result<ReverseOutput, CompilerError>;
@@ -1521,7 +1343,7 @@ fn roundtrip(src: &str) -> Result<String, Box<dyn std::error::Error>> {
 }
 ```
 
-### 5.5 WebAssembly Engine & TypeScript Bindings (`frameassembly-wasm/src/lib.rs`)
+### 5.5 WebAssembly Engine & TypeScript Bindings (`frameassembly-wasm`)
 
 `frameassembly-wasm` targets browser playgrounds and Restricted-Mode IDE extensions with UTF-16
 zero-based diagnostics and bounded memory limits (`MAX_WASM_SOURCE_BYTES = 4 MiB`,
@@ -1550,7 +1372,6 @@ export interface PacketPreview {
 export interface ReversePcapResult {
     success: boolean;
     frasm: string;
-    fasm: string;
     packetCount: number;
     hostCount: number;
 }
@@ -1564,40 +1385,15 @@ export interface ReversePcapError {
 }
 ```
 
-Rust structs, pure helpers, and `#[wasm_bindgen]` JavaScript exports in `frameassembly-wasm/src/lib.rs`:
-
-```rust
-pub const MAX_WASM_SOURCE_BYTES: usize = 4 * 1024 * 1024;
-pub const MAX_WASM_PCAP_BYTES: usize = 64 * 1024 * 1024;
-
-pub struct IdeDiagnostic { pub start_line: u32, pub start_col: u32, pub end_line: u32, pub end_col: u32, pub message: String, pub help: Option<String> }
-pub struct PacketPreview { pub index: usize, pub timestamp_ms: f64, pub length: usize, pub hex: String, pub source_dest: String, pub protocol: String, pub summary: String }
-#[serde(rename_all = "camelCase")]
-pub struct ReversePcapResult { pub success: bool, pub frasm: String, pub fasm: String, pub packet_count: usize, pub host_count: usize }
-pub type ReverseJsResult = ReversePcapResult;
-pub struct ReversePcapError { pub success: bool, pub error: String, pub message: String }
-
-// Rust helpers
-pub fn byte_offset_to_utf16_line_col(source: &str, byte_offset: usize) -> (u32, u32);
-pub fn validate_frasm_to_diagnostics(source: &str) -> Vec<IdeDiagnostic>;
-pub fn validate_fasm_to_diagnostics(source: &str) -> Vec<IdeDiagnostic>;
-pub fn inspect_frasm_to_previews(source: &str) -> Result<Vec<PacketPreview>, String>;
-pub fn inspect_fasm_to_previews(source: &str) -> Result<Vec<PacketPreview>, String>;
-pub fn compile_frasm_to_pcap(source: &str) -> Result<Vec<u8>, String>;
-pub fn compile_frasm_to_pcapng_bytes(source: &str) -> Result<Vec<u8>, String>;
-pub fn reverse_pcap_to_result(pcap_bytes: &[u8]) -> Result<ReversePcapResult, ReversePcapError>;
-pub fn packets_to_pcapng(packets: &[(Vec<u8>, u64)]) -> Vec<u8>;
-```
-
-| Capability | Canonical `wasm-bindgen` Export | JS Name (`camelCase` / alias) |
+| Capability | `wasm-bindgen` Export | JS Name (`camelCase`) |
 | :--- | :--- | :--- |
-| **Diagnostics (`.frasm` & `2.x`)** | `validate_frasm(source: &str)` / `validate_fasm(source: &str)` | `validateFrasm` / `validateFasm` |
-| **Packet Previews** | `inspect_frasm(source: &str)` / `inspect_fasm(source: &str)` | `inspectFrasm` (canonical `.frasm`) |
-| **Compile Classic `.pcap`** | `compile_frasm_to_pcap_wasm` / `compile_frasm_to_pcap_js` | `compile_frasm_to_pcap` / `compileFrasmToPcap` |
-| **Compile `.pcapng`** | `compile_frasm_to_pcapng` / `compile_frasm` / `compile_fasm_to_pcapng` / `compile_fasm` | `compileFrasm` / `compileFasm` |
-| **Reverse Capture** | `reverse_pcap(pcap_bytes: &[u8])` / `reverse_pcap_js` | `reversePcap` |
+| **Diagnostics** | `validate_frasm(source: string)` | `validateFrasm` |
+| **Packet Previews** | `inspect_frasm(source: string)` | `inspectFrasm` |
+| **Compile Classic `.pcap`** | `compile_frasm_to_pcap(source: string)` | `compileFrasmToPcap` |
+| **Compile `.pcapng`** | `compile_frasm_to_pcapng(source: string)` | `compileFrasm` |
+| **Reverse Capture** | `reverse_pcap(pcap_bytes: Uint8Array)` | `reversePcap` |
 
-### 5.6 Capture Container Serialization, Escape Decoding & Transport Matrix
+### 5.6 Capture Container Serialization & Transport Matrix
 
 - **Classic `.pcap` & `PCAPNG` Output (`src/pcap.rs`)**:
   - Snaplen & Linktype: All emitters use `DataLink::ETHERNET` (`LINKTYPE_ETHERNET`) and
@@ -1609,10 +1405,6 @@ pub fn packets_to_pcapng(packets: &[(Vec<u8>, u64)]) -> Vec<u8>;
     `InterfaceDescriptionBlock` with `InterfaceDescriptionOption::IfTsResol(9)` (nanoseconds), a
     `NameResolutionBlock` containing `Ipv4Record` / `Ipv6Record` mappings for declared `host` entries,
     and one `EnhancedPacketBlock` per frame carrying `comment "<str>"` in `opt_comment`.
-- **String & Raw Byte Escapes (`src/parser/ident.rs`)**:
-  - Single-line double-quoted string literals decode `\r`, `\n`, `\t`, `\0`, `\\`, `\"`, `\'`,
-    `\xHH` (`0x00..=0xFF`), `\uXXXX`, and `\u{...}`. `unescape_bytes` writes `\xHH` as exact single
-    wire octets (`0x00..=0xFF`) while encoding Unicode escapes (`\u...`) as UTF-8.
 - **Browser / IDE TypeScript Integration (`frameassembly-wasm`)**:
 
 ```typescript
@@ -1627,8 +1419,8 @@ import init, {
     type ReversePcapResult,
 } from "frameassembly-wasm";
 
-async function processProgram(source: string, captureBytes?: Uint8Array) {
-    await init();
+async function processProgram(source: string, captureBytes?: Uint8Array, wasmUrl?: string | URL) {
+    await init(wasmUrl ? { module_or_path: wasmUrl } : undefined);
     const diags: IdeDiagnostic[] = validateFrasm(source);
     if (diags.length === 0) {
         const previews: PacketPreview[] = inspectFrasm(source);
@@ -1660,7 +1452,7 @@ async function processProgram(source: string, captureBytes?: Uint8Array) {
 ```ebnf
 (* ========================================================================= *)
 (* FrameAssembly Formal Grammar Specification (ISO/IEC 14977 EBNF)           *)
-(* Version: 3.4.2 — Strict-lowercase [a-z0-9]+ built-in keywords, optional   *)
+(* Version: 3.5.0 — Strict-lowercase [a-z0-9]+ built-in keywords, optional   *)
 (* flow blocks (2-block host + compile or reusable flow templates), repeat   *)
 (* blocks, and all 206 native Layer 2 through Layer 7 protocols & modifiers. *)
 (* Synchronized 1:1 with src/lexer/mod.rs and src/parser/.                   *)

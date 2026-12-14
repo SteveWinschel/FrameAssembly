@@ -606,7 +606,7 @@ fn suggest_canonical_modifier(raw: &str) -> Option<&'static str> {
     best.map(|(c, _)| c)
 }
 
-/// Suggests a canonical v3.0.0 strict-lowercase `.frasm` keyword for common typos or muscle-memory aliases.
+/// Suggests a canonical `.frasm` keyword for common typos or muscle-memory aliases.
 fn suggest_canonical_keyword(raw: &str) -> Option<&'static str> {
     if let Some(m) = suggest_canonical_modifier(raw) {
         return Some(m);
@@ -893,12 +893,13 @@ fn diagnose_parse_error<'a>(
         }
     }
 
-    // 5. Self-healing diagnostics for removed `loop` and non-lowercase / `_` / `-` keywords
+    // 5. Direct typo diagnostics for 'loop' and non-lowercase / '_' / '-' keywords
     if matches!(tok, Token::Ident(_)) {
         if raw_slice.eq_ignore_ascii_case("loop") {
             return (
                 alloc::format!(
-                    "Syntax error: unexpected '{}'. The 'loop' block was removed in FrameAssembly 2.0: replace 'loop' with 'repeat' (or invoke flows or frame statements directly inside 'compile {{ ... }}').",
+                    "Syntax error: unexpected '{}': replace '{}' with 'repeat'.",
+                    raw_slice,
                     raw_slice
                 ),
                 span,
@@ -912,11 +913,11 @@ fn diagnose_parse_error<'a>(
             })
             .any(|(t, _, _)| *t == Token::Fip);
         if (in_fip || !matches!(lower.as_str(), "vlan_id" | "inner_vlan_id"))
-            && let Some(kw) = crate::lexer::suggest_v2_lowercase_keyword(raw_slice)
+            && let Some(kw) = crate::lexer::suggest_normalized_keyword(raw_slice)
         {
             return (
                 alloc::format!(
-                    "Syntax error: unexpected '{}'. Keywords in FrameAssembly 3.0 are strictly lowercase without '_' or '-': replace '{}' with '{}'.",
+                    "Syntax error: unexpected '{}': replace '{}' with '{}'.",
                     raw_slice,
                     raw_slice,
                     kw

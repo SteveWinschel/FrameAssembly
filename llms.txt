@@ -1,89 +1,65 @@
 # FrameAssembly
 
-> FrameAssembly (`frameassembly` v3.4.2, MIT, https://frameassembly-lang.dev/) is a rootless,
-> offline `.frasm`-to-PCAP/PCAPNG Rust compiler and PCAP/PCAPNG-to-`.frasm` decompiler. Author
+> FrameAssembly (`frameassembly` v3.5.0, MIT, https://frameassembly-lang.dev/) is a rootless,
+> offline `.frasm`-to-PCAP/PCAPNG compiler and PCAP/PCAPNG-to-`.frasm` decompiler. Author
 > strict-lowercase `.frasm` (`text/vnd.frameassembly`) code to compile `.pcap` and `.pcapng`
 > captures, or run `frameassembly reverse` to turn existing captures back into `.frasm` code,
 > across 206 native Layer 2 through Layer 7 protocols (`34` L2 / `39` L3 / `5` L4 / `128` L7) with
-> automatic 4-tuple TCP `seq`/`acknum` tracking, reply-port swapping, nested `flow` reuse,
-> `repeat` blocks, stdin/stdout `-` streaming, and SNMPv3 USM (`RFC 3414`/`3826`/`7860`) crypto.
+> 4-tuple TCP `seq`/`acknum` tracking, reply-port swapping, nested `flow` reuse, `repeat` blocks,
+> stdin/stdout `-` streaming, and SNMPv3 USM crypto.
 
-## What FrameAssembly Solves & Ecosystem Role
+## Format & Ecosystem Role
 
-- **Search Index vs. Full Prompt Context**: This `llms.txt` file is the AI search overview and
-  documentation index for FrameAssembly `3.4.2`. For interactive user guides, visit
-  [`https://frameassembly-lang.dev/docs`](https://frameassembly-lang.dev/docs) and
-  [`https://frameassembly-lang.dev/use-cases`](https://frameassembly-lang.dev/use-cases). When
-  loading the complete `.frasm` specification, all 206 protocol modifiers, reverse decompiler
-  details, Rust/WASM APIs, and the formal EBNF grammar into an LLM prompt, attach
-  [`llms-full.txt`](https://raw.githubusercontent.com/SteveWinschel/FrameAssembly/main/llms-full.txt).
-- **Format Disambiguation (`.frasm` vs. `.fasm`)**: FrameAssembly programs use `.frasm`
-  (`text/vnd.frameassembly`, `//` comments, `host` / optional `flow` / `repeat` / `compile` blocks,
-  `->` / `<-` frame statements), distinct from x86 Flat Assembler (`.fasm`, `;` comments) and FPGA
-  FASM (`#` comments).
-- **Rootless Companion to Packet & IDS Tools**: Compiles captures completely offline without
-  `libpcap` or raw sockets, feeding **Wireshark**, **`tshark`**, **`tcpreplay`**, **Suricata**,
-  **Zeek**, **Snort**, **Checkmk**, and **Zabbix**. Replaces ad-hoc **Scapy** scripts, manual
-  **`text2pcap`** hex dumps, and **Ostinato** GUI sessions when version-controlled packet captures
-  are needed in Git and CI.
-- **v3.4.2 Language Guarantees**: All `1,495` built-in lexer keywords (`echorequest`,
-  `innervlan`, `hosthdr`, `transporthdr`, `sackperm`, `badfcs`, `badipchecksum`, `badchecksum`,
-  `nochecksum`) are strict lowercase `[a-z0-9]+` with zero underscores or hyphens, while user
-  `host`, `flow`, and parameter names accept uppercase letters, `_`, and internal `-`. Programs
-  default to `DEFAULT_SRC_PORT = 12345` (`client_port_explicit` keeps protocol-assigned client
-  ports such as `dhcp` `68`/`546` and `mdns` `5353` isolated from subsequent unrelated UDP
-  protocols) and enforce post-packet `wait` delays (`10ms` default gap when omitted, frame 1 at
-  `0ns`).
+- **Index vs. Prompt Bundle**: `llms.txt` is the lightweight AI search index for FrameAssembly
+  `3.5.0`. For human guides and protocol references, see [`frameassembly-lang.dev/docs`](https://frameassembly-lang.dev/docs)
+  and [`frameassembly-lang.dev/use-cases`](https://frameassembly-lang.dev/use-cases). To inject the
+  complete 206-protocol specification, wire defaults, bounds, APIs, and EBNF grammar into an LLM
+  context window, fetch [`llms-full.txt`](https://raw.githubusercontent.com/SteveWinschel/FrameAssembly/main/llms-full.txt).
+- **`.frasm` vs. `.fasm` Disambiguation**: FrameAssembly `.frasm` (`text/vnd.frameassembly`) uses
+  `//` line comments, `host` / optional `flow` / `repeat` / `compile` blocks, and `->` / `<-` frame
+  statements. It is unrelated to x86 Flat Assembler (`.fasm`, `;` comments) and FPGA FASM (`#` comments).
+- **Ecosystem Role**: Compiles bit-exact `.pcap` and `.pcapng` captures completely offline without
+  `libpcap` or raw sockets for **Wireshark**, **`tshark`**, **`tcpreplay`**, **Suricata**,
+  **Zeek**, **Snort**, **Checkmk**, and **Zabbix**, serving as a version-controlled alternative to
+  Python **Scapy** scripts, **`text2pcap`** hex dumps, and **Ostinato** GUI sessions.
 
-## Installation & Channels
+## Install & CLI Quickstart
 
-- **Crates.io / Cargo (Primary)**: `cargo install frameassembly` (Rust `1.89+`, Edition 2024, MIT).
+- **Crates.io (Primary CLI)**: `cargo install frameassembly` (Rust `1.89+`, Edition 2024, MIT).
 - **Browser Playground (Zero Install)**: [`https://frameassembly-lang.dev/`](https://frameassembly-lang.dev/)
-  runs `.frasm` compilation, packet inspection, and capture decompilation locally via WebAssembly.
-- **macOS & Linux Binary Installer**:
-  `curl -fsSL https://raw.githubusercontent.com/SteveWinschel/FrameAssembly/main/install.sh | sh`
-  or pre-built `.tar.gz` archives and Debian/Ubuntu `.deb` packages on
-  [GitHub Releases](https://github.com/SteveWinschel/FrameAssembly/releases).
-- **Windows PowerShell Installer (No Admin)**:
-  `irm https://raw.githubusercontent.com/SteveWinschel/FrameAssembly/main/install.ps1 | iex`
-  or pre-built `.zip` archives on
-  [GitHub Releases](https://github.com/SteveWinschel/FrameAssembly/releases).
-- **VS Code Extension**: `code --install-extension SteveWinschel.frameassembly-vscode`
-  ([VS Code Marketplace](https://marketplace.visualstudio.com/items?itemName=SteveWinschel.frameassembly-vscode))
-  adds `source.frameassembly` syntax highlighting, live WASM diagnostics, and typo Quick Fixes in
-  Restricted Mode and `vscode.dev`.
+- **macOS & Linux Installer**: `curl -fsSL https://raw.githubusercontent.com/SteveWinschel/FrameAssembly/main/install.sh | sh`
+- **Windows PowerShell (No Admin)**: `irm https://raw.githubusercontent.com/SteveWinschel/FrameAssembly/main/install.ps1 | iex`
+- **VS Code Extension**: `code --install-extension SteveWinschel.frameassembly-vscode` ([Marketplace](https://marketplace.visualstudio.com/items?itemName=SteveWinschel.frameassembly-vscode))
 
-## CLI Commands & Stdin/Stdout Streaming
+CLI commands (`v3.5.0`: default root compile plus 5 subcommands `show`, `reverse`, `update`, `help`, `version`; zero `compile` subcommand and zero `-o`/`--output` flags):
 
-FrameAssembly provides one default root compile path plus 5 subcommands (`show`, `reverse`,
-`update`, `help`, `version`), with zero `compile` subcommand and zero `-o`/`--output` flags:
+```bash
+frameassembly demo.frasm [output.pcap|output.pcapng|-]   # defaults to <stem>.pcap; '-' streams PCAPNG to stdout
+frameassembly show <demo.frasm|capture.pcap|->            # print packet ladder without disk writes
+frameassembly reverse <capture.pcap|-> [out.frasm|-]     # decompile 8 linktypes into host1/host2 + compile {}
+frameassembly update                                      # zero-flag Cargo/rustup or SHA-256 GitHub Release update
+frameassembly - < demo.frasm | tshark -r -                # stream stdin to stdout directly into tshark
+```
 
-- **Compile `.frasm` to `.pcap` or `.pcapng`**:
-  `frameassembly demo.frasm [output.pcap|output.pcapng|-]` (defaults to `<input_stem>.pcap`
-  classic libpcap; `.pcapng` emits nanosecond `IfTsResol(9)` blocks plus EPB `comment` strings).
-- **Inspect Packet Ladder Without Disk Output**:
-  `frameassembly show <demo.frasm|capture.pcap|capture.pcapng|->`
-- **Decompile `.pcap`/`.pcapng` Back to `.frasm`**:
-  `frameassembly reverse <capture.pcap|-> [output.frasm|-]` (supports 8 linktypes: `ETHERNET`,
-  `RAW`, `IPV4`, `IPV6`, `LINUX_SLL`, `LINUX_SLL2`, `NULL`, `LOOP`; emits sequential `host1`,
-  `host2`, ... plus inline directional frame statements in `compile { ... }` across all 206
-  protocols).
-- **Self-Update Binary**:
-  `frameassembly update` (zero-flag Cargo/`rustup`-first updater with SHA-256 verified GitHub
-  Release fallback).
-- **Usage & Version**:
-  `frameassembly help [subcommand]` and `frameassembly version` (`frameassembly 3.4.2`).
-- **Stdin / Stdout Pipelines (`-`)**:
-  Pass `-` to stream `.frasm` directly into `tshark -r -` or `suricata`:
-  `frameassembly - < demo.frasm | tshark -r -` or `frameassembly reverse - < cap.pcapng`.
+## Language Rules & Examples
 
-## Quickstart .frasm Examples
+- **Strict-Lowercase Built-Ins (`[a-z0-9]+`)**: All `1,495` built-in keywords (`host`, `flow`,
+  `repeat`, `compile`, `echorequest`, `innervlan`, `hosthdr`, `transporthdr`, `sackperm`, `badfcs`,
+  `badipchecksum`, `badchecksum`, `nochecksum`, and units `ns`/`us`/`ms`/`s`/`m`) are strict
+  lowercase with zero `_` or `-`. User `host`, `flow`, and parameter identifiers allow `[a-zA-Z_]`
+  plus digits and internal `-`.
+- **Structure & Timing**: Every file requires `host` blocks (`ip` and/or `mac`; MAC-only hosts work
+  for all 34 L2 protocols) and one `compile { ... }` block (`flow` is optional, always parameterized).
+  Omitted unicast MACs assign `00:00:00:00:00:01` onward; default client source port is `12345`
+  (`client_port_explicit` keeps `dhcp` `68`/`546` and `mdns` `5353` isolated). Post-packet `wait`
+  follows a frame statement (`10ms` default gap when omitted).
+- **Avoid Common Mistakes**: Never emit `HOST`, `echo_request`, `loop`, `sport`/`dport`, `ack <n>`,
+  `hop_limit`, `=`, `:`, CIDR `/24`, `#` comments, `;`, or `'single quotes'`.
 
-Minimal 2-block `.frasm` capture (`host` + `compile` only; omitted unicast `mac` fields assign
-`00:00:00:00:00:01`, `00:00:00:00:00:02`, ... in declaration order):
+Minimal 2-block `host` + `compile` capture (SNMPv2 trap + Syslog):
 
 ```frameassembly
-host sensor { ip 10.10.20.15 }
+host sensor  { ip 10.10.20.15 }
 host checkmk { ip 10.10.20.50 }
 
 compile {
@@ -115,121 +91,14 @@ compile {
 }
 ```
 
-## Common Practitioner Use Cases
+## Documentation & Prompt Context
 
-- **Monitoring & Alert Testing (`Checkmk`, `Zabbix`)**: Generate `snmp1`, `snmp2`, and encrypted
-  `snmp3` USM traps (`md5`/`sha`/`sha256`/`sha384`/`sha512` auth + `des`/`aes` priv) alongside
-  `syslog`, `netflow`, `ipfix`, `sflow`, `collectd`, `agentx`, `zabbix`, and `ipmi` events.
-- **IDS / IPS & Firewall Verification (`Suricata`, `Zeek`, `Snort`)**: Produce exact 4-tuple TCP
-  sessions carrying `http`, `http2`, `tls`, `quic`, `dns`, `smb`, `smb1`, `nbss`, `nbdgm`,
-  `dcerpc`, `kerberos`, `kpasswd`, `ssh`, `proxyproto`, `radius` CoA, and `mysql`/`postgres`/
-  `cql`/`drda` payloads plus explicit `.pcapng` EPB annotations via `comment`.
-- **Negative Fault Injection & Boundary QA**: Exercise parser and dissector error paths using
-  `badfcs`, `badipchecksum`, `badchecksum`, `nochecksum`, `routeralert`, `df`, `mf`, `fragoffset`,
-  repeatable `mpls` label stacks, and `qinq` (`0x88a8` + `0x8100`).
-- **Industrial OT, TSN, Substation, Radar & Automotive Captures**: Synthesize `modbus`, `dnp3`,
-  `s7comm`, `s7commplus`, `ethernetip`, `opcua`, `iec104`, `mms`, `goose`, `rgoose`, `sv`,
-  `profinet`, `ethercat`, `hsr`, `prp`, `mrp`, `epl`, `sercosiii`, `gptp`, `rtag`, `avtp`,
-  `bacnet`, `synchrophasor`, `hartip`, `fins`, `melsec`, `someip`, `doip`, `c1222`, `gesrtp`,
-  `rocplus`, `bsap`, `knxnetip`, `ams`, `rtps`, `dlms`, `pcom`, `lon`, and `asterix` without PLC
-  or switch hardware.
-- **5G Core, Telecom, Storage Fabrics & Routing Labs**: Build `ngap`, `s1ap`, `xnap`, `f1ap`,
-  `e1ap`, `x2ap`, `m3ua`, `smpp`, `pfcp`, `gtpc`, `gtpu`, `diameter`, `sip`, `rtp`, `rtcp`, `srt`,
-  `bgp`, `ospf`, `isis`, `srv6`, `ldp`, `rsvp`, `lspping`, `bmp`, `rpkirtr`, `bfd`/`sbfd`,
-  `vxlan`, `geneve`, `fcoe`/`fip`, `isns`, `p9`, and `wireguard` captures.
-- **PCAP Regression Harvesting**: Convert production or bug-report `.pcap`/`.pcapng` traces into
-  editable `.frasm` regressions using `frameassembly reverse`.
-
-## All 206 Native Protocols (Layer 2–Layer 7)
-
-- **L2 (34 — MAC-only hosts supported; `profinet`/`ethercat` require `ip` for `transport udp`)**:
-  `arp`, `vlan`, `qinq`, `lldp`, `stp`, `lacp`, `eapol`, `mpls`, `cdp`, `isis`, `macsec`, `pfc`,
-  `pppoe`, `nsh`, `profinet`, `goose`, `sv`, `ethercat`, `cfm`, `hsr`, `prp`, `mrp`, `epl`,
-  `sercosiii`, `gptp`, `rtag`, `avtp`, `mka`, `efmoam`, `fcoe`, `fip`, `udld`, `vtp`, `dtp`.
-- **L3 (39)**: `icmp`, `ndp`, `igmp`, `mld`, `gre`, `vxlan`, `geneve`, `ipip`, `srv6`, `erspan`,
-  `ipsec`, `esp`, `ah`, `ikev2`, `wireguard`, `ospf`, `bgp`, `rip`, `pim`, `vrrp`, `hsrp`, `glbp`,
-  `bfd` (`sbfd`), `openflow`, `rsvp`, `ldp`, `bmp`, `rpkirtr`, `l2tp`, `lisp`, `gtpu`, `eigrp`,
-  `pcep`, `nhrp`, `babel`, `capwap`, `openvpn`, `lspping`, `teredo`.
-- **L4 (5)**: `tcp` (`mptcp`/`tcpao`), `udp`, `sctp`, `dccp`, `udplite` (`transport
-  sctp|dccp|udplite` supported on all 128 L7 protocols; `transport tcp|udp` supported on 45
-  dual-transport protocols: `ldp` [L3], `openvpn` [L3], `dns`, `llmnr`, `sip`, `syslog`,
-  `kerberos`, `nfs`, `memcached`, `modbus`, `dnp3`, `ethernetip`, `ldap`, `snmp1`, `snmp2`,
-  `snmp3`, `radius`, `coap`, `mqtt`, `rtsp`, `ntp`, `twamp`, `rocplus`, `bsap`, `synchrophasor`,
-  `hartip`, `fins`, `melsec`, `someip`, `doip`, `c1222`, `turn`, `h323`, `mgcp`, `mssql`, `kafka`,
-  `portmap`, `ams`, `dlms`, `asterix`, `agentx`, `kpasswd`, `isns`, `slp`, `matter`; `transport
-  udp` also supported on `profinet`, `ethercat`, and `l2tp` v3; 7 `native_sctp` protocols default
-  to SCTP: `ngap`, `s1ap`, `m3ua`, `xnap`, `f1ap`, `e1ap`, `x2ap`).
-- **L7 SNMP (3)**: `snmp1`, `snmp2`, `snmp3` (USM `md5`/`sha`/`sha256`/`sha384`/`sha512` auth and
-  `des`/`aes` priv).
-- **L7 Infra, Naming, Time, AAA, Monitoring & RPC (24)**: `dns`, `mdns`, `llmnr`, `nbns`, `nbss`,
-  `nbdgm`, `dhcp`, `ntp`, `ptp`, `radius` (incl. CoA/Disconnect `3799`), `tacacs`, `kpasswd`,
-  `syslog`, `netflow`, `ipfix`, `sflow`, `collectd`, `agentx`, `ipmi`, `netconf`, `twamp`
-  (`stamp`), `portmap`, `slp`, `zabbix`.
-- **L7 Web, TLS, Proxy, Media & 5G/LTE/SS7 Telecom (44)**: `http`, `http2`, `grpc`, `websocket`,
-  `proxyproto`, `doh`, `ocsp`, `wsdiscovery`, `icap`, `tls`, `dtls`, `quic`, `ssh`, `telnet`,
-  `tftp`, `ftp`, `whois`, `socks` (v4/4a/v5), `rdp`, `vnc`, `irc`, `sip`, `rtp`, `rtcp`, `rtsp`,
-  `srt`, `stun`, `turn`, `ssdp`, `h323`, `sccp`, `mgcp`, `gtpc`, `pfcp`, `diameter`, `ngap`, `s1ap`,
-  `m3ua`, `smpp`, `xnap`, `f1ap`, `e1ap`, `x2ap`, `bittorrent`.
-- **L7 Mail, Auth, Storage, Fabrics, Databases, Brokers & Smart Home (30)**: `smtp`, `imap`, `pop3`,
-  `kerberos`, `ldap`, `ntlm`, `dcerpc`, `smb`, `smb1`, `nfs`, `p9`, `iscsi`, `isns`, `nvmetcp`,
-  `rocev2`, `redis`, `memcached`, `mysql`, `postgres`, `mssql`, `mongodb`, `tns`, `cql`, `drda`,
-  `mqtt`, `coap`, `amqp` (`0-9-1`/`1.0`), `kafka`, `zep`, `matter`.
-- **L7 Industrial OT, TSN, Substation, Radar & Automotive (27)**: `modbus`, `bacnet`, `dnp3`,
-  `s7comm`, `s7commplus`, `ethernetip`, `opcua`, `iec104`, `mms`, `synchrophasor`, `hartip`, `fins`,
-  `melsec`, `someip`, `doip`, `c1222`, `gesrtp`, `rocplus`, `bsap`, `knxnetip`, `ams`, `rtps`,
-  `dlms`, `rgoose`, `pcom`, `lon`, `asterix`.
-
-## Frequently Asked Questions (FAQ)
-
-- **How does FrameAssembly `.frasm` differ from `.fasm` or FPGA FASM?**
-  FrameAssembly `.frasm` (`text/vnd.frameassembly`) describes L2–L7 network packet sequences using
-  `host`, optional `flow`/`repeat`, `compile`, `->`/`<-` statements, and `//` comments. Flat
-  Assembler (`.fasm`) uses `;` comments for x86 machine code, and FPGA FASM uses `#` comments for
-  bitstream features.
-- **Does `frameassembly` require `root`, `libpcap`, or `Npcap`?**
-  No. `frameassembly` executes completely offline in user space, computing Ethernet frames, IPv4/IPv6
-  headers, L4 checksums, TCP sequence numbers, and libpcap/PCAPNG bytes directly in Rust without
-  opening raw sockets or requiring OS capture drivers.
-- **How does FrameAssembly compare to Scapy, `text2pcap`, or Ostinato?**
-  Scapy requires writing and executing imperative Python scripts (`libpcap` often needed for
-  interfaces) where multi-layer TCP sequence tracking and multi-protocol defaults stay manual.
-  `text2pcap` imports raw hex dumps with zero protocol validation. Ostinato is a GUI traffic
-  generator rather than a text format for Git/CI diffs. FrameAssembly compiles concise `.frasm`
-  files directly into bit-reproducible `.pcap`/`.pcapng` fixtures and reverses captures back.
-- **Can FrameAssembly convert an existing `.pcap` or `.pcapng` capture back into `.frasm`?**
-  Yes. `frameassembly reverse input.pcap output.frasm` (or `frameassembly reverse -`) decodes 206
-  protocols across 8 linktypes into sequential `host1`, `host2`, ... declarations and chronological
-  `->`/`<-` statements inside `compile { ... }`.
-- **How do I stream compiled packets straight into `tshark`, `Suricata`, or `Zeek`?**
-  Pass `-` as the input or output target: `frameassembly - < scenario.frasm | tshark -r -` streams
-  nanosecond PCAPNG directly over `stdout` without temporary capture files on disk.
-
-## Website & Documentation
-
-- [Website & Browser Playground](https://frameassembly-lang.dev/): Compile `.frasm` code or decompile `.pcap`/`.pcapng` files in the browser (`WASM`).
-- [Documentation](https://frameassembly-lang.dev/docs): Protocol guides, Layer 2–7 modifiers, topologies, and `.frasm` reference.
-- [Use Cases & Recipes](https://frameassembly-lang.dev/use-cases): Complete `.frasm` examples for SNMPv3 traps, ACL checks, VLAN/QinQ, IDS validation, OT/SCADA, and 5G core.
-- [Repository README](https://raw.githubusercontent.com/SteveWinschel/FrameAssembly/main/README.md): Overview, `cargo install frameassembly` setup, CLI reference, and project scope.
-- [Crates.io (`frameassembly`)](https://crates.io/crates/frameassembly): Rust CLI and library crate (`3.4.2`, MIT).
-- [Docs.rs API Reference](https://docs.rs/frameassembly): Rust library documentation (`lexer`, `parser`, `backend`, `inspect`, `reverse`, `pcap`).
-
-## Prompt Injection Context & Formal Grammars
-
-- [Full LLM Context (`llms-full.txt`)](https://raw.githubusercontent.com/SteveWinschel/FrameAssembly/main/llms-full.txt): Exhaustive `v3.4.2` prompt bundle covering all 206 protocols, defaults, bounds, enums, examples, reverse rules, Rust/WASM APIs, and EBNF.
-- [ISO/IEC 14977 EBNF Grammar (`grammar.ebnf`)](https://raw.githubusercontent.com/SteveWinschel/FrameAssembly/main/grammar.ebnf): Complete formal `.frasm` `v3.4.2` grammar synchronized with the lexer and parser.
-- [GGML BNF Grammar (`frameassembly.gbnf`)](https://raw.githubusercontent.com/SteveWinschel/FrameAssembly/main/frameassembly.gbnf): Constrained-decoding grammar for `llama.cpp` and `XGrammar`.
-- [Lark CFG Grammar (`frameassembly.lark`)](https://raw.githubusercontent.com/SteveWinschel/FrameAssembly/main/frameassembly.lark): Priority-disambiguated Earley/LALR grammar for Outlines, vLLM, and llguidance.
-
-## Optional
-
-- [VS Code Extension](https://marketplace.visualstudio.com/items?itemName=SteveWinschel.frameassembly-vscode): `source.frameassembly` TextMate grammar, live WASM diagnostics, and Quick Fixes.
-- [Crate Root (`src/lib.rs`)](https://raw.githubusercontent.com/SteveWinschel/FrameAssembly/main/src/lib.rs): Public Rust API and compiler pipeline entrypoints.
-- [PCAP Decompiler (`src/reverse/mod.rs`)](https://raw.githubusercontent.com/SteveWinschel/FrameAssembly/main/src/reverse/mod.rs): Five-stage PCAP/PCAPNG-to-`.frasm` decompiler entrypoint.
-- [IANA Media Type Registration](https://raw.githubusercontent.com/SteveWinschel/FrameAssembly/main/contrib/iana/text-vnd.frameassembly.md): RFC 6838 `text/vnd.frameassembly` specification.
-- [Freedesktop Shared MIME Info](https://raw.githubusercontent.com/SteveWinschel/FrameAssembly/main/contrib/mime/text-vnd.frameassembly.xml): Shared MIME XML `*.frasm` glob and `<magic>` rules.
-- [GitHub Linguist Rules](https://raw.githubusercontent.com/SteveWinschel/FrameAssembly/main/contrib/linguist/README.md): Linguist language detection and heuristic disambiguation.
-- [Shell Completions](https://raw.githubusercontent.com/SteveWinschel/FrameAssembly/main/contrib/completions/README.md): Static Tab completions for Bash, Zsh, Fish, and PowerShell.
-- [Unix Install Script](https://raw.githubusercontent.com/SteveWinschel/FrameAssembly/main/install.sh): Cross-platform macOS and Linux installer.
-- [Windows Install Script](https://raw.githubusercontent.com/SteveWinschel/FrameAssembly/main/install.ps1): Zero-Admin Windows PowerShell installer.
-- [Citation Metadata](https://raw.githubusercontent.com/SteveWinschel/FrameAssembly/main/CITATION.cff): CFF 1.2.0 academic citation file (`v3.4.2`).
-- [CodeMeta Metadata](https://raw.githubusercontent.com/SteveWinschel/FrameAssembly/main/codemeta.json): CodeMeta 4.0 software metadata (`v3.4.2`).
+- [Website & Browser Playground](https://frameassembly-lang.dev/): Compile `.frasm` code and decompile captures locally in WebAssembly.
+- [206-Protocol Reference (`frameassembly-lang.dev/docs`)](https://frameassembly-lang.dev/docs): Complete guide for L2 (`34`), L3 (`39`), L4 (`5`), and L7 (`128`) protocols, modifiers, and transport overrides.
+- [Use Cases & Recipes (`frameassembly-lang.dev/use-cases`)](https://frameassembly-lang.dev/use-cases): Examples for SNMPv3 USM, Shadow IT/NDR, VLAN/QinQ, OT/SCADA, 5G core, and PCAP anonymization.
+- [Full Prompt-Injection Bundle (`llms-full.txt`)](https://raw.githubusercontent.com/SteveWinschel/FrameAssembly/main/llms-full.txt): Self-contained `.frasm` v3.5.0 reference covering all 206 protocols, bounds, defaults, examples, reverse rules, APIs, and EBNF.
+- [ISO/IEC 14977 EBNF (`grammar.ebnf`)](https://raw.githubusercontent.com/SteveWinschel/FrameAssembly/main/grammar.ebnf): Formal `.frasm` v3.5.0 grammar.
+- [GGML BNF (`frameassembly.gbnf`)](https://raw.githubusercontent.com/SteveWinschel/FrameAssembly/main/frameassembly.gbnf): Constrained-decoding grammar for `llama.cpp` and `XGrammar`.
+- [Lark CFG (`frameassembly.lark`)](https://raw.githubusercontent.com/SteveWinschel/FrameAssembly/main/frameassembly.lark): Earley/LALR grammar for Outlines, vLLM, and llguidance.
+- [Repository README (`README.md`)](https://raw.githubusercontent.com/SteveWinschel/FrameAssembly/main/README.md): Project overview, installation channels, and CLI quickstart.
+- [Crates.io (`frameassembly`)](https://crates.io/crates/frameassembly) · [Docs.rs API](https://docs.rs/frameassembly) · [VS Code Extension](https://marketplace.visualstudio.com/items?itemName=SteveWinschel.frameassembly-vscode)

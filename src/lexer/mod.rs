@@ -4687,8 +4687,8 @@ pub fn lex<'a>(
 }
 
 /// Checks whether normalizing `raw` to ASCII lowercase with `'_'` and `'-'` stripped matches a
-/// built-in FrameAssembly v3.0 keyword (returning `Some(kw)` when `raw != kw`).
-pub(crate) fn suggest_v2_lowercase_keyword(raw: &str) -> Option<alloc::string::String> {
+/// built-in FrameAssembly keyword (returning `Some(kw)` when `raw != kw`).
+pub(crate) fn suggest_normalized_keyword(raw: &str) -> Option<alloc::string::String> {
     if raw.is_empty() {
         return None;
     }

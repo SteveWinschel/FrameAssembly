@@ -70,8 +70,8 @@ fn test_string_escapes_tokenization() {
     assert_eq!(tokens[0].0, Token::StringLit(input));
 }
 
-/// Verifies v3.0.0 strict-lowercase `[a-z0-9]+` keywords, promoted sub-keywords, unified tokens,
-/// removal of `loop`, and rejection of uppercase/snake_case/kebab-case forms into `Token::Ident`.
+/// Verifies strict-lowercase `[a-z0-9]+` keywords, promoted sub-keywords, unified tokens,
+/// rejection of `loop`, and normalization suggestions for uppercase/snake_case/kebab-case typos.
 #[test]
 fn test_strict_lowercase_keywords_and_flexible_identifiers() {
     let valid_kw = "host flow compile wait tcp syn ack sackperm agentip hellotime whois pkttype read write nop error shutdownack echorequest innervlan clienthello hosthdr transporthdr";
@@ -123,19 +123,19 @@ fn test_strict_lowercase_keywords_and_flexible_identifiers() {
     );
 
     assert_eq!(
-        suggest_v2_lowercase_keyword("HOST").as_deref(),
+        suggest_normalized_keyword("HOST").as_deref(),
         Some("host")
     );
     assert_eq!(
-        suggest_v2_lowercase_keyword("echo_request").as_deref(),
+        suggest_normalized_keyword("echo_request").as_deref(),
         Some("echorequest")
     );
     assert_eq!(
-        suggest_v2_lowercase_keyword("client-hello").as_deref(),
+        suggest_normalized_keyword("client-hello").as_deref(),
         Some("clienthello")
     );
-    assert_eq!(suggest_v2_lowercase_keyword("host"), None);
-    assert_eq!(suggest_v2_lowercase_keyword("fw-dmz-01"), None);
+    assert_eq!(suggest_normalized_keyword("host"), None);
+    assert_eq!(suggest_normalized_keyword("fw-dmz-01"), None);
 }
 
 /// Verifies native tokenization of colon-separated, hyphen-separated, and Cisco dotted-quad MAC addresses.

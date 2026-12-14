@@ -1,5 +1,4 @@
 # bash completion for frameassembly(1)                     -*- shell-script -*-
-# FrameAssembly v3.4.2
 # https://github.com/SteveWinschel/FrameAssembly
 
 _frameassembly_complete_files() {

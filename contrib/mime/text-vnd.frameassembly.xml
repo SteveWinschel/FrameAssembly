@@ -1,16 +1,5 @@
 <?xml version="1.0" encoding="UTF-8"?>
-<!--
-  Freedesktop.org shared-mime-info definition for FrameAssembly (.frasm) v3.4.2
-  Media Type: text/vnd.frameassembly
-  Specification: https://frameassembly-lang.dev/docs
-
-  Local Linux Installation & Verification:
-    mkdir -p ~/.local/share/mime/packages
-    cp contrib/mime/text-vnd.frameassembly.xml ~/.local/share/mime/packages/
-    update-mime-database ~/.local/share/mime
-    gio info -a standard::content-type demo.frasm
-    xdg-mime query filetype demo.frasm
--->
+<!-- Freedesktop.org shared-mime-info definition for FrameAssembly (.frasm, text/vnd.frameassembly) -->
 <mime-info xmlns="http://www.freedesktop.org/standards/shared-mime-info">
   <mime-type type="text/vnd.frameassembly">
     <comment>FrameAssembly network packet specification</comment>

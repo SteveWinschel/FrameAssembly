@@ -1,14 +1,13 @@
 //! WebAssembly bindings, PCAP/PCAPNG-to-`.frasm` decompiler, frame inspector, and UTF-16 IDE
-//! diagnostics for the FrameAssembly (`.frasm` v3.4.2) network packet synthesis compiler.
+//! diagnostics for the FrameAssembly (`.frasm` v3.5.0) network packet synthesis compiler.
 //!
 //! This crate exposes `validate_frasm` (`validateFrasm`), `inspect_frasm` (`inspectFrasm`),
 //! `compile_frasm_to_pcap` (`compileFrasmToPcap`), `compile_frasm_to_pcapng` (`compileFrasm`), and
 //! `reverse_pcap` (`reversePcap`) to browser environments, VS Code Desktop and Web extensions,
 //! Node.js test harnesses, and web-based code editors (Monaco, CodeMirror, VS Code Web) via
-//! `wasm-bindgen`. The 2.x export names `validate_fasm` (`validateFasm`), `inspect_fasm`, and
-//! `compile_fasm_to_pcapng` (`compileFasm`) remain available as compatibility aliases. It compiles
-//! strict-lowercase `.frasm` specifications across all 206 native Layer 2 through Layer 7 protocols
-//! (`34` L2, `39` L3, `5` L4, `128` L7; `1,495` strict-lowercase keywords) into deterministic
+//! `wasm-bindgen`. It compiles
+//! `.frasm` specifications across all 206 native Layer 2 through Layer 7 protocols
+//! (`34` L2, `39` L3, `5` L4, `128` L7; `1,495` keywords) into deterministic
 //! classic `.pcap` and nanosecond-resolution `PCAPNG` byte arrays (`Uint8Array`), including
 //! industrial OT/TSN (`hsr`, `prp`, `gptp`, `ams`, `dlms`, `rgoose`), campus/SAN (`mka`, `fcoe`,
 //! `udld`, `vtp`), telecom/5G (`m3ua`, `xnap`, `f1ap`, `e1ap`, `x2ap`), database/storage/IoT
@@ -65,7 +64,6 @@ export interface PacketPreview {
 export interface ReversePcapResult {
     success: boolean;
     frasm: string;
-    fasm: string;
     packetCount: number;
     hostCount: number;
 }
@@ -92,7 +90,7 @@ pub struct IdeDiagnostic {
     pub end_col: u32,
     /// Primary diagnostic error message.
     pub message: String,
-    /// Optional plain-English remediation hint (including strict-lowercase keyword quick-fix hints).
+    /// Optional plain-English remediation hint (including keyword typo quick-fix hints).
     pub help: Option<String>,
 }
 
@@ -123,8 +121,6 @@ pub struct ReversePcapResult {
     pub success: bool,
     /// Generated canonical lowercase `.frasm` source code.
     pub frasm: String,
-    /// Backward-compatible 2.x alias of [`ReversePcapResult::frasm`] (identical content).
-    pub fasm: String,
     /// Total number of packets reversed from the capture.
     pub packet_count: usize,
     /// Total number of `host1`, `host2`, ... definitions emitted in the `.frasm` program.
@@ -132,12 +128,11 @@ pub struct ReversePcapResult {
 }
 
 impl From<ReverseOutput> for ReversePcapResult {
-    /// Converts a core [`ReverseOutput`] into a [`ReversePcapResult`] preserving `frasm` and `fasm`.
+    /// Converts a core [`ReverseOutput`] into a [`ReversePcapResult`].
     fn from(out: ReverseOutput) -> Self {
         Self {
             success: true,
-            frasm: out.fasm.clone(),
-            fasm: out.fasm,
+            frasm: out.fasm,
             packet_count: out.packet_count,
             host_count: out.host_count,
         }
@@ -153,8 +148,6 @@ struct ReversePcapJsPayload<'a> {
     success: bool,
     /// Generated canonical lowercase `.frasm` source code.
     frasm: &'a str,
-    /// Backward-compatible 2.x alias of `frasm`.
-    fasm: &'a str,
     /// Total number of packets reversed from the capture.
     packet_count: usize,
     /// Total number of `host1`, `host2`, ... definitions emitted in the `.frasm` program.
@@ -444,11 +437,6 @@ pub fn validate_frasm_to_diagnostics(source: &str) -> Vec<IdeDiagnostic> {
     diagnostics
 }
 
-/// Compatibility alias for [`validate_frasm_to_diagnostics`].
-pub fn validate_fasm_to_diagnostics(source: &str) -> Vec<IdeDiagnostic> {
-    validate_frasm_to_diagnostics(source)
-}
-
 /// Validates `.frasm` source and returns UTF-16 line/column diagnostics for Monaco, CodeMirror, and VS Code.
 ///
 /// # Errors
@@ -465,24 +453,6 @@ pub fn validate_frasm(source: &str) -> Result<JsValue, JsError> {
 /// Returns a JavaScript `Error` if diagnostic serialization fails.
 #[wasm_bindgen(js_name = validateFrasm, unchecked_return_type = "IdeDiagnostic[]")]
 pub fn validate_frasm_js(source: &str) -> Result<JsValue, JsError> {
-    validate_frasm(source)
-}
-
-/// Validates `.frasm` source and returns UTF-16 line/column diagnostics (`validate_fasm` 2.x alias).
-///
-/// # Errors
-/// Returns a JavaScript `Error` if diagnostic serialization fails.
-#[wasm_bindgen(unchecked_return_type = "IdeDiagnostic[]")]
-pub fn validate_fasm(source: &str) -> Result<JsValue, JsError> {
-    validate_frasm(source)
-}
-
-/// Validates `.frasm` source and returns UTF-16 line/column diagnostics (`validateFasm` 2.x alias).
-///
-/// # Errors
-/// Returns a JavaScript `Error` if diagnostic serialization fails.
-#[wasm_bindgen(js_name = validateFasm, unchecked_return_type = "IdeDiagnostic[]")]
-pub fn validate_fasm_js(source: &str) -> Result<JsValue, JsError> {
     validate_frasm(source)
 }
 
@@ -529,14 +499,6 @@ pub fn inspect_frasm_to_previews(source: &str) -> Result<Vec<PacketPreview>, Str
     Ok(previews)
 }
 
-/// Compatibility alias for [`inspect_frasm_to_previews`].
-///
-/// # Errors
-/// Returns a human-readable compilation error string if parsing or wire synthesis fails.
-pub fn inspect_fasm_to_previews(source: &str) -> Result<Vec<PacketPreview>, String> {
-    inspect_frasm_to_previews(source)
-}
-
 /// Returns decoded frame metadata, endpoint/protocol summaries, and hex strings for `.frasm` source.
 ///
 /// # Errors
@@ -555,16 +517,6 @@ pub fn inspect_frasm(source: &str) -> Result<JsValue, JsError> {
 /// or JS serialization fails.
 #[wasm_bindgen(js_name = inspectFrasm, unchecked_return_type = "PacketPreview[]")]
 pub fn inspect_frasm_js(source: &str) -> Result<JsValue, JsError> {
-    inspect_frasm(source)
-}
-
-/// Returns decoded frame metadata, endpoint/protocol summaries, and hex strings (`inspect_fasm` 2.x alias).
-///
-/// # Errors
-/// Returns a JavaScript `Error` if `source` exceeds [`MAX_WASM_SOURCE_BYTES`], compilation fails,
-/// or JS serialization fails.
-#[wasm_bindgen(unchecked_return_type = "PacketPreview[]")]
-pub fn inspect_fasm(source: &str) -> Result<JsValue, JsError> {
     inspect_frasm(source)
 }
 
@@ -637,24 +589,6 @@ pub fn compile_frasm(source: &str) -> Result<Vec<u8>, JsError> {
     compile_frasm_to_pcapng(source)
 }
 
-/// Compiles `.frasm` source into a standards-compliant PCAPNG byte array (`compile_fasm_to_pcapng` 2.x alias).
-///
-/// # Errors
-/// Returns a JavaScript `Error` if `source` exceeds [`MAX_WASM_SOURCE_BYTES`] or compilation fails.
-#[wasm_bindgen]
-pub fn compile_fasm_to_pcapng(source: &str) -> Result<Vec<u8>, JsError> {
-    compile_frasm_to_pcapng(source)
-}
-
-/// Compiles `.frasm` source into a standards-compliant PCAPNG byte array (`compileFasm` 2.x alias).
-///
-/// # Errors
-/// Returns a JavaScript `Error` if `source` exceeds [`MAX_WASM_SOURCE_BYTES`] or compilation fails.
-#[wasm_bindgen(js_name = compileFasm)]
-pub fn compile_fasm(source: &str) -> Result<Vec<u8>, JsError> {
-    compile_frasm_to_pcapng(source)
-}
-
 /// Shared size-guarded core decompilation helper returning [`ReverseOutput`] or [`ReversePcapError`].
 fn reverse_pcap_core(pcap_bytes: &[u8]) -> Result<ReverseOutput, ReversePcapError> {
     check_pcap_size(pcap_bytes)?;
@@ -672,7 +606,7 @@ pub fn reverse_pcap_to_result(pcap_bytes: &[u8]) -> Result<ReversePcapResult, Re
 }
 
 /// Decompiles an in-memory `.pcap` or `.pcapng` capture (`Uint8Array`) into canonical `.frasm`
-/// source code and summary counts (`{ success: true, frasm, fasm, packetCount, hostCount }`).
+/// source code and summary counts (`{ success: true, frasm, packetCount, hostCount }`).
 ///
 /// # Errors
 /// Returns a structured plain `JsValue` error object (`{ success: false, error, message }`) if
@@ -684,7 +618,6 @@ pub fn reverse_pcap(pcap_bytes: &[u8]) -> Result<JsValue, JsValue> {
             let payload = ReversePcapJsPayload {
                 success: true,
                 frasm: &out.fasm,
-                fasm: &out.fasm,
                 packet_count: out.packet_count,
                 host_count: out.host_count,
             };
@@ -775,9 +708,9 @@ mod tests {
                    compile {\n\
                        host1 -> host2 vlan 100 dns query txid 0x1a2b qname \"example.com\" qtype \"a\"\n\
                    }";
-        assert!(validate_fasm_to_diagnostics(src).is_empty());
+        assert!(validate_frasm_to_diagnostics(src).is_empty());
 
-        let previews = inspect_fasm_to_previews(src).expect("inspect valid .frasm");
+        let previews = inspect_frasm_to_previews(src).expect("inspect valid .frasm");
         assert_eq!(previews.len(), 1);
         assert_eq!(previews[0].index, 1);
         assert_eq!(previews[0].source_dest, "192.0.2.10 -> 192.0.2.20");
@@ -793,16 +726,15 @@ mod tests {
         assert!(rev.success);
         assert_eq!(rev.packet_count, 1);
         assert_eq!(rev.host_count, 2);
-        assert_eq!(rev.frasm, rev.fasm);
         assert!(rev.frasm.contains("host1"));
         assert!(rev.frasm.contains("host2"));
         assert!(rev.frasm.contains("dns"));
     }
 
     /// Verifies that backend errors highlight the offending statement or `compile` block instead of `(0, 0)`,
-    /// and that strict-lowercase keyword hints are preserved in `IdeDiagnostic.help`.
+    /// and that keyword typo hints are preserved in `IdeDiagnostic.help`.
     #[test]
-    fn test_validate_fasm_backend_span_and_lowercase_help_hints() {
+    fn test_validate_frasm_backend_span_and_lowercase_help_hints() {
         let comment_and_compile = "// compile comment on line 0\n\
                                    host host1 { ip 10.0.0.1 }\n\
                                    compile {\n\
@@ -817,7 +749,7 @@ mod tests {
                            compile {\n\
                                host1 -> host2 snmp3 trap user \"ops\" priv aes \"PrivPass123!\"\n\
                            }";
-        let diags = validate_fasm_to_diagnostics(bad_backend);
+        let diags = validate_frasm_to_diagnostics(bad_backend);
         assert_eq!(diags.len(), 1);
         assert_eq!(diags[0].start_line, 3);
         assert!(diags[0].start_col > 0);
@@ -826,12 +758,12 @@ mod tests {
                       compile {\n\
                           host1 -> host1 icmp echo_request\n\
                       }";
-        let kw_diags = validate_fasm_to_diagnostics(bad_kw);
+        let kw_diags = validate_frasm_to_diagnostics(bad_kw);
         assert_eq!(kw_diags.len(), 1);
         let help = kw_diags[0].help.as_deref().unwrap_or("");
         assert!(
             help.contains("replace 'echo_request' with 'echorequest'"),
-            "expected strict-lowercase help hint, got: {help}"
+            "expected keyword typo help hint, got: {help}"
         );
     }
 
@@ -861,7 +793,7 @@ mod tests {
             &pcap_bytes[0..4]
         );
 
-        let previews = inspect_fasm_to_previews(usec_src).expect("inspect previews");
+        let previews = inspect_frasm_to_previews(usec_src).expect("inspect previews");
         assert_eq!(previews.len(), 2);
         assert_eq!(previews[0].protocol, "HTTP2");
         assert_eq!(previews[1].protocol, "WEBSOCKET");

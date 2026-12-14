@@ -275,14 +275,19 @@ fn parse_error_help(message: &str, src: &str, span: (usize, usize)) -> String {
 
     let raw = slice_at_span(src, span);
     if raw.eq_ignore_ascii_case("loop") {
-        return "The 'loop' block was removed in FrameAssembly 2.0: replace 'loop' with 'repeat' (or invoke flows/frames directly inside 'compile { ... }').".to_string();
+        return alloc::format!(
+            "Unknown keyword '{}' (use 'repeat' instead): replace '{}' with 'repeat'.",
+            raw,
+            raw
+        );
     }
     let snippet = raw.to_ascii_lowercase();
     if (!matches!(snippet.as_str(), "vlan_id" | "inner_vlan_id") || message.contains("'fip'"))
-        && let Some(kw) = crate::lexer::suggest_v2_lowercase_keyword(raw)
+        && let Some(kw) = crate::lexer::suggest_normalized_keyword(raw)
     {
         return alloc::format!(
-            "Keywords in FrameAssembly 3.0 are strictly lowercase without '_' or '-': replace '{}' with '{}'.",
+            "Unknown keyword '{}': replace '{}' with '{}'.",
+            raw,
             raw,
             kw
         );
@@ -570,26 +575,26 @@ mod tests {
     }
 
     #[test]
-    fn test_v2_self_healing_parse_error_help() {
+    fn test_keyword_typo_parse_error_help() {
         let loop_src = "host a { ip 10.0.0.1 }\ncompile { loop 2 {} }\n";
         let loop_help = parse_error_help("unexpected 'loop'", loop_src, (33, 4));
-        assert!(
-            loop_help.contains("replace 'loop' with 'repeat'"),
-            "got: {loop_help}"
+        assert_eq!(
+            loop_help,
+            "Unknown keyword 'loop' (use 'repeat' instead): replace 'loop' with 'repeat'."
         );
 
         let upper_src = "HOST a { ip 10.0.0.1 }\ncompile {}\n";
         let upper_help = parse_error_help("unexpected 'HOST'", upper_src, (0, 4));
         assert_eq!(
             upper_help,
-            "Keywords in FrameAssembly 3.0 are strictly lowercase without '_' or '-': replace 'HOST' with 'host'."
+            "Unknown keyword 'HOST': replace 'HOST' with 'host'."
         );
 
         let snake_src = "host a { ip 10.0.0.1 }\ncompile { a -> a icmp echo_request }\n";
         let snake_help = parse_error_help("unexpected 'echo_request'", snake_src, (45, 12));
         assert_eq!(
             snake_help,
-            "Keywords in FrameAssembly 3.0 are strictly lowercase without '_' or '-': replace 'echo_request' with 'echorequest'."
+            "Unknown keyword 'echo_request': replace 'echo_request' with 'echorequest'."
         );
     }
 

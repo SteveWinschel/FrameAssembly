@@ -3,7 +3,7 @@
 //! This module verifies string escape sequence decoding (`\r`, `\n`, `\t`, `\xHH`, `\uXXXX`),
 //! raw hexadecimal payload parsing (`hexpayload`), top-level `host`, `flow`, and `compile` block
 //! parsing, protocol-scoped modifier disambiguation (`whois`, `hellotime`, promoted sub-keywords),
-//! self-healing v3.0.0 diagnostics, and spanned semantic diagnostic reporting across out-of-range
+//! keyword typo diagnostics, and spanned semantic diagnostic reporting across out-of-range
 //! fields, mixed IPv4/IPv6 endpoints, and duplicate symbol declarations, as well as Wave 2
 //! additions including EDNS0/multi-RR DNS records, RIP commands, SMTP data, STUN mapped ports,
 //! signed Kerberos/LDAP/NTP fields, CoAP tokens, QUIC 0..=20-byte CIDs, S7comm SZL/areas,
@@ -43,7 +43,7 @@ fn test_hex_payload_parsing() {
     );
 }
 
-/// Tests that contextual keywords (including newly promoted v3.0.0 sub-keywords) and hyphenated
+/// Tests that contextual keywords (including promoted sub-keywords) and hyphenated
 /// names can be used as identifiers for hosts, flows, and parameters.
 #[test]
 fn test_contextual_keywords_and_hyphenated_identifiers() {
@@ -252,31 +252,31 @@ fn test_v2_whois_hellotime_and_promoted_subkeywords() {
     }
 }
 
-/// Verifies v3.0.0 self-healing diagnostics for removed `loop` and uppercase/snake_case/kebab-case keywords.
+/// Verifies direct typo diagnostics for `loop` and uppercase/snake_case/kebab-case keywords.
 #[test]
-fn test_v2_self_healing_diagnostics() {
+fn test_keyword_typo_diagnostics() {
     use miette::Diagnostic;
 
     let cases = [
         (
             "HOST a { ip 10.0.0.1 }\ncompile {}",
-            "Keywords in FrameAssembly 3.0 are strictly lowercase without '_' or '-': replace 'HOST' with 'host'.",
+            "Unknown keyword 'HOST': replace 'HOST' with 'host'.",
         ),
         (
             "host a { ip 10.0.0.1 }\ncompile { a -> a icmp echo_request }",
-            "Keywords in FrameAssembly 3.0 are strictly lowercase without '_' or '-': replace 'echo_request' with 'echorequest'.",
+            "Unknown keyword 'echo_request': replace 'echo_request' with 'echorequest'.",
         ),
         (
             "host a { ip 10.0.0.1 }\ncompile { a -> a tls client-hello }",
-            "Keywords in FrameAssembly 3.0 are strictly lowercase without '_' or '-': replace 'client-hello' with 'clienthello'.",
+            "Unknown keyword 'client-hello': replace 'client-hello' with 'clienthello'.",
         ),
         (
             "host a { ip 10.0.0.1 }\ncompile { a -> a tcp syn wait 5MS }",
-            "Keywords in FrameAssembly 3.0 are strictly lowercase without '_' or '-': replace 'MS' with 'ms'.",
+            "Unknown keyword 'MS': replace 'MS' with 'ms'.",
         ),
         (
             "host a { ip 10.0.0.1 }\nflow f(x, y) { x -> y icmp }\ncompile { loop 2 { f(a, a) } }",
-            "The 'loop' block was removed in FrameAssembly 2.0: replace 'loop' with 'repeat' (or invoke flows/frames directly inside 'compile { ... }').",
+            "Unknown keyword 'loop' (use 'repeat' instead): replace 'loop' with 'repeat'.",
         ),
     ];
 

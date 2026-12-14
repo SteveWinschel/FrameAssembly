@@ -9,7 +9,7 @@ on:
   workflow_dispatch:
     inputs:
       tag:
-        description: 'Existing git tag to build and publish (e.g. v3.4.2)'
+        description: 'Existing git tag to build and publish (e.g. v3.5.0)'
         required: false
         type: string
 
@@ -278,8 +278,6 @@ jobs:
     runs-on: ubuntu-24.04
     permissions:
       contents: read
-    env:
-      CARGO_PROFILE_RELEASE_STRIP: none
     steps:
       - name: Checkout release commit
         uses: actions/checkout@v7

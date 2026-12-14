@@ -1,0 +1,12 @@
+//! Unified library-only integration test binary for FrameAssembly.
+//!
+//! Consolidates syntax and semantic validation, Layer 2–4 and Layer 7/SNMP wire synthesis,
+//! PCAP/PCAPNG reverse decompilation round-trips, and repository/grammar contracts into one
+//! shared binary without subprocess CLI binary dependencies.
+
+mod common;
+mod parser_and_semantics;
+mod repo_contracts;
+mod reverse_roundtrip;
+mod wire_l2_l3_l4;
+mod wire_l7_and_snmp;

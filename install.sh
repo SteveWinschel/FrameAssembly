@@ -128,4 +128,4 @@ copy_comp "$ext"
 ver_out="$("${bdir}/${BIN}" version 2>/dev/null || printf '%s %s' "$BIN" "$lbl")"
 log "Installed ${ver_out} to ${bdir}/${BIN}."
 case ":${CALLER_PATH}:" in *":${bdir}:"*) ;; *) log "Add to PATH: export PATH=\"${bdir}:\$PATH\"" ;; esac
-log "Quickstart: frameassembly show quickstart.frasm | Docs: https://frameassembly-lang.dev/"
+log "Quickstart: frameassembly show quickstart.frasm | Learn: https://frameassembly-lang.dev/learn"

@@ -3,7 +3,7 @@
 //! * **Website & Browser Playground:** [frameassembly-lang.dev](https://frameassembly-lang.dev/) (compile `.frasm` <-> `.pcap`/`.pcapng` and inspect packets in the browser with zero install)
 //! * **Repository & CLI:** [github.com/SteveWinschel/FrameAssembly](https://github.com/SteveWinschel/FrameAssembly)
 //! * **Crates.io Package:** [crates.io/crates/frameassembly](https://crates.io/crates/frameassembly)
-//! * **API Documentation:** [docs.rs/frameassembly](https://docs.rs/frameassembly)
+//! * **Learn FrameAssembly:** [frameassembly-lang.dev/learn](https://frameassembly-lang.dev/learn)
 //! * **`.frasm` Format Specification (`text/vnd.frameassembly`):** [frameassembly-lang.dev/docs](https://frameassembly-lang.dev/docs)
 //!
 //! Whether you are testing firewall ACLs, simulating SNMPv3 traps, validating Suricata/Zeek IDS
@@ -217,6 +217,7 @@
 //!
 //! ## Documentation & Use Cases
 //!
+//! * [Learn FrameAssembly](https://frameassembly-lang.dev/learn) — Five-Minute Quickstart, The FrameAssembly Book, interactive browser Debugging Labs, and FrameAssembly by Example.
 //! * [Documentation](https://frameassembly-lang.dev/docs) — Getting started with `.frasm` code, defaults vs. overrides, automatic TCP `SEQ`/`ACK` & reply ports, per-layer protocol references (L2, L3, L4, SNMP, infrastructure & telemetry, web & cloud, mail/auth/storage/databases, industrial OT), multi-host dual-stack topologies, the `.frasm` media type specification (`text/vnd.frameassembly`), and compiler internals (Rust API, EBNF/GBNF/Lark grammars).
 //! * [Use Cases & Examples](https://frameassembly-lang.dev/use-cases) — Ready-to-run `.frasm` recipes for SNMPv1/v2c/v3 traps, firewall ACL verification, VLAN/QinQ/MPLS QoS tagging, IDS/IPS validation, OT/SCADA testing, and `.pcap` reversal.
 //!

@@ -172,7 +172,7 @@ fn build_cli() -> Command {
         .version(env!("CARGO_PKG_VERSION"))
         .about("Compile .frasm network traffic code to .pcap/.pcapng and reverse captures back to .frasm")
         .after_help(
-            "Examples:\n  frameassembly demo.frasm\n  frameassembly show demo.frasm\n  frameassembly reverse capture.pcap\n\nFeedback & protocol requests: https://github.com/SteveWinschel/FrameAssembly/issues",
+            "Examples:\n  frameassembly demo.frasm\n  frameassembly show demo.frasm\n  frameassembly reverse capture.pcap\n\nLearn & docs: https://frameassembly-lang.dev/learn\nFeedback & protocol requests: https://github.com/SteveWinschel/FrameAssembly/issues",
         )
         .styles(CLI_STYLES)
         .subcommand_negates_reqs(true)
@@ -628,6 +628,7 @@ mod tests {
                 "root help text must not expose '{hidden}':\n{help_text}"
             );
         }
+        assert!(help_text.contains("https://frameassembly-lang.dev/learn"));
         assert!(help_text.contains("https://github.com/SteveWinschel/FrameAssembly/issues"));
 
         for sub_name in ["show", "reverse", "update", "version"] {

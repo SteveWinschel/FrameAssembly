@@ -1,7 +1,8 @@
 # FrameAssembly v3.5.0 — Complete LLM Prompt-Injection Reference (`llms-full.txt`)
 
 > **FrameAssembly** (`frameassembly` v3.5.0, MIT License, website & browser playground:
-> [`https://frameassembly-lang.dev/`](https://frameassembly-lang.dev/), documentation:
+> [`https://frameassembly-lang.dev/`](https://frameassembly-lang.dev/), learn:
+> [`https://frameassembly-lang.dev/learn`](https://frameassembly-lang.dev/learn), documentation:
 > [`https://frameassembly-lang.dev/docs`](https://frameassembly-lang.dev/docs), examples:
 > [`https://frameassembly-lang.dev/use-cases`](https://frameassembly-lang.dev/use-cases), CLI overview:
 > [`README.md`](https://raw.githubusercontent.com/SteveWinschel/FrameAssembly/main/README.md))
@@ -10,7 +11,7 @@
 > **206 native Layer 2 through Layer 7 protocols** (`34` L2 / `39` L3 / `5` L4 / `128` L7).
 
 This document is self-contained for prompt injection: every keyword, field bound, transport rule,
-default value, CLI option, API signature, and `.frasm` example matches `frameassembly 3.5.0`
+default value, CLI option, and `.frasm` example matches `frameassembly 3.5.0`
 (`1,495` strict-lowercase `[a-z0-9]+` lexer tokens). Constrained-decoding grammars live in
 [`grammar.ebnf`](grammar.ebnf) (embedded in full in Section 6),
 [`frameassembly.gbnf`](frameassembly.gbnf), and [`frameassembly.lark`](frameassembly.lark).
@@ -1220,221 +1221,18 @@ compile {
 
 ---
 
-## 5. Public Rust & WASM API Signatures (`src/lib.rs` & `frameassembly-wasm`)
+## 5. Capture Container Serialization & Transport Matrix
 
-Use FrameAssembly as a Rust library (`frameassembly = "3.5.0"`) or WebAssembly module
-(`frameassembly-wasm`) via the high-level entry points below.
-
-### 5.1 Crate Root Modules (`src/lib.rs`)
-
-```rust
-pub mod ast;      // Typed AST nodes and protocol specs
-pub mod backend;  // Stateful compiler, 4-tuple TCP, and L2-L7 dispatch
-pub mod builders; // Wire encoders for all 206 L2-L7 protocols
-pub mod error;    // Structured miette compiler diagnostics
-pub mod inspect;  // Zero-disk packet summary and packet ladder formatter
-pub mod lexer;    // Strict-lowercase zero-copy logos tokenizer
-pub mod packet;   // Ethernet/VLAN/MPLS/IPv4/IPv6/TCP/UDP/checksum helpers
-pub mod parser;   // Two-phase winnow parser and semantic validator
-pub mod pcap;     // Classic libpcap and nanosecond PCAPNG writers
-pub mod reverse;  // Five-stage PCAP/PCAPNG-to-.frasm reverse decompiler
-```
-
-### 5.2 Parser, Semantics & Diagnostics (`src/parser/mod.rs`, `src/error.rs`)
-
-```rust
-// src/parser/mod.rs
-pub fn parse_program<'a>(input_str: &'a str) -> Result<Program<'a>, CompilerError>;
-pub fn validate_semantics(program: &Program, src: &str) -> Result<(), CompilerError>;
-
-// src/error.rs
-pub enum CompilerError {
-    LexError { src: String, span: (usize, usize) },
-    ParseError { message: String, src: String, span: (usize, usize) },
-    SemanticError { message: String, src: String, span: (usize, usize) },
-    BackendError(String),
-}
-```
-
-### 5.3 Backend Compiler (`src/backend/mod.rs`)
-
-```rust
-pub const MAX_EMITTED_FRAMES: usize = 100_000;
-
-pub struct CompiledFrame {
-    pub data: Vec<u8>,
-    pub timestamp_ns: u64,
-    pub comment: Option<String>,
-}
-
-pub fn compile_program_with_metadata(
-    program: &Program,
-) -> Result<(Vec<CompiledFrame>, Vec<(String, IpAddr)>), String>;
-
-pub fn compile_program(program: &Program) -> Result<Vec<(Vec<u8>, u64)>, String>;
-pub fn generate_pcap(program: &Program, output_path: &str) -> Result<(), String>;
-```
-
-### 5.4 PCAP/PCAPNG Writer, Inspection & Reverse Decompiler (`src/pcap.rs`, `src/inspect.rs`, `src/reverse/mod.rs`)
-
-```rust
-// src/pcap.rs
-pub struct PcapWriter { /* buffered PCAPNG writer */ }
-impl PcapWriter {
-    pub fn create(path: &str) -> io::Result<Self>;
-    pub fn write_packet(&mut self, packet_data: &[u8], ts_nanos_total: u64) -> io::Result<()>;
-}
-pub fn serialize_classic_pcap(frames: &[(Vec<u8>, u64)]) -> Result<Vec<u8>, String>;
-pub fn serialize_pcapng(frames: &[(Vec<u8>, u64)]) -> Result<Vec<u8>, String>;
-pub fn serialize_pcapng_with_metadata(
-    frames: &[(Vec<u8>, u64, Option<String>)],
-    hosts: &[(String, IpAddr)],
-) -> Result<Vec<u8>, String>;
-pub fn write_capture_file(frames: &[(Vec<u8>, u64)], path: &str) -> Result<(), String>;
-pub fn write_capture_file_with_metadata(
-    frames: &[(Vec<u8>, u64, Option<String>)],
-    hosts: &[(String, IpAddr)],
-    path: &str,
-) -> Result<(), String>;
-
-// src/inspect.rs
-pub struct FrameSummary {
-    pub endpoints: String,
-    pub protocol: String,
-    pub summary: String,
-}
-pub fn summarize_frame(data: &[u8]) -> (String, String, String);
-pub fn inspect_frame(data: &[u8]) -> FrameSummary;
-pub fn format_packet_ladder(frames: &[(Vec<u8>, u64)], ast_protocols: &[Protocol]) -> String;
-
-// src/reverse/mod.rs
-pub struct ReverseOutput {
-    pub fasm: String,
-    pub packet_count: usize,
-    pub host_count: usize,
-    pub warnings: Vec<String>,
-}
-pub struct ShowCapturePacket {
-    pub timestamp_ns: u64,
-    pub raw_eth_frame: Vec<u8>,
-}
-pub fn reverse_pcap_reader<R: std::io::Read>(reader: R) -> Result<ReverseOutput, CompilerError>;
-pub fn reverse_pcap_bytes(bytes: &[u8]) -> Result<ReverseOutput, CompilerError>;
-pub fn reverse_pcap_file(path: impl AsRef<std::path::Path>) -> Result<ReverseOutput, CompilerError>;
-pub fn read_capture_bytes_for_show(bytes: &[u8]) -> Result<(Vec<ShowCapturePacket>, Vec<String>), String>;
-pub fn read_capture_for_show(path: &str) -> Result<(Vec<ShowCapturePacket>, Vec<String>), String>;
-```
-
-Minimal Rust crate usage (compile `.frasm` -> serialize PCAPNG -> reverse back to `.frasm`):
-
-```rust
-use frameassembly::{backend, parser, pcap, reverse};
-
-fn roundtrip(src: &str) -> Result<String, Box<dyn std::error::Error>> {
-    let program = parser::parse_program(src)?;
-    let (frames, hosts) = backend::compile_program_with_metadata(&program)?;
-    let raw: Vec<(Vec<u8>, u64, Option<String>)> = frames
-        .into_iter()
-        .map(|f| (f.data, f.timestamp_ns, f.comment))
-        .collect();
-    let pcapng_bytes = pcap::serialize_pcapng_with_metadata(&raw, &hosts)?;
-    let reversed = reverse::reverse_pcap_bytes(&pcapng_bytes)?;
-    Ok(reversed.fasm)
-}
-```
-
-### 5.5 WebAssembly Engine & TypeScript Bindings (`frameassembly-wasm`)
-
-`frameassembly-wasm` targets browser playgrounds and Restricted-Mode IDE extensions with UTF-16
-zero-based diagnostics and bounded memory limits (`MAX_WASM_SOURCE_BYTES = 4 MiB`,
-`MAX_WASM_PCAP_BYTES = 64 MiB`):
-
-```typescript
-export interface IdeDiagnostic {
-    start_line: number;
-    start_col: number;
-    end_line: number;
-    end_col: number;
-    message: string;
-    help?: string;
-}
-
-export interface PacketPreview {
-    index: number;
-    timestamp_ms: number;
-    length: number;
-    hex: string;
-    source_dest: string;
-    protocol: string;
-    summary: string;
-}
-
-export interface ReversePcapResult {
-    success: boolean;
-    frasm: string;
-    packetCount: number;
-    hostCount: number;
-}
-
-export type ReverseJsResult = ReversePcapResult;
-
-export interface ReversePcapError {
-    success: boolean;
-    error: string;
-    message: string;
-}
-```
-
-| Capability | `wasm-bindgen` Export | JS Name (`camelCase`) |
-| :--- | :--- | :--- |
-| **Diagnostics** | `validate_frasm(source: string)` | `validateFrasm` |
-| **Packet Previews** | `inspect_frasm(source: string)` | `inspectFrasm` |
-| **Compile Classic `.pcap`** | `compile_frasm_to_pcap(source: string)` | `compileFrasmToPcap` |
-| **Compile `.pcapng`** | `compile_frasm_to_pcapng(source: string)` | `compileFrasm` |
-| **Reverse Capture** | `reverse_pcap(pcap_bytes: Uint8Array)` | `reversePcap` |
-
-### 5.6 Capture Container Serialization & Transport Matrix
-
-- **Classic `.pcap` & `PCAPNG` Output (`src/pcap.rs`)**:
-  - Snaplen & Linktype: All emitters use `DataLink::ETHERNET` (`LINKTYPE_ETHERNET`) and
-    `DEFAULT_SNAPLEN = 262_144` (`256 KiB`).
-  - Classic `.pcap` Resolution Switching (`serialize_classic_pcap`): Automatically chooses classic
-    microsecond libpcap headers when all frame timestamps are whole microseconds, or nanosecond
-    libpcap headers when any frame contains sub-microsecond resolution.
-  - `PCAPNG` Metadata (`serialize_pcapng_with_metadata`): Emits a `SectionHeaderBlock`, Ethernet
-    `InterfaceDescriptionBlock` with `InterfaceDescriptionOption::IfTsResol(9)` (nanoseconds), a
-    `NameResolutionBlock` containing `Ipv4Record` / `Ipv6Record` mappings for declared `host` entries,
-    and one `EnhancedPacketBlock` per frame carrying `comment "<str>"` in `opt_comment`.
-- **Browser / IDE TypeScript Integration (`frameassembly-wasm`)**:
-
-```typescript
-import init, {
-    validateFrasm,
-    inspectFrasm,
-    compileFrasm,
-    compileFrasmToPcap,
-    reversePcap,
-    type IdeDiagnostic,
-    type PacketPreview,
-    type ReversePcapResult,
-} from "frameassembly-wasm";
-
-async function processProgram(source: string, captureBytes?: Uint8Array, wasmUrl?: string | URL) {
-    await init(wasmUrl ? { module_or_path: wasmUrl } : undefined);
-    const diags: IdeDiagnostic[] = validateFrasm(source);
-    if (diags.length === 0) {
-        const previews: PacketPreview[] = inspectFrasm(source);
-        const pcapng: Uint8Array = compileFrasm(source);
-        const classicPcap: Uint8Array = compileFrasmToPcap(source);
-        return { previews, pcapng, classicPcap };
-    }
-    if (captureBytes) {
-        const reversed: ReversePcapResult = reversePcap(captureBytes);
-        return { reversed };
-    }
-    return { diags };
-}
-```
+- **Classic `.pcap` & `PCAPNG` Output**:
+  - Snaplen & Linktype: All capture emitters write Ethernet II (`LINKTYPE_ETHERNET`) frames with a
+    `262,144`-byte (`256 KiB`) snaplen.
+  - Classic `.pcap` Resolution Switching: Automatically writes classic microsecond libpcap headers
+    when all frame timestamps are whole microseconds, or nanosecond libpcap headers when any frame
+    contains sub-microsecond resolution.
+  - `PCAPNG` Metadata: Writes a Section Header Block, an Ethernet Interface Description Block with
+    nanosecond resolution (`if_tsresol = 9`), a Name Resolution Block containing IPv4/IPv6 host
+    mappings for declared `host` entries, and one Enhanced Packet Block per frame carrying
+    `comment "<str>"` in `opt_comment`.
 
 - **Protocol Transport & Port-Selection Summary**:
 

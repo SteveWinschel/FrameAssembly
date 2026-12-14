@@ -198,7 +198,7 @@ pub fn detect_foreign_fasm(src: &str) -> Option<&'static str> {
 fn lex_error_help(src: &str, span: (usize, usize)) -> String {
     if let Some(kind) = detect_foreign_fasm(src) {
         return alloc::format!(
-            "This file appears to be {} file, not a FrameAssembly network packet specification. FrameAssembly files declare host {{ ip ... }}, flow(...), and compile {{ ... }} blocks to compile network traffic into .pcap/.pcapng captures. See https://github.com/SteveWinschel/FrameAssembly for syntax and examples.",
+            "This file appears to be {} file, not a FrameAssembly network packet specification. FrameAssembly files declare host {{ ip ... }}, flow(...), and compile {{ ... }} blocks to compile network traffic into .pcap/.pcapng captures. See https://frameassembly-lang.dev/learn for syntax and examples.",
             kind
         );
     }
@@ -260,7 +260,7 @@ fn lex_error_help(src: &str, span: (usize, usize)) -> String {
     } else if rest.starts_with('+') {
         "Put 'wait <duration>' at the end of the packet statement instead (for example: c -> s tcp syn ack wait 5ms).".to_string()
     } else {
-        "Check for unsupported punctuation or typos. See https://frameassembly-lang.dev/docs for valid .frasm syntax and https://frameassembly-lang.dev/use-cases for examples.".to_string()
+        "Check for unsupported punctuation or typos. See https://frameassembly-lang.dev/learn and https://frameassembly-lang.dev/docs for valid .frasm syntax and examples.".to_string()
     }
 }
 
@@ -268,7 +268,7 @@ fn lex_error_help(src: &str, span: (usize, usize)) -> String {
 fn parse_error_help(message: &str, src: &str, span: (usize, usize)) -> String {
     if let Some(kind) = detect_foreign_fasm(src) {
         return alloc::format!(
-            "This file appears to be {} file, not a FrameAssembly network packet specification. FrameAssembly files declare host {{ ip ... }}, flow(...), and compile {{ ... }} blocks to compile network traffic into .pcap/.pcapng captures. See https://github.com/SteveWinschel/FrameAssembly for syntax and examples.",
+            "This file appears to be {} file, not a FrameAssembly network packet specification. FrameAssembly files declare host {{ ip ... }}, flow(...), and compile {{ ... }} blocks to compile network traffic into .pcap/.pcapng captures. See https://frameassembly-lang.dev/learn for syntax and examples.",
             kind
         );
     }
@@ -378,7 +378,7 @@ fn parse_error_help(message: &str, src: &str, span: (usize, usize)) -> String {
     } else if message.contains("outside a flow block") {
         "Move packet statements ('a -> b ...') inside a flow name(a, b) { ... } block (then call name(host1, host2) inside compile { ... }) or place inline packet statements directly inside compile { ... }.".to_string()
     } else {
-        "Ensure the syntax matches the expected grammar. See https://frameassembly-lang.dev/use-cases for ready-to-use .frasm examples.".to_string()
+        "Ensure the syntax matches the expected grammar. See https://frameassembly-lang.dev/learn and https://frameassembly-lang.dev/use-cases for .frasm guides and examples.".to_string()
     }
 }
 
@@ -560,7 +560,7 @@ mod tests {
         let help = lex_error_help(sample, (0, 1));
         assert!(help.contains("x86 Flat Assembler"));
         assert!(help.contains("FrameAssembly files declare host { ip ... }, flow(...), and compile { ... } blocks"));
-        assert!(help.contains("https://github.com/SteveWinschel/FrameAssembly"));
+        assert!(help.contains("https://frameassembly-lang.dev/learn"));
 
         let fpga_sample = "# FPGA bitstream\nCLBLL_L_X0Y0.ENABLE 1\n";
         let fpga_help = lex_error_help(fpga_sample, (0, 1));
@@ -572,6 +572,7 @@ mod tests {
         let sample = "format PE GUI 4.0\nentry start\n";
         let help = parse_error_help("unexpected token", sample, (0, 6));
         assert!(help.contains("x86 Flat Assembler"));
+        assert!(help.contains("https://frameassembly-lang.dev/learn"));
     }
 
     #[test]

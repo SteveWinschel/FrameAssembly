@@ -1,13 +1,13 @@
 # FrameAssembly - A language to create and edit PCAPs
 
 [![Try in Browser](https://img.shields.io/badge/Try%20in%20Browser-frameassembly--lang.dev-0ea5e9.svg)](https://frameassembly-lang.dev/)
+[![Learn FrameAssembly](https://img.shields.io/badge/Learn-frameassembly--lang.dev%2Flearn-8b5cf6.svg)](https://frameassembly-lang.dev/learn)
 [![VS Code Extension](https://img.shields.io/badge/VS%20Code-Extension%20v3.5.0-007ACC.svg)](https://marketplace.visualstudio.com/items?itemName=SteveWinschel.frameassembly-vscode)
 [![Crates.io](https://img.shields.io/crates/v/frameassembly.svg)](https://crates.io/crates/frameassembly)
-[![Docs.rs](https://docs.rs/frameassembly/badge.svg)](https://docs.rs/frameassembly)
 [![Download for Windows, macOS and Linux](https://img.shields.io/badge/Download-Windows%20%C2%B7%20macOS%20%C2%B7%20Linux-16a34a.svg)](https://github.com/SteveWinschel/FrameAssembly/releases/latest)
 [![MIT License](https://img.shields.io/badge/License-MIT-blue.svg)](https://github.com/SteveWinschel/FrameAssembly/blob/main/LICENSE)
 
-[**Try in Browser**](https://frameassembly-lang.dev/) • [**Use Cases**](#use-cases) • [**Download & Install**](#download--install) • [**Quick CLI**](#quick-cli) • [**206 Protocols**](#supported-protocols-206)
+[**Try in Browser**](https://frameassembly-lang.dev/) • [**Learn**](https://frameassembly-lang.dev/learn) • [**Docs**](https://frameassembly-lang.dev/docs) • [**Use Cases**](#use-cases) • [**Download & Install**](#download--install) • [**Quick CLI**](#quick-cli) • [**206 Protocols**](#supported-protocols-206)
 
 ## What Is FrameAssembly?
 
@@ -191,7 +191,7 @@ More recipes live at [**frameassembly-lang.dev/use-cases**](https://frameassembl
 
 Every option runs offline and rootless with no `libpcap` or raw sockets required, writing classic `.pcap` or nanosecond `.pcapng` captures.
 
-- **Cargo / Crates.io:** `cargo install frameassembly` ([Crates.io](https://crates.io/crates/frameassembly) · [Docs.rs](https://docs.rs/frameassembly); update anytime with `frameassembly update`)
+- **Cargo / Crates.io:** `cargo install frameassembly` ([Crates.io](https://crates.io/crates/frameassembly); update anytime with `frameassembly update`)
 - **Browser Playground (Nothing to Install):** [**frameassembly-lang.dev**](https://frameassembly-lang.dev/)
 - **Windows (PowerShell, no Admin):** `irm https://raw.githubusercontent.com/SteveWinschel/FrameAssembly/main/install.ps1 | iex`
 - **macOS & Linux:** `curl -fsSL https://raw.githubusercontent.com/SteveWinschel/FrameAssembly/main/install.sh | sh`

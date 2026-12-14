@@ -597,18 +597,26 @@ fn test_docs_llms_and_channel_boundaries() {
     }
 
     let llms_txt = fs::read_to_string("llms.txt").expect("Missing llms.txt");
+    let llms_txt_lower = llms_txt.to_ascii_lowercase();
     let llms_lines = llms_txt.lines().count();
     assert!(
         llms_lines < 512
             && llms_txt.len() < 25_000
             && llms_txt.contains(ver)
             && llms_txt.contains("https://frameassembly-lang.dev/")
+            && llms_txt.contains("https://frameassembly-lang.dev/learn")
             && llms_txt.contains("cargo install frameassembly"),
-        "llms.txt must stay < 512 lines ({llms_lines}), < 25,000 B ({}), and include {ver}, homepage, and cargo install",
+        "llms.txt must stay < 512 lines ({llms_lines}), < 25,000 B ({}), and include {ver}, homepage, learn portal, and cargo install",
         llms_txt.len()
+    );
+    assert!(
+        !llms_txt_lower.contains(concat!("docs.", "rs"))
+            && !llms_txt_lower.contains(concat!("docs", "rs")),
+        "llms.txt must not reference banned Rust API docs host"
     );
 
     let llms_full = fs::read_to_string("llms-full.txt").expect("Missing llms-full.txt");
+    let llms_full_lower = llms_full.to_ascii_lowercase();
     assert!(
         llms_full.len() < 1_500_000,
         "llms-full.txt must stay < 1,500,000 B (got {})",
@@ -618,9 +626,15 @@ fn test_docs_llms_and_channel_boundaries() {
         !llms_full.contains("\n  LOOP ") && !llms_full.contains("\nLOOP "),
         "llms-full.txt must not contain legacy LOOP blocks"
     );
+    assert!(
+        !llms_full_lower.contains(concat!("docs.", "rs"))
+            && !llms_full_lower.contains(concat!("docs", "rs")),
+        "llms-full.txt must not reference banned Rust API docs host"
+    );
     for req in [
         ver,
         "https://frameassembly-lang.dev/",
+        "https://frameassembly-lang.dev/learn",
         "frameassembly show",
         "frameassembly reverse",
         "frameassembly update",
@@ -643,10 +657,13 @@ fn test_docs_llms_and_channel_boundaries() {
     );
     assert!(
         readme.contains("cargo install frameassembly")
-            && readme.contains("https://frameassembly-lang.dev/"),
-        "Root README.md must feature cargo install frameassembly and https://frameassembly-lang.dev/"
+            && readme.contains("https://frameassembly-lang.dev/")
+            && readme.contains("https://frameassembly-lang.dev/learn"),
+        "Root README.md must feature cargo install frameassembly, https://frameassembly-lang.dev/, and https://frameassembly-lang.dev/learn"
     );
     for forbidden in [
+        concat!("docs.", "rs"),
+        concat!("docs", "rs"),
         "npm install frameassembly-wasm",
         "brew install",
         "scoop install",
@@ -695,10 +712,17 @@ fn test_four_manifest_version_lockstep_and_cargo_keywords() {
     let ver = env!("CARGO_PKG_VERSION");
 
     let cargo_toml = fs::read_to_string("Cargo.toml").expect("Missing Cargo.toml");
+    let cargo_lower = cargo_toml.to_ascii_lowercase();
     assert!(
         cargo_toml.contains(&format!("version = \"{ver}\""))
-            && cargo_toml.contains("homepage = \"https://frameassembly-lang.dev/\""),
-        "Cargo.toml must declare version {ver} and homepage"
+            && cargo_toml.contains("homepage = \"https://frameassembly-lang.dev/\"")
+            && cargo_toml.contains("documentation = \"https://frameassembly-lang.dev/learn\""),
+        "Cargo.toml must declare version {ver}, homepage, and documentation = /learn"
+    );
+    assert!(
+        !cargo_lower.contains(concat!("docs.", "rs"))
+            && !cargo_lower.contains(concat!("docs", "rs")),
+        "Cargo.toml must not reference banned Rust API docs host"
     );
     let kw_line = cargo_toml
         .lines()
@@ -720,12 +744,19 @@ fn test_four_manifest_version_lockstep_and_cargo_keywords() {
 
     let wasm_cargo =
         fs::read_to_string("frameassembly-wasm/Cargo.toml").expect("Missing wasm Cargo.toml");
+    let wasm_cargo_lower = wasm_cargo.to_ascii_lowercase();
     assert!(
         wasm_cargo.contains(&format!("version = \"{ver}\""))
             && wasm_cargo.contains(&format!("frameassembly = {{ path = \"..\", version = \"{ver}\" }}"))
             && wasm_cargo.contains("strip = \"symbols\"")
-            && wasm_cargo.contains("homepage = \"https://frameassembly-lang.dev/\""),
-        "frameassembly-wasm/Cargo.toml must match version {ver}, strip = \"symbols\", and homepage"
+            && wasm_cargo.contains("homepage = \"https://frameassembly-lang.dev/\"")
+            && wasm_cargo.contains("documentation = \"https://frameassembly-lang.dev/learn\""),
+        "frameassembly-wasm/Cargo.toml must match version {ver}, strip = \"symbols\", homepage, and documentation = /learn"
+    );
+    assert!(
+        !wasm_cargo_lower.contains(concat!("docs.", "rs"))
+            && !wasm_cargo_lower.contains(concat!("docs", "rs")),
+        "frameassembly-wasm/Cargo.toml must not reference banned Rust API docs host"
     );
 
     let wasm_lock = fs::read_to_string("frameassembly-wasm/Cargo.lock")

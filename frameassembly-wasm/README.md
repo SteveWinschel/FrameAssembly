@@ -95,4 +95,4 @@ Decompiles `.pcap` or `.pcapng` bytes (`64 MiB` limit `MAX_WASM_PCAP_BYTES`) int
 interface ReversePcapResult { success: boolean; frasm: string; packetCount: number; hostCount: number; }
 ```
 
-[Playground](https://frameassembly-lang.dev/) • [Docs](https://frameassembly-lang.dev/docs) • [Use Cases](https://frameassembly-lang.dev/use-cases) • [GitHub](https://github.com/SteveWinschel/FrameAssembly)
+[Playground](https://frameassembly-lang.dev/) • [Learn](https://frameassembly-lang.dev/learn) • [Docs](https://frameassembly-lang.dev/docs) • [Use Cases](https://frameassembly-lang.dev/use-cases) • [GitHub](https://github.com/SteveWinschel/FrameAssembly)

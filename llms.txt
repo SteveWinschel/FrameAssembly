@@ -11,10 +11,12 @@
 ## Format & Ecosystem Role
 
 - **Index vs. Prompt Bundle**: `llms.txt` is the lightweight AI search index for FrameAssembly
-  `3.5.0`. For human guides and protocol references, see [`frameassembly-lang.dev/docs`](https://frameassembly-lang.dev/docs)
-  and [`frameassembly-lang.dev/use-cases`](https://frameassembly-lang.dev/use-cases). To inject the
-  complete 206-protocol specification, wire defaults, bounds, APIs, and EBNF grammar into an LLM
-  context window, fetch [`llms-full.txt`](https://raw.githubusercontent.com/SteveWinschel/FrameAssembly/main/llms-full.txt).
+  `3.5.0`. For learning guides, protocol references, and recipes, see
+  [`frameassembly-lang.dev/learn`](https://frameassembly-lang.dev/learn),
+  [`frameassembly-lang.dev/docs`](https://frameassembly-lang.dev/docs), and
+  [`frameassembly-lang.dev/use-cases`](https://frameassembly-lang.dev/use-cases). To inject the
+  complete 206-protocol specification, wire defaults, bounds, container/transport rules, and EBNF
+  grammar into an LLM context window, fetch [`llms-full.txt`](https://raw.githubusercontent.com/SteveWinschel/FrameAssembly/main/llms-full.txt).
 - **`.frasm` vs. `.fasm` Disambiguation**: FrameAssembly `.frasm` (`text/vnd.frameassembly`) uses
   `//` line comments, `host` / optional `flow` / `repeat` / `compile` blocks, and `->` / `<-` frame
   statements. It is unrelated to x86 Flat Assembler (`.fasm`, `;` comments) and FPGA FASM (`#` comments).
@@ -94,11 +96,12 @@ compile {
 ## Documentation & Prompt Context
 
 - [Website & Browser Playground](https://frameassembly-lang.dev/): Compile `.frasm` code and decompile captures locally in WebAssembly.
+- [Learn FrameAssembly (`frameassembly-lang.dev/learn`)](https://frameassembly-lang.dev/learn): Five-Minute Quickstart, The FrameAssembly Book, interactive browser Debugging Labs, and FrameAssembly by Example.
 - [206-Protocol Reference (`frameassembly-lang.dev/docs`)](https://frameassembly-lang.dev/docs): Complete guide for L2 (`34`), L3 (`39`), L4 (`5`), and L7 (`128`) protocols, modifiers, and transport overrides.
 - [Use Cases & Recipes (`frameassembly-lang.dev/use-cases`)](https://frameassembly-lang.dev/use-cases): Examples for SNMPv3 USM, Shadow IT/NDR, VLAN/QinQ, OT/SCADA, 5G core, and PCAP anonymization.
-- [Full Prompt-Injection Bundle (`llms-full.txt`)](https://raw.githubusercontent.com/SteveWinschel/FrameAssembly/main/llms-full.txt): Self-contained `.frasm` v3.5.0 reference covering all 206 protocols, bounds, defaults, examples, reverse rules, APIs, and EBNF.
+- [Full Prompt-Injection Bundle (`llms-full.txt`)](https://raw.githubusercontent.com/SteveWinschel/FrameAssembly/main/llms-full.txt): Self-contained `.frasm` v3.5.0 reference covering all 206 protocols, bounds, defaults, examples, reverse rules, container/transport rules, and EBNF.
 - [ISO/IEC 14977 EBNF (`grammar.ebnf`)](https://raw.githubusercontent.com/SteveWinschel/FrameAssembly/main/grammar.ebnf): Formal `.frasm` v3.5.0 grammar.
 - [GGML BNF (`frameassembly.gbnf`)](https://raw.githubusercontent.com/SteveWinschel/FrameAssembly/main/frameassembly.gbnf): Constrained-decoding grammar for `llama.cpp` and `XGrammar`.
 - [Lark CFG (`frameassembly.lark`)](https://raw.githubusercontent.com/SteveWinschel/FrameAssembly/main/frameassembly.lark): Earley/LALR grammar for Outlines, vLLM, and llguidance.
 - [Repository README (`README.md`)](https://raw.githubusercontent.com/SteveWinschel/FrameAssembly/main/README.md): Project overview, installation channels, and CLI quickstart.
-- [Crates.io (`frameassembly`)](https://crates.io/crates/frameassembly) · [Docs.rs API](https://docs.rs/frameassembly) · [VS Code Extension](https://marketplace.visualstudio.com/items?itemName=SteveWinschel.frameassembly-vscode)
+- [Crates.io (`frameassembly`)](https://crates.io/crates/frameassembly) · [VS Code Extension](https://marketplace.visualstudio.com/items?itemName=SteveWinschel.frameassembly-vscode)

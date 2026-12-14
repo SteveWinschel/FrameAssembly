@@ -6,7 +6,7 @@ rust-version = "1.89"
 description = "A language to create or edit .pcap and .pcapng captures across 206 native L2-L7 protocols for Wireshark, tcpreplay, firewall, SNMP, and IDS testing."
 authors = ["Steve Winschel"]
 license = "MIT"
-documentation = "https://docs.rs/frameassembly"
+documentation = "https://frameassembly-lang.dev/learn"
 homepage = "https://frameassembly-lang.dev/"
 repository = "https://github.com/SteveWinschel/FrameAssembly"
 keywords = ["pcap", "pcapng", "packet-generator", "networking", "pentesting"]
@@ -43,10 +43,6 @@ exclude = [
     ".github/",
     ".agents/",
 ]
-
-[package.metadata.docs.rs]
-all-features = true
-rustdoc-args = ["--cfg", "docsrs"]
 
 [dependencies]
 aes = "0.9.4"

@@ -9,7 +9,7 @@ on:
   workflow_dispatch:
     inputs:
       tag:
-        description: 'Existing git tag to build and publish (e.g. v3.5.1)'
+        description: 'Existing git tag to build and publish (e.g. v3.5.2)'
         required: false
         type: string
 
@@ -187,8 +187,8 @@ jobs:
             cp "$lic" "$STAGE/"
           done
 
-          cat <<'EOF' > "$STAGE/quickstart.frasm"
-          // FrameAssembly 3.4 Quickstart
+          cat <<EOF > "$STAGE/quickstart.frasm"
+          // FrameAssembly ${{ needs.prepare.outputs.version }} Quickstart
           // Preview ladder: frameassembly show quickstart.frasm
           // Compile PCAP:   frameassembly quickstart.frasm quickstart.pcap
 
@@ -305,7 +305,7 @@ jobs:
       - name: Build WebAssembly package
         working-directory: frameassembly-wasm
         run: |
-          wasm-pack build --release --target web
+          wasm-pack build --release --target web -- --locked
           (
             cd pkg
             node -e '
@@ -417,7 +417,7 @@ jobs:
         uses: actions/download-artifact@v8
         with:
           name: release-wasm
-          path: wasm-dist
+          path: ${{ runner.temp }}/wasm-dist
 
       - name: Download all target archives, Debian packages, and VSIX
         uses: actions/download-artifact@v8
@@ -519,39 +519,54 @@ jobs:
             dist/SHA256SUMS.txt
 
       - name: Install Rust stable for Crates.io publish
+        id: rust_crates_io
         if: ${{ env.CARGO_REGISTRY_TOKEN != '' }}
+        continue-on-error: true
         uses: dtolnay/rust-toolchain@stable
 
       - name: Publish tagged commit to Crates.io (Optional)
+        id: crates_io_publish
         if: ${{ env.CARGO_REGISTRY_TOKEN != '' }}
+        continue-on-error: true
         env:
           CARGO_REGISTRY_TOKEN: ${{ secrets.CARGO_REGISTRY_TOKEN }}
         run: |
+          if [ "${{ steps.rust_crates_io.outcome }}" = "failure" ]; then
+            echo "::error::Rust toolchain setup failed; skipping Crates.io publish."
+            exit 1
+          fi
           if curl -fsSL "https://index.crates.io/fr/am/frameassembly" | grep -Fq "\"vers\":\"${{ needs.prepare.outputs.version }}\""; then
             echo "frameassembly ${{ needs.prepare.outputs.version }} already published on Crates.io; skipping."
             exit 0
           fi
-          cargo publish --locked --token "${{ secrets.CARGO_REGISTRY_TOKEN }}"
+          cargo publish --locked
 
       - name: Setup Node.js for NPM & VS Code publishing
+        id: setup_node_publish
+        continue-on-error: true
         uses: actions/setup-node@v7
         with:
           node-version: '24'
-          registry-url: 'https://registry.npmjs.org'
 
       - name: Extract WebAssembly package tarball
+        id: extract_wasm_publish
+        continue-on-error: true
         run: |
-          tar -xzf wasm-dist/frameassembly-wasm-*.tar.gz -C wasm-dist
+          rm -rf wasm-dist && mkdir -p wasm-dist && tar -xzf "${{ runner.temp }}/wasm-dist"/frameassembly-wasm-*.tar.gz -C wasm-dist
 
       - name: Publish to NPM Registry via Token (Optional)
         id: npm_token_publish
         if: ${{ env.NPM_TOKEN != '' }}
         continue-on-error: true
-        working-directory: wasm-dist/pkg
         env:
           NODE_AUTH_TOKEN: ${{ secrets.NPM_TOKEN }}
           NPM_TOKEN: ${{ secrets.NPM_TOKEN }}
         run: |
+          if [ "${{ steps.setup_node_publish.outcome }}" = "failure" ] || [ "${{ steps.extract_wasm_publish.outcome }}" = "failure" ]; then
+            echo "::error::Node.js setup or WASM tarball extraction failed; cannot publish to NPM."
+            exit 1
+          fi
+          cd wasm-dist/pkg
           if [ "$(curl -s -o /dev/null -w '%{http_code}' "https://registry.npmjs.org/frameassembly-wasm/${{ needs.prepare.outputs.version }}")" = "200" ]; then
             echo "frameassembly-wasm ${{ needs.prepare.outputs.version }} already published on NPM; skipping."
             exit 0
@@ -560,16 +575,22 @@ jobs:
           npm publish --provenance --access public
 
       - name: Publish to NPM Registry via OIDC Trusted Publisher
+        id: npm_oidc_publish
         if: ${{ (github.repository == 'SteveWinschel/FrameAssembly' && env.NPM_TOKEN == '') || steps.npm_token_publish.outcome == 'failure' }}
-        working-directory: wasm-dist/pkg
+        continue-on-error: true
         run: |
+          if [ "${{ steps.setup_node_publish.outcome }}" = "failure" ] || [ "${{ steps.extract_wasm_publish.outcome }}" = "failure" ]; then
+            echo "::error::Node.js setup or WASM tarball extraction failed; cannot publish to NPM via OIDC."
+            exit 1
+          fi
+          cd wasm-dist/pkg
+          rm -f ~/.npmrc "${NPM_CONFIG_USERCONFIG:-}"
+          unset NPM_TOKEN NODE_AUTH_TOKEN NPM_CONFIG_USERCONFIG
           if [ "$(curl -s -o /dev/null -w '%{http_code}' "https://registry.npmjs.org/frameassembly-wasm/${{ needs.prepare.outputs.version }}")" = "200" ]; then
             echo "frameassembly-wasm ${{ needs.prepare.outputs.version }} already published on NPM; skipping."
             exit 0
           fi
           npm install -g npm@latest
-          rm -f ~/.npmrc "$NPM_CONFIG_USERCONFIG"
-          unset NPM_TOKEN NODE_AUTH_TOKEN NPM_CONFIG_USERCONFIG
           npm publish --provenance --access public
 
       - name: Publish to Visual Studio Marketplace via PAT (Optional)
@@ -579,6 +600,10 @@ jobs:
         env:
           VSCE_PAT: ${{ secrets.VSCE_PAT }}
         run: |
+          if [ "${{ steps.setup_node_publish.outcome }}" = "failure" ]; then
+            echo "::error::Node.js setup failed; cannot publish VS Code extension via PAT."
+            exit 1
+          fi
           if npx --yes @vscode/vsce@latest show SteveWinschel.frameassembly-vscode --json 2>/dev/null | jq -e --arg v "${{ needs.prepare.outputs.version }}" '.versions[]? | select(.version == $v)' >/dev/null; then
             echo "SteveWinschel.frameassembly-vscode ${{ needs.prepare.outputs.version }} already published; skipping."
             exit 0
@@ -586,22 +611,33 @@ jobs:
           npx --yes @vscode/vsce@latest publish -p "${{ secrets.VSCE_PAT }}" --packagePath "dist/frameassembly-vscode.vsix"
 
       - name: Publish to Visual Studio Marketplace via OIDC Trusted Publisher
+        id: vsce_oidc_publish
         if: ${{ (github.repository == 'SteveWinschel/FrameAssembly' && env.VSCE_PAT == '') || steps.vsce_pat_publish.outcome == 'failure' }}
+        continue-on-error: true
         run: |
+          if [ "${{ steps.setup_node_publish.outcome }}" = "failure" ]; then
+            echo "::error::Node.js setup failed; cannot publish VS Code extension via OIDC."
+            exit 1
+          fi
+          rm -f ~/.npmrc "${NPM_CONFIG_USERCONFIG:-}"
+          unset NPM_TOKEN NODE_AUTH_TOKEN NPM_CONFIG_USERCONFIG VSCE_PAT
           if npx --yes @vscode/vsce@latest show SteveWinschel.frameassembly-vscode --json 2>/dev/null | jq -e --arg v "${{ needs.prepare.outputs.version }}" '.versions[]? | select(.version == $v)' >/dev/null; then
             echo "SteveWinschel.frameassembly-vscode ${{ needs.prepare.outputs.version }} already published; skipping."
             exit 0
           fi
-          unset VSCE_PAT
           npx --yes @vscode/vsce@latest publish --oidc --packagePath "dist/frameassembly-vscode.vsix"
 
       - name: Stamp manifest checksums in runner workspace
+        id: stamp_checksums
+        continue-on-error: true
         run: |
           TAG="${{ needs.prepare.outputs.tag }}"
           ./contrib/packaging/update-checksums.sh --sums-file dist/SHA256SUMS.txt "$TAG"
 
       - name: Trigger Homebrew Tap and Scoop Bucket Sync (Optional)
+        id: tap_sync
         if: ${{ env.HOMEBREW_TAP_TOKEN != '' }}
+        continue-on-error: true
         env:
           HOMEBREW_TAP_TOKEN: ${{ secrets.HOMEBREW_TAP_TOKEN }}
           TAG: ${{ needs.prepare.outputs.tag }}
@@ -609,23 +645,25 @@ jobs:
         run: |
           echo "Syncing Homebrew tap formula and Scoop bucket manifest for FrameAssembly $VERSION ($TAG)..."
           # Sync Homebrew tap and Scoop bucket with 4-repo fallback
+          TAP_DIR="${RUNNER_TEMP}/tap-repo"
           TAP_SYNCED=0
           for TAP_REPO in homebrew-tap-FrameAssembly homebrew-tap homebrew-frameassembly tap-FrameAssembly; do
             echo "Attempting Homebrew tap sync to SteveWinschel/${TAP_REPO}..."
-            rm -rf tap-repo
-            if git clone "https://x-access-token:${HOMEBREW_TAP_TOKEN}@github.com/SteveWinschel/${TAP_REPO}.git" tap-repo 2>/dev/null; then
-              mkdir -p tap-repo/Formula tap-repo/bucket
-              cp contrib/packaging/homebrew/Formula/frameassembly.rb tap-repo/Formula/
-              cp contrib/packaging/scoop/frameassembly.json tap-repo/bucket/
-              cd tap-repo
-              git config user.name "github-actions[bot]"
-              git config user.email "github-actions[bot]@users.noreply.github.com"
-              git add Formula/frameassembly.rb bucket/frameassembly.json
-              if ! git diff --cached --quiet; then
-                git commit -m "frameassembly $VERSION"
-                git push origin main
-              fi
-              cd ..
+            rm -rf "$TAP_DIR"
+            if git clone "https://x-access-token:${HOMEBREW_TAP_TOKEN}@github.com/SteveWinschel/${TAP_REPO}.git" "$TAP_DIR" 2>/dev/null; then
+              mkdir -p "$TAP_DIR/Formula" "$TAP_DIR/bucket"
+              cp contrib/packaging/homebrew/Formula/frameassembly.rb "$TAP_DIR/Formula/"
+              cp contrib/packaging/scoop/frameassembly.json "$TAP_DIR/bucket/"
+              (
+                cd "$TAP_DIR" &&
+                git config user.name "github-actions[bot]" &&
+                git config user.email "github-actions[bot]@users.noreply.github.com" &&
+                git add Formula/frameassembly.rb bucket/frameassembly.json &&
+                if ! git diff --cached --quiet; then
+                  git commit -m "frameassembly $VERSION" &&
+                  git push origin main
+                fi
+              )
               TAP_SYNCED=1
               echo "Successfully synced Formula/frameassembly.rb and bucket/frameassembly.json to SteveWinschel/${TAP_REPO}."
               break
@@ -633,4 +671,27 @@ jobs:
           done
           if [ "$TAP_SYNCED" -eq 0 ]; then
             echo "::warning::Could not clone homebrew-tap-FrameAssembly, homebrew-tap, homebrew-frameassembly, or tap-FrameAssembly; tap sync skipped."
+          fi
+
+      - name: Verify downstream registry publishes
+        run: |
+          FAILED=0
+          if [ "${{ steps.rust_crates_io.outcome == 'failure' || steps.crates_io_publish.outcome == 'failure' }}" = "true" ]; then
+            echo "::error::Crates.io publish failed."
+            FAILED=1
+          fi
+          if [ "${{ steps.setup_node_publish.outcome == 'failure' || steps.extract_wasm_publish.outcome == 'failure' || steps.npm_oidc_publish.outcome == 'failure' || (steps.npm_token_publish.outcome == 'failure' && steps.npm_oidc_publish.outcome != 'success') }}" = "true" ]; then
+            echo "::error::NPM publish failed."
+            FAILED=1
+          fi
+          if [ "${{ steps.setup_node_publish.outcome == 'failure' || steps.vsce_oidc_publish.outcome == 'failure' || (steps.vsce_pat_publish.outcome == 'failure' && steps.vsce_oidc_publish.outcome != 'success') }}" = "true" ]; then
+            echo "::error::Visual Studio Marketplace publish failed."
+            FAILED=1
+          fi
+          if [ "${{ steps.stamp_checksums.outcome == 'failure' || steps.tap_sync.outcome == 'failure' }}" = "true" ]; then
+            echo "::error::Manifest checksum stamping or tap sync failed."
+            FAILED=1
+          fi
+          if [ "$FAILED" -ne 0 ]; then
+            exit 1
           fi

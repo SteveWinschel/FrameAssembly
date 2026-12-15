@@ -1,6 +1,6 @@
 # FrameAssembly
 
-> FrameAssembly (`frameassembly` v3.5.1, MIT, https://frameassembly-lang.dev/) is a rootless,
+> FrameAssembly (`frameassembly` v3.5.2, MIT, https://frameassembly-lang.dev/) is a rootless,
 > offline `.frasm`-to-PCAP/PCAPNG compiler and PCAP/PCAPNG-to-`.frasm` decompiler. Author
 > strict-lowercase `.frasm` (`text/vnd.frameassembly`) code to compile `.pcap` and `.pcapng`
 > captures, or run `frameassembly reverse` to turn existing captures back into `.frasm` code,
@@ -11,7 +11,7 @@
 ## Format & Ecosystem Role
 
 - **Index vs. Prompt Bundle**: `llms.txt` is the lightweight AI search index for FrameAssembly
-  `3.5.1`. For learning guides, protocol references, and recipes, see
+  `3.5.2`. For learning guides, protocol references, and recipes, see
   [`frameassembly-lang.dev/learn`](https://frameassembly-lang.dev/learn),
   [`frameassembly-lang.dev/docs`](https://frameassembly-lang.dev/docs), and
   [`frameassembly-lang.dev/use-cases`](https://frameassembly-lang.dev/use-cases). To inject the
@@ -33,7 +33,7 @@
 - **Windows PowerShell (No Admin)**: `irm https://raw.githubusercontent.com/SteveWinschel/FrameAssembly/main/install.ps1 | iex`
 - **VS Code Extension**: `code --install-extension SteveWinschel.frameassembly-vscode` ([Marketplace](https://marketplace.visualstudio.com/items?itemName=SteveWinschel.frameassembly-vscode))
 
-CLI commands (`v3.5.1`: default root compile plus 5 subcommands `show`, `reverse`, `update`, `help`, `version`; zero `compile` subcommand and zero `-o`/`--output` flags):
+CLI commands (`v3.5.2`: default root compile plus 5 subcommands `show`, `reverse`, `update`, `help`, `version`; zero `compile` subcommand and zero `-o`/`--output` flags):
 
 ```bash
 frameassembly demo.frasm [output.pcap|output.pcapng|-]   # defaults to <stem>.pcap; '-' streams PCAPNG to stdout
@@ -99,8 +99,8 @@ compile {
 - [Learn FrameAssembly (`frameassembly-lang.dev/learn`)](https://frameassembly-lang.dev/learn): Five-Minute Quickstart, The FrameAssembly Book, interactive browser Debugging Labs, and FrameAssembly by Example.
 - [206-Protocol Reference (`frameassembly-lang.dev/docs`)](https://frameassembly-lang.dev/docs): Complete guide for L2 (`34`), L3 (`39`), L4 (`5`), and L7 (`128`) protocols, modifiers, and transport overrides.
 - [Use Cases & Recipes (`frameassembly-lang.dev/use-cases`)](https://frameassembly-lang.dev/use-cases): Examples for SNMPv3 USM, Shadow IT/NDR, VLAN/QinQ, OT/SCADA, 5G core, and PCAP anonymization.
-- [Full Prompt-Injection Bundle (`llms-full.txt`)](https://raw.githubusercontent.com/SteveWinschel/FrameAssembly/main/llms-full.txt): Self-contained `.frasm` v3.5.1 reference covering all 206 protocols, bounds, defaults, examples, reverse rules, container/transport rules, and EBNF.
-- [ISO/IEC 14977 EBNF (`grammar.ebnf`)](https://raw.githubusercontent.com/SteveWinschel/FrameAssembly/main/grammar.ebnf): Formal `.frasm` v3.5.1 grammar.
+- [Full Prompt-Injection Bundle (`llms-full.txt`)](https://raw.githubusercontent.com/SteveWinschel/FrameAssembly/main/llms-full.txt): Self-contained `.frasm` v3.5.2 reference covering all 206 protocols, bounds, defaults, examples, reverse rules, container/transport rules, and EBNF.
+- [ISO/IEC 14977 EBNF (`grammar.ebnf`)](https://raw.githubusercontent.com/SteveWinschel/FrameAssembly/main/grammar.ebnf): Formal `.frasm` v3.5.2 grammar.
 - [GGML BNF (`frameassembly.gbnf`)](https://raw.githubusercontent.com/SteveWinschel/FrameAssembly/main/frameassembly.gbnf): Constrained-decoding grammar for `llama.cpp` and `XGrammar`.
 - [Lark CFG (`frameassembly.lark`)](https://raw.githubusercontent.com/SteveWinschel/FrameAssembly/main/frameassembly.lark): Earley/LALR grammar for Outlines, vLLM, and llguidance.
 - [Repository README (`README.md`)](https://raw.githubusercontent.com/SteveWinschel/FrameAssembly/main/README.md): Project overview, installation channels, and CLI quickstart.

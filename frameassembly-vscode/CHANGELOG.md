@@ -2,6 +2,9 @@
 
 All notable changes to the `frameassembly-vscode` extension are documented in this file.
 
+## [3.5.2] - 2026-12-15
+- Hardened release publishing workflow isolation (`runner.temp` staging and OIDC `.npmrc` hygiene) and synchronized extension version, WebAssembly validator (`3.5.2`), and dynamic `.vsix` packaging to `3.5.2`.
+
 ## [3.5.1] - 2026-12-15
 - Updated Rust lockfile dependencies (`autocfg` `1.5.2`, `chrono` `0.4.46`, `cpufeatures` `0.3.2`, and `hybrid-array` `0.4.16`) and synchronized extension version, WebAssembly validator (`3.5.1`), and dynamic `.vsix` packaging to `3.5.1`.
 

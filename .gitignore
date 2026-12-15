@@ -19,6 +19,7 @@ lints.json
 frameassembly-vscode/wasm/
 temp/
 dist/
+wasm-dist/
 .agents/
 
 # Python files & bytecode

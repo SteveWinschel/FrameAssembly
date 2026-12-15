@@ -1,4 +1,4 @@
-# FrameAssembly Shell Tab Completions (`v3.5.1`)
+# FrameAssembly Shell Tab Completions (`v3.5.2`)
 
 Tab completion scripts for `frameassembly` (`show`, `reverse`, `update`, `version`, `help`, `-` streaming, and `.frasm`/`.pcap`/`.pcapng` paths) across **Bash**, **Zsh**, **Fish**, and **PowerShell**. `install.sh` and `.deb` packages install Unix completions, release archives bundle `completions/`, and `frameassembly update` refreshes completions already on disk.
 

@@ -1,11 +1,11 @@
-# FrameAssembly WebAssembly Compiler (`frameassembly-wasm` v3.5.1)
+# FrameAssembly WebAssembly Compiler (`frameassembly-wasm` v3.5.2)
 
 [![Website & Playground](https://img.shields.io/badge/web%20app-frameassembly--lang.dev-0ea5e9.svg)](https://frameassembly-lang.dev/)
 [![License: MIT](https://img.shields.io/badge/License-MIT-blue.svg)](https://github.com/SteveWinschel/FrameAssembly/blob/main/LICENSE)
 
 [**Try in Browser (`frameassembly-lang.dev`)**](https://frameassembly-lang.dev/) • [**Building Locally**](#building-locally) • [**Initialization**](#initialization) • [**API Reference**](#api-reference)
 
-`frameassembly-wasm` (`v3.5.1`) is the WebAssembly compiler, `.pcap`/`.pcapng`-to-`.frasm` decompiler, packet inspector, and UTF-16 diagnostic engine powering [`frameassembly-lang.dev`](https://frameassembly-lang.dev/), `frameassembly-vscode`, and NPM browser/Node.js integrations across **206 native L2-L7 protocols** (`34` L2, `39` L3, `5` L4, `128` L7; `1,495` keywords). Native CLI users should install via `cargo install frameassembly`. (FrameAssembly is unrelated to x86 Flat Assembler or FPGA FASM.)
+`frameassembly-wasm` (`v3.5.2`) is the WebAssembly compiler, `.pcap`/`.pcapng`-to-`.frasm` decompiler, packet inspector, and UTF-16 diagnostic engine powering [`frameassembly-lang.dev`](https://frameassembly-lang.dev/), `frameassembly-vscode`, and NPM browser/Node.js integrations across **206 native L2-L7 protocols** (`34` L2, `39` L3, `5` L4, `128` L7; `1,495` keywords). Native CLI users should install via `cargo install frameassembly`. (FrameAssembly is unrelated to x86 Flat Assembler or FPGA FASM.)
 
 ## Client-Side `.frasm` to `.pcapng` Compilation
 

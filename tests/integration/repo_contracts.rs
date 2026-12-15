@@ -518,7 +518,7 @@ fn test_repo_nul_bytes_and_dot_agents_link_hygiene() {
     }
 
     let gitignore = fs::read_to_string(".gitignore").expect("Missing .gitignore");
-    for pattern in [".agents/", "frameassembly-vscode/wasm/", "*.vsix"] {
+    for pattern in [".agents/", "frameassembly-vscode/wasm/", "wasm-dist/", "*.vsix"] {
         assert!(
             gitignore.lines().any(|l| l.trim() == pattern),
             ".gitignore must ignore '{pattern}'"
@@ -718,6 +718,10 @@ fn test_four_manifest_version_lockstep_and_cargo_keywords() {
             && cargo_toml.contains("homepage = \"https://frameassembly-lang.dev/\"")
             && cargo_toml.contains("documentation = \"https://frameassembly-lang.dev/learn\""),
         "Cargo.toml must declare version {ver}, homepage, and documentation = /learn"
+    );
+    assert!(
+        cargo_toml.contains("\"wasm-dist/\""),
+        "Cargo.toml exclude list must include \"wasm-dist/\""
     );
     assert!(
         !cargo_lower.contains(concat!("docs.", "rs"))
@@ -1130,6 +1134,8 @@ fn test_ci_workflow_guards_rust_and_release() {
         .expect("release.yml must define publish job");
     assert!(before_publish.contains("cargo metadata --locked"));
     assert!(before_publish.contains("needs.prepare.outputs.checkout_ref"));
+    assert!(before_publish.contains("wasm-pack build --release --target web -- --locked"));
+    assert!(!before_publish.contains("FrameAssembly 3.4 Quickstart"));
     assert!(!before_publish.contains("ref: ${{ needs.prepare.outputs.tag }}"));
     assert!(!before_publish.contains("git push origin \"$TAG\""));
     assert!(!before_publish.contains("npm publish"));
@@ -1139,5 +1145,28 @@ fn test_ci_workflow_guards_rust_and_release() {
     assert!(after_publish.contains("git push origin \"$TAG\""));
     assert!(after_publish.contains("npm publish"));
     assert!(after_publish.contains("@vscode/vsce@latest publish"));
-    assert!(after_publish.contains("cargo publish"));
+    assert!(after_publish.contains("cargo publish --locked"));
+    assert!(after_publish.contains("path: ${{ runner.temp }}/wasm-dist"));
+    assert!(after_publish.contains("RUNNER_TEMP"));
+    assert!(after_publish.contains("Verify downstream registry publishes"));
+    assert!(!after_publish.contains("--token"));
+    assert!(!after_publish.contains("registry-url"));
+    assert!(!after_publish.contains("path: wasm-dist\n"));
+
+    let (_, npm_oidc_and_after) = after_publish
+        .split_once("Publish to NPM Registry via OIDC Trusted Publisher")
+        .expect("release.yml must define NPM OIDC publish step");
+    let (npm_oidc_step, _) = npm_oidc_and_after
+        .split_once("Publish to Visual Studio Marketplace")
+        .expect("release.yml must define VS Code Marketplace publish step after NPM OIDC");
+    let cleanup_idx = npm_oidc_step
+        .find("NPM_CONFIG_USERCONFIG")
+        .expect("NPM OIDC step must clean up NPM_CONFIG_USERCONFIG");
+    let npm_install_idx = npm_oidc_step
+        .find("npm install -g npm@latest")
+        .expect("NPM OIDC step must install npm@latest");
+    assert!(
+        cleanup_idx < npm_install_idx,
+        "NPM_CONFIG_USERCONFIG cleanup must appear before npm install -g npm@latest in NPM OIDC step"
+    );
 }

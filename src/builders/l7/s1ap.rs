@@ -383,8 +383,8 @@ pub fn build_s1ap_payload(
         }
     }
 
-    let ie_count = ies.len() as u16;
-    let body_len = 3 + ies.iter().map(Vec::len).sum::<usize>();
+    let ie_count = ies.len().min(usize::from(u16::MAX)) as u16;
+    let body_len = 3usize.saturating_add(ies.iter().map(Vec::len).sum::<usize>());
     let mut out = Vec::with_capacity(6 + body_len);
     out.push(choice_byte);
     out.push(proc_code);

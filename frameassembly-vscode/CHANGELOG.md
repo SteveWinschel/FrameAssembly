@@ -2,6 +2,11 @@
 
 All notable changes to the `frameassembly-vscode` extension are documented in this file.
 
+## [3.6.0] - 2026-12-18
+- Added declarative `.frasm` structural snippets (`host`, `flow`, `compile`, `repeat`) in `snippets/frameassembly.json` alongside in-memory Hover documentation cards, Document Outline (`Ctrl+Shift+O` / `Cmd+Shift+O`), Go-to-Definition (`F12`), and context-aware protocol, modifier, transport, and `wait` unit completions powered by the compiler registry.
+- Upgraded `extension.js` to asynchronous `WebAssembly` instantiation (`mod.default`) for Web Extension Host (`vscode.dev`) compatibility, `doc.version` / `doc.isClosed` race guards, case-insensitive Quick Fix matching (including `#` to `//` comment repair), and UTF-16 astral surrogate range clamping.
+- Bundled the unified `frameassembly-wasm` (`3.6.0`) engine featuring `< 1 ms` live validation, protocol-scoped typo hints, Wireshark `4.6.10` `kerberos` / `c1222` / `ipfix` wire fixes, and new PCAP-anonymization modifiers (`dns`/`mdns`/`doh` `flags`, `sip` `header`, `quic` `sni`/`alpn`, `bgp` `withdraw`/`community`, `lldp` `addr`, `radius` `callingid`/`calledid`/`hostname`).
+
 ## [3.5.2] - 2026-12-15
 - Hardened release publishing workflow isolation (`runner.temp` staging and OIDC `.npmrc` hygiene) and synchronized extension version, WebAssembly validator (`3.5.2`), and dynamic `.vsix` packaging to `3.5.2`.
 

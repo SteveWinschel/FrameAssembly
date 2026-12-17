@@ -43,22 +43,46 @@ pub fn password_to_key_sha1(password: &[u8], engine_id: &[u8]) -> Vec<u8> {
     password_to_key_generic::<Sha1>(password, engine_id)
 }
 
-/// Derives a localized key using a generic Digest.
+/// Derives a localized key using a generic Digest per RFC 3414 §A.2 / RFC 7860 §5.
+///
+/// Uses a pre-tiled stack buffer whose length is an exact multiple of `password.len()` (when
+/// `password.len() <= 4096`) so the 1 MiB cyclic stretch performs zero per-byte modulo divisions
+/// and feeds large contiguous chunks to the digest implementation.
 fn password_to_key_generic<D: Digest + Default>(password: &[u8], engine_id: &[u8]) -> Vec<u8> {
+    const TARGET_LEN: usize = 1_048_576;
+    const TILE_CAP: usize = 4096;
+
     if password.is_empty() {
         return Vec::new();
     }
+
     let mut hasher = D::default();
-    let mut buf = [0u8; 64];
-    let mut cp = 0;
-    let mut password_index = 0;
-    while cp < 1048576 {
-        for slot in &mut buf {
-            *slot = password[password_index % password.len()];
-            password_index += 1;
+    let pass_len = password.len();
+    if pass_len <= TILE_CAP {
+        let tile_len = (TILE_CAP / pass_len) * pass_len;
+        let mut tile = [0u8; TILE_CAP];
+        tile[..pass_len].copy_from_slice(password);
+        let mut filled = pass_len;
+        while filled < tile_len {
+            let copy_len = filled.min(tile_len - filled);
+            tile.copy_within(0..copy_len, filled);
+            filled += copy_len;
         }
-        hasher.update(buf);
-        cp += 64;
+        let mut remaining = TARGET_LEN;
+        while remaining >= tile_len {
+            hasher.update(&tile[..tile_len]);
+            remaining -= tile_len;
+        }
+        if remaining > 0 {
+            hasher.update(&tile[..remaining]);
+        }
+    } else {
+        let mut remaining = TARGET_LEN;
+        while remaining > 0 {
+            let take = remaining.min(pass_len);
+            hasher.update(&password[..take]);
+            remaining -= take;
+        }
     }
     let key = hasher.finalize();
 
@@ -151,10 +175,12 @@ pub fn encrypt_des(key: &[u8], iv: &[u8], data: &[u8]) -> Result<Vec<u8>, String
     };
     let mut buf = vec![0u8; data.len() + pad_len];
     buf[..data.len()].copy_from_slice(data);
-    let res = encryptor
+    let res_len = encryptor
         .encrypt_padded::<block_padding::ZeroPadding>(&mut buf, data.len())
-        .map_err(|_| "DES-CBC padding buffer error".to_string())?;
-    Ok(res.to_vec())
+        .map_err(|_| "DES-CBC padding buffer error".to_string())?
+        .len();
+    buf.truncate(res_len);
+    Ok(buf)
 }
 
 /// Encrypts data using AES-128-CFB according to RFC 3826.

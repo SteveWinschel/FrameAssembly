@@ -7,7 +7,9 @@
 //! decodes SDP `body` payloads while preserving explicit `tcp` or `sctp` transport modifiers.
 
 use alloc::string::String;
+use alloc::vec::Vec;
 use core::fmt::Write as _;
+use core::net::IpAddr;
 
 use crate::ast::{Protocol, TransportProto};
 use crate::reverse::ProtocolDissection;
@@ -19,10 +21,28 @@ pub(crate) fn is_sip_signature(payload: &[u8]) -> bool {
     first_crlf_line(payload).is_some_and(|l| l.starts_with("SIP/2.0 ") || l.ends_with(" SIP/2.0"))
 }
 
-/// Dissects an RFC 3261 SIP signaling request or response over UDP, TCP, or SCTP.
+/// Computes the synthesized default `Via` header for `(transport, src_ip)` so redundant sender IPs can be elided.
+fn expected_default_sip_via(transport: TransportProto, src_ip: Option<IpAddr>) -> Option<String> {
+    let ip = src_ip?;
+    let tp_str = match transport {
+        TransportProto::Tcp => "TCP",
+        TransportProto::Sctp => "SCTP",
+        _ => "UDP",
+    };
+    let host = match ip {
+        IpAddr::V4(v4) => alloc::format!("{v4}"),
+        IpAddr::V6(v6) => alloc::format!("[{v6}]"),
+    };
+    Some(alloc::format!(
+        "SIP/2.0/{tp_str} {host}:5060;branch=z9hG4bK-1"
+    ))
+}
+
+/// Dissects an RFC 3261 SIP signaling request or response over UDP, TCP, SCTP, DCCP, or UDP-Lite.
 pub(crate) fn dissect_sip<'a>(
     payload: &'a [u8],
     transport: TransportProto,
+    src_ip: Option<IpAddr>,
 ) -> Option<ProtocolDissection> {
     let (hdr_str, body_bytes) = split_crlf_headers(payload)?;
     let mut lines = hdr_str.split("\r\n");
@@ -59,28 +79,36 @@ pub(crate) fn dissect_sip<'a>(
         mut max_fwd_seen,
     ) = (None, None, None, None, None, None, false);
     let mut cseq_opt: Option<(u32, &str)> = None;
+    let mut extra_headers: Vec<(&'a str, &'a str)> = Vec::new();
 
     for hline in lines {
         let (k, v) = hline.split_once(": ")?;
+        if k.chars().any(char::is_control) || v.chars().any(char::is_control) {
+            return None;
+        }
         match k {
-            "Via" => via_opt = Some(v),
-            "From" => from_opt = Some(v),
-            "To" => to_opt = Some(v),
-            "Call-ID" => call_id_opt = Some(v),
-            "CSeq" => {
+            "Via" if via_opt.is_none() => via_opt = Some(v),
+            "From" if from_opt.is_none() => from_opt = Some(v),
+            "To" if to_opt.is_none() => to_opt = Some(v),
+            "Call-ID" if call_id_opt.is_none() => call_id_opt = Some(v),
+            "CSeq" if cseq_opt.is_none() => {
                 if let Some((num_s, m_s)) = v.split_once(' ')
                     && let Ok(cseq_num) = num_s.parse::<u32>()
                 {
                     cseq_opt = Some((cseq_num, m_s));
+                } else {
+                    return None;
                 }
             }
             "Max-Forwards" if !is_response && !max_fwd_seen && v == "70" => {
                 max_fwd_seen = true;
             }
-            "Contact" => contact_opt = Some(v),
-            "Content-Type" => ct_opt = Some(v),
+            "Contact" if contact_opt.is_none() && extra_headers.is_empty() => {
+                contact_opt = Some(v);
+            }
+            "Content-Type" if ct_opt.is_none() => ct_opt = Some(v),
             "Content-Length" => {}
-            _ => return None,
+            _ => extra_headers.push((k, v)),
         }
     }
 
@@ -106,7 +134,10 @@ pub(crate) fn dissect_sip<'a>(
             .and_then(|x| x.strip_suffix(suf))
             .unwrap_or(s)
     };
-    if let Some(via) = via_opt {
+    let default_via = expected_default_sip_via(transport, src_ip);
+    if let Some(via) = via_opt
+        && default_via.as_deref() != Some(via)
+    {
         push_str_mod(&mut tokens, "via", via);
     }
     if let Some(f) = from_opt {
@@ -140,6 +171,14 @@ pub(crate) fn dissect_sip<'a>(
     }
     if let Some(ct) = ct_opt {
         push_str_mod(&mut tokens, "contenttype", ct);
+    }
+    for (hk, hv) in extra_headers {
+        let _ = write!(
+            tokens,
+            " header {} {}",
+            super::quote_web_str(hk),
+            super::quote_web_str(hv)
+        );
     }
 
     let residual_payload = attach_text_body(&mut tokens, "body", body_bytes);

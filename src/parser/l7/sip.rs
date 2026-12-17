@@ -4,8 +4,8 @@
 //! signaling messages in FrameAssembly `.frasm` specifications. It recognizes the `sip` protocol
 //! keyword, shorthand method tokens (`invite`, `ack`, `bye`, `cancel`, `register`, `options`),
 //! explicit `method` strings, request `uri` targets, signaling headers (`from`, `to`, `callid`,
-//! `cseq`, `via`, `contact`, `contenttype`), response `status` and `reason`, and SDP `body`
-//! payloads.
+//! `cseq`, `via`, `contact`, `contenttype`, repeatable `header`), response `status` and `reason`,
+//! and SDP `body` payloads.
 
 use winnow::ModalResult as PResult;
 use winnow::combinator::{alt, cut_err};
@@ -67,6 +67,9 @@ pub(crate) fn parse_sip_field<'i, 'a>(input: &mut Stream<'i, 'a>) -> PResult<Par
             (tag(Token::Body), cut_err(parse_str_val)).map(|((_, s), v)| {
                 ParsedField::L7StringField("BODY", v, (s.start, s.end - s.start))
             }),
+            (tag(Token::Header), cut_err((parse_str_val, parse_str_val))).map(
+                |((_, s), (k, v))| ParsedField::L7Header(k, v, (s.start, s.end - s.start)),
+            ),
         )),
     ))
     .parse_next(input)

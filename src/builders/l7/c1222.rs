@@ -3,7 +3,7 @@
 //! This module implements [`build_c1222_payload`], which serializes a [`C1222Spec`] AST node
 //! into an ANSI C12.22 (IEEE Std 1703) BER-encoded `C1222-Message` (`0x60`) over UDP or TCP
 //! port 1153. It encodes the ACSE `called-AP-title` (`[2]`), optional `called-AP-invocation-id`
-//! (`[4]`), `calling-AP-title` (`[6]`), optional `calling-AP-invocation-id` (`[8]`), and
+//! (`[4]`), `calling-AP-title` (`[6]`), `calling-AP-invocation-id` (`[8]`, defaulting to `0`), and
 //! `user-information` (`[30]` `0xBE -> 0x28 -> 0x81`) wrapping the EPSEM control header and
 //! C12.19 table service (`0x30` Full Read, `0x40` Full Write with two's-complement checksum,
 //! `0x20` Identify, `0x50` Logon, `0x52` Logoff, `0x21` Terminate, or `0x00`..=`0x0A` responses).
@@ -220,10 +220,8 @@ pub fn build_c1222_payload(
         push_ber_tlv(&mut seq, 0xA4, &id_tlv);
     }
     push_ber_tlv(&mut seq, 0xA6, &calling_ap_tlv);
-    if let Some(calling_id) = spec.calling_id {
-        let id_tlv = encode_u32_int_tlv(calling_id);
-        push_ber_tlv(&mut seq, 0xA8, &id_tlv);
-    }
+    let calling_id_tlv = encode_u32_int_tlv(spec.calling_id.unwrap_or(0));
+    push_ber_tlv(&mut seq, 0xA8, &calling_id_tlv);
     push_ber_tlv(&mut seq, 0xBE, &user_info);
 
     let mut pkt = Vec::new();

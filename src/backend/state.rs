@@ -7,7 +7,6 @@
 //! protocol-assigned client source ports (`dhcp` `68`/`546`, `mdns` `5353`) from leaking across
 //! unrelated UDP protocols, builder port-override writeback helpers, and closed-TCP port rotation.
 
-use alloc::string::{String, ToString};
 use core::net::IpAddr;
 use std::collections::HashMap;
 
@@ -48,8 +47,8 @@ pub(crate) struct EndpointPairPorts {
     pub client_port_explicit: bool,
 }
 
-/// Canonical key `(ep_a, ep_b, transport_class)` for transport-scoped port inheritance.
-pub(crate) type PortPairKey = (String, String, PortTransportClass);
+/// Canonical key `(ep_a_idx, ep_b_idx, transport_class)` for transport-scoped port inheritance.
+pub(crate) type PortPairKey = (usize, usize, PortTransportClass);
 
 /// Canonical 4-tuple TCP stream state machine maintaining sequence progression and teardown state.
 #[derive(Debug, Clone)]
@@ -66,6 +65,21 @@ pub(crate) struct TcpStreamState {
     pub closed: bool,
 }
 
+/// Canonical 4-tuple SCTP association state tracking verification tag and per-direction TSN progression.
+#[derive(Debug, Clone)]
+pub(crate) struct SctpAssocState {
+    /// Active verification tag shared across the 4-tuple when omitted in subsequent statements.
+    pub vtag: u32,
+    /// Next TSN for transmissions from endpoint 1.
+    pub tsn1: u32,
+    /// Next TSN for transmissions from endpoint 2.
+    pub tsn2: u32,
+    /// Whether endpoint 1 has already transmitted at least one DATA chunk on this association.
+    pub sent1: bool,
+    /// Whether endpoint 2 has already transmitted at least one DATA chunk on this association.
+    pub sent2: bool,
+}
+
 /// Canonical 4-tuple key representing two sorted socket endpoints.
 pub(crate) type Canonical4Tuple = ((IpAddr, u16), (IpAddr, u16));
 
@@ -76,14 +90,21 @@ pub(crate) struct PortQuery<'a> {
     pub protocol: &'a Protocol,
     /// Arrow direction (`->` or `<-`) relative to the statement endpoints.
     pub dir: Direction,
-    /// Lowercased source endpoint host identifier.
-    pub src_name_lower: &'a str,
-    /// Lowercased destination endpoint host identifier.
-    pub dst_name_lower: &'a str,
+    /// Whether source and destination endpoints refer to the same host (`src_idx == dst_idx`).
+    pub is_loopback: bool,
     /// Whether the source endpoint corresponds to `ep_b` in the canonical pair key.
     pub src_is_b: bool,
     /// Protocol default server destination port (`0` for non-port-bearing protocols).
     pub default_srv_port: u16,
+}
+
+/// Advances a 32-bit sequence or TSN high-water mark using RFC 1982 serial number arithmetic.
+pub(crate) const fn modular_seq_max(cur: u32, next: u32) -> u32 {
+    if (next.wrapping_sub(cur) as i32) > 0 {
+        next
+    } else {
+        cur
+    }
 }
 
 /// Canonicalizes a socket 4-tuple `(ip1, port1) <-> (ip2, port2)` and returns `(key, forward)`.
@@ -372,22 +393,18 @@ pub(crate) fn classify_port_transport(
     }
 }
 
-/// Orders two lowercased endpoint names into `(ep_a, ep_b, src_is_b)`.
-pub(crate) fn canonical_host_pair(
-    src_name_lower: &str,
-    dst_name_lower: &str,
+/// Orders two host declaration indices into `(ep_a_idx, ep_b_idx, src_is_b)`.
+pub(crate) const fn canonical_host_pair_idx(
+    src_idx: usize,
+    dst_idx: usize,
     dir: Direction,
-) -> (String, String, bool) {
-    if src_name_lower == dst_name_lower {
-        (
-            src_name_lower.to_string(),
-            dst_name_lower.to_string(),
-            dir == Direction::RightToLeft,
-        )
-    } else if src_name_lower < dst_name_lower {
-        (src_name_lower.to_string(), dst_name_lower.to_string(), false)
+) -> (usize, usize, bool) {
+    if src_idx == dst_idx {
+        (src_idx, dst_idx, matches!(dir, Direction::RightToLeft))
+    } else if src_idx < dst_idx {
+        (src_idx, dst_idx, false)
     } else {
-        (dst_name_lower.to_string(), src_name_lower.to_string(), true)
+        (dst_idx, src_idx, true)
     }
 }
 
@@ -400,7 +417,7 @@ pub(crate) fn compute_src_is_server(
     match query.dir {
         Direction::RightToLeft => true,
         Direction::LeftToRight => {
-            query.src_name_lower != query.dst_name_lower
+            !query.is_loopback
                 && pair_ports.is_some_and(|pp| {
                     pp.server_is_b == Some(query.src_is_b)
                         && (is_raw_l4 || pp.last_protocol.as_ref() == Some(query.protocol))
@@ -610,7 +627,7 @@ pub(crate) fn resolve_and_update_pair_ports(
     };
 
     record_pair_ports(pair_ports, query.src_is_b, s_port, d_port);
-    pair_ports.last_protocol = Some(query.protocol.clone());
+    pair_ports.last_protocol = Some(*query.protocol);
 
     (s_port, d_port, src_is_server)
 }

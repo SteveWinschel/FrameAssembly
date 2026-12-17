@@ -23,9 +23,10 @@ Register-ArgumentCompleter -Native -CommandName frameassembly -ScriptBlock {
         $searchPattern = "${Prefix}*"
         Get-ChildItem -Path $searchPattern -ErrorAction SilentlyContinue | ForEach-Object {
             if ($_.PSIsContainer) {
-                $dirVal = Join-Path $_.DirectoryName $_.Name
-                if (-not $Prefix.Contains([IO.Path]::DirectorySeparatorChar) -and -not $Prefix.Contains('/')) {
-                    $dirVal = $_.Name
+                $dirVal = if ($Prefix.Contains([IO.Path]::DirectorySeparatorChar) -or $Prefix.Contains('/')) {
+                    $_.FullName
+                } else {
+                    $_.Name
                 }
                 $sep = [IO.Path]::DirectorySeparatorChar
                 [System.Management.Automation.CompletionResult]::new(

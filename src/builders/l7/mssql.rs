@@ -61,8 +61,8 @@ fn build_prelogin_body() -> Vec<u8> {
 fn build_login7_body(user: &str, db: &str) -> Vec<u8> {
     /// Appends UTF-16LE `s` to `strings` and returns `(byte_offset, utf16_code_unit_count)`.
     fn add_str(strings: &mut Vec<u8>, s: &str) -> (u16, u16) {
-        let off = (94 + strings.len()) as u16;
-        let cch = s.encode_utf16().count() as u16;
+        let off = (94usize.saturating_add(strings.len())).min(usize::from(u16::MAX)) as u16;
+        let cch = s.encode_utf16().count().min(usize::from(u16::MAX)) as u16;
         push_utf16le(strings, s);
         (off, cch)
     }
@@ -75,7 +75,7 @@ fn build_login7_body(user: &str, db: &str) -> Vec<u8> {
     let mut strings = Vec::with_capacity(128);
     let (off_host, cch_host) = add_str(&mut strings, host);
     let (off_user, cch_user) = add_str(&mut strings, user);
-    let off_pass = (94 + strings.len()) as u16;
+    let off_pass = (94usize.saturating_add(strings.len())).min(usize::from(u16::MAX)) as u16;
     let (off_app, cch_app) = add_str(&mut strings, app);
     let (off_srv, cch_srv) = add_str(&mut strings, server);
     let (off_clt, cch_clt) = add_str(&mut strings, clt_int);
@@ -142,8 +142,8 @@ fn build_reply_body(is_err: bool, errcode: u32, msg: &str, extra: &[u8]) -> Vec<
     if is_err {
         let mut msg_utf16 = Vec::with_capacity(msg.len() * 2);
         push_utf16le(&mut msg_utf16, msg);
-        let cch_msg = msg.encode_utf16().count() as u16;
-        let tok_len = (14 + msg_utf16.len()) as u16;
+        let cch_msg = msg.encode_utf16().count().min(usize::from(u16::MAX)) as u16;
+        let tok_len = (14usize.saturating_add(msg_utf16.len())).min(usize::from(u16::MAX)) as u16;
         body.push(0xAA); // ERROR token
         body.extend_from_slice(&tok_len.to_le_bytes());
         body.extend_from_slice(&(errcode as i32).to_le_bytes());
@@ -215,14 +215,15 @@ pub fn build_mssql_payload(
         }
     };
 
-    let total_len = 8usize.saturating_add(body.len());
-    let mut out = Vec::with_capacity(total_len);
+    let raw_total_len = (8usize.saturating_add(body.len())).min(usize::from(u16::MAX));
+    let total_len_u16 = raw_total_len as u16;
+    let mut out = Vec::with_capacity(raw_total_len);
     out.push(pkt_type);
     out.push(0x01); // Status: EOM
-    out.extend_from_slice(&(total_len as u16).to_be_bytes());
+    out.extend_from_slice(&total_len_u16.to_be_bytes());
     out.extend_from_slice(&spid.to_be_bytes());
     out.push(pkt_id);
     out.push(0x00); // Window
-    out.extend_from_slice(&body);
+    out.extend_from_slice(&body[..raw_total_len.saturating_sub(8)]);
     out
 }

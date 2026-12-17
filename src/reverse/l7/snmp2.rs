@@ -12,14 +12,17 @@ use alloc::format;
 use alloc::string::String;
 use core::fmt::Write as _;
 
-use crate::ast::Protocol;
+use crate::ast::{Protocol, TransportProto};
 use crate::reverse::{ProtocolDissection, ipv4_at, push_if};
 
 use super::snmp1::{format_octet_vb_body, format_oid, int_val};
-use super::{ok_dissect, push_str_if};
+use super::push_str_if;
 
 /// Dissects an RFC 3416 `snmp2` (SNMPv2c) ASN.1 BER payload.
-pub(crate) fn dissect_snmp2(payload: &[u8]) -> Option<ProtocolDissection> {
+pub(crate) fn dissect_snmp2(
+    payload: &[u8],
+    transport: TransportProto,
+) -> Option<ProtocolDissection> {
     use rasn_snmp::v2::Pdus as PdusV2;
     use rasn_snmp::v2c::Message;
 
@@ -32,7 +35,12 @@ pub(crate) fn dissect_snmp2(payload: &[u8]) -> Option<ProtocolDissection> {
     let mut tokens = format!("snmp2 {}", v2_pdu_keyword(&msg.data)?);
     push_str_if(&mut tokens, "community", community, "public");
     append_v2_pdu_body_tokens(&mut tokens, &msg.data)?;
-    ok_dissect(Protocol::Snmp2, tokens, rem.to_vec())
+    Some(ProtocolDissection {
+        protocol: Protocol::Snmp2,
+        tokens,
+        residual_payload: rem.to_vec(),
+        explicit_transport: (transport != TransportProto::Udp).then_some(transport),
+    })
 }
 
 /// Maps an SNMPv2/v3 `Pdus` variant to its lowercase `.frasm` PDU keyword.

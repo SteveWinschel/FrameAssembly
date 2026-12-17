@@ -4,7 +4,7 @@
 _frameassembly_complete_files() {
     local cur="$1"
     local mode="$2"
-    local item lower
+    local item
 
     compopt -o filenames 2>/dev/null || true
     COMPREPLY=()
@@ -15,21 +15,20 @@ _frameassembly_complete_files() {
             COMPREPLY+=("$item")
             continue
         fi
-        lower="$(printf '%s' "$item" | tr '[:upper:]' '[:lower:]')"
         case "$mode" in
             frasm)
-                case "$lower" in
-                    *.frasm) COMPREPLY+=("$item") ;;
+                case "$item" in
+                    *.frasm|*.[fF][rR][aA][sS][mM]) COMPREPLY+=("$item") ;;
                 esac
                 ;;
             pcap)
-                case "$lower" in
-                    *.pcap|*.pcapng) COMPREPLY+=("$item") ;;
+                case "$item" in
+                    *.pcap|*.pcapng|*.[pP][cC][aA][pP]|*.[pP][cC][aA][pP][nN][gG]) COMPREPLY+=("$item") ;;
                 esac
                 ;;
             show)
-                case "$lower" in
-                    *.frasm|*.pcap|*.pcapng) COMPREPLY+=("$item") ;;
+                case "$item" in
+                    *.frasm|*.pcap|*.pcapng|*.[fF][rR][aA][sS][mM]|*.[pP][cC][aA][pP]|*.[pP][cC][aA][pP][nN][gG]) COMPREPLY+=("$item") ;;
                 esac
                 ;;
         esac

@@ -32,13 +32,7 @@ pub(crate) fn dissect_sctp(
     match ct {
         0 if cb.len() >= 16 => {
             t.push_str(" data");
-            let (tsn, stream, ssn, ppid) = (
-                be_u32(cb, 4),
-                be_u16(cb, 8),
-                be_u16(cb, 10),
-                be_u32(cb, 12),
-            );
-            push_if(&mut t, "tsn", tsn, 1000);
+            let (stream, ssn, ppid) = (be_u16(cb, 8), be_u16(cb, 10), be_u32(cb, 12));
             push_if(&mut t, "stream", stream, 0);
             push_if(&mut t, "ssn", ssn, 0);
             push_if(&mut t, "ppid", ppid, 0);

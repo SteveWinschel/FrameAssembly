@@ -85,6 +85,8 @@ pub(crate) struct DissectedPacket {
     pub raw_eth_frame: Vec<u8>,
     /// Whether the original capture linktype was L3-only (`RAW`/`IPV4`/`IPV6`/`NULL`/`LOOP`).
     pub is_l3_only: bool,
+    /// Whether the original capture linktype carried a real destination MAC (`true` only on `ETHERNET`).
+    pub has_dst_mac: bool,
     /// Outer source MAC address.
     pub src_mac: [u8; 6],
     /// Outer destination MAC address.
@@ -119,14 +121,8 @@ pub(crate) struct DissectedPacket {
     pub dissection: ProtocolDissection,
 }
 
-/// Decompiles a binary `.pcap` or `.pcapng` capture stream into canonical `.frasm` code.
-///
-/// # Errors
-/// Returns [`CompilerError::BackendError`] if the stream is not a valid `.pcap` or `.pcapng`
-/// capture or if an I/O or container framing error occurs.
-pub fn reverse_pcap_reader<R: std::io::Read>(reader: R) -> Result<ReverseOutput, CompilerError> {
-    let read_res = container::read_capture_frames_with_warnings(reader)
-        .map_err(CompilerError::BackendError)?;
+/// Runs Stages 2–5 over normalized container frames and merges container + shadow-emitter warnings.
+fn reverse_from_capture_result(read_res: container::CaptureReadResult) -> ReverseOutput {
     let mut comments: Vec<Option<String>> = Vec::with_capacity(read_res.frames.len());
     let packets: Vec<DissectedPacket> = read_res
         .frames
@@ -138,19 +134,34 @@ pub fn reverse_pcap_reader<R: std::io::Read>(reader: R) -> Result<ReverseOutput,
         .collect();
     let topo = topology::build_topology(&packets);
     let mut out = shadow_emit::emit_fasm_program(&packets, &topo, &comments);
-    out.warnings = read_res.warnings;
-    Ok(out)
+    if !read_res.warnings.is_empty() {
+        let mut combined = read_res.warnings;
+        combined.extend(out.warnings);
+        out.warnings = combined;
+    }
+    out
 }
 
-/// Reads an in-memory `.pcap` or `.pcapng` byte slice into normalized Ethernet II frames and
-/// non-fatal container warnings for `frameassembly show`.
+/// Decompiles a binary `.pcap` or `.pcapng` capture stream into canonical `.frasm` code.
+///
+/// # Errors
+/// Returns [`CompilerError::BackendError`] if the stream is not a valid `.pcap` or `.pcapng`
+/// capture or if an I/O or container framing error occurs.
+pub fn reverse_pcap_reader<R: std::io::Read>(reader: R) -> Result<ReverseOutput, CompilerError> {
+    let read_res = container::read_capture_frames_with_warnings(reader)
+        .map_err(CompilerError::BackendError)?;
+    Ok(reverse_from_capture_result(read_res))
+}
+
+/// Reads an in-memory `.pcap` or `.pcapng` byte slice zero-copy into normalized Ethernet II frames
+/// and non-fatal container warnings for `frameassembly show`.
 ///
 /// # Errors
 /// Returns an error string if `bytes` is not a valid `.pcap` or `.pcapng` capture.
 pub fn read_capture_bytes_for_show(
     bytes: &[u8],
 ) -> Result<(Vec<ShowCapturePacket>, Vec<String>), String> {
-    let res = container::read_capture_frames_with_warnings(std::io::Cursor::new(bytes))?;
+    let res = container::read_capture_slice_with_warnings(bytes)?;
     let packets = res
         .frames
         .into_iter()
@@ -184,12 +195,14 @@ pub fn read_capture_for_show(
     Ok((packets, res.warnings))
 }
 
-/// Decompiles an in-memory `.pcap` or `.pcapng` byte slice into canonical `.frasm` code.
+/// Decompiles an in-memory `.pcap` or `.pcapng` byte slice zero-copy into canonical `.frasm` code.
 ///
 /// # Errors
 /// Returns [`CompilerError::BackendError`] if `bytes` is not a valid `.pcap` or `.pcapng` capture.
 pub fn reverse_pcap_bytes(bytes: &[u8]) -> Result<ReverseOutput, CompilerError> {
-    reverse_pcap_reader(std::io::Cursor::new(bytes))
+    let read_res =
+        container::read_capture_slice_with_warnings(bytes).map_err(CompilerError::BackendError)?;
+    Ok(reverse_from_capture_result(read_res))
 }
 
 /// Decompiles a `.pcap` or `.pcapng` file on disk into canonical `.frasm` code.

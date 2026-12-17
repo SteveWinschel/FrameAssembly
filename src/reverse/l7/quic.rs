@@ -59,7 +59,13 @@ fn push_quic_varint_min(buf: &mut Vec<u8>, val: usize) {
 }
 
 /// Builds the deterministic RFC 9000 `Initial` `CRYPTO` + `PADDING` body for comparison against `body`.
-fn build_expected_initial_body(scid: &[u8], hdr_before_len_varint: usize, pn_len: usize) -> Vec<u8> {
+fn build_expected_initial_body(
+    scid: &[u8],
+    sni: Option<&str>,
+    alpn: Option<&str>,
+    hdr_before_len_varint: usize,
+    pn_len: usize,
+) -> Vec<u8> {
     let mut tp = Vec::with_capacity(8 + scid.len());
     tp.extend_from_slice(&[0x01, 0x02, 0x67, 0x10]);
     tp.push(0x0f);
@@ -71,8 +77,12 @@ fn build_expected_initial_body(scid: &[u8], hdr_before_len_varint: usize, pn_len
     tp_ext.extend_from_slice(&(tp.len() as u16).to_be_bytes());
     tp_ext.extend_from_slice(&tp);
 
-    let tls_ch =
-        crate::builders::l7::tls::build_tls_client_hello_handshake(None, Some("h3"), 0x1301, &tp_ext);
+    let tls_ch = crate::builders::l7::tls::build_tls_client_hello_handshake(
+        sni,
+        Some(alpn.unwrap_or("h3")),
+        0x1301,
+        &tp_ext,
+    );
     let mut crypto = Vec::with_capacity(6 + tls_ch.len());
     crypto.push(0x06);
     crypto.push(0x00);
@@ -84,6 +94,63 @@ fn build_expected_initial_body(scid: &[u8], hdr_before_len_varint: usize, pn_len
         crypto.resize(min_body_len, 0x00);
     }
     crypto
+}
+
+/// Extracts optional `(sni, alpn)` strings from an unencrypted QUIC `Initial` `CRYPTO` TLS `ClientHello`.
+fn extract_initial_crypto_sni_alpn(body: &[u8]) -> Option<(Option<&str>, Option<&str>)> {
+    if body.len() < 8 || body[0] != 0x06 || body[1] != 0x00 {
+        return None;
+    }
+    let (crypto_len, varint_bytes) = read_quic_varint(body, 2)?;
+    let ch_start = 2usize.checked_add(varint_bytes)?;
+    let ch_end = ch_start.checked_add(crypto_len)?;
+    let tls_ch = body.get(ch_start..ch_end)?;
+    if tls_ch.len() < 39 || tls_ch[0] != 1 {
+        return None;
+    }
+    let hs_len =
+        ((tls_ch[1] as usize) << 16) | ((tls_ch[2] as usize) << 8) | (tls_ch[3] as usize);
+    if 4usize.checked_add(hs_len)? != tls_ch.len() {
+        return None;
+    }
+    let hs_body = &tls_ch[4..];
+    let mut pos = 35usize.checked_add(usize::from(*hs_body.get(34)?))?;
+    let cs_len = usize::from(checked_be_u16(hs_body, pos)?);
+    pos = pos.checked_add(2)?.checked_add(cs_len)?;
+    let comp_len = usize::from(*hs_body.get(pos)?);
+    pos = pos.checked_add(1)?.checked_add(comp_len)?;
+    let exts_len = usize::from(checked_be_u16(hs_body, pos)?);
+    pos += 2;
+    let exts_end = pos.checked_add(exts_len)?;
+    if exts_end != hs_body.len() {
+        return None;
+    }
+    let mut sni_opt: Option<&str> = None;
+    let mut alpn_opt: Option<&str> = None;
+    while pos < exts_end {
+        let ext_type = checked_be_u16(hs_body, pos)?;
+        let ext_len = usize::from(checked_be_u16(hs_body, pos + 2)?);
+        pos += 4;
+        let ext_end = pos.checked_add(ext_len)?;
+        let ext_data = hs_body.get(pos..ext_end)?;
+        if ext_type == 0x0000
+            && sni_opt.is_none()
+            && let Some(nlen) = checked_be_u16(ext_data, 3)
+            && 5usize.checked_add(usize::from(nlen)) == Some(ext_data.len())
+            && let Ok(s) = core::str::from_utf8(&ext_data[5..])
+        {
+            sni_opt = Some(s);
+        } else if ext_type == 0x0010
+            && alpn_opt.is_none()
+            && let Some(&plen) = ext_data.get(2)
+            && 3usize.checked_add(usize::from(plen)) == Some(ext_data.len())
+            && let Ok(s) = core::str::from_utf8(&ext_data[3..])
+        {
+            alpn_opt = Some(s);
+        }
+        pos = ext_end;
+    }
+    Some((sni_opt, alpn_opt))
 }
 
 /// Resolves Short Header DCID slice length (`0..=20`) so packet number and payload round-trip cleanly.
@@ -230,8 +297,19 @@ pub(crate) fn dissect_quic(payload: &[u8]) -> Option<ProtocolDissection> {
 
     let body = payload.get(pos + pn_len..)?;
     let residual = if hdr_type == 0
-        && body == build_expected_initial_body(scid, hdr_before_len_varint, pn_len).as_slice()
+        && let Some((sni_opt, alpn_opt)) = extract_initial_crypto_sni_alpn(body)
+        && body
+            == build_expected_initial_body(scid, sni_opt, alpn_opt, hdr_before_len_varint, pn_len)
+                .as_slice()
     {
+        if let Some(sni) = sni_opt {
+            push_str_mod(&mut tokens, "sni", sni);
+        }
+        if let Some(alpn) = alpn_opt
+            && alpn != "h3"
+        {
+            push_str_mod(&mut tokens, "alpn", alpn);
+        }
         Vec::new()
     } else {
         body.to_vec()

@@ -51,14 +51,43 @@ detect_arc() {
 
 bin_dir() {
     [ -n "$DIR" ] && { printf '%s' "$DIR"; return 0; }
+    [ -n "${HOME:-}" ] || { err "HOME is unset; pass --install-dir <dir>."; return 1; }
     ch="${CARGO_HOME:-$HOME/.cargo}"
     if [ -d "${ch}/bin" ] || [ -f "${ch}/env" ]; then printf '%s' "${ch}/bin"; else printf '%s' "$HOME/.local/bin"; fi
 }
 
+make_tmp() {
+    if has mktemp; then
+        mktemp -d "${TMPDIR:-/tmp}/${BIN}-install.XXXXXX"
+    else
+        d="${TMPDIR:-/tmp}/${BIN}-install-$$"
+        (umask 077 && mkdir "$d") || return 1
+        printf '%s' "$d"
+    fi
+}
+
 fetch() {
-    if has curl; then curl -fsSL "$1" -o "$2"
-    elif has wget; then wget -qO "$2" "$1"
+    if has curl; then curl --proto '=https' --tlsv1.2 --connect-timeout 15 --max-time 120 -fsSL "$1" -o "$2"
+    elif has wget; then wget --https-only --secure-protocol=TLSv1_2 --timeout=120 -qO "$2" "$1"
     else err "curl or wget required."; return 1; fi
+}
+
+resolve_latest_tag() {
+    eff=""
+    if has curl; then
+        eff="$(curl --proto '=https' --tlsv1.2 --connect-timeout 15 --max-time 30 -fsSLI -o /dev/null -w '%{url_effective}' "${REPO}/releases/latest" 2>/dev/null || true)"
+    elif has wget; then
+        eff="$(wget --https-only --secure-protocol=TLSv1_2 --timeout=30 --max-redirect=0 --server-response --spider "${REPO}/releases/latest" 2>&1 | awk 'tolower($1)=="location:"{print $2; exit}' | tr -d '\r' || true)"
+    fi
+    case "$eff" in
+        */releases/tag/v*)
+            t="${eff##*/releases/tag/}"
+            t="${t%%[/?#]*}"
+            printf '%s' "$t"
+            return 0
+            ;;
+    esac
+    return 1
 }
 
 sha256_of() {
@@ -70,7 +99,7 @@ sha256_of() {
 
 verify_sums() {
     [ -f "$3" ] && [ -s "$3" ] || { err "SHA256SUMS.txt missing or empty ($3)."; return 1; }
-    exp="$(awk -v f="$2" '{h=tolower($1); p=$2; sub(/^[*./]+/,"",p); n=split(p,a,"/"); if(h~/^[0-9a-f]{64}$/ && a[n]==f){print h; exit}}' "$3")"
+    exp="$(awk -v f="$2" '{sub(/\r$/,""); h=tolower($1); p=$2; sub(/^[*./]+/,"",p); n=split(p,a,"/"); if(length(h)==64 && h~/^[0-9a-f]+$/ && a[n]==f){print h; exit}}' "$3")"
     [ -n "$exp" ] || { err "No SHA-256 entry for '$2' in SHA256SUMS.txt."; return 1; }
     act="$(sha256_of "$1")" || { err "No SHA-256 tool found (sha256sum/shasum/openssl)."; return 1; }
     [ "$act" = "$exp" ] || { err "SHA-256 checksum mismatch for $2 ($act != $exp)."; return 1; }
@@ -80,16 +109,18 @@ verify_sums() {
 copy_comp() {
     [ "$NC" -eq 0 ] && [ -n "${HOME:-}" ] || return 0
     cd="$(find "$1" -type d -name completions 2>/dev/null | head -n 1 || true)"
-    [ -n "$cd" ] || [ ! -d "contrib/completions" ] || cd="contrib/completions"
     [ -n "$cd" ] || return 0
     xd="${XDG_DATA_HOME:-$HOME/.local/share}"; xc="${XDG_CONFIG_HOME:-$HOME/.config}"
     zd="${xd}/zsh/site-functions"
     [ -d "${ZDOTDIR:-$HOME}/.zfunc" ] && [ -w "${ZDOTDIR:-$HOME}/.zfunc" ] && zd="${ZDOTDIR:-$HOME}/.zfunc"
+    copied=0
     for p in "frameassembly.bash:${xd}/bash-completion/completions/frameassembly" "_frameassembly:${zd}/_frameassembly" "frameassembly.fish:${xc}/fish/completions/frameassembly.fish"; do
         s="${cd}/${p%%:*}"; d="${p#*:}"
-        [ -f "$s" ] && mkdir -p "$(dirname "$d")" 2>/dev/null && cp -f "$s" "$d" 2>/dev/null || true
+        if [ -f "$s" ] && mkdir -p "$(dirname "$d")" 2>/dev/null && cp -f "$s" "$d" 2>/dev/null; then
+            copied=$((copied + 1))
+        fi
     done
-    log "Installed bundled shell completions."
+    [ "$copied" -gt 0 ] && log "Installed bundled shell completions." || true
 }
 
 bdir="$(bin_dir)"
@@ -106,7 +137,12 @@ else
     arc="$(detect_arc)" || { err "Unsupported OS/arch; try: cargo install frameassembly"; exit 1; }
     log "Starting FrameAssembly ($lbl) installer..."
     [ "$DRY" -eq 1 ] && { log "[dry-run] Checksums: ${SUM:-${base}/SHA256SUMS.txt}"; log "[dry-run] Archive:   ${base}/${arc} -> ${bdir}/${BIN}"; log "Dry run completed successfully."; exit 0; }
-    TMP="${TMPDIR:-/tmp}/${BIN}-install-$$"; mkdir -p "$TMP"; arc_p="${TMP}/${arc}"
+    if [ "$lbl" = "latest" ] && tag="$(resolve_latest_tag)"; then
+        lbl="$tag"
+        base="${REPO}/releases/download/${tag}"
+    fi
+    TMP="$(make_tmp)" || { err "Failed to create temporary directory."; exit 1; }
+    arc_p="${TMP}/${arc}"
     if [ -n "$SUM" ]; then sums="$SUM"
     else sums="${TMP}/SHA256SUMS.txt"; fetch "${base}/SHA256SUMS.txt" "$sums" || { err "Failed to fetch SHA256SUMS.txt"; exit 1; }; fi
     fetch "${base}/${arc}" "$arc_p" || { err "Failed to fetch ${arc}"; exit 1; }
@@ -114,7 +150,9 @@ fi
 
 has tar || { err "'tar' is required."; exit 1; }
 verify_sums "$arc_p" "$arc" "$sums" || exit 1
-[ -n "$TMP" ] || TMP="${TMPDIR:-/tmp}/${BIN}-install-$$"
+if [ -z "$TMP" ]; then
+    TMP="$(make_tmp)" || { err "Failed to create temporary directory."; exit 1; }
+fi
 ext="${TMP}/extract"; mkdir -p "$ext" "$bdir"
 tar -xzf "$arc_p" -C "$ext" || { err "Failed to extract ${arc}."; exit 1; }
 src="$(find "$ext" -type f -name "$BIN" 2>/dev/null | head -n 1 || true)"

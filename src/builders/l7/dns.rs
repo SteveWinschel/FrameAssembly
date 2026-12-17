@@ -5,7 +5,7 @@
 //! are omitted in the `.frasm` source, RFC-compliant default values are automatically populated.
 //!
 //! Canonical `.frasm` syntax:
-//! `a -> b dns [query | response] [txid <u16>] [qname <str>] [qtype <str>] [rdata <str>] [rcode <u8>] [ansttl <u32>] [transport tcp]`
+//! `a -> b dns [query | response] [txid <u16>] [flags <u16>] [qname <str>] [qtype <str>] [rdata <str>]... [rcode <u8>] [ansttl <u32>] [edns0] [udpsize <u16>] [dobit] [transport tcp]`
 
 use crate::ast::*;
 use crate::builders::WireContext;
@@ -224,15 +224,16 @@ pub(crate) fn build_dns_or_mdns_payload(
     is_mdns: bool,
 ) -> Vec<u8> {
     let txid = spec.txid.unwrap_or(if is_mdns { 0x0000 } else { 0x1234 });
-    let is_resp = spec.is_response && !spec.is_query;
-    let mut flags: u16 = match (is_mdns, is_resp) {
+    let is_resp = (spec.is_response && !spec.is_query)
+        || (!spec.is_query && spec.flags.is_some_and(|f| (f & 0x8000) != 0));
+    let mut flags: u16 = spec.flags.unwrap_or(match (is_mdns, is_resp) {
         (false, true) => 0x8180,  // DNS Response: QR=1, RD=1, RA=1
         (false, false) => 0x0100, // DNS Query: QR=0, RD=1
         (true, true) => 0x8400,   // mDNS Response (RFC 6762): QR=1, AA=1
         (true, false) => 0x0000,  // mDNS Query (RFC 6762): QR=0, RD=0
-    };
+    });
     if let Some(rcode) = spec.rcode {
-        flags = (flags & 0xFFF0) | (rcode as u16 & 0x000F);
+        flags = (flags & 0xFFF0) | (u16::from(rcode) & 0x000F);
     }
 
     let qdcount = 1u16;
@@ -280,8 +281,9 @@ pub(crate) fn build_dns_or_mdns_payload(
             dns_msg.extend_from_slice(&ttl.to_be_bytes());
 
             let rdata_bytes = encode_dns_rr_rdata(qtype, *rdata_opt, payload_bytes);
-            dns_msg.extend_from_slice(&(rdata_bytes.len() as u16).to_be_bytes());
-            dns_msg.extend_from_slice(&rdata_bytes);
+            let rdlen = rdata_bytes.len().min(usize::from(u16::MAX)) as u16;
+            dns_msg.extend_from_slice(&rdlen.to_be_bytes());
+            dns_msg.extend_from_slice(&rdata_bytes[..usize::from(rdlen)]);
         }
     }
 
@@ -302,9 +304,10 @@ pub(crate) fn build_dns_or_mdns_payload(
     }
 
     if is_tcp {
-        let mut tcp_frame = Vec::with_capacity(dns_msg.len() + 2);
-        tcp_frame.extend_from_slice(&(dns_msg.len() as u16).to_be_bytes());
-        tcp_frame.extend_from_slice(&dns_msg);
+        let tcp_len = dns_msg.len().min(usize::from(u16::MAX)) as u16;
+        let mut tcp_frame = Vec::with_capacity(usize::from(tcp_len) + 2);
+        tcp_frame.extend_from_slice(&tcp_len.to_be_bytes());
+        tcp_frame.extend_from_slice(&dns_msg[..usize::from(tcp_len)]);
         tcp_frame
     } else {
         dns_msg

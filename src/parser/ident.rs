@@ -1,6 +1,6 @@
 //! Identifier, contextual keyword, and string escape parsing utilities for FrameAssembly.
 //!
-//! Because FrameAssembly defines 1,495 strict-lowercase protocol names and modifier keywords
+//! Because FrameAssembly defines strict-lowercase protocol names and modifier keywords
 //! across all 206 supported protocols, users may freely choose uppercase, snake_case, hyphenated,
 //! or contextual keywords (such as `fw-dmz-01`, `core_sw`, `dns`, `cdp`, `ngap`, `kafka`,
 //! `get`, or `server`) for `host` and `flow` identifiers and unquoted barewords. This module
@@ -138,11 +138,78 @@ fn parse_unicode_escape(chars: &mut core::str::Chars<'_>) -> Result<char, String
     }
 }
 
+/// Decodes string escape sequences into both a UTF-8 [`String`] and raw wire octets in one pass.
+///
+/// # Errors
+/// Returns an error message if an unknown, invalid, or incomplete escape sequence is encountered.
+pub(crate) fn unescape_string_and_bytes(s: &str) -> Result<(String, Vec<u8>), String> {
+    if !s.as_bytes().contains(&b'\\') {
+        return Ok((s.to_string(), s.as_bytes().to_vec()));
+    }
+    let mut out_str = String::with_capacity(s.len());
+    let mut out_bytes = Vec::with_capacity(s.len());
+    let mut chars = s.chars();
+    let mut utf8_buf = [0u8; 4];
+    while let Some(c) = chars.next() {
+        if c == '\\' {
+            match chars.next() {
+                Some('r') => {
+                    out_str.push('\r');
+                    out_bytes.push(b'\r');
+                }
+                Some('n') => {
+                    out_str.push('\n');
+                    out_bytes.push(b'\n');
+                }
+                Some('t') => {
+                    out_str.push('\t');
+                    out_bytes.push(b'\t');
+                }
+                Some('0') => {
+                    out_str.push('\0');
+                    out_bytes.push(0);
+                }
+                Some('\\') => {
+                    out_str.push('\\');
+                    out_bytes.push(b'\\');
+                }
+                Some('"') => {
+                    out_str.push('"');
+                    out_bytes.push(b'"');
+                }
+                Some('\'') => {
+                    out_str.push('\'');
+                    out_bytes.push(b'\'');
+                }
+                Some('x') => {
+                    let byte = parse_hex_byte_escape(&mut chars)?;
+                    out_str.push(byte as char);
+                    out_bytes.push(byte);
+                }
+                Some('u') => {
+                    let ch = parse_unicode_escape(&mut chars)?;
+                    out_str.push(ch);
+                    out_bytes.extend_from_slice(ch.encode_utf8(&mut utf8_buf).as_bytes());
+                }
+                Some(other) => return Err(alloc::format!("Unknown escape sequence '\\{other}'")),
+                None => return Err("Dangling backslash at end of string".to_string()),
+            }
+        } else {
+            out_str.push(c);
+            out_bytes.extend_from_slice(c.encode_utf8(&mut utf8_buf).as_bytes());
+        }
+    }
+    Ok((out_str, out_bytes))
+}
+
 /// Decodes string escape sequences (`\r`, `\n`, `\t`, `\0`, `\\`, `\"`, `\'`, `\xHH`, `\uXXXX`, `\u{...}`).
 ///
 /// # Errors
 /// Returns an error message if an unknown, invalid, or incomplete escape sequence is encountered.
 pub fn unescape_string(s: &str) -> Result<String, String> {
+    if !s.as_bytes().contains(&b'\\') {
+        return Ok(s.to_string());
+    }
     let mut out = String::with_capacity(s.len());
     let mut chars = s.chars();
     while let Some(c) = chars.next() {

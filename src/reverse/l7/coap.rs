@@ -49,8 +49,7 @@ pub(crate) fn dissect_coap(
     dst_port: u16,
     payload: &[u8],
 ) -> Option<ProtocolDissection> {
-    if !(transport == TransportProto::Udp || transport.is_universal_carrier())
-        || !(matches!(dst_port, 5683 | 5684) || matches!(src_port, 5683 | 5684))
+    if !(matches!(dst_port, 5683 | 5684) || matches!(src_port, 5683 | 5684))
         || payload.len() < 4
         || (payload[0] >> 6) != 1
     {
@@ -148,6 +147,6 @@ pub(crate) fn dissect_coap(
         protocol: Protocol::Coap,
         tokens,
         residual_payload: payload[idx..].to_vec(),
-        explicit_transport: None,
+        explicit_transport: (transport != TransportProto::Udp).then_some(transport),
     })
 }

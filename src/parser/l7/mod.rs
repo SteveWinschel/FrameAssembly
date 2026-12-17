@@ -449,9 +449,3 @@ pub(crate) fn parse_ext_l7_field<'i, 'a>(input: &mut Stream<'i, 'a>) -> PResult<
     ))
     .parse_next(input)
 }
-
-/// Parses a Layer 7 protocol declaration or protocol-specific attribute field from a token stream.
-#[allow(dead_code)]
-pub(crate) fn parse_l7_field<'i, 'a>(input: &mut Stream<'i, 'a>) -> PResult<ParsedField<'a>> {
-    alt((parse_legacy_l7_field, parse_ext_l7_field)).parse_next(input)
-}

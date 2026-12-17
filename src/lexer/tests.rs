@@ -266,3 +266,26 @@ fn test_unclosed_string_invisible_unicode_and_arrow_lex_errors() {
     }
 }
 
+/// Verifies RFC 4291 tightened IPv6 tokenization (rejecting single-colon `face:`/`80:`) and `lex_with_slices` parity.
+#[test]
+fn test_ipv6_regex_tightening_and_lex_with_slices() {
+    for bad in ["face:", "80:", "a:b", "10.0.0.1:80"] {
+        assert!(
+            lex(bad).is_err(),
+            "single-colon `{bad}` must not lex as an IPv6 Token::IpAddress"
+        );
+    }
+    let valid = ":: ::1 ::ffff:192.0.2.1 fe80::1 2001:db8:: 2001:0db8:85a3:0000:0000:8a2e:0370:7334";
+    let toks = lex(valid).unwrap();
+    let with_slices = lex_with_slices(valid).unwrap();
+    assert_eq!(toks.len(), 6);
+    assert_eq!(with_slices.len(), 6);
+    for ((t1, s1), (t2, s2, sl)) in toks.iter().zip(with_slices.iter()) {
+        assert!(matches!(t1, Token::IpAddress(_)));
+        assert_eq!(t1, t2);
+        assert_eq!(s1, s2);
+        assert_eq!(*sl, &valid[s1.clone()]);
+    }
+}
+
+

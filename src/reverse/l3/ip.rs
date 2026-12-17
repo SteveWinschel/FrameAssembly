@@ -7,10 +7,9 @@
 //! encapsulated `protocol`, `ttl`, `dscp`, `ecn`, `ipid`, `df`, `mf`, and `fragoffset` alongside
 //! the upper-layer payload slice.
 
-use alloc::string::String;
 use core::net::Ipv4Addr;
 
-use crate::reverse::{be_u16, ipv4_at, push_hex, push_if};
+use crate::reverse::{be_u16, ipv4_at};
 
 /// Decoded RFC 791 IPv4 Layer 3 header fields and upper-layer payload slice.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -37,49 +36,26 @@ pub(crate) struct Ipv4HeaderFields<'a> {
     pub(crate) frag_offset: u16,
     /// RFC 2113 Router Alert IPv4 option (`routeralert`, type `0x94` length `4`).
     pub(crate) router_alert: bool,
+    /// Non-zero invalid IPv4 header checksum (`badipchecksum`, excluding NIC TX offload `0x0000`).
+    pub(crate) bad_ip_checksum: bool,
     /// Encapsulated upper-layer payload slice following the IPv4 header and options.
     pub(crate) payload: &'a [u8],
 }
 
 impl<'a> Ipv4HeaderFields<'a> {
-    /// Appends non-default `.frasm` IPv4 Layer 3 modifiers (`ttl`, `dscp`, `ecn`, `ipid`, `df`,
-    /// `mf`, `fragoffset`, `routeralert`) to the statement token buffer.
-    pub(crate) fn append_fasm_modifiers(&self, out: &mut String, default_ttl: u8) {
-        push_if(out, "ttl", self.ttl, default_ttl);
-        push_if(out, "dscp", self.dscp, 0);
-        push_if(out, "ecn", self.ecn, 0);
-        push_hex(out, "ipid", u64::from(self.ipid), 0x1234, 4);
-        if self.df {
-            out.push_str(" df");
-        }
-        if self.mf {
-            out.push_str(" mf");
-        }
-        push_if(out, "fragoffset", self.frag_offset, 0);
-        if self.router_alert {
-            out.push_str(" routeralert");
-        }
-    }
-
     /// Returns `true` when all IPv4 header fields match FrameAssembly's zeroed overlay inner stub.
     pub(crate) fn is_zero_overlay_stub(&self) -> bool {
-        if !self.src_ip.is_unspecified()
-            || !self.dst_ip.is_unspecified()
-            || self.protocol != 0
-            || self.ttl != 0
-            || self.dscp != 0
-            || self.ecn != 0
-            || self.ipid != 0
-            || self.df
-            || self.mf
-            || self.frag_offset != 0
-            || self.router_alert
-        {
-            return false;
-        }
-        let mut mods = String::new();
-        self.append_fasm_modifiers(&mut mods, 0);
-        mods == " ipid 0x0000"
+        self.src_ip.is_unspecified()
+            && self.dst_ip.is_unspecified()
+            && self.protocol == 0
+            && self.ttl == 0
+            && self.dscp == 0
+            && self.ecn == 0
+            && self.ipid == 0
+            && !self.df
+            && !self.mf
+            && self.frag_offset == 0
+            && !self.router_alert
     }
 }
 
@@ -123,6 +99,9 @@ pub(crate) fn extract_ipv4_l3(b: &[u8]) -> Option<Ipv4HeaderFields<'_>> {
         b.len()
     };
     let flags_frag = be_u16(b, 6);
+    let wire_csum = be_u16(b, 10);
+    let expected_csum = crate::packet::internet_checksum(&[&b[..10], &[0, 0], &b[12..ihl]]);
+    let bad_ip_checksum = wire_csum != 0 && wire_csum != expected_csum;
     Some(Ipv4HeaderFields {
         src_ip: ipv4_at(b, 12),
         dst_ip: ipv4_at(b, 16),
@@ -135,6 +114,7 @@ pub(crate) fn extract_ipv4_l3(b: &[u8]) -> Option<Ipv4HeaderFields<'_>> {
         mf: (flags_frag & 0x2000) != 0,
         frag_offset: flags_frag & 0x1FFF,
         router_alert,
+        bad_ip_checksum,
         payload: &b[ihl..pkt_end],
     })
 }

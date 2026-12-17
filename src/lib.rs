@@ -1,10 +1,11 @@
-//! **FrameAssembly** (`frameassembly` v3.5.2) is an offline, rootless network packet compiler and decompiler that compiles declarative `.frasm` code into deterministic `.pcap` and `.pcapng` packet captures—and decompiles `.pcap` / `.pcapng` captures back into canonical `.frasm` code—across **206 native Layer 2 through Layer 7 protocols**.
+//! **FrameAssembly** (`frameassembly`) is an offline, rootless network packet compiler and decompiler that compiles `.frasm` code into `.pcap` and `.pcapng` packet captures—and decompiles `.pcap` / `.pcapng` captures back into canonical `.frasm` code—across **206 native Layer 2 through Layer 7 protocols**.
 //!
 //! * **Website & Browser Playground:** [frameassembly-lang.dev](https://frameassembly-lang.dev/) (compile `.frasm` <-> `.pcap`/`.pcapng` and inspect packets in the browser with zero install)
 //! * **Repository & CLI:** [github.com/SteveWinschel/FrameAssembly](https://github.com/SteveWinschel/FrameAssembly)
 //! * **Crates.io Package:** [crates.io/crates/frameassembly](https://crates.io/crates/frameassembly)
 //! * **Learn FrameAssembly:** [frameassembly-lang.dev/learn](https://frameassembly-lang.dev/learn)
 //! * **`.frasm` Format Specification (`text/vnd.frameassembly`):** [frameassembly-lang.dev/docs](https://frameassembly-lang.dev/docs)
+//! * **AI / LLM Context:** [frameassembly-lang.dev/llms.txt](https://frameassembly-lang.dev/llms.txt) · [frameassembly-lang.dev/llms-full.txt](https://frameassembly-lang.dev/llms-full.txt)
 //!
 //! Whether you are testing firewall ACLs, simulating SNMPv3 traps, validating Suricata/Zeek IDS
 //! rules, or verifying VLAN/QinQ/MPLS QoS markings, generating custom network traffic manually is
@@ -175,7 +176,8 @@
 //!    nanosecond-to-minute time units (`ns`, `us`, `ms`, `s`, `m`), IPv4/IPv6/MAC literals, and
 //!    ASN.1 OIDs without heap string allocations.
 //! 2. **Stage 2 — Two-Phase Token-Slice Parsing ([`parser`], [`ast`])**: [`winnow`] combinator
-//!    parser ([`parser::parse_program`]) stripping optional UTF-8 BOM and operating over [`parser::Stream`]
+//!    parser ([`parser::parse_program`]) operating over [`parser::Stream`] (with optional UTF-8 BOM
+//!    `\u{feff}` skipped at lexer level so byte spans stay aligned)
 //!    with `repeat <u64> { ... }`, nested `flow` calls, and protocol-scoped modifier dispatch so
 //!    shared sub-keywords never shadow across protocol boundaries.
 //! 3. **Stage 3 — Semantic Validation ([`parser::validate_semantics`], [`error`])**: Enforces
@@ -196,7 +198,7 @@
 //!    and derives RFC 1112 (`01:00:5e:xx:xx:xx`) and RFC 2464 (`33:33:xx:xx:xx:xx`) multicast MACs.
 //! 6. **Stage 6 — Classic `.pcap` & Nanosecond `PCAPNG` Serialization ([`pcap`]), Terminal Inspection ([`inspect`]) & 5-Stage Reverse PCAP Decompiler ([`reverse`])**: Emits classic libpcap `.pcap` files
 //!    ([`pcap::serialize_classic_pcap`]) when the output path ends with `.pcap` and `SHB -> IDB -> EPB` `PCAPNG` blocks
-//!    ([`pcap::serialize_pcapng`], [`pcap::serialize_pcapng_with_metadata`], [`pcap::write_capture_file_with_metadata`], [`pcap::PcapWriter`]) with `LINKTYPE_ETHERNET`, `IfTsResol(9)` (`10^-9`s) timestamps, and per-frame `epb_comment` options for `.pcapng`; renders terminal packet ladders via [`inspect::format_packet_ladder`];
+//!    ([`pcap::serialize_pcapng`], [`pcap::serialize_pcapng_with_metadata`], [`pcap::write_capture_file_with_metadata`]) with `LINKTYPE_ETHERNET`, `IfTsResol(9)` (`10^-9`s) timestamps, and per-frame `epb_comment` options for `.pcapng`; renders terminal packet ladders via [`inspect::format_packet_ladder`];
 //!    and decompiles `.pcap` / `.pcapng` captures into canonical `.frasm` code via
 //!    [`reverse::reverse_pcap_reader`], [`reverse::reverse_pcap_bytes`], and
 //!    [`reverse::reverse_pcap_file`] across a 5-stage reverse pipeline (`container.rs`,

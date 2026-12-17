@@ -20,7 +20,7 @@ Usage:
   ./contrib/packaging/update-checksums.sh [OPTIONS] [VERSION|TAG]
 
 Arguments:
-  VERSION | TAG            Release version (e.g. '3.5.2' or 'v3.5.2').
+  VERSION | TAG            Release version (e.g. '3.6.0' or 'v3.6.0').
                            If omitted, auto-detected from Cargo.toml.
 
 Options:
@@ -80,7 +80,7 @@ if [[ -z "$VERSION" ]] && [[ -f "${REPO_ROOT}/Cargo.toml" ]]; then
 fi
 
 if [[ -z "$VERSION" ]]; then
-    echo "Error: Version could not be determined. Specify VERSION (e.g. 3.5.2 or v3.5.2)." >&2
+    echo "Error: Version could not be determined. Specify VERSION (e.g. 3.6.0 or v3.6.0)." >&2
     exit 1
 fi
 
@@ -100,9 +100,9 @@ else
     trap 'rm -f "$TEMP_SUMS"' EXIT
 
     if command -v curl >/dev/null 2>&1; then
-        curl -fsSL "$SUMS_URL" -o "$TEMP_SUMS" || true
+        curl --proto '=https' --tlsv1.2 --connect-timeout 15 --max-time 60 -fsSL "$SUMS_URL" -o "$TEMP_SUMS" || true
     elif command -v wget >/dev/null 2>&1; then
-        wget -qO "$TEMP_SUMS" "$SUMS_URL" || true
+        wget --https-only --secure-protocol=TLSv1_2 --timeout=60 -qO "$TEMP_SUMS" "$SUMS_URL" || true
     else
         echo "Error: Neither curl nor wget is available to download SHA256SUMS.txt" >&2
         exit 1
@@ -118,7 +118,7 @@ fi
 extract_hash() {
     local fname="$1"
     local line hash
-    line="$(grep -Ei "^[0-9a-f]{64}[[:space:]]+(\*|\./)?([^[:space:]]*/)?${fname}([[:space:]]|\$)" "$SUMS_FILE" | head -n1 || true)"
+    line="$(tr -d '\r' < "$SUMS_FILE" | grep -Ei "^[0-9a-f]{64}[[:space:]]+(\*|\./)?([^[:space:]]*/)?${fname}([[:space:]]|\$)" | head -n1 || true)"
     [[ -z "$line" ]] && return 0
     hash="$(echo "$line" | awk '{print tolower($1)}')"
     if [[ "$hash" =~ ^[0-9a-f]{64}$ ]]; then

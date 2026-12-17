@@ -7,7 +7,8 @@
 //! `accountingrequest`, `accountingresponse`, `disconnectrequest`, `disconnectack`,
 //! `disconnectnak`, `coarequest`, `coaack`, `coanak`), explicit `code` strings, packet
 //! identifiers (`id`), usernames (`user`), NAS IP addresses (`nasip`), service types
-//! (`servicetype`), and framed client IP addresses (`framedip`).
+//! (`servicetype`), framed client IP addresses (`framedip`), station identifiers (`callingid`,
+//! `calledid`), and NAS identifiers (`hostname`).
 
 use winnow::ModalResult as PResult;
 use winnow::combinator::{alt, cut_err};
@@ -15,7 +16,9 @@ use winnow::prelude::*;
 
 use crate::ast::*;
 use crate::lexer::Token;
-use crate::parser::{parse_ip, parse_str_val, parse_u16, parse_u32, tag, ParsedField, Stream};
+use crate::parser::{
+    ParsedField, Stream, parse_any_str, parse_ip, parse_str_val, parse_u16, parse_u32, tag,
+};
 
 /// Parses a RADIUS protocol declaration or AAA attribute field.
 pub(crate) fn parse_radius_field<'i, 'a>(input: &mut Stream<'i, 'a>) -> PResult<ParsedField<'a>> {
@@ -76,6 +79,17 @@ pub(crate) fn parse_radius_field<'i, 'a>(input: &mut Stream<'i, 'a>) -> PResult<
             }),
             (tag(Token::FramedIp), cut_err(parse_ip)).map(|((_, s), v)| {
                 ParsedField::L7IpField("FRAMED_IP", v, (s.start, s.end - s.start))
+            }),
+        )),
+        alt((
+            (tag(Token::CallingId), parse_any_str).map(|((_, s), v)| {
+                ParsedField::L7StringField("RADIUS_CALLING_ID", v, (s.start, s.end - s.start))
+            }),
+            (tag(Token::CalledId), parse_any_str).map(|((_, s), v)| {
+                ParsedField::L7StringField("RADIUS_CALLED_ID", v, (s.start, s.end - s.start))
+            }),
+            (tag(Token::Hostname), cut_err(parse_any_str)).map(|((_, s), v)| {
+                ParsedField::L7StringField("HOSTNAME", v, (s.start, s.end - s.start))
             }),
         )),
     ))

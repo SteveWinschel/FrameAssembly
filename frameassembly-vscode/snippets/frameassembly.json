@@ -1,0 +1,39 @@
+{
+  "Host Declaration": {
+    "prefix": "host",
+    "body": [
+      "host ${1:client} {",
+      "\tip ${2:10.0.0.10}",
+      "\tmac ${3:00:11:22:33:44:55}",
+      "}"
+    ],
+    "description": "Declare a FrameAssembly network host endpoint"
+  },
+  "Flow Definition": {
+    "prefix": "flow",
+    "body": [
+      "flow ${1:exchange}(${2:c}, ${3:s}) {",
+      "\t${2:c} -> ${3:s} ${0:icmp echorequest}",
+      "}"
+    ],
+    "description": "Define a reusable parameterized packet flow"
+  },
+  "Compile Block": {
+    "prefix": "compile",
+    "body": [
+      "compile {",
+      "\t$0",
+      "}"
+    ],
+    "description": "Emit packet frames and flow invocations into the output capture"
+  },
+  "Repeat Loop": {
+    "prefix": "repeat",
+    "body": [
+      "repeat ${1:3} {",
+      "\t$0",
+      "}"
+    ],
+    "description": "Repeat nested packet statements or flow calls N times"
+  }
+}

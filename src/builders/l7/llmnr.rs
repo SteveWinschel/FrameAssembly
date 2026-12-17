@@ -108,17 +108,19 @@ pub fn build_llmnr_payload(
             msg.extend_from_slice(&1u16.to_be_bytes());
             msg.extend_from_slice(&ttl.to_be_bytes());
             let rdata = encode_llmnr_rdata(qtype, *rdata_opt, payload_bytes);
-            msg.extend_from_slice(&(rdata.len() as u16).to_be_bytes());
-            msg.extend_from_slice(&rdata);
+            let rdlen = rdata.len().min(usize::from(u16::MAX)) as u16;
+            msg.extend_from_slice(&rdlen.to_be_bytes());
+            msg.extend_from_slice(&rdata[..usize::from(rdlen)]);
         }
     } else if !payload_bytes.is_empty() {
         msg.extend_from_slice(payload_bytes);
     }
 
     let final_payload = if is_tcp {
-        let mut framed = Vec::with_capacity(2 + msg.len());
-        framed.extend_from_slice(&(u16::try_from(msg.len()).unwrap_or(u16::MAX)).to_be_bytes());
-        framed.extend_from_slice(&msg);
+        let tcp_len = u16::try_from(msg.len()).unwrap_or(u16::MAX);
+        let mut framed = Vec::with_capacity(2 + usize::from(tcp_len));
+        framed.extend_from_slice(&tcp_len.to_be_bytes());
+        framed.extend_from_slice(&msg[..usize::from(tcp_len)]);
         framed
     } else {
         msg

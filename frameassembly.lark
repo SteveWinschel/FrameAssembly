@@ -1,9 +1,8 @@
 // ============================================================================
 // FrameAssembly Lark Grammar (Outlines / vLLM / Guidance / XGrammar / llguidance)
-// Version: 3.5.2 — Strict-lowercase [a-z0-9]+ built-in keywords, optional
-// flow blocks (2-block host + compile or reusable flow templates), and all
-// 206 native Layer 2 through Layer 7 protocols, modifiers, and literals.
-// Synchronized 1:1 with src/lexer/mod.rs, grammar.ebnf, and frameassembly.gbnf.
+// Strict-lowercase [a-z0-9]+ built-in keywords, optional flow blocks
+// (2-block host + compile or reusable flow templates), and all 206 native
+// Layer 2 through Layer 7 protocols, modifiers, and literals.
 // ============================================================================
 
 start: top_level_decl* compile_block top_level_decl*
@@ -139,6 +138,14 @@ l4_mod: "srcport" UINT_LIT
       | "tfo" HEX_STRING_LIT
       | "tcpao" HEX_STRING_LIT
       | "mptcp" HEX_STRING_LIT
+      | "vtag" UINT_LIT
+      | "stream" UINT_LIT
+      | "ssn" UINT_LIT
+      | "ppid" UINT_LIT
+      | "tsn" UINT_LIT
+      | "coverage" UINT_LIT
+      | "ccval" UINT_LIT
+      | "cscov" UINT_LIT
 
 tcp_flag: "syn" | "ack" | "fin" | "rst" | "psh" | "urg" | "ece" | "cwr"
 
@@ -342,6 +349,7 @@ l3_proto_field: "echorequest" | "echoreply" | "destunreach" | "timeexceeded" | "
               | "bgpid" ip_addr
               | ("prefix" | "nlri") any_str
               | "nexthop" ip_addr
+              | "community" any_str
               | "command" any_str
               | "metric" UINT_LIT
               | "tag" (UINT_LIT | str_or_ident)
@@ -365,7 +373,7 @@ l3_proto_field: "echorequest" | "echoreply" | "destunreach" | "timeexceeded" | "
               | "tableid" UINT_LIT
               | "version" UINT_LIT
               | "routemon" | "statsreport" | "peerdown" | "peerup"
-              | "termination" | "announce" | "withdraw"
+              | "termination" | "announce" | "withdraw" any_str?
               | "peerip" ip_addr
               | "peertype" UINT_LIT
               | "timestamp" UINT_LIT
@@ -887,8 +895,8 @@ l7_proto_field: "txid" UINT_LIT
               | "edclass" UINT_LIT
               | "callingap" oid_lit
               | "calledap" oid_lit
-              | "callingid" UINT_LIT
-              | "calledid" UINT_LIT
+              | "callingid" any_str
+              | "calledid" any_str
               | "startdt" | "stopdt" | "testfr" | "sframe"
               | "typeid" UINT_LIT
               | "cot" (UINT_LIT | any_str)
@@ -1223,18 +1231,18 @@ ip_addr: IPV4_ADDR | IPV6_ADDR
 oid_lit: OID_LIT | IPV4_ADDR | string_lit
 real_lit: int_lit | OID_LIT | NEG_FLOAT_LIT | string_lit
 
-// 6-tier terminal priority ladder mirroring src/lexer/mod.rs (zero regex overlap):
+// 6-tier terminal priority ladder (zero regex overlap):
 // 6: MAC_ADDR (. : - dotted) > 5: DURATION_LIT, IPV4_ADDR > 4: UINT_LIT, NEG_INT_LIT,
 // NEG_FLOAT_LIT > 3: OID_LIT, HEX_STRING_LIT > 2: IPV6_ADDR, STRING_LIT > 0: IDENT
 MAC_ADDR.6: /[0-9a-fA-F]{2}(?::[0-9a-fA-F]{2}){5}|[0-9a-fA-F]{2}(?:-[0-9a-fA-F]{2}){5}|[0-9a-fA-F]{4}(?:\.[0-9a-fA-F]{4}){2}/
-DURATION_LIT.5: /(?:0[xX][0-9a-fA-F]+|[0-9]+)(?:ns|us|ms|s|m)\b/
+DURATION_LIT.5: /(?:0[xX][0-9a-fA-F]+|[0-9]+)(?:ns|us|ms|s|m)/
 IPV4_ADDR.5: /[0-9]+\.[0-9]+\.[0-9]+\.[0-9]+/
 UINT_LIT.4: /0[xX][0-9a-fA-F]+|[0-9]+/
 NEG_INT_LIT.4: /-[0-9]+/
 NEG_FLOAT_LIT.4: /-[0-9]+\.[0-9]+/
 OID_LIT.3: /\.?[0-9]+(?:\.[0-9]+)+/
 HEX_STRING_LIT.3: /"[0-9a-fA-F: \t]*"/
-IPV6_ADDR.2: /::[0-9a-fA-F:.]*|[0-9a-fA-F]{1,4}(?::[0-9a-fA-F:.]*)+/
+IPV6_ADDR.2: /::[0-9a-fA-F:.]*|[0-9a-fA-F]{1,4}:[0-9a-fA-F.]*:[0-9a-fA-F:.]*/
 STRING_LIT.2: /"(?:[^"\\\r\n]|\\[^\r\n])*"/
 IDENT.0: /[a-zA-Z_][a-zA-Z0-9_]*(-[a-zA-Z0-9_]+)*/
 

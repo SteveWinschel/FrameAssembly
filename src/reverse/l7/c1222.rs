@@ -323,7 +323,9 @@ pub(crate) fn dissect_c1222(
     {
         let _ = write!(tokens, " calledap \"{}\"", quote_raw_str(cap));
     }
-    if let Some(cid) = calling_id {
+    if let Some(cid) = calling_id
+        && cid != 0
+    {
         let _ = write!(tokens, " callingid {cid}");
     }
     if let Some(cid) = called_id {

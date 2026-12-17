@@ -161,7 +161,7 @@ pub fn build_stp_frame(
     }
     let dst_mac = ctx.l2.dst_mac.unwrap_or([0x01, 0x80, 0xc2, 0x00, 0x00, 0x00]);
 
-    Ok(build_ieee8023_llc_frame(
+    build_ieee8023_llc_frame(
         ctx.src_mac,
         dst_mac,
         ctx.l2,
@@ -169,6 +169,6 @@ pub fn build_stp_frame(
         0x42,
         0x03,
         &bpdu,
-    ))
+    )
 }
 

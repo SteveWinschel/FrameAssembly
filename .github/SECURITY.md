@@ -2,7 +2,7 @@
 
 ## Execution & Threat Model
 
-**FrameAssembly** (`frameassembly` v3.5.2) compiles and decompiles **100% offline** in unprivileged user space across the CLI, WebAssembly module (`frameassembly-wasm`), browser playground ([`https://frameassembly-lang.dev/`](https://frameassembly-lang.dev/)), and VS Code extension (`frameassembly-vscode`):
+**FrameAssembly** (`frameassembly` v3.6.0) compiles and decompiles **100% offline** in unprivileged user space across the CLI, WebAssembly module (`frameassembly-wasm`), browser playground ([`https://frameassembly-lang.dev/`](https://frameassembly-lang.dev/)), and VS Code extension (`frameassembly-vscode`):
 
 - **Zero raw sockets or packet injection**: FrameAssembly never opens raw sockets, never binds network interfaces, and never transmits packets onto the wire. Generated `.pcap` and `.pcapng` files are written only to local disk paths you specify.
 - **Zero kernel drivers or `libpcap` runtime bindings**: Compilation and reverse decompilation require no root/Administrator privileges, Npcap, WinPcap, or `libpcap` installation.
@@ -16,8 +16,8 @@ Security fixes are released for the current major release line:
 
 | Version | Supported |
 | :--- | :--- |
-| `3.5.x` | Yes |
-| `< 3.5.2` | No (upgrade to `3.5.2`) |
+| `3.6.x` | Yes |
+| `< 3.6.0` | No (upgrade to `3.6.0`) |
 
 ## Reporting a Vulnerability
 
@@ -30,7 +30,7 @@ Report vulnerabilities privately through GitHub Security Advisories:
 When submitting a report, please include:
 
 1. Your `frameassembly version` output (or VS Code / npm package version) and operating system.
-2. A minimal sanitized `.frasm` file, `.pcap` / `.pcapng` capture, or hex reproducer (`tshark -r sample.pcap -x`) with private IP addresses, hostnames, and credentials removed.
+2. A minimal sanitized `.frasm` file, `.pcap` / `.pcapng` capture, or hex reproducer (`tshark -r sample.pcap -x`) with private IP addresses, hostnames, and credentials removed (tip: run `frameassembly reverse sample.pcap sanitized.frasm`, redact `host` IPs/MACs, L7 identifiers, packet `comment` strings, and any `hexpayload` bytes, and recompile to `.pcap` to omit PCAPNG `NameResolutionBlock` and comment metadata).
 3. Observed vs. expected behavior and any relevant backtrace or diagnostic output.
 
 FrameAssembly is an open-source hobby project maintained by a solo developer on a best-effort basis, without support SLAs. Reports are reviewed as time permits, and reporters are credited in release advisories (unless anonymity is requested).

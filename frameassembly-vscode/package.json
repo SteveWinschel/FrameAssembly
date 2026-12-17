@@ -2,7 +2,7 @@
   "name": "frameassembly-vscode",
   "displayName": "FrameAssembly (.frasm)",
   "description": "Syntax highlighting and live error linting for FrameAssembly (.frasm) packet capture code across 206 Layer 2 through Layer 7 protocols.",
-  "version": "3.5.2",
+  "version": "3.6.0",
   "publisher": "SteveWinschel",
   "icon": "icon.png",
   "galleryBanner": {
@@ -24,7 +24,8 @@
   "main": "./extension.js",
   "browser": "./extension.js",
   "scripts": {
-    "sync-wasm": "wasm-pack build ../frameassembly-wasm --release --target web && mkdir -p wasm && cp ../frameassembly-wasm/pkg/frameassembly_wasm.js ../frameassembly-wasm/pkg/frameassembly_wasm_bg.wasm ../frameassembly-wasm/pkg/frameassembly_wasm.d.ts ../frameassembly-wasm/pkg/frameassembly_wasm_bg.wasm.d.ts ../frameassembly-wasm/pkg/package.json wasm/"
+    "sync-wasm": "wasm-pack build ../frameassembly-wasm --release --target web -- --locked && mkdir -p wasm && cp ../frameassembly-wasm/pkg/frameassembly_wasm.js ../frameassembly-wasm/pkg/frameassembly_wasm_bg.wasm ../frameassembly-wasm/pkg/frameassembly_wasm.d.ts ../frameassembly-wasm/pkg/frameassembly_wasm_bg.wasm.d.ts ../frameassembly-wasm/pkg/package.json wasm/",
+    "test": "node --test test/extension.test.js"
   },
   "activationEvents": [
     "onLanguage:frameassembly"
@@ -110,6 +111,12 @@
         "embeddedLanguages": {
           "meta.embedded.block.frameassembly": "frameassembly"
         }
+      }
+    ],
+    "snippets": [
+      {
+        "language": "frameassembly",
+        "path": "./snippets/frameassembly.json"
       }
     ]
   }

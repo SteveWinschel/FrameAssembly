@@ -15,11 +15,11 @@ use alloc::borrow::Cow;
 use alloc::string::{String, ToString};
 use alloc::vec::Vec;
 use pcap_file::DataLink;
-use pcap_file::pcap::PcapReader;
+use pcap_file::pcap::PcapParser;
 use pcap_file::pcapng::blocks::enhanced_packet::EnhancedPacketOption;
 use pcap_file::pcapng::blocks::interface_description::InterfaceDescriptionOption;
 use pcap_file::pcapng::blocks::packet::PacketOption;
-use pcap_file::pcapng::{Block, PcapNgReader};
+use pcap_file::pcapng::{Block, PcapNgParser};
 
 /// Maximum capture byte size accepted from any capture file or stream (`256 MiB`).
 pub(crate) const MAX_CAPTURE_BYTES: u64 = 256 * 1024 * 1024;
@@ -35,10 +35,12 @@ pub(crate) const MAX_REVERSE_FRAMES: usize = 100_000;
 struct InterfaceMeta {
     /// Link-layer encapsulation type for the interface.
     linktype: DataLink,
+    /// Interface snapshot length (`snaplen`, `0` means unlimited).
+    snaplen: u32,
     /// Optional raw `if_tsresol` byte (bit 7 = binary $2^{-x}$ vs decimal $10^{-x}$, bits 0..6 = exponent).
     ts_resol: Option<u8>,
-    /// Optional `if_tsoffset` seconds added to every packet timestamp on this interface.
-    ts_offset_secs: u64,
+    /// Signed `if_tsoffset` seconds added to every packet timestamp on this interface.
+    ts_offset_secs: i64,
 }
 
 impl Default for InterfaceMeta {
@@ -46,6 +48,7 @@ impl Default for InterfaceMeta {
     fn default() -> Self {
         Self {
             linktype: DataLink::ETHERNET,
+            snaplen: MAX_SNAPLEN,
             ts_resol: None,
             ts_offset_secs: 0,
         }
@@ -61,6 +64,8 @@ pub(crate) struct NormalizedFrame {
     pub eth_bytes: Vec<u8>,
     /// Whether the original capture linktype lacked Ethernet MAC headers (`RAW`/`IPV4`/`IPV6`/`NULL`/`LOOP`).
     pub is_l3_only: bool,
+    /// Whether the original capture linktype carried a real destination MAC (`true` only on `ETHERNET`).
+    pub has_dst_mac: bool,
     /// Whether the frame carried a valid trailing 4-byte IEEE 802.3 CRC-32 FCS (`fcs`).
     pub fcs: bool,
     /// Whether the frame carried an inverted trailing 4-byte IEEE 802.3 CRC-32 FCS (`badfcs`).
@@ -129,6 +134,41 @@ fn join_non_empty_comments<'a>(comments: impl Iterator<Item = &'a str>) -> Optio
     (!joined.is_empty()).then_some(joined)
 }
 
+/// Parses an in-memory `.pcap` or `.pcapng` byte slice zero-copy into normalized Ethernet II frames.
+///
+/// # Errors
+/// Returns a descriptive error string if `buf` exceeds [`MAX_CAPTURE_BYTES`], exceeds [`MAX_SNAPLEN`] or
+/// [`MAX_REVERSE_FRAMES`], is shorter than 4 bytes, or does not start with a recognized magic number.
+pub(crate) fn read_capture_slice_with_warnings(buf: &[u8]) -> Result<CaptureReadResult, String> {
+    if (buf.len() as u64) > MAX_CAPTURE_BYTES {
+        return Err(alloc::format!(
+            "Capture stream exceeds maximum supported size of {} bytes",
+            MAX_CAPTURE_BYTES
+        ));
+    }
+    if buf.len() < 4 {
+        return Err(
+            "Capture input is too short (< 4 bytes) to contain a PCAP or PCAPNG header".to_string(),
+        );
+    }
+
+    let magic = [buf[0], buf[1], buf[2], buf[3]];
+    match magic {
+        [0x0A, 0x0D, 0x0D, 0x0A] => read_pcapng_bytes(buf),
+        [0xa1, 0xb2, 0xc3, 0xd4]
+        | [0xd4, 0xc3, 0xb2, 0xa1]
+        | [0xa1, 0xb2, 0x3c, 0x4d]
+        | [0x4d, 0x3c, 0xb2, 0xa1] => read_legacy_pcap_bytes(buf),
+        _ => Err(alloc::format!(
+            "Unrecognized capture magic bytes {:02x}{:02x}{:02x}{:02x} (expected PCAPNG 0a0d0d0a or legacy PCAP a1b2c3d4/a1b23c4d)",
+            magic[0],
+            magic[1],
+            magic[2],
+            magic[3]
+        )),
+    }
+}
+
 /// Reads all frames and non-fatal warnings from a `.pcap` or `.pcapng` capture stream and normalizes them to Ethernet II.
 ///
 /// # Errors
@@ -139,28 +179,7 @@ pub(crate) fn read_capture_frames_with_warnings<R: std::io::Read>(
     reader: R,
 ) -> Result<CaptureReadResult, String> {
     let buf = read_bounded_capture(reader, MAX_CAPTURE_BYTES)?;
-
-    if buf.len() < 4 {
-        return Err(
-            "Capture input is too short (< 4 bytes) to contain a PCAP or PCAPNG header".to_string(),
-        );
-    }
-
-    let magic = [buf[0], buf[1], buf[2], buf[3]];
-    match magic {
-        [0x0A, 0x0D, 0x0D, 0x0A] => read_pcapng_bytes(&buf),
-        [0xa1, 0xb2, 0xc3, 0xd4]
-        | [0xd4, 0xc3, 0xb2, 0xa1]
-        | [0xa1, 0xb2, 0x3c, 0x4d]
-        | [0x4d, 0x3c, 0xb2, 0xa1] => read_legacy_pcap_bytes(&buf),
-        _ => Err(alloc::format!(
-            "Unrecognized capture magic bytes {:02x}{:02x}{:02x}{:02x} (expected PCAPNG 0a0d0d0a or legacy PCAP a1b2c3d4/a1b23c4d)",
-            magic[0],
-            magic[1],
-            magic[2],
-            magic[3]
-        )),
-    }
+    read_capture_slice_with_warnings(&buf)
 }
 
 /// Reads all frames from a `.pcap` or `.pcapng` capture stream and normalizes them to Ethernet II.
@@ -218,7 +237,11 @@ fn scale_pcapng_ts_to_ns(raw_ticks: u64, meta: InterfaceMeta) -> u64 {
             }
         }
     };
-    scaled_ns.saturating_add(meta.ts_offset_secs.saturating_mul(1_000_000_000))
+    if meta.ts_offset_secs >= 0 {
+        scaled_ns.saturating_add((meta.ts_offset_secs as u64).saturating_mul(1_000_000_000))
+    } else {
+        scaled_ns.saturating_sub(meta.ts_offset_secs.unsigned_abs().saturating_mul(1_000_000_000))
+    }
 }
 
 /// Pre-validates PCAPNG block snapshot/captured lengths against [`MAX_SNAPLEN`] and sanitizes
@@ -339,11 +362,11 @@ fn sanitize_pcapng_idb_options(buf: &[u8]) -> Result<Cow<'_, [u8]>, String> {
     })
 }
 
-/// Parses a PCAPNG byte buffer across one or more Section Header Blocks and interfaces.
+/// Parses a PCAPNG byte buffer zero-copy across one or more Section Header Blocks and interfaces.
 fn read_pcapng_bytes(buf: &[u8]) -> Result<CaptureReadResult, String> {
     let clean_buf = sanitize_pcapng_idb_options(buf)?;
-    let mut ng_reader = PcapNgReader::new(std::io::Cursor::new(clean_buf.as_ref()))
-        .map_err(|e| alloc::format!("Failed to initialize PCAPNG reader: {}", e))?;
+    let (mut rem, mut ng_parser) = PcapNgParser::new(clean_buf.as_ref())
+        .map_err(|e| alloc::format!("Failed to initialize PCAPNG parser: {}", e))?;
 
     let mut interfaces: Vec<InterfaceMeta> = Vec::new();
     let mut skipped_per_iface: Vec<usize> = Vec::new();
@@ -351,9 +374,9 @@ fn read_pcapng_bytes(buf: &[u8]) -> Result<CaptureReadResult, String> {
     let mut warnings: Vec<String> = Vec::new();
     let mut last_timestamp_ns: u64 = 1_700_000_000_000_000_000;
 
-    while let Some(block_res) = ng_reader.next_block() {
-        let block = match block_res {
-            Ok(b) => b,
+    while !rem.is_empty() {
+        let (next_rem, block) = match ng_parser.next_block(rem) {
+            Ok(pair) => pair,
             Err(e) => {
                 if !frames.is_empty() {
                     warnings.push(alloc::format!(
@@ -366,6 +389,7 @@ fn read_pcapng_bytes(buf: &[u8]) -> Result<CaptureReadResult, String> {
                 return Err(alloc::format!("Failed to parse PCAPNG block: {}", e));
             }
         };
+        rem = next_rem;
         match block {
             Block::SectionHeader(_) => {
                 for (idx, &count) in skipped_per_iface.iter().enumerate() {
@@ -392,18 +416,19 @@ fn read_pcapng_bytes(buf: &[u8]) -> Result<CaptureReadResult, String> {
                     ));
                 }
                 let mut ts_resol = None;
-                let mut ts_offset_secs = 0u64;
+                let mut ts_offset_secs = 0i64;
                 for opt in &idb.options {
                     match *opt {
                         InterfaceDescriptionOption::IfTsResol(r) => ts_resol = Some(r),
                         InterfaceDescriptionOption::IfTsOffset(off) => {
-                            ts_offset_secs = off;
+                            ts_offset_secs = off as i64;
                         }
                         _ => {}
                     }
                 }
                 interfaces.push(InterfaceMeta {
                     linktype: idb.linktype,
+                    snaplen: idb.snaplen,
                     ts_resol,
                     ts_offset_secs,
                 });
@@ -461,7 +486,13 @@ fn read_pcapng_bytes(buf: &[u8]) -> Result<CaptureReadResult, String> {
                     }
                     continue;
                 }
-                if let Some(frame) = normalize_frame(&spb.data, meta.linktype, ts_ns)? {
+                let eff_snaplen = if meta.snaplen == 0 {
+                    u32::MAX
+                } else {
+                    meta.snaplen
+                };
+                let actual_len = (spb.original_len.min(eff_snaplen) as usize).min(spb.data.len());
+                if let Some(frame) = normalize_frame(&spb.data[..actual_len], meta.linktype, ts_ns)? {
                     if frames.len() >= MAX_REVERSE_FRAMES {
                         return Err(alloc::format!(
                             "Capture exceeds maximum supported limit of {} frames",
@@ -594,12 +625,12 @@ fn widen_legacy_pcap_snaplen(buf: &[u8]) -> Result<Cow<'_, [u8]>, String> {
     }
 }
 
-/// Parses a legacy PCAP byte buffer (microsecond or nanosecond precision).
+/// Parses a legacy PCAP byte buffer zero-copy (microsecond or nanosecond precision).
 fn read_legacy_pcap_bytes(buf: &[u8]) -> Result<CaptureReadResult, String> {
     let clean_buf = widen_legacy_pcap_snaplen(buf)?;
-    let mut pcap_reader = PcapReader::new(std::io::Cursor::new(clean_buf.as_ref()))
-        .map_err(|e| alloc::format!("Failed to initialize legacy PCAP reader: {}", e))?;
-    let linktype = pcap_reader.header().datalink;
+    let (mut rem, pcap_parser) = PcapParser::new(clean_buf.as_ref())
+        .map_err(|e| alloc::format!("Failed to initialize legacy PCAP parser: {}", e))?;
+    let linktype = pcap_parser.header().datalink;
     if !is_supported_linktype(linktype) {
         return Err(alloc::format!(
             "Unsupported capture linktype {:?} (supported: ETHERNET, RAW, IPV4, IPV6, LINUX_SLL, LINUX_SLL2, NULL, LOOP)",
@@ -609,9 +640,9 @@ fn read_legacy_pcap_bytes(buf: &[u8]) -> Result<CaptureReadResult, String> {
     let mut frames = Vec::new();
     let mut warnings = Vec::new();
 
-    while let Some(pkt_res) = pcap_reader.next_packet() {
-        let pkt = match pkt_res {
-            Ok(p) => p,
+    while !rem.is_empty() {
+        let (next_rem, pkt) = match pcap_parser.next_packet(rem) {
+            Ok(pair) => pair,
             Err(e) => {
                 if !frames.is_empty() {
                     warnings.push(alloc::format!(
@@ -624,6 +655,7 @@ fn read_legacy_pcap_bytes(buf: &[u8]) -> Result<CaptureReadResult, String> {
                 return Err(alloc::format!("Failed to parse PCAP packet: {}", e));
             }
         };
+        rem = next_rem;
         if pkt.data.len() > MAX_SNAPLEN as usize {
             return Err(alloc::format!(
                 "PCAP packet length {} exceeds maximum allowed {} bytes",
@@ -656,7 +688,7 @@ fn normalize_frame(
         return Ok(None);
     }
 
-    let (eth_raw, is_l3_only) = match linktype {
+    let (eth_raw, is_l3_only, has_dst_mac) = match linktype {
         DataLink::ETHERNET => {
             if raw.len() < 14 {
                 return Err(alloc::format!(
@@ -664,7 +696,7 @@ fn normalize_frame(
                     raw.len()
                 ));
             }
-            (raw.to_vec(), false)
+            (raw.to_vec(), false, true)
         }
         DataLink::RAW | DataLink::IPV4 | DataLink::IPV6 => {
             let ethertype: u16 = match linktype {
@@ -680,7 +712,7 @@ fn normalize_frame(
             eth.extend_from_slice(&[0x00, 0x00, 0x00, 0x00, 0x00, 0x01]);
             eth.extend_from_slice(&ethertype.to_be_bytes());
             eth.extend_from_slice(raw);
-            (eth, true)
+            (eth, true, false)
         }
         DataLink::LINUX_SLL => {
             if raw.len() < 16 {
@@ -713,7 +745,7 @@ fn normalize_frame(
             eth.extend_from_slice(&src_mac);
             eth.extend_from_slice(&et_bytes);
             eth.extend_from_slice(&raw[16..]);
-            (eth, halen != 6)
+            (eth, halen != 6, false)
         }
         DataLink::LINUX_SLL2 => {
             if raw.len() < 20 {
@@ -722,22 +754,13 @@ fn normalize_frame(
                     raw.len()
                 ));
             }
-            // Tcpdump LINKTYPE_LINUX_SLL2 stores `packet_type` (0..=4) at byte 10 and `halen` at byte 11;
-            // keep a narrow fallback for legacy test vectors that stored `halen == 6` at byte 10 with byte 11 == 0.
-            let real_sll2 = raw[11] > 0;
-            let halen = if real_sll2 {
-                raw[11] as usize
-            } else if raw[10] == 6 {
-                6
-            } else {
-                0
-            };
+            let halen = usize::from(raw[11]);
             let src_mac = if halen == 6 {
                 [raw[12], raw[13], raw[14], raw[15], raw[16], raw[17]]
             } else {
                 [0x00, 0x00, 0x00, 0x00, 0x00, 0x01]
             };
-            let dst_mac = if real_sll2 && raw[10] == 1 {
+            let dst_mac = if raw[10] == 1 {
                 [0xff, 0xff, 0xff, 0xff, 0xff, 0xff]
             } else {
                 [0x00, 0x00, 0x00, 0x00, 0x00, 0x02]
@@ -754,7 +777,7 @@ fn normalize_frame(
             eth.extend_from_slice(&src_mac);
             eth.extend_from_slice(&et_bytes);
             eth.extend_from_slice(&raw[20..]);
-            (eth, halen != 6)
+            (eth, halen != 6, false)
         }
         DataLink::NULL | DataLink::LOOP => {
             if raw.len() < 4 {
@@ -785,7 +808,7 @@ fn normalize_frame(
             eth.extend_from_slice(&[0x00, 0x00, 0x00, 0x00, 0x00, 0x01]);
             eth.extend_from_slice(&ethertype.to_be_bytes());
             eth.extend_from_slice(&raw[4..]);
-            (eth, true)
+            (eth, true, false)
         }
         other => {
             return Err(alloc::format!(
@@ -800,6 +823,7 @@ fn normalize_frame(
         timestamp_ns,
         eth_bytes,
         is_l3_only,
+        has_dst_mac,
         fcs,
         bad_fcs,
         comment: None,

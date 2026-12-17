@@ -1200,8 +1200,19 @@ fn test_snmpv3_usm_password_and_empty_key_safety() {
             ua -> un snmp3 trap user "admin" auth md5 ""
         } compile { usm_empty_pwd(usm_ag, usm_nm) }"#;
 
-    let prog = parse_program(empty_pwd_script).expect("USM empty password script should parse");
-    let stmt = &prog.flows[0].statements[0];
+    assert!(
+        parse_program(empty_pwd_script).is_err(),
+        "USM empty password script must fail static semantic validation"
+    );
+    let mut valid_prog = parse_program(
+        "host usm_ag { ip 10.45.0.1 }\nhost usm_nm { ip 10.45.0.2 }\nflow f(ua, un) { ua -> un snmp3 trap user \"admin\" auth md5 \"validpass123\" }\ncompile { f(usm_ag, usm_nm) }\n",
+    )
+    .expect("valid USM script must parse");
+    valid_prog.flows[0].statements[0].auth = Some((SnmpAuthType::Md5, ""));
+    if let Some(ProtocolSpec::Snmp3(ref mut s)) = valid_prog.flows[0].statements[0].protocol_spec {
+        s.auth = Some((SnmpAuthType::Md5, ""));
+    }
+    let stmt = &valid_prog.flows[0].statements[0];
     let build_attempt = std::panic::catch_unwind(|| build_snmp3_payload(stmt));
     assert!(matches!(build_attempt, Ok(Err(_))));
 
@@ -1439,9 +1450,15 @@ fn test_ipfix_and_sflow_datagram_lengths_and_headers() {
     let (_, dport_ipfix, ipfix) = ipv4_udp_parts(&tel_frames[0]);
     assert_eq!((dport_ipfix, u16::from_be_bytes([ipfix[0], ipfix[1]])), (4739, 10));
     let total_len = u16::from_be_bytes([ipfix[2], ipfix[3]]);
-    let set_len = u16::from_be_bytes([ipfix[18], ipfix[19]]);
     assert_eq!(usize::from(total_len), ipfix.len());
-    assert_eq!((total_len, set_len), (16 + set_len, 41));
+    let tmpl_set_id = u16::from_be_bytes([ipfix[16], ipfix[17]]);
+    let tmpl_set_len = u16::from_be_bytes([ipfix[18], ipfix[19]]);
+    assert_eq!(tmpl_set_id, 2, "IPv4 IPFIX must prepend Template Set 2 before Data Set 256");
+    let data_off = 16 + usize::from(tmpl_set_len);
+    let data_set_id = u16::from_be_bytes([ipfix[data_off], ipfix[data_off + 1]]);
+    let data_set_len = u16::from_be_bytes([ipfix[data_off + 2], ipfix[data_off + 3]]);
+    assert_eq!((data_set_id, data_set_len), (256, 41));
+    assert_eq!(total_len, 16 + tmpl_set_len + data_set_len);
 
     let (_, dport_sflow, sflow) = ipv4_udp_parts(&tel_frames[1]);
     assert_eq!((dport_sflow, sflow.len()), (6343, 68));
@@ -1488,8 +1505,9 @@ fn test_ldap_kerberos_nfs_and_s7comm_wire_structures() {
 
     let (_, d_krb, krb_as_req) = ipv4_udp_parts(&ent_frames[6]);
     assert_eq!((d_krb, krb_as_req[0]), (88, 0x6A));
-    assert!(contains_subslice(krb_as_req, b"\xa7\x11\x18\x0f20370913024805Z"));
-    assert!(contains_subslice(krb_as_req, &[0xa8, 0x06, 0x02, 0x04]));
+    assert!(contains_subslice(krb_as_req, b"\xa5\x11\x18\x0f20370913024805Z"));
+    assert!(contains_subslice(krb_as_req, &[0xa7, 0x06, 0x02, 0x04]));
+    assert!(contains_subslice(krb_as_req, &[0xa8, 0x05, 0x30, 0x03, 0x02, 0x01, 0x12]));
     assert_eq!(ipv4_udp_parts(&ent_frames[7]).2[0], 0x6B);
     assert_eq!(ipv4_udp_parts(&ent_frames[8]).2[0], 0x6C);
     assert_eq!(ipv4_udp_parts(&ent_frames[9]).2[0], 0x6D);
@@ -2199,4 +2217,60 @@ fn test_waves2_4_upgrades_and_transport_overrides() {
     assert_eq!(ipv4_transport_parts(&frames[12].0).0, 6);
 
     assert_pcap_and_pcapng_roundtrip("w2_4_upgrades_and_transports", src, false, true);
+}
+
+/// Verifies `c1222` mandatory ACSE `calling-AP-invocation-id` `[8]` (`0xA8`) wire emission and
+/// roundtrips for `dns`/`mdns`/`doh` `flags`, `sip` `header`, `quic` `sni`/`alpn`, and `radius`
+/// `callingid`/`calledid`/`hostname`.
+#[test]
+fn test_sanitization_l7_modifiers_and_c1222_acse_wire_roundtrip() {
+    let src = r#"
+        host cli { ip 10.44.0.10 mac 00:11:22:33:44:10 }
+        host srv { ip 10.44.0.20 mac 00:11:22:33:44:20 }
+        compile {
+            cli -> srv c1222 read tableid 1 wait 1ms
+            cli <- srv dns response txid 0x4242 flags 0x8580 qname "ns1.corp.example" qtype "a" rdata "10.44.0.53" wait 1ms
+            cli -> srv mdns response flags 0x8400 qname "printer.local" qtype "a" rdata "10.44.0.60" wait 1ms
+            cli <- srv doh response flags 0x8180 qname "api.corp.example" qtype "a" rdata "10.44.0.70" wait 1ms
+            cli -> srv sip invite uri "sip:alice@voip.corp.example" from "sip:bob@voip.corp.example" to "sip:alice@voip.corp.example" callid "call-99" header "User-Agent" "CorpPBX/4.2" header "X-Forwarded-For" "10.44.0.80" wait 1ms
+            cli -> srv quic initial version 1 dcid 0x1122334455667788 scid 0x8877665544332211 sni "edge.corp.example" alpn "doq" wait 1ms
+            cli -> srv radius accessrequest id 7 user "alice@corp.example" nasip 10.44.0.1 callingid "AA-BB-CC-DD-EE-FF" calledid "00-11-22-33-44-55:CORP" hostname "wlc-01.corp.example"
+        }
+    "#;
+    let frames = compile_raw_frames(src);
+    assert_eq!(frames.len(), 7);
+
+    let (_, _, c1222_pdu) = ipv4_udp_parts(&frames[0]);
+    assert!(
+        contains_subslice(c1222_pdu, &[0xA8, 0x03, 0x02, 0x01, 0x00]),
+        "c1222 must emit mandatory ACSE calling-AP-invocation-id [8] (0xA8) default 0"
+    );
+
+    let (_, _, dns_pdu) = ipv4_udp_parts(&frames[1]);
+    assert_eq!(u16::from_be_bytes([dns_pdu[2], dns_pdu[3]]), 0x8580);
+
+    let (_, _, sip_pdu) = ipv4_udp_parts(&frames[4]);
+    assert!(
+        contains_subslice(sip_pdu, b"User-Agent: CorpPBX/4.2\r\n")
+            && contains_subslice(sip_pdu, b"X-Forwarded-For: 10.44.0.80\r\n")
+    );
+
+    let (_, _, radius_pdu) = ipv4_udp_parts(&frames[6]);
+    assert!(
+        contains_subslice(radius_pdu, b"AA-BB-CC-DD-EE-FF")
+            && contains_subslice(radius_pdu, b"00-11-22-33-44-55:CORP")
+            && contains_subslice(radius_pdu, b"wlc-01.corp.example")
+    );
+
+    let rev = assert_pcap_and_pcapng_roundtrip("sanitization_l7_modifiers", src, false, true);
+    assert!(
+        rev.contains("flags")
+            && rev.contains("header")
+            && rev.contains("sni \"edge.corp.example\"")
+            && rev.contains("alpn \"doq\"")
+            && rev.contains("callingid")
+            && rev.contains("calledid")
+            && rev.contains("hostname \"wlc-01.corp.example\""),
+        "unexpected reversed .frasm:\n{rev}"
+    );
 }

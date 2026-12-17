@@ -82,6 +82,16 @@ pub struct L4Modifiers {
     pub tcp_options: Option<TcpOptions>,
     /// Optional RFC 9260 SCTP association and chunk parameters (`vtag`, `chunk`, `stream`, `ssn`, `ppid`).
     pub sctp_params: Option<SctpParams>,
+    /// Optional RFC 3828 UDP-Lite checksum coverage byte count (`coverage <0|8..65535>`).
+    pub coverage: Option<u16>,
+    /// Optional RFC 4340 DCCP Congestion Control Value (`ccval <0..15>`).
+    pub ccval: Option<u8>,
+    /// Optional RFC 4340 DCCP Checksum Coverage nibble (`cscov <0..15>`).
+    pub cscov: Option<u8>,
+    /// Optional RFC 4340 DCCP 48-bit sequence number override (`seq <0..0xffffffffffff>`).
+    pub dccp_seq48: Option<u64>,
+    /// Optional RFC 4340 DCCP 48-bit acknowledgment number override (`acknum <0..0xffffffffffff>`).
+    pub dccp_ack48: Option<u64>,
     /// Intentionally corrupts the Layer 4 checksum (TCP/UDP/ICMP/SCTP) for negative testing (`badchecksum`).
     pub bad_checksum: bool,
     /// Zeroes the optional IPv4 UDP checksum (`0x0000`, `nochecksum`).

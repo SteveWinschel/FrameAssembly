@@ -25,9 +25,10 @@ fn push_u24(out: &mut Vec<u8>, val: usize) {
 
 /// Appends a 2-byte extension type and length-prefixed body onto `exts`.
 fn push_ext(exts: &mut Vec<u8>, ext_type: u16, body: &[u8]) {
+    let len = body.len().min(usize::from(u16::MAX)) as u16;
     exts.extend_from_slice(&ext_type.to_be_bytes());
-    exts.extend_from_slice(&(body.len() as u16).to_be_bytes());
-    exts.extend_from_slice(body);
+    exts.extend_from_slice(&len.to_be_bytes());
+    exts.extend_from_slice(&body[..usize::from(len)]);
 }
 
 /// Decodes C-style string escapes into UTF-8 bytes when building SNI / ALPN extensions.
@@ -40,9 +41,10 @@ fn build_dtls_extensions(spec: &DtlsSpec, allow_sni: bool, payload_bytes: &[u8])
     let mut exts = Vec::new();
     if allow_sni && let Some(raw_sni) = spec.sni {
         let sni_str = decode_str_field(raw_sni);
-        let name = sni_str.as_bytes();
+        let raw = sni_str.as_bytes();
+        let name = &raw[..raw.len().min(usize::from(u16::MAX) - 5)];
         let list_len = (3 + name.len()) as u16;
-        let mut sni_body = Vec::with_capacity(2 + 3 + name.len());
+        let mut sni_body = Vec::with_capacity(5 + name.len());
         sni_body.extend_from_slice(&list_len.to_be_bytes());
         sni_body.push(0x00); // host_name
         sni_body.extend_from_slice(&(name.len() as u16).to_be_bytes());
@@ -146,8 +148,9 @@ pub fn build_dtls_payload(
             body.extend_from_slice(&cs.to_be_bytes());
             body.push(0x00); // compression null
             if !exts.is_empty() {
-                body.extend_from_slice(&(exts.len() as u16).to_be_bytes());
-                body.extend_from_slice(&exts);
+                let elen = exts.len().min(usize::from(u16::MAX)) as u16;
+                body.extend_from_slice(&elen.to_be_bytes());
+                body.extend_from_slice(&exts[..usize::from(elen)]);
             }
             (22u8, wrap_handshake(2, &body))
         }
@@ -165,20 +168,22 @@ pub fn build_dtls_payload(
             body.extend_from_slice(&cs.to_be_bytes());
             body.extend_from_slice(&[0x01, 0x00]); // compression_methods: 1x null
             if !exts.is_empty() {
-                body.extend_from_slice(&(exts.len() as u16).to_be_bytes());
-                body.extend_from_slice(&exts);
+                let elen = exts.len().min(usize::from(u16::MAX)) as u16;
+                body.extend_from_slice(&elen.to_be_bytes());
+                body.extend_from_slice(&exts[..usize::from(elen)]);
             }
             (22u8, wrap_handshake(1, &body))
         }
     };
 
+    let frag_len = fragment.len().min(usize::from(u16::MAX)) as u16;
     let seq_be = seq_num.to_be_bytes();
-    let mut out = Vec::with_capacity(13 + fragment.len());
+    let mut out = Vec::with_capacity(13 + usize::from(frag_len));
     out.push(content_type);
     out.extend_from_slice(&0xFEFDu16.to_be_bytes());
     out.extend_from_slice(&epoch.to_be_bytes());
     out.extend_from_slice(&seq_be[2..8]);
-    out.extend_from_slice(&(fragment.len() as u16).to_be_bytes());
-    out.extend_from_slice(&fragment);
+    out.extend_from_slice(&frag_len.to_be_bytes());
+    out.extend_from_slice(&fragment[..usize::from(frag_len)]);
     out
 }

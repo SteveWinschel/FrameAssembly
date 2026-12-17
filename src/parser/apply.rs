@@ -231,8 +231,9 @@ impl<'a> FrameBuilder<'a> {
                 self.hex_payload = Some(v.clone());
             }
             ParsedField::Community(v, span) => {
-                self.touch_mod("COMMUNITY", *span);
+                self.stmt_end_offset = self.stmt_end_offset.max(span.0 + span.1);
                 self.community = Some(*v);
+                self.bgp_communities.push((*v, *span));
             }
             ParsedField::User(v, span) => {
                 self.touch_mod("USER", *span);
@@ -345,7 +346,7 @@ impl<'a> FrameBuilder<'a> {
             }
             ParsedField::Protocol(p, span) => {
                 self.touch_mod("PROTOCOL", *span);
-                self.protocol = Some(p.clone());
+                self.protocol = Some(*p);
             }
             ParsedField::Pcp(v, span) => {
                 self.touch_mod("PCP", *span);
@@ -572,6 +573,11 @@ impl<'a> FrameBuilder<'a> {
             ParsedField::Ppid(v, span) => {
                 self.touch_mod("PPID", *span);
                 self.ppid_val = Some((*v, *span));
+            }
+            ParsedField::Tsn(v, span) => {
+                self.touch_mod("TSN", *span);
+                self.seq = Some(*v);
+                self.raw_tsn_span.get_or_insert(*span);
             }
             ParsedField::Chunk(v, span) => {
                 self.touch_mod("CHUNK", *span);
@@ -824,6 +830,7 @@ impl<'a> FrameBuilder<'a> {
             }
             ParsedField::Vni(v, span) => {
                 self.touch_mod("VNI", *span);
+                self.check_bound("VNI", *v as u64, 0, 0xFF_FFFF, *span);
                 self.vni_val = Some(*v);
             }
             ParsedField::OptClass(v, span) => {
@@ -997,6 +1004,8 @@ impl<'a> FrameBuilder<'a> {
                 self.touch_mod("STATE", *span);
                 self.hsrp_state = Some(*v);
                 self.bfd_state = Some(*v);
+                self.deferred_u32_fields
+                    .push(("BFD_STATE", u32::from(*v), *span));
             }
             ParsedField::PimJoinPrune(span) => {
                 self.touch_mod("JOIN_PRUNE", *span);
@@ -1020,6 +1029,7 @@ impl<'a> FrameBuilder<'a> {
             }
             ParsedField::Diag(v, span) => {
                 self.touch_mod("DIAG", *span);
+                self.check_bound("BFD diag", *v as u64, 0, 31, *span);
                 self.bfd_diag = Some(*v);
             }
             ParsedField::MyDisc(v, span) => {
@@ -1096,6 +1106,9 @@ impl<'a> FrameBuilder<'a> {
                     "EFMOAM_CODE" | "VTP_CODE" => "CODE",
                     "UDLD_OPCODE" => "OPCODE",
                     "AMS_CMD" | "SMB1_CMD" => "CMD",
+                    "BGP_WITHDRAW" => "WITHDRAW",
+                    "RADIUS_CALLING_ID" => "CALLING_ID",
+                    "RADIUS_CALLED_ID" => "CALLED_ID",
                     _ => *key,
                 };
                 if !matches!(*key, "RDATA" | "LLMNR_RDATA") {
@@ -1129,6 +1142,7 @@ impl<'a> FrameBuilder<'a> {
                         self.dhcp_spec.hostname = Some(*val);
                         self.syslog_spec.hostname = Some(*val);
                         self.zabbix_spec.hostname = Some(*val);
+                        self.radius_spec.hostname = Some(*val);
                     }
                     "REFID" => self.ntp_spec.refid = Some(*val),
                     "MSG_TYPE" => {
@@ -1316,10 +1330,12 @@ impl<'a> FrameBuilder<'a> {
                     "SNI" => {
                         self.tls_spec.sni = Some(*val);
                         self.dtls_spec.sni = Some(*val);
+                        self.quic_spec.sni = Some(*val);
                     }
                     "ALPN" => {
                         self.tls_spec.alpn = Some(*val);
                         self.dtls_spec.alpn = Some(*val);
+                        self.quic_spec.alpn = Some(*val);
                     }
                     "DCID" => {
                         let s = val
@@ -1673,6 +1689,19 @@ impl<'a> FrameBuilder<'a> {
                     "SLP_SRV_TYPE" => self.slp_spec.srv_type = Some(*val),
                     "SLP_URL" => self.slp_spec.url = Some(*val),
                     "SLP_SCOPE_LIST" => self.slp_spec.scope_list = Some(*val),
+                    "BGP_WITHDRAW" => self.bgp_withdraw = Some(*val),
+                    "RADIUS_CALLING_ID" => {
+                        self.radius_spec.calling_id = Some(*val);
+                        if let Ok(n) = val.parse::<u32>() {
+                            self.c1222_spec.calling_id = Some(n);
+                        }
+                    }
+                    "RADIUS_CALLED_ID" => {
+                        self.radius_spec.called_id = Some(*val);
+                        if let Ok(n) = val.parse::<u32>() {
+                            self.c1222_spec.called_id = Some(n);
+                        }
+                    }
                     _ => {}
                 }
             }
@@ -1709,7 +1738,9 @@ impl<'a> FrameBuilder<'a> {
                     "FACILITY" => self.check_bound("Syslog facility", *val as u64, 0, 23, *span),
                     "SEVERITY" => self.check_bound("Syslog severity", *val as u64, 0, 7, *span),
                     "MODBUS_EXC" => self.check_bound("Modbus errcode", *val as u64, 0, 255, *span),
-                    "ERSPAN_DIRECTION" => self.check_bound(key, *val as u64, 0, 1, *span),
+                    "ERSPAN_DIRECTION" | "MARKER" => {
+                        self.check_bound(key, *val as u64, 0, 1, *span)
+                    }
                     "MACSEC_AN" | "NSH_VERSION" => self.check_bound(key, *val as u64, 0, 3, *span),
                     "ERSPAN_COS" => self.check_bound(key, *val as u64, 0, 7, *span),
                     "LLMNR_RCODE" | "NBNS_RCODE" | "NSH_MD_TYPE" => {
@@ -1729,7 +1760,7 @@ impl<'a> FrameBuilder<'a> {
                     "RPKIRTR_MAX_LEN" => self.check_bound(key, *val as u64, 0, 128, *span),
                     "ICMP_TYPE" | "DOMAIN" | "RCODE" | "LI" | "VN" | "MODE" | "STRATUM"
                     | "POLL" | "PRI" | "PROTO" | "MSG_CODE" | "WILL" | "WONT" | "DO" | "DONT"
-                    | "OPTION" | "FIN_BIT" | "PT" | "MARKER" | "OPCODE" | "QOS" | "RETURN_CODE"
+                    | "OPTION" | "FIN_BIT" | "OPCODE" | "QOS" | "RETURN_CODE"
                     | "MX" | "UNITID" | "INVOKE_ID" | "GROUP" | "VARIATION" | "AREA"
                     | "CIP_SERVICE" | "BMP_PEER_TYPE" | "CAUSE" | "COT" | "C1222_EPSEM_CTRL"
                     | "C1222_ERRCODE" | "DCERPC_FLAGS" | "DOIP_CODE" | "DOIP_INV_VERSION"
@@ -1819,7 +1850,7 @@ impl<'a> FrameBuilder<'a> {
                     }
                     "BABEL_PLEN" => self.check_bound(key, *val as u64, 0, 128, *span),
                     "TXID" | "CODE" | "MSGID" | "STATUS" | "FLAGS" | "VALUE" | "VERSION"
-                    | "SEQ_NUM" | "REQ_ID" | "RECOVERY" | "LUN" | "tac" => {
+                    | "SEQ_NUM" | "REQ_ID" | "RECOVERY" | "LUN" | "tac" | "PT" => {
                         self.deferred_u32_fields.push((*key, *val, *span));
                     }
                     _ => {}
@@ -1980,6 +2011,8 @@ impl<'a> FrameBuilder<'a> {
                         self.iscsi_spec.flags = Some(*val as u8);
                         self.nvmetcp_spec.flags = Some(*val as u8);
                         self.tns_spec.flags = Some(*val as u16);
+                        self.dns_spec.flags = Some(*val as u16);
+                        self.doh_spec.flags = Some(*val as u16);
                         self.mongodb_spec.flags = Some(*val);
                     }
                     "EXPTIME" => self.memcached_spec.exptime = Some(*val),
@@ -2701,6 +2734,7 @@ impl<'a> FrameBuilder<'a> {
                     "AGENT_IP" => self.sflow_spec.agent_ip = Some(*val),
                     "XOR_MAPPED_ADDR" => self.stun_spec.xor_mapped_addr = Some(*val),
                     "CDP_ADDR" => self.cdp_spec.addr = Some(*val),
+                    "LLDP_ADDR" => self.lldp_addr = Some(*val),
                     "SRV6_SID" => self.srv6_spec.sids.push(*val),
                     "LDP_LSR_ID" => self.ldp_spec.lsr_id = Some(*val),
                     "BMP_PEER_IP" => self.bmp_spec.peer_ip = Some(*val),
@@ -3033,6 +3067,7 @@ impl<'a> FrameBuilder<'a> {
             }
             ParsedField::L7Header(k, v, span) => {
                 self.http_spec.headers.push((*k, *v));
+                self.sip_spec.headers.push((*k, *v));
                 self.stmt_end_offset = self.stmt_end_offset.max(span.0 + span.1);
             }
             _ => {}

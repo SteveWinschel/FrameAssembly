@@ -14,9 +14,9 @@
 //! - [`udplite`]: RFC 3828 UDP-Lite header slicing, `coverage` recovery, and `cscov == 0` L7 promotion.
 
 use alloc::vec::Vec;
-use core::net::IpAddr;
 
 use crate::ast::{L4Modifiers, TransportProto};
+use crate::reverse::l7::L7EndpointCtx;
 use crate::reverse::{ProtocolDissection, be_u16, be_u32};
 
 pub(crate) mod dccp;
@@ -29,18 +29,23 @@ pub(crate) use dccp::dissect_dccp_packet;
 pub(crate) use udplite::dissect_udplite_packet;
 
 /// Attempts L7 dissection over a universal L4 carrier (`sctp`, `dccp`, `udplite`), trying
-/// `src_ip` first and `dst_ip` as peer-IP fallback for protocols whose AST encodes peer addrs.
+/// `ep_ctx` directly first and swapped `(src_ip, dst_ip)` as peer-IP fallback.
 pub(crate) fn dissect_l7_dual_ip(
     transport: TransportProto,
     sp: u16,
     dp: u16,
     data_payload: &[u8],
     is_ipv6: bool,
-    src_ip: Option<IpAddr>,
-    dst_ip: Option<IpAddr>,
+    ep_ctx: L7EndpointCtx,
 ) -> Option<ProtocolDissection> {
-    crate::reverse::l7::dissect_l7(transport, sp, dp, data_payload, is_ipv6, src_ip)
-        .or_else(|| crate::reverse::l7::dissect_l7(transport, sp, dp, data_payload, is_ipv6, dst_ip))
+    crate::reverse::l7::dissect_l7(transport, sp, dp, data_payload, is_ipv6, ep_ctx).or_else(|| {
+        let swapped = L7EndpointCtx {
+            src_ip: ep_ctx.dst_ip,
+            dst_ip: ep_ctx.src_ip,
+            ..ep_ctx
+        };
+        crate::reverse::l7::dissect_l7(transport, sp, dp, data_payload, is_ipv6, swapped)
+    })
 }
 
 /// Dissects an RFC 9260 SCTP packet (`ip_proto == 132`), dispatching `DATA` chunks across
@@ -50,12 +55,21 @@ pub(crate) fn dissect_l7_dual_ip(
 pub(crate) fn dissect_sctp_packet(
     b: &[u8],
     is_ipv6: bool,
-    src_ip: Option<IpAddr>,
-    dst_ip: Option<IpAddr>,
+    ep_ctx: L7EndpointCtx,
     l4: &mut L4Modifiers,
     seq_out: &mut Option<u32>,
     l4_payload: &mut Vec<u8>,
 ) -> ProtocolDissection {
+    if b.len() >= 12 {
+        let wire_crc = u32::from_le_bytes([b[8], b[9], b[10], b[11]]);
+        if wire_crc != 0 {
+            let mut hdr_head = [0u8; 12];
+            hdr_head[..8].copy_from_slice(&b[..8]);
+            if crate::builders::l4::crc32c(&[&hdr_head, &b[12..]]) != wire_crc {
+                l4.bad_checksum = true;
+            }
+        }
+    }
     if b.len() >= 16 {
         let sp = be_u16(b, 0);
         let dp = be_u16(b, 2);
@@ -75,7 +89,7 @@ pub(crate) fn dissect_sctp_packet(
                     dp,
                     data_payload,
                     is_ipv6,
-                    src_ip,
+                    ep_ctx.src_ip,
                 )
                 .or_else(|| {
                     crate::reverse::l7::dissect_l7(
@@ -84,7 +98,7 @@ pub(crate) fn dissect_sctp_packet(
                         dp,
                         data_payload,
                         is_ipv6,
-                        dst_ip,
+                        ep_ctx,
                     )
                 })
             {
@@ -103,6 +117,7 @@ pub(crate) fn dissect_sctp_packet(
                 *l4_payload = data_payload.to_vec();
                 return d;
             }
+            *seq_out = Some(tsn);
         }
     }
     sctp::dissect_sctp(b, l4, l4_payload)

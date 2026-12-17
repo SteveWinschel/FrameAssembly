@@ -11,12 +11,12 @@ use alloc::format;
 use alloc::string::{String, ToString};
 use alloc::vec::Vec;
 use core::fmt::Write as _;
-use core::net::Ipv4Addr;
+use core::net::{IpAddr, Ipv4Addr};
 
-use crate::ast::Protocol;
+use crate::ast::{Protocol, TransportProto};
 use crate::reverse::{ProtocolDissection, ipv4_at, ipv6_at, push_if};
 
-use super::{is_printable_ascii_str, ok_dissect, push_str_if, quote_raw_str};
+use super::{is_printable_ascii_str, push_str_if, quote_raw_str};
 
 /// Converts a `rasn::types::Integer` into a primitive numeric type `T`.
 pub(crate) fn int_val<T: core::str::FromStr>(val: &rasn::types::Integer) -> Option<T> {
@@ -43,7 +43,12 @@ pub(crate) fn format_octet_vb_body(bytes: &[u8]) -> Option<String> {
 }
 
 /// Dissects an RFC 1157 `snmp1` ASN.1 BER payload.
-pub(crate) fn dissect_snmp1(payload: &[u8], is_ipv6: bool) -> Option<ProtocolDissection> {
+pub(crate) fn dissect_snmp1(
+    payload: &[u8],
+    transport: TransportProto,
+    is_ipv6: bool,
+    src_ip: Option<IpAddr>,
+) -> Option<ProtocolDissection> {
     use rasn_smi::v1::NetworkAddress::Internet;
     use rasn_snmp::v1::{Message, Pdus};
 
@@ -69,7 +74,11 @@ pub(crate) fn dissect_snmp1(payload: &[u8], is_ipv6: bool) -> Option<ProtocolDis
             let octets = ip_addr.0.as_ref();
             if octets.len() == 4 {
                 let agent_v4 = ipv4_at(octets, 0);
-                if !is_ipv6 || agent_v4 != Ipv4Addr::UNSPECIFIED {
+                let default_agent_v4 = match src_ip {
+                    Some(IpAddr::V4(v4)) if !is_ipv6 => v4,
+                    _ => Ipv4Addr::UNSPECIFIED,
+                };
+                if agent_v4 != default_agent_v4 {
                     let _ = write!(tokens, " agentip {agent_v4}");
                 }
             }
@@ -99,7 +108,12 @@ pub(crate) fn dissect_snmp1(payload: &[u8], is_ipv6: bool) -> Option<ProtocolDis
         Pdus::SetRequest(s) => append_v1_pdu_fields(&mut tokens, " set", community, &s.0)?,
     }
 
-    ok_dissect(Protocol::Snmp1, tokens, rem.to_vec())
+    Some(ProtocolDissection {
+        protocol: Protocol::Snmp1,
+        tokens,
+        residual_payload: rem.to_vec(),
+        explicit_transport: (transport != TransportProto::Udp).then_some(transport),
+    })
 }
 
 /// Appends SNMPv1 non-trap PDU fields (`community`, `reqid`, `oid` / `varbind`) to `tokens`.

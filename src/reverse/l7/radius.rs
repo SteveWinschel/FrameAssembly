@@ -12,13 +12,17 @@ use alloc::string::ToString;
 use alloc::vec::Vec;
 use core::net::IpAddr;
 
-use crate::ast::Protocol;
-use crate::reverse::{ProtocolDissection, be_u32, ipv4_at, ipv6_at, push_if};
+use crate::ast::{Protocol, TransportProto};
+use crate::reverse::{ProtocolDissection, be_u32, ipv4_at, ipv6_at, push_if, sd_tp};
 
-use super::{is_printable_ascii_str, ok_dissect, push_opt, push_str_if};
+use super::{is_printable_ascii_str, push_opt, push_str_if, push_str_mod};
 
-/// Dissects an RFC 2865 / RFC 2866 `radius` packet (20B header + TLV AVPs).
-pub(crate) fn dissect_radius(payload: &[u8]) -> Option<ProtocolDissection> {
+/// Dissects an RFC 2865 / RFC 2866 / RFC 5176 `radius` packet (20B header + TLV AVPs) over UDP, TCP (RFC 6613), or universal carriers.
+pub(crate) fn dissect_radius(
+    payload: &[u8],
+    transport: TransportProto,
+    src_ip: Option<IpAddr>,
+) -> Option<ProtocolDissection> {
     if payload.len() < 20 {
         return None;
     }
@@ -26,7 +30,8 @@ pub(crate) fn dissect_radius(payload: &[u8]) -> Option<ProtocolDissection> {
     if rad_len != payload.len() {
         return None;
     }
-    let code_kw = match payload[0] {
+    let code_byte = payload[0];
+    let code_kw = match code_byte {
         1 => "accessrequest",
         2 => "accessaccept",
         3 => "accessreject",
@@ -42,7 +47,15 @@ pub(crate) fn dissect_radius(payload: &[u8]) -> Option<ProtocolDissection> {
         _ => return None,
     };
 
-    let (mut user, mut nas_ip, mut service_type, mut framed_ip) = (None, None, None, None);
+    let (
+        mut user,
+        mut nas_ip,
+        mut service_type,
+        mut framed_ip,
+        mut called_id,
+        mut calling_id,
+        mut hostname,
+    ) = (None, None, None, None, None, None, None);
     let mut extra_avps: Vec<(u8, &[u8], &[u8])> = Vec::new();
     let mut malformed_tail: Option<&[u8]> = None;
 
@@ -55,7 +68,7 @@ pub(crate) fn dissect_radius(payload: &[u8]) -> Option<ProtocolDissection> {
         if hdr_end > payload.len() {
             malformed_tail = Some(&payload[idx..]);
             break;
-        }
+        };
         let (attr_type, attr_len) = (payload[idx], usize::from(payload[idx + 1]));
         let Some(tlv_end) = idx.checked_add(attr_len) else {
             malformed_tail = Some(&payload[idx..]);
@@ -67,28 +80,77 @@ pub(crate) fn dissect_radius(payload: &[u8]) -> Option<ProtocolDissection> {
         }
         let raw_tlv = &payload[idx..tlv_end];
         let val = &payload[hdr_end..tlv_end];
+        let no_later_str = called_id.is_none() && calling_id.is_none() && hostname.is_none();
         match attr_type {
-            1 if user.is_none() => {
+            1 if user.is_none()
+                && nas_ip.is_none()
+                && service_type.is_none()
+                && framed_ip.is_none()
+                && no_later_str
+                && extra_avps.is_empty() =>
+            {
                 if let Some(s) = is_printable_ascii_str(val) {
                     user = Some(s.to_string());
                 } else {
                     extra_avps.push((attr_type, raw_tlv, val));
                 }
             }
-            4 if val.len() == 4 && nas_ip.is_none() && extra_avps.is_empty() => {
-                nas_ip = Some(IpAddr::V4(ipv4_at(val, 0)))
+            4 if val.len() == 4
+                && nas_ip.is_none()
+                && service_type.is_none()
+                && framed_ip.is_none()
+                && no_later_str
+                && extra_avps.is_empty() =>
+            {
+                nas_ip = Some(IpAddr::V4(ipv4_at(val, 0)));
             }
-            95 if val.len() == 16 && nas_ip.is_none() && extra_avps.is_empty() => {
-                nas_ip = Some(IpAddr::V6(ipv6_at(val, 0)))
+            95 if val.len() == 16
+                && nas_ip.is_none()
+                && service_type.is_none()
+                && framed_ip.is_none()
+                && no_later_str
+                && extra_avps.is_empty() =>
+            {
+                nas_ip = Some(IpAddr::V6(ipv6_at(val, 0)));
             }
-            6 if val.len() == 4 && service_type.is_none() && extra_avps.is_empty() => {
-                service_type = Some(be_u32(val, 0))
+            6 if val.len() == 4
+                && service_type.is_none()
+                && framed_ip.is_none()
+                && no_later_str
+                && extra_avps.is_empty() =>
+            {
+                service_type = Some(be_u32(val, 0));
             }
-            8 if val.len() == 4 && framed_ip.is_none() && extra_avps.is_empty() => {
-                framed_ip = Some(IpAddr::V4(ipv4_at(val, 0)))
+            8 if val.len() == 4 && framed_ip.is_none() && no_later_str && extra_avps.is_empty() => {
+                framed_ip = Some(IpAddr::V4(ipv4_at(val, 0)));
             }
-            168 if val.len() == 16 && framed_ip.is_none() && extra_avps.is_empty() => {
-                framed_ip = Some(IpAddr::V6(ipv6_at(val, 0)))
+            168 if val.len() == 16
+                && framed_ip.is_none()
+                && no_later_str
+                && extra_avps.is_empty() =>
+            {
+                framed_ip = Some(IpAddr::V6(ipv6_at(val, 0)));
+            }
+            30 if no_later_str && extra_avps.is_empty() => {
+                if let Some(s) = is_printable_ascii_str(val) {
+                    called_id = Some(s.to_string());
+                } else {
+                    extra_avps.push((attr_type, raw_tlv, val));
+                }
+            }
+            31 if calling_id.is_none() && hostname.is_none() && extra_avps.is_empty() => {
+                if let Some(s) = is_printable_ascii_str(val) {
+                    calling_id = Some(s.to_string());
+                } else {
+                    extra_avps.push((attr_type, raw_tlv, val));
+                }
+            }
+            32 if hostname.is_none() && extra_avps.is_empty() => {
+                if let Some(s) = is_printable_ascii_str(val) {
+                    hostname = Some(s.to_string());
+                } else {
+                    extra_avps.push((attr_type, raw_tlv, val));
+                }
             }
             _ => extra_avps.push((attr_type, raw_tlv, val)),
         }
@@ -131,11 +193,37 @@ pub(crate) fn dissect_radius(payload: &[u8]) -> Option<ProtocolDissection> {
     if let Some(u) = user {
         push_str_if(&mut tokens, "user", &u, "user");
     }
-    push_opt(&mut tokens, "nasip", nas_ip);
+    let default_nas_ip = if matches!(code_byte, 1 | 4 | 40 | 43) {
+        src_ip.filter(|ip| !ip.is_unspecified())
+    } else {
+        None
+    };
+    if nas_ip != default_nas_ip {
+        push_opt(&mut tokens, "nasip", nas_ip);
+    }
     push_opt(&mut tokens, "servicetype", service_type);
     push_opt(&mut tokens, "framedip", framed_ip);
+    if let Some(ref cid) = called_id {
+        push_str_mod(&mut tokens, "calledid", cid);
+    }
+    if let Some(ref cid) = calling_id {
+        push_str_mod(&mut tokens, "callingid", cid);
+    }
+    if let Some(ref h) = hostname {
+        push_str_mod(&mut tokens, "hostname", h);
+    }
 
-    ok_dissect(Protocol::Radius, tokens, residual_payload)
+    let explicit_transport = match transport {
+        TransportProto::Tcp => Some(TransportProto::Tcp),
+        TransportProto::Sctp | TransportProto::Dccp | TransportProto::Udplite => Some(transport),
+        TransportProto::Udp => None,
+    };
+    Some(sd_tp(
+        Protocol::Radius,
+        tokens,
+        residual_payload,
+        explicit_transport,
+    ))
 }
 
 /// Returns `true` when `buf` parses as valid RFC 2865 RADIUS AVP TLVs.

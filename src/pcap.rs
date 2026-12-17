@@ -1,12 +1,13 @@
 //! Classic libpcap (`.pcap`) and PCAP Next Generation (`PCAPNG`, `.pcapng`) serialization engine.
 //!
 //! This module emits standards-compliant `.pcap` and `.pcapng` network capture files over
-//! Ethernet (`LINKTYPE_ETHERNET`, 262,144-byte snapshot length). Output paths ending with `.pcap`
+//! Ethernet (`LINKTYPE_ETHERNET`, 262,144-byte snapshot length) pinned explicitly to deterministic
+//! little-endian byte order (`Endianness::Little`). Output paths ending with `.pcap`
 //! (case-insensitive) emit classic libpcap captures via [`serialize_classic_pcap`] (automatically
 //! selecting nanosecond resolution when any frame timestamp contains sub-microsecond precision, or
 //! microsecond resolution otherwise), while `.pcapng` and other extensions emit `PCAPNG` captures
-//! with `IfTsResol(9)` nanosecond resolution via [`serialize_pcapng`], [`serialize_pcapng_with_metadata`],
-//! and [`PcapWriter`].
+//! with `IfTsResol(9)` nanosecond resolution via [`serialize_pcapng`] and
+//! [`serialize_pcapng_with_metadata`].
 
 use pcap_file::pcap::{PcapHeader, PcapPacket, PcapWriter as ClassicPcapWriter};
 use pcap_file::pcapng::PcapNgBlock;
@@ -18,15 +19,32 @@ use pcap_file::pcapng::blocks::interface_description::{
 use pcap_file::pcapng::blocks::name_resolution::{
     Ipv4Record, Ipv6Record, NameResolutionBlock, Record,
 };
-use pcap_file::{DataLink, TsResolution};
+use pcap_file::{DataLink, Endianness, TsResolution};
 use std::borrow::Cow;
-use std::fs::File;
-use std::io::{self, Error};
 use std::net::IpAddr;
 use std::time::Duration;
 
 /// Default capture snapshot length (256 KiB, matching modern Wireshark/dumpcap defaults).
 const DEFAULT_SNAPLEN: u32 = 262_144;
+
+/// Returns `true` when `name` matches the reverse decompiler's synthetic `host<1..N>` identifiers.
+fn is_synthetic_reverse_host_name(name: &str) -> bool {
+    let Some(digits) = name.strip_prefix("host") else {
+        return false;
+    };
+    !digits.is_empty() && digits.bytes().all(|b| b.is_ascii_digit())
+}
+
+/// Validates that `packet_len` fits within the 262,144-byte capture `DEFAULT_SNAPLEN` bound.
+fn checked_snaplen(packet_len: usize, container: &str) -> Result<u32, String> {
+    if packet_len > DEFAULT_SNAPLEN as usize {
+        return Err(alloc::format!(
+            "Frame length ({packet_len} bytes) exceeds maximum {container} snaplen ({DEFAULT_SNAPLEN} bytes)"
+        ));
+    }
+    u32::try_from(packet_len)
+        .map_err(|_| alloc::format!("Frame exceeds maximum 32-bit {container} packet length"))
+}
 
 /// Serializes `(frame_bytes, timestamp_ns)` items into an in-memory classic libpcap (`.pcap`) buffer.
 fn serialize_classic_pcap_slice<'a, I>(frames: I, count: usize, payload_hint: usize) -> Result<Vec<u8>, String>
@@ -42,6 +60,7 @@ where
         datalink: DataLink::ETHERNET,
         snaplen: DEFAULT_SNAPLEN,
         ts_resolution,
+        endianness: Endianness::Little,
         ..PcapHeader::default()
     };
     let mut buf = Vec::with_capacity(24 + count * 16 + payload_hint);
@@ -49,8 +68,7 @@ where
         .map_err(|e| alloc::format!("Failed to initialize classic PCAP writer: {}", e))?;
 
     for (packet_data, ts_nanos_total) in frames {
-        let orig_len = u32::try_from(packet_data.len())
-            .map_err(|_| "Frame exceeds maximum 32-bit PCAP packet length".to_string())?;
+        let orig_len = checked_snaplen(packet_data.len(), "PCAP")?;
         let pkt = PcapPacket {
             timestamp: Duration::from_nanos(ts_nanos_total),
             orig_len,
@@ -98,7 +116,7 @@ where
     I: Iterator<Item = (&'a [u8], u64, Option<&'a str>)>,
 {
     let mut buf = Vec::with_capacity(128 + count * 32 + payload_hint);
-    let mut writer = PcapNgWriter::new(&mut buf)
+    let mut writer = PcapNgWriter::with_endianness(&mut buf, Endianness::Little)
         .map_err(|e| alloc::format!("Failed to initialize PCAPNG writer: {}", e))?;
 
     let interface = InterfaceDescriptionBlock {
@@ -113,7 +131,7 @@ where
     if !hosts.is_empty() {
         let mut records = Vec::with_capacity(hosts.len());
         for (name, ip) in hosts {
-            if name.is_empty() {
+            if name.is_empty() || is_synthetic_reverse_host_name(name) {
                 continue;
             }
             let record = match ip {
@@ -140,8 +158,7 @@ where
     }
 
     for (packet_data, ts_nanos_total, comment) in frames {
-        let original_len = u32::try_from(packet_data.len())
-            .map_err(|_| "Frame exceeds maximum 32-bit PCAPNG packet length".to_string())?;
+        let original_len = checked_snaplen(packet_data.len(), "PCAPNG")?;
         let options = match comment {
             Some(c) if !c.is_empty() => vec![EnhancedPacketOption::Comment(Cow::Borrowed(c))],
             _ => vec![],
@@ -247,94 +264,6 @@ pub fn write_capture_file_with_metadata(
     };
     std::fs::write(path, &bytes)
         .map_err(|e| alloc::format!("Failed to write capture file '{}': {}", path, e))
-}
-
-/// A streaming writer wrapper for generating `PCAPNG` format files.
-///
-/// This struct uses `pcap_file` to write standard `PCAPNG` network capture files with an
-/// initialized Ethernet interface block and `IfTsResol(9)` nanosecond resolution.
-///
-/// # Examples
-/// ```no_run
-/// use frameassembly::pcap::PcapWriter;
-///
-/// let writer = PcapWriter::create("test.pcapng").unwrap();
-/// ```
-pub struct PcapWriter {
-    /// The underlying pcap-file writer.
-    writer: PcapNgWriter<File>,
-}
-
-impl PcapWriter {
-    /// Creates a new `PcapWriter` at the specified file path.
-    ///
-    /// This initializes the file and writes the necessary `PCAPNG` interface description block
-    /// with nanosecond timestamp resolution.
-    ///
-    /// # Examples
-    /// ```no_run
-    /// use frameassembly::pcap::PcapWriter;
-    ///
-    /// let writer = PcapWriter::create("output.pcapng").unwrap();
-    /// ```
-    ///
-    /// # Errors
-    /// Returns an `io::Error` if:
-    /// * The file cannot be created.
-    /// * The initial `PCAPNG` interface block cannot be written.
-    pub fn create(path: &str) -> io::Result<Self> {
-        let file = File::create(path)?;
-        let mut writer = PcapNgWriter::new(file)
-            .map_err(|e| Error::other(alloc::format!("Failed to create PCAP writer: {}", e)))?;
-
-        let interface = InterfaceDescriptionBlock {
-            linktype: DataLink::ETHERNET,
-            snaplen: DEFAULT_SNAPLEN,
-            options: vec![InterfaceDescriptionOption::IfTsResol(9)],
-        };
-        writer.write_block(&interface.into_block()).map_err(|e| {
-            Error::other(alloc::format!(
-                "Failed to write PCAP interface block: {}",
-                e
-            ))
-        })?;
-
-        Ok(Self { writer })
-    }
-
-    /// Writes a single network packet to the `PCAPNG` file.
-    ///
-    /// # Examples
-    /// ```no_run
-    /// use frameassembly::pcap::PcapWriter;
-    ///
-    /// let mut writer = PcapWriter::create("output.pcapng").unwrap();
-    /// writer.write_packet(&[0u8; 64], 1_000_000_000).unwrap();
-    /// ```
-    ///
-    /// # Errors
-    /// Returns an `io::Error` if the packet length exceeds 32-bit PCAPNG bounds or the packet
-    /// block cannot be written to the file.
-    pub fn write_packet(&mut self, packet_data: &[u8], ts_nanos_total: u64) -> io::Result<()> {
-        let length = u32::try_from(packet_data.len()).map_err(|_| {
-            Error::new(
-                io::ErrorKind::InvalidInput,
-                "Frame exceeds maximum 32-bit PCAPNG packet length",
-            )
-        })?;
-
-        let epb = EnhancedPacketBlock {
-            interface_id: 0,
-            timestamp: Duration::from_nanos(ts_nanos_total),
-            original_len: length,
-            data: Cow::Borrowed(packet_data),
-            options: vec![],
-        };
-        self.writer.write_block(&epb.into_block()).map_err(|e| {
-            Error::other(alloc::format!("Failed to write PCAP packet block: {}", e))
-        })?;
-        Ok(())
-    }
 }
 
 #[cfg(test)]

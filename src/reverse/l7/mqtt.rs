@@ -53,9 +53,6 @@ pub(crate) fn dissect_mqtt(
     dst_port: u16,
     payload: &[u8],
 ) -> Option<ProtocolDissection> {
-    if !(transport == TransportProto::Tcp || transport.is_universal_carrier()) {
-        return None;
-    }
     let (rem_len, hdr_len) = decode_mqtt_varint(payload)?;
     let pkt_end = hdr_len.checked_add(rem_len)?;
     if payload.len() != pkt_end {
@@ -279,6 +276,6 @@ pub(crate) fn dissect_mqtt(
         protocol: Protocol::Mqtt,
         tokens,
         residual_payload: residual,
-        explicit_transport: None,
+        explicit_transport: (transport != TransportProto::Tcp).then_some(transport),
     })
 }

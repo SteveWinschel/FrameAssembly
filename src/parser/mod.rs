@@ -45,7 +45,10 @@ pub use validation::{protocol_requires_ip, validate_semantics};
 /// A stream of lexical tokens mapped to their source spans and zero-copy source slices.
 ///
 /// Used extensively throughout the parser combinators.
-pub type Stream<'i, 'a> = &'i [(Token<'a>, core::ops::Range<usize>, &'a str)];
+pub type Stream<'i, 'a> = &'i [crate::lexer::SpannedSliceToken<'a>];
+
+/// Maximum permitted nesting depth for `repeat <count> { ... }` blocks.
+const MAX_REPEAT_NESTING_DEPTH: usize = 64;
 
 /// Helper to match a specific token, returning the token and its source span.
 pub(crate) fn tag<'i, 'a: 'i>(
@@ -259,6 +262,22 @@ pub(crate) fn parse_i8<'i, 'a>(input: &mut Stream<'i, 'a>) -> PResult<i8> {
     .parse_next(input)
 }
 
+/// Parses an `i16` signed integer (`-32768..=32767`), supporting decimal and hex.
+pub(crate) fn parse_i16<'i, 'a>(input: &mut Stream<'i, 'a>) -> PResult<i16> {
+    any.verify_map(|(t, _, _)| {
+        if let Token::Number(s) = t {
+            if let Some(hex) = s.strip_prefix("0x").or_else(|| s.strip_prefix("0X")) {
+                i16::from_str_radix(hex, 16).ok()
+            } else {
+                i16::from_str(s).ok()
+            }
+        } else {
+            None
+        }
+    })
+    .parse_next(input)
+}
+
 /// Parses an `i32` signed integer.
 pub(crate) fn parse_i32<'i, 'a>(input: &mut Stream<'i, 'a>) -> PResult<i32> {
     any.verify_map(|(t, _, _)| {
@@ -352,12 +371,26 @@ pub(crate) fn parse_direction<'i, 'a>(input: &mut Stream<'i, 'a>) -> PResult<Dir
 pub(crate) fn parse_flow_statement<'i, 'a>(
     input: &mut Stream<'i, 'a>,
 ) -> PResult<FlowStatement<'a>> {
+    parse_flow_statement_depth(input, 0)
+}
+
+/// Depth-bounded recursive parser for [`FlowStatement`] items (`<= 64` nested `repeat` levels).
+fn parse_flow_statement_depth<'i, 'a>(
+    input: &mut Stream<'i, 'a>,
+    depth: usize,
+) -> PResult<FlowStatement<'a>> {
     if matches!(input.first().map(|(t, _, _)| t), Some(Token::Repeat)) {
+        if depth >= MAX_REPEAT_NESTING_DEPTH {
+            return Err(ErrMode::Cut(ContextError::new()));
+        }
         let (_, rep_span) = tag(Token::Repeat).parse_next(input)?;
         let count = cut_err(parse_u64).parse_next(input)?;
         let _ = cut_err(tag(Token::LBrace)).parse_next(input)?;
-        let body: Vec<FlowStatement<'a>> =
-            cut_err(repeat(0.., parse_flow_statement)).parse_next(input)?;
+        let body: Vec<FlowStatement<'a>> = cut_err(repeat(
+            0..,
+            move |i: &mut Stream<'i, 'a>| parse_flow_statement_depth(i, depth + 1),
+        ))
+        .parse_next(input)?;
         let (_, rbrace_span) = cut_err(tag(Token::RBrace)).parse_next(input)?;
         Ok(FlowStatement::Repeat {
             count,
@@ -436,12 +469,26 @@ pub(crate) fn parse_template_invocation<'i, 'a>(
 pub(crate) fn parse_run_statement<'i, 'a>(
     input: &mut Stream<'i, 'a>,
 ) -> PResult<RunStatement<'a>> {
+    parse_run_statement_depth(input, 0)
+}
+
+/// Depth-bounded recursive parser for [`RunStatement`] items (`<= 64` nested `repeat` levels).
+fn parse_run_statement_depth<'i, 'a>(
+    input: &mut Stream<'i, 'a>,
+    depth: usize,
+) -> PResult<RunStatement<'a>> {
     if matches!(input.first().map(|(t, _, _)| t), Some(Token::Repeat)) {
+        if depth >= MAX_REPEAT_NESTING_DEPTH {
+            return Err(ErrMode::Cut(ContextError::new()));
+        }
         let (_, rep_span) = tag(Token::Repeat).parse_next(input)?;
         let count = cut_err(parse_u64).parse_next(input)?;
         let _ = cut_err(tag(Token::LBrace)).parse_next(input)?;
-        let body: Vec<RunStatement<'a>> =
-            cut_err(repeat(0.., parse_run_statement)).parse_next(input)?;
+        let body: Vec<RunStatement<'a>> = cut_err(repeat(
+            0..,
+            move |i: &mut Stream<'i, 'a>| parse_run_statement_depth(i, depth + 1),
+        ))
+        .parse_next(input)?;
         let (_, rbrace_span) = cut_err(tag(Token::RBrace)).parse_next(input)?;
         Ok(RunStatement::Repeat {
             count,
@@ -538,80 +585,129 @@ enum EnclosingBlock<'a> {
     Compile,
 }
 
-/// Suggests a canonical modifier keyword (excluding block and protocol keywords) when inside an active protocol.
-fn suggest_canonical_modifier(raw: &str) -> Option<&'static str> {
-    let lower = raw.to_ascii_lowercase();
-    match lower.as_str() {
-        "sport" | "source_port" | "sourceport" | "srcprot" => return Some("srcport"),
-        "dport" | "dest_port" | "destport" | "destination_port" | "dstprot" => {
-            return Some("dstport");
-        }
-        "ackno" | "ack_number" | "acknumber" | "acknowledgment" => return Some("acknum"),
-        "seq_num" | "seqnum" | "seqno" | "sequence_number" => return Some("seq"),
-        "hoplimit" | "hop_limit" | "hlim" => return Some("ttl"),
-        "tos" | "traffic_class" | "trafficclass" | "tclass" => return Some("dscp"),
-        "cos" | "dot1p" => return Some("pcp"),
-        "vlan_id" | "vlanid" | "vid" => return Some("vlan"),
-        "svlan" | "outer_vlan" | "outervlan" => return Some("qinq"),
-        "cvlan" | "inner_vlan_id" | "innervlanid" => return Some("innervlan"),
-        "request_id" | "requestid" => return Some("reqid"),
-        "boots" => return Some("engineboots"),
-        "dest_mac" | "destmac" => return Some("dstmac"),
-        "dest_ip" | "destip" => return Some("dstip"),
-        "paylaod" | "paylod" => return Some("payload"),
-        _ => {}
+/// Maps common networking muscle-memory aliases to canonical `.frasm` modifier keywords.
+fn suggest_modifier_alias(lower: &str) -> Option<&'static str> {
+    match lower {
+        "sport" | "source_port" | "sourceport" | "srcprot" => Some("srcport"),
+        "dport" | "dest_port" | "destport" | "destination_port" | "dstprot" => Some("dstport"),
+        "ackno" | "ack_number" | "acknumber" | "acknowledgment" => Some("acknum"),
+        "seq_num" | "seqnum" | "seqno" | "sequence_number" => Some("seq"),
+        "hoplimit" | "hop_limit" | "hlim" => Some("ttl"),
+        "tos" | "traffic_class" | "trafficclass" | "tclass" => Some("dscp"),
+        "cos" | "dot1p" => Some("pcp"),
+        "vlan_id" | "vlanid" | "vid" => Some("vlan"),
+        "svlan" | "outer_vlan" | "outervlan" => Some("qinq"),
+        "cvlan" | "inner_vlan_id" | "innervlanid" => Some("innervlan"),
+        "request_id" | "requestid" => Some("reqid"),
+        "boots" => Some("engineboots"),
+        "dest_mac" | "destmac" => Some("dstmac"),
+        "dest_ip" | "destip" => Some("dstip"),
+        "paylaod" | "paylod" => Some("payload"),
+        _ => None,
     }
+}
 
-    const MODIFIER_CANDIDATES: &[&str] = &[
-        "wait", "payload", "hexpayload", "comment", "fcs", "badfcs", "routeralert",
-        "badipchecksum", "badchecksum", "nochecksum", "srcport", "dstport", "srcmac", "dstmac",
-        "ttl", "dscp", "ecn", "vlan", "pcp", "dei", "qinq", "innervlan", "mpls", "seq", "acknum",
-        "win", "mss", "wscale", "sackperm", "sackblock", "tsval", "tsecr", "tcpmd5", "tfo",
-        "urgent", "syn", "ack", "fin", "rst", "psh", "urg", "ece", "cwr", "shutdowncomplete",
-        "varbind", "engineid", "engineboots", "enginetime", "reqid", "hosthdr", "sessionid",
-        "msgtype", "deviceid", "nativevlan", "nextproto", "segleft", "teid", "vtag", "ppid",
-        "proccode", "amfueid", "mmeueid", "correlationid", "apiversions", "prelogin", "rasaddr",
-        "xorrelayedaddr", "xorpeeraddr", "certstatus", "issuerkeyhash", "getport", "infohash",
-        "peerid", "pieceindex", "hostname", "activechecks", "senderdata", "helloverifyrequest",
-        "epoch", "ciphersuite", "reqmod", "respmod", "istag", "stamp", "ssid", "tlvtype",
-        "tlvflags", "tlvvalue", "tcpao", "mptcp", "servicecode", "ccval", "cscov", "resetcode",
-        "coverage", "mdlevel", "mepid", "asnum", "holdtime", "keepalive", "deadtimer", "directip",
-        "protoaddr", "seqno", "wtpname", "keyid", "pathid", "netid", "innerethertype", "seqnum",
-        "portrole", "ringstate", "phase", "cyclecnt", "clockid", "streamid", "ckn", "revision",
-        "fcfmac", "vlanid", "replymode", "returncode", "fec", "clientip", "inneripv6", "clientport",
-        "targetnetid", "srcnetid", "dstamsport", "srcamsport", "indexgroup", "indexoffset",
-        "guidprefix", "readerid", "writerid", "clientwport", "serverwport", "obis", "spduid",
-        "transid", "subnet", "node", "cat", "sac", "sic", "calledname", "callingname", "dgmid",
-        "ntstatus", "dialect", "plugin", "valkind", "pdutype", "routingctx", "opc", "dpc",
-        "systemid", "srcaddr", "dstaddr", "gnbduid", "gnbduname", "gnbcuupname", "enbid", "msize",
-        "uname", "iscsiname", "sockid", "serverip", "serverport", "srvtype", "url", "scopelist",
-        "panid", "lqi", "channel", "exchangeid", "msgcounter", "srcnodeid", "coarequest", "coaack",
-        "coanak", "disconnectrequest", "disconnectack", "disconnectnak",
-    ];
+/// Returns `true` when universal modifier `cand` is semantically compatible with `meta`.
+fn is_universal_compatible_with(meta: &registry::ProtocolMeta, cand: &str) -> bool {
+    match cand {
+        "srcport" | "dstport" | "dscp" | "ecn" | "ttl" | "flowlabel" | "ipid" | "df" | "mf"
+        | "fragoffset" | "routeralert" | "badipchecksum" | "nextheader" | "badchecksum" => {
+            meta.requires_ip()
+                || matches!(meta.transport, registry::TransportClass::L2OptionalUdp)
+        }
+        "transport" => {
+            meta.supports_transport(TransportProto::Tcp)
+                || meta.supports_transport(TransportProto::Udp)
+                || meta.supports_transport(TransportProto::Sctp)
+        }
+        "nochecksum" => {
+            meta.protocol == Protocol::Udp
+                || (!meta.default_tcp && !meta.is_native_sctp() && meta.requires_ip())
+                || meta.supports_transport(TransportProto::Udp)
+        }
+        "win" | "window" | "urgent" | "mss" | "wscale" | "sackperm" | "sackblock" | "tsval"
+        | "tsecr" | "tcpmd5" | "tfo" | "tcpao" | "mptcp" | "syn" | "ack" | "fin" | "rst"
+        | "psh" | "urg" | "ece" | "cwr" | "acknum" => {
+            meta.protocol == Protocol::Tcp
+                || meta.default_tcp
+                || meta.supports_transport(TransportProto::Tcp)
+                || (cand == "acknum" && meta.protocol == Protocol::Dccp)
+        }
+        "vtag" | "stream" | "ssn" | "ppid" | "tsn" => {
+            meta.protocol == Protocol::Sctp || meta.is_native_sctp() || meta.is_l7()
+        }
+        "coverage" => meta.protocol == Protocol::Udplite || meta.is_l7(),
+        "ccval" | "cscov" => meta.protocol == Protocol::Dccp || meta.is_l7(),
+        _ => true,
+    }
+}
+
+/// Suggests a protocol-scoped modifier keyword from [`crate::ast::registry`] (never suggesting
+/// modifiers belonging exclusively to unrelated protocols).
+fn suggest_canonical_modifier_for_protocol(
+    raw: &str,
+    active_meta: Option<&'static registry::ProtocolMeta>,
+    include_protocols: bool,
+) -> Option<&'static str> {
+    let lower = raw.to_ascii_lowercase();
+    if let Some(alias) = suggest_modifier_alias(&lower) {
+        let valid = match active_meta {
+            Some(meta) => {
+                meta.has_modifier(alias)
+                    || (registry::is_universal_modifier(alias)
+                        && is_universal_compatible_with(meta, alias))
+            }
+            None => true,
+        };
+        if valid {
+            return Some(alias);
+        }
+    }
 
     if lower.len() < 3 {
         return None;
     }
 
     let mut best: Option<(&'static str, usize)> = None;
-    for &cand in MODIFIER_CANDIDATES {
+    let mut consider = |cand: &'static str| {
         if cand.len().abs_diff(lower.len()) > 2 {
-            continue;
+            return;
         }
         let dist = edit_distance(&lower, cand);
         if dist > 0 && dist <= 2 && best.is_none_or(|(_, d)| dist < d) {
             best = Some((cand, dist));
         }
+    };
+
+    if let Some(meta) = active_meta {
+        for &cand in meta.modifiers {
+            consider(cand);
+        }
+        for &cand in registry::UNIVERSAL_MODIFIERS {
+            if is_universal_compatible_with(meta, cand) {
+                consider(cand);
+            }
+        }
+        if include_protocols {
+            for proto in registry::ALL_PROTOCOLS {
+                consider(proto.keyword);
+            }
+        }
+    } else {
+        for &cand in registry::UNIVERSAL_MODIFIERS {
+            consider(cand);
+        }
     }
+
     best.map(|(c, _)| c)
 }
 
-/// Suggests a canonical `.frasm` keyword for common typos or muscle-memory aliases.
+/// Suggests a canonical `.frasm` structural, protocol, or universal keyword from [`crate::ast::registry`].
 fn suggest_canonical_keyword(raw: &str) -> Option<&'static str> {
-    if let Some(m) = suggest_canonical_modifier(raw) {
-        return Some(m);
-    }
     let lower = raw.to_ascii_lowercase();
+    if let Some(alias) = suggest_modifier_alias(&lower) {
+        return Some(alias);
+    }
     match lower.as_str() {
         "snmp" | "snmpv2" | "snmpv2c" => return Some("snmp2"),
         "snmpv1" => return Some("snmp1"),
@@ -629,39 +725,31 @@ fn suggest_canonical_keyword(raw: &str) -> Option<&'static str> {
         _ => {}
     }
 
-    const CANDIDATES: &[&str] = &[
-        "host", "flow", "repeat", "compile", "ip", "mac", "tcp", "udp", "sctp", "icmp", "ndp",
-        "arp", "cdp", "isis", "macsec", "pfc", "pppoe", "nsh", "profinet", "goose", "sv",
-        "ethercat", "ipip", "srv6", "erspan", "rsvp", "ldp", "bmp", "rpkirtr", "l2tp", "lisp",
-        "glbp", "gtpu", "dns", "mdns", "llmnr", "nbns", "dhcp", "http", "http2", "doh", "tls",
-        "quic", "snmp1", "snmp2", "snmp3", "dcerpc", "ntlm", "rdp", "socks", "vnc", "wsdiscovery",
-        "irc", "modbus", "dnp3", "iec104", "mms", "s7comm", "s7commplus", "synchrophasor",
-        "hartip", "fins", "melsec", "someip", "doip", "c1222", "gesrtp", "rocplus", "bsap",
-        "knxnetip", "rocev2", "ipmi", "twamp", "netconf", "gtpc", "pfcp", "diameter", "ngap",
-        "s1ap", "mssql", "kafka", "mongodb", "tns", "iscsi", "nvmetcp", "rtcp", "turn", "h323",
-        "sccp", "mgcp", "ocsp", "portmap", "bittorrent", "zabbix", "dtls", "icap", "cfm", "eigrp",
-        "pcep", "nhrp", "babel", "capwap", "openvpn", "dccp", "udplite", "bgp", "ospf", "vxlan",
-        "wireguard", "hsr", "prp", "mrp", "epl", "sercosiii", "gptp", "rtag", "avtp", "mka",
-        "efmoam", "fcoe", "fip", "udld", "vtp", "dtp", "lspping", "teredo", "ams", "rtps",
-        "dlms", "rgoose", "pcom", "lon", "asterix", "nbss", "nbdgm", "smb1", "collectd",
-        "agentx", "kpasswd", "m3ua", "smpp", "xnap", "f1ap", "e1ap", "x2ap", "cql", "drda", "p9",
-        "isns", "srt", "proxyproto", "slp", "zep", "matter",
-    ];
-
     if lower.len() < 3 {
         return None;
     }
 
     let mut best: Option<(&'static str, usize)> = None;
-    for &cand in CANDIDATES {
+    let mut consider = |cand: &'static str| {
         if cand.len().abs_diff(lower.len()) > 2 {
-            continue;
+            return;
         }
         let dist = edit_distance(&lower, cand);
         if dist > 0 && dist <= 2 && best.is_none_or(|(_, d)| dist < d) {
             best = Some((cand, dist));
         }
+    };
+
+    for &cand in registry::STRUCTURAL_KEYWORDS {
+        consider(cand);
     }
+    for proto in registry::ALL_PROTOCOLS {
+        consider(proto.keyword);
+    }
+    for &cand in registry::UNIVERSAL_MODIFIERS {
+        consider(cand);
+    }
+
     best.map(|(c, _)| c)
 }
 
@@ -691,6 +779,8 @@ fn diagnose_parse_error<'a>(
     let mut brace_depth = 0usize;
     let mut enclosing = EnclosingBlock::None;
     let mut compile_count = 0usize;
+    let mut repeat_brace_stack: Vec<bool> = Vec::new();
+    let mut pending_repeat = false;
 
     let limit = err_idx.min(tokens.len());
     for i in 0..limit {
@@ -702,12 +792,18 @@ fn diagnose_parse_error<'a>(
                     name,
                     has_ip_or_mac: false,
                 };
+                pending_repeat = false;
             }
             Token::Flow if brace_depth == 0 => {
                 enclosing = EnclosingBlock::Flow;
+                pending_repeat = false;
             }
             Token::Compile if brace_depth == 0 => {
                 enclosing = EnclosingBlock::Compile;
+                pending_repeat = false;
+            }
+            Token::Repeat if brace_depth >= 1 => {
+                pending_repeat = true;
             }
             Token::Ip | Token::Mac => {
                 if let EnclosingBlock::Host { name, .. } = enclosing {
@@ -719,9 +815,13 @@ fn diagnose_parse_error<'a>(
             }
             Token::LBrace => {
                 brace_depth += 1;
+                repeat_brace_stack.push(pending_repeat);
+                pending_repeat = false;
             }
             Token::RBrace => {
                 brace_depth = brace_depth.saturating_sub(1);
+                let _ = repeat_brace_stack.pop();
+                pending_repeat = false;
                 if brace_depth == 0 {
                     if enclosing == EnclosingBlock::Compile {
                         compile_count += 1;
@@ -764,6 +864,16 @@ fn diagnose_parse_error<'a>(
                 span,
             );
         }
+    }
+
+    // 0b. Deeply nested `repeat` block exceeding `MAX_REPEAT_NESTING_DEPTH`
+    if *tok == Token::Repeat
+        && repeat_brace_stack.iter().filter(|&&is_rep| is_rep).count() >= MAX_REPEAT_NESTING_DEPTH
+    {
+        return (
+            "Syntax error: repeat nesting depth exceeds maximum limit of 64 levels".to_string(),
+            span,
+        );
     }
 
     // 1. Duplicate compile block
@@ -1249,7 +1359,32 @@ fn diagnose_parse_error<'a>(
                     span,
                 );
             }
-            if matches!(prev_tok, Token::Etype | Token::MsgId) && num_str.starts_with('-') {
+            if *prev_tok == Token::Acks {
+                return (
+                    alloc::format!("{prev_kw} {raw_slice} out of range (-32768..=32767)"),
+                    span,
+                );
+            }
+            if *prev_tok == Token::ErrCode {
+                let in_kafka = tokens[..err_idx]
+                    .iter()
+                    .rev()
+                    .take_while(|(t, _, _)| {
+                        !matches!(t, Token::RightArrow | Token::LeftArrow | Token::LBrace)
+                    })
+                    .any(|(t, _, _)| *t == Token::Kafka);
+                if in_kafka {
+                    return (
+                        alloc::format!("{prev_kw} {raw_slice} out of range (-32768..=32767)"),
+                        span,
+                    );
+                }
+            }
+            if matches!(
+                prev_tok,
+                Token::Etype | Token::MsgId | Token::CorrelationId | Token::Partition
+            ) && num_str.starts_with('-')
+            {
                 return (
                     alloc::format!(
                         "{prev_kw} {raw_slice} out of range (-2147483648..=2147483647)"
@@ -1290,9 +1425,48 @@ fn diagnose_parse_error<'a>(
                 Token::Dscp => Some(alloc::format!("DSCP {raw_slice} out of range (0..=63)")),
                 Token::Ecn => Some(alloc::format!("ECN {raw_slice} out of range (0..=3)")),
                 Token::Ttl => Some(alloc::format!("TTL {raw_slice} out of range (0..=255)")),
+                Token::Flags => {
+                    let is_u32_flags = tokens[..err_idx]
+                        .iter()
+                        .rev()
+                        .take_while(|(t, _, _)| {
+                            !matches!(t, Token::RightArrow | Token::LeftArrow | Token::LBrace)
+                        })
+                        .any(|(t, _, _)| {
+                            matches!(t, Token::Memcached | Token::Mongodb | Token::Ntlm)
+                        });
+                    let is_u16_flags = tokens[..err_idx]
+                        .iter()
+                        .rev()
+                        .take_while(|(t, _, _)| {
+                            !matches!(t, Token::RightArrow | Token::LeftArrow | Token::LBrace)
+                        })
+                        .any(|(t, _, _)| {
+                            matches!(
+                                t,
+                                Token::Dns
+                                    | Token::Mdns
+                                    | Token::Doh
+                                    | Token::Llmnr
+                                    | Token::Nbns
+                                    | Token::L2tp
+                                    | Token::Tns
+                                    | Token::Efmoam
+                            )
+                        });
+                    let max_bound = if is_u32_flags {
+                        "4294967295"
+                    } else if is_u16_flags {
+                        "65535"
+                    } else {
+                        "255"
+                    };
+                    Some(alloc::format!(
+                        "{prev_kw} {raw_slice} out of range (0..={max_bound})"
+                    ))
+                }
                 Token::MplsTtl
                 | Token::Wscale
-                | Token::Flags
                 | Token::NextHeader
                 | Token::NextPayload
                 | Token::MaxResp
@@ -1412,6 +1586,7 @@ fn diagnose_parse_error<'a>(
         )
     {
         let mut active_proto: Option<&str> = None;
+        let mut fallback_l2_tag: Option<&str> = None;
         let mut j = err_idx;
         while j > 0 {
             j -= 1;
@@ -1422,13 +1597,17 @@ fn diagnose_parse_error<'a>(
             ) {
                 break;
             }
+            if matches!(ptok, Token::Vlan | Token::Qinq | Token::Mpls) {
+                fallback_l2_tag.get_or_insert(*pslice);
+            }
             let probe = &tokens[j..=j];
             let mut probe_stream: Stream<'_, 'a> = probe;
             if fields::parse_protocol_keyword(&mut probe_stream).is_ok() {
                 active_proto = Some(*pslice);
             }
         }
-        if let Some(proto_kw) = active_proto {
+        let from_l2_wrapper = active_proto.is_none() && fallback_l2_tag.is_some();
+        if let Some(proto_kw) = active_proto.or(fallback_l2_tag) {
             if proto_kw.eq_ignore_ascii_case("coap")
                 && *tok == Token::Token
                 && tokens
@@ -1456,7 +1635,10 @@ fn diagnose_parse_error<'a>(
                     span,
                 );
             }
-            if let Some(suggestion) = suggest_canonical_modifier(raw_slice) {
+            let active_meta = registry::protocol_by_keyword(proto_kw);
+            if let Some(suggestion) =
+                suggest_canonical_modifier_for_protocol(raw_slice, active_meta, from_l2_wrapper)
+            {
                 return (
                     alloc::format!(
                         "Syntax error: unexpected modifier '{}' for protocol '{}' (protocol '{}' does not accept '{}'). Did you mean '{}'? (replace '{}' with '{}')",
@@ -1467,6 +1649,22 @@ fn diagnose_parse_error<'a>(
                         suggestion,
                         raw_slice,
                         suggestion
+                    ),
+                    span,
+                );
+            }
+            let owners = registry::protocols_accepting_modifier(&lower, 4);
+            if !owners.is_empty() {
+                let owner_list = owners.join("', '");
+                return (
+                    alloc::format!(
+                        "Syntax error: unexpected modifier '{}' for protocol '{}' (protocol '{}' does not accept '{}'; '{}' belongs to '{}')",
+                        raw_slice,
+                        proto_kw,
+                        proto_kw,
+                        raw_slice,
+                        raw_slice,
+                        owner_list
                     ),
                     span,
                 );
@@ -1558,14 +1756,7 @@ fn diagnose_parse_error<'a>(
 /// * There are unexpected trailing tokens after the program block.
 /// * Semantic rules (ranges, mixed IP versions, duplicate declarations) are violated.
 pub fn parse_program<'a>(input_str: &'a str) -> Result<Program<'a>, CompilerError> {
-    let raw_tokens = crate::lexer::lex(input_str)?;
-    let tokens: Vec<(Token<'a>, core::ops::Range<usize>, &'a str)> = raw_tokens
-        .into_iter()
-        .map(|(t, span)| {
-            let slice = &input_str[span.clone()];
-            (t, span, slice)
-        })
-        .collect();
+    let tokens = crate::lexer::lex_with_slices(input_str)?;
     let mut stream: Stream<'_, 'a> = &tokens;
 
     let program = match parse_all.parse_next(&mut stream) {

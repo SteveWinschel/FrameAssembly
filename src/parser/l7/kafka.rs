@@ -12,7 +12,9 @@ use winnow::token::any;
 
 use crate::ast::*;
 use crate::lexer::Token;
-use crate::parser::{ParsedField, Stream, parse_any_str, parse_i32, parse_u16, parse_u64, tag};
+use crate::parser::{
+    ParsedField, Stream, parse_any_str, parse_i16, parse_i32, parse_u16, parse_u64, tag,
+};
 
 /// Parses a borrowed `i16` API key numeric token string (`&'a str`) for Kafka `apikey`.
 fn parse_apikey_num_str<'i, 'a>(input: &mut Stream<'i, 'a>) -> PResult<&'a str> {
@@ -58,8 +60,8 @@ fn parse_kafka_header_mods<'i, 'a>(input: &mut Stream<'i, 'a>) -> PResult<Parsed
             .map(|((_, s), v)| ParsedField::L7StringField("client_id", v, (s.start, s.end - s.start))),
         (tag(Token::Group), cut_err(parse_any_str))
             .map(|((_, s), v)| ParsedField::L7StringField("group", v, (s.start, s.end - s.start))),
-        (tag(Token::Acks), cut_err(parse_i32))
-            .map(|((_, s), v)| ParsedField::L7I32Field("acks", v, (s.start, s.end - s.start))),
+        (tag(Token::Acks), cut_err(parse_i16))
+            .map(|((_, s), v)| ParsedField::L7I32Field("acks", i32::from(v), (s.start, s.end - s.start))),
     ))
     .parse_next(input)
 }
@@ -77,8 +79,8 @@ fn parse_kafka_data_mods<'i, 'a>(input: &mut Stream<'i, 'a>) -> PResult<ParsedFi
             .map(|((_, s), v)| ParsedField::L7StringField("key", v, (s.start, s.end - s.start))),
         (tag(Token::Value), cut_err(parse_any_str))
             .map(|((_, s), v)| ParsedField::L7StringField("value", v, (s.start, s.end - s.start))),
-        (tag(Token::ErrCode), cut_err(parse_i32))
-            .map(|((_, s), v)| ParsedField::L7I32Field("errcode", v, (s.start, s.end - s.start))),
+        (tag(Token::ErrCode), cut_err(parse_i16))
+            .map(|((_, s), v)| ParsedField::L7I32Field("errcode", i32::from(v), (s.start, s.end - s.start))),
     ))
     .parse_next(input)
 }

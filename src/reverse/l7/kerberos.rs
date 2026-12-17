@@ -237,7 +237,7 @@ pub(crate) fn dissect_kerberos(
                             }
                         }
                         0xA3 => sname = parse_krb_principal(f_val),
-                        0xA8 | 0xA9 => {
+                        0xA8 => {
                             let (t, et_seq, _) = parse_ber_tlv(f_val)?;
                             if t == 0x30 && !et_seq.is_empty() {
                                 let (it, iv, _) = parse_ber_tlv(et_seq)?;

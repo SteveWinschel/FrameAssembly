@@ -7,10 +7,9 @@
 //! and extracts `src_ip`, `dst_ip`, `next_header`, Hop Limit (`ttl`), `dscp`, `ecn`, `flowlabel`,
 //! `routeralert`, `ipid`, `mf`, and `fragoffset`.
 
-use alloc::string::String;
 use core::net::Ipv6Addr;
 
-use crate::reverse::{be_u16, be_u32, ipv6_at, push_hex, push_if};
+use crate::reverse::{be_u16, be_u32, ipv6_at};
 
 /// Decoded RFC 8200 IPv6 Layer 3 header fields, extension header flags, and upper-layer payload.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -48,44 +47,19 @@ impl<'a> Ipv6HeaderFields<'a> {
         self.ttl
     }
 
-    /// Appends non-default `.frasm` IPv6 Layer 3 modifiers (`ttl`, `dscp`, `ecn`, `flowlabel`,
-    /// `ipid`, `mf`, `fragoffset`, `routeralert`) to the statement token buffer.
-    pub(crate) fn append_fasm_modifiers(&self, out: &mut String, default_ttl: u8) {
-        push_if(out, "ttl", self.ttl, default_ttl);
-        push_if(out, "dscp", self.dscp, 0);
-        push_if(out, "ecn", self.ecn, 0);
-        push_hex(out, "flowlabel", u64::from(self.flowlabel), 0, 1);
-        if let Some(ipid) = self.ipid {
-            push_hex(out, "ipid", u64::from(ipid), 0x1234, 4);
-        }
-        if self.mf {
-            out.push_str(" mf");
-        }
-        push_if(out, "fragoffset", self.frag_offset, 0);
-        if self.router_alert {
-            out.push_str(" routeralert");
-        }
-    }
-
     /// Returns `true` when all IPv6 header fields match a zeroed overlay inner stub.
     pub(crate) fn is_zero_overlay_stub(&self) -> bool {
-        if !self.src_ip.is_unspecified()
-            || !self.dst_ip.is_unspecified()
-            || self.next_header != 0
-            || self.hop_limit() != 0
-            || self.dscp != 0
-            || self.ecn != 0
-            || self.flowlabel != 0
-            || self.router_alert
-            || self.ipid.is_some()
-            || self.mf
-            || self.frag_offset != 0
-        {
-            return false;
-        }
-        let mut mods = String::new();
-        self.append_fasm_modifiers(&mut mods, 0);
-        mods.is_empty()
+        self.src_ip.is_unspecified()
+            && self.dst_ip.is_unspecified()
+            && self.next_header == 0
+            && self.hop_limit() == 0
+            && self.dscp == 0
+            && self.ecn == 0
+            && self.flowlabel == 0
+            && !self.router_alert
+            && self.ipid.is_none()
+            && !self.mf
+            && self.frag_offset == 0
     }
 }
 

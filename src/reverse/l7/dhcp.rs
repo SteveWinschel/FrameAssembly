@@ -17,23 +17,26 @@ use crate::reverse::{
     ProtocolDissection, be_u16, be_u32, format_mac_lower, ipv4_at, ipv6_at, push_if,
 };
 
-use super::{is_printable_ascii_str, ok_dissect, push_opt, push_str_if};
+use super::{L7EndpointCtx, is_printable_ascii_str, ok_dissect, push_opt, push_str_if};
 
 /// Dissects an RFC 2131 DHCPv4 or RFC 8415 DHCPv6 payload over UDP ports `67`/`68` or `546`/`547`.
 pub(crate) fn dissect_dhcp(
     payload: &[u8],
     is_ipv6: bool,
-    dst_ip: Option<IpAddr>,
+    ep_ctx: L7EndpointCtx,
 ) -> Option<ProtocolDissection> {
     if is_ipv6 {
-        dissect_dhcpv6(payload)
+        dissect_dhcpv6(payload, ep_ctx)
     } else {
-        dissect_dhcpv4(payload, dst_ip)
+        dissect_dhcpv4(payload, ep_ctx)
     }
 }
 
 /// Dissects an RFC 2131 BOOTP / DHCPv4 payload (236B header + 4B magic cookie + TLV options).
-pub(crate) fn dissect_dhcpv4(payload: &[u8], dst_ip: Option<IpAddr>) -> Option<ProtocolDissection> {
+pub(crate) fn dissect_dhcpv4(
+    payload: &[u8],
+    ep_ctx: L7EndpointCtx,
+) -> Option<ProtocolDissection> {
     if payload.len() < 241 || payload[236..240] != [99, 130, 83, 99] {
         return None;
     }
@@ -118,7 +121,7 @@ pub(crate) fn dissect_dhcpv4(payload: &[u8], dst_ip: Option<IpAddr>) -> Option<P
                 } else if matches!(mtype, 2 | 5) {
                     true
                 } else if matches!(mtype, 3 | 7) {
-                    match dst_ip {
+                    match ep_ctx.dst_ip {
                         Some(IpAddr::V4(v4))
                             if !v4.is_unspecified()
                                 && !v4.is_multicast()
@@ -166,7 +169,16 @@ pub(crate) fn dissect_dhcpv4(payload: &[u8], dst_ip: Option<IpAddr>) -> Option<P
     push_if(&mut tokens, "ciaddr", ciaddr, Ipv4Addr::UNSPECIFIED);
     push_if(&mut tokens, "yiaddr", yiaddr, Ipv4Addr::UNSPECIFIED);
     push_if(&mut tokens, "siaddr", siaddr, Ipv4Addr::UNSPECIFIED);
-    let _ = write!(tokens, " chaddr {}", format_mac_lower(chaddr));
+    let is_server_reply = matches!(resolved_mtype, 2 | 5);
+    let can_elide_chaddr = !ep_ctx.is_l3_only && (ep_ctx.has_dst_mac || !is_server_reply);
+    let default_chaddr = if is_server_reply && ep_ctx.dst_mac != [0xFF; 6] {
+        ep_ctx.dst_mac
+    } else {
+        ep_ctx.src_mac
+    };
+    if !can_elide_chaddr || chaddr != default_chaddr {
+        let _ = write!(tokens, " chaddr {}", format_mac_lower(chaddr));
+    }
     push_opt(&mut tokens, "subnetmask", subnet_mask);
     push_opt(&mut tokens, "router", router);
     push_opt(&mut tokens, "dnsserver", dns_server);
@@ -183,7 +195,10 @@ pub(crate) fn dissect_dhcpv4(payload: &[u8], dst_ip: Option<IpAddr>) -> Option<P
 }
 
 /// Dissects an RFC 8415 DHCPv6 payload (1B msg-type + 3B transaction-id + TLV options).
-pub(crate) fn dissect_dhcpv6(payload: &[u8]) -> Option<ProtocolDissection> {
+pub(crate) fn dissect_dhcpv6(
+    payload: &[u8],
+    ep_ctx: L7EndpointCtx,
+) -> Option<ProtocolDissection> {
     if payload.len() < 4 {
         return None;
     }
@@ -310,7 +325,15 @@ pub(crate) fn dissect_dhcpv6(payload: &[u8]) -> Option<ProtocolDissection> {
     }
     push_opt(&mut tokens, "yiaddr", yiaddr_opt);
     if let Some(chaddr) = chaddr_opt {
-        let _ = write!(tokens, " chaddr {}", format_mac_lower(chaddr));
+        let can_elide_chaddr = !ep_ctx.is_l3_only && (ep_ctx.has_dst_mac || !is_server_msg);
+        let default_chaddr = if is_server_msg {
+            ep_ctx.dst_mac
+        } else {
+            ep_ctx.src_mac
+        };
+        if !can_elide_chaddr || chaddr != default_chaddr {
+            let _ = write!(tokens, " chaddr {}", format_mac_lower(chaddr));
+        }
     }
     push_opt(&mut tokens, "dnsserver", dns_opt);
     if let Some(h) = hostname_opt {

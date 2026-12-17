@@ -1,15 +1,15 @@
-# FrameAssembly WebAssembly Compiler (`frameassembly-wasm` v3.5.2)
+# FrameAssembly WebAssembly Compiler (`frameassembly-wasm` v3.6.0)
 
 [![Website & Playground](https://img.shields.io/badge/web%20app-frameassembly--lang.dev-0ea5e9.svg)](https://frameassembly-lang.dev/)
 [![License: MIT](https://img.shields.io/badge/License-MIT-blue.svg)](https://github.com/SteveWinschel/FrameAssembly/blob/main/LICENSE)
 
 [**Try in Browser (`frameassembly-lang.dev`)**](https://frameassembly-lang.dev/) • [**Building Locally**](#building-locally) • [**Initialization**](#initialization) • [**API Reference**](#api-reference)
 
-`frameassembly-wasm` (`v3.5.2`) is the WebAssembly compiler, `.pcap`/`.pcapng`-to-`.frasm` decompiler, packet inspector, and UTF-16 diagnostic engine powering [`frameassembly-lang.dev`](https://frameassembly-lang.dev/), `frameassembly-vscode`, and NPM browser/Node.js integrations across **206 native L2-L7 protocols** (`34` L2, `39` L3, `5` L4, `128` L7; `1,495` keywords). Native CLI users should install via `cargo install frameassembly`. (FrameAssembly is unrelated to x86 Flat Assembler or FPGA FASM.)
+`frameassembly-wasm` (`v3.6.0`) is the unified WebAssembly compiler, `.pcap`/`.pcapng`-to-`.frasm` decompiler, packet inspector, language-metadata provider, and UTF-16 diagnostic engine powering [`frameassembly-lang.dev`](https://frameassembly-lang.dev/), `frameassembly-vscode`, and NPM browser/Node.js integrations across **206 native L2-L7 protocols** (`34` L2, `39` L3, `5` L4, `128` L7). Native CLI users should install via `cargo install frameassembly`. (FrameAssembly is unrelated to x86 Flat Assembler or FPGA FASM.)
 
 ## Client-Side `.frasm` to `.pcapng` Compilation
 
-Compile `.frasm` code into `.pcap`/`.pcapng` captures, inspect frames, emit editor diagnostics, and reverse captures in memory:
+Compile `.frasm` code into `.pcap`/`.pcapng` captures, inspect frames, query symbol outlines, emit editor diagnostics, and reverse captures in memory:
 
 ```frameassembly
 host client { ip 192.168.1.10 mac 00:11:22:33:44:55 }
@@ -26,10 +26,10 @@ compile { dns_query(client, server) }
 ## Building Locally
 
 ```bash
-wasm-pack build frameassembly-wasm --release --target web
+wasm-pack build frameassembly-wasm --release --target web -- --locked
 ```
 
-Outputs `frameassembly-wasm/pkg/{frameassembly_wasm.js,frameassembly_wasm_bg.wasm,frameassembly_wasm.d.ts,package.json}` for [`frameassembly-lang.dev`](https://frameassembly-lang.dev/) or `frameassembly-vscode`.
+Outputs `frameassembly-wasm/pkg/{frameassembly_wasm.js,frameassembly_wasm_bg.wasm,frameassembly_wasm.d.ts,package.json}` for [`frameassembly-lang.dev`](https://frameassembly-lang.dev/) and `frameassembly-vscode`.
 
 ## Initialization
 
@@ -42,6 +42,8 @@ import init, {
   compile_frasm_to_pcap,
   compile_frasm_to_pcapng,
   reverse_pcap,
+  analyzeFrasmSymbols,
+  getFrasmLanguageData,
   type IdeDiagnostic,
   type PacketPreview,
   type ReversePcapResult,
@@ -77,22 +79,27 @@ Validates `.frasm` code (`4 MiB` limit `MAX_WASM_SOURCE_BYTES`) and returns 0-ba
 interface IdeDiagnostic { start_line: number; start_col: number; end_line: number; end_col: number; message: string; help?: string; }
 ```
 
+### `analyzeFrasmSymbols(source: string)` & `getFrasmLanguageData()`
+Editor intelligence helpers for IDEs and web editors:
+- `analyzeFrasmSymbols(source: string)` extracts `host`, `flow`, and `compile` declaration ranges and identifier references in 0-based UTF-16 coordinates for Document Outline and Go-to-Definition.
+- `getFrasmLanguageData()` returns the registry metadata across all 206 protocols (OSI layer, default transport/port, supported `transport` overrides, protocol modifiers, structural keywords, universal modifiers, and duration units) for hover cards and completions.
+
 ### `inspect_frasm(source: string): PacketPreview[]` / `inspectFrasm`
 Returns packet ladder previews for valid `.frasm` code, or throws `Error` if invalid or over `4 MiB`:
 ```ts
 interface PacketPreview { index: number; timestamp_ms: number; length: number; hex: string; source_dest: string; protocol: string; summary: string; }
 ```
 
-### `compileFrasmToPcap(source: string): Uint8Array` / `compile_frasm_to_pcap`
+### `compile_frasm_to_pcap(source: string): Uint8Array` / `compileFrasmToPcap`
 Compiles `.frasm` code into a classic libpcap (`.pcap`) `Uint8Array` (`LINKTYPE_ETHERNET`, `snaplen = 262144`). Throws `Error` on failure or inputs over `4 MiB`.
 
 ### `compile_frasm_to_pcapng(source: string): Uint8Array` / `compileFrasm`
 Compiles `.frasm` code into a nanosecond `PCAPNG` `Uint8Array` (`IfTsResol = 9`, `NameResolutionBlock` host records, and per-frame `comment` options). Throws `Error` on failure.
 
 ### `reverse_pcap(pcap_bytes: Uint8Array): ReversePcapResult` / `reversePcap`
-Decompiles `.pcap` or `.pcapng` bytes (`64 MiB` limit `MAX_WASM_PCAP_BYTES`) into `.frasm` code (`host1`, `host2`, inline `compile` block). Throws `{ success: false, error, message }` (`ReversePcapError`) on invalid or oversized captures:
+Decompiles `.pcap` or `.pcapng` bytes (`64 MiB` limit `MAX_WASM_PCAP_BYTES`) into `.frasm` code (`host1`, `host2`, inline `compile` block) plus non-fatal container or `hexpayload` confidentiality warnings. Throws `{ success: false, error, message }` (`ReversePcapError`) on invalid or oversized captures:
 ```ts
-interface ReversePcapResult { success: boolean; frasm: string; packetCount: number; hostCount: number; }
+interface ReversePcapResult { success: boolean; frasm: string; packetCount: number; hostCount: number; warnings: string[]; }
 ```
 
 [Playground](https://frameassembly-lang.dev/) • [Learn](https://frameassembly-lang.dev/learn) • [Docs](https://frameassembly-lang.dev/docs) • [Use Cases](https://frameassembly-lang.dev/use-cases) • [GitHub](https://github.com/SteveWinschel/FrameAssembly)

@@ -18,6 +18,142 @@ use rasn::types::{Integer, ObjectIdentifier, OctetString};
 use rasn_smi::v1::{IpAddress, NetworkAddress, TimeTicks};
 use rasn_smi::v2::{ApplicationSyntax, ObjectSyntax, SimpleSyntax};
 use rasn_snmp::v2::{BulkPdu, Pdu, Pdus as PdusV2, VarBind, VarBindValue};
+use std::collections::HashMap;
+
+/// Compact hashable discriminant for [`SnmpAuthType`] used in [`SnmpUsmKeyCache`] keys.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+pub(crate) enum SnmpAuthCacheAlg {
+    /// HMAC-MD5-96 (`SnmpAuthType::Md5`).
+    Md5,
+    /// HMAC-SHA-96 (`SnmpAuthType::Sha`).
+    Sha,
+    /// HMAC-SHA-256-192 (`SnmpAuthType::Sha256`).
+    Sha256,
+    /// HMAC-SHA-384-256 (`SnmpAuthType::Sha384`).
+    Sha384,
+    /// HMAC-SHA-512-384 (`SnmpAuthType::Sha512`).
+    Sha512,
+}
+
+impl SnmpAuthCacheAlg {
+    /// Converts a borrowed [`SnmpAuthType`] into its hashable [`SnmpAuthCacheAlg`] tag.
+    const fn from_auth(auth: &SnmpAuthType) -> Self {
+        match auth {
+            SnmpAuthType::Md5 => Self::Md5,
+            SnmpAuthType::Sha => Self::Sha,
+            SnmpAuthType::Sha256 => Self::Sha256,
+            SnmpAuthType::Sha384 => Self::Sha384,
+            SnmpAuthType::Sha512 => Self::Sha512,
+        }
+    }
+}
+
+/// Per-compile SNMPv3 USM localized key (`Ku -> Kul`) cache keyed by `(auth_alg, password, engine_id)`.
+pub(crate) type SnmpUsmKeyCache = HashMap<(SnmpAuthCacheAlg, String, Vec<u8>), Vec<u8>>;
+
+/// Computes or retrieves a cached SNMPv3 USM localized key (`Kul`) for `(auth_type, password, engine_id)`.
+fn derive_or_cached_usm_key(
+    auth_type: &SnmpAuthType,
+    pass: &str,
+    engine_id_bytes: &[u8],
+    key_cache: Option<&mut SnmpUsmKeyCache>,
+) -> Vec<u8> {
+    let alg = SnmpAuthCacheAlg::from_auth(auth_type);
+    if let Some(cache) = key_cache {
+        let key = (alg, pass.to_string(), engine_id_bytes.to_vec());
+        if let Some(existing) = cache.get(&key) {
+            return existing.clone();
+        }
+        let derived = match auth_type {
+            SnmpAuthType::Md5 => password_to_key_md5(pass.as_bytes(), engine_id_bytes),
+            SnmpAuthType::Sha => password_to_key_sha1(pass.as_bytes(), engine_id_bytes),
+            SnmpAuthType::Sha256 => password_to_key_sha256(pass.as_bytes(), engine_id_bytes),
+            SnmpAuthType::Sha384 => password_to_key_sha384(pass.as_bytes(), engine_id_bytes),
+            SnmpAuthType::Sha512 => password_to_key_sha512(pass.as_bytes(), engine_id_bytes),
+        };
+        cache.insert(key, derived.clone());
+        return derived;
+    }
+    match auth_type {
+        SnmpAuthType::Md5 => password_to_key_md5(pass.as_bytes(), engine_id_bytes),
+        SnmpAuthType::Sha => password_to_key_sha1(pass.as_bytes(), engine_id_bytes),
+        SnmpAuthType::Sha256 => password_to_key_sha256(pass.as_bytes(), engine_id_bytes),
+        SnmpAuthType::Sha384 => password_to_key_sha384(pass.as_bytes(), engine_id_bytes),
+        SnmpAuthType::Sha512 => password_to_key_sha512(pass.as_bytes(), engine_id_bytes),
+    }
+}
+
+/// Parses a single ASN.1 BER definite-length TLV header at `pos`, returning `(tag, value_start, value_end)`.
+fn parse_ber_tlv_bounds(buf: &[u8], pos: usize) -> Option<(u8, usize, usize)> {
+    let tag = *buf.get(pos)?;
+    let len_byte = *buf.get(pos + 1)?;
+    let (val_start, val_len) = if (len_byte & 0x80) == 0 {
+        (pos + 2, usize::from(len_byte))
+    } else {
+        let num_octets = usize::from(len_byte & 0x7F);
+        if num_octets == 0 || num_octets > 4 {
+            return None;
+        }
+        let start = pos + 2;
+        let end = start.checked_add(num_octets)?;
+        let len_slice = buf.get(start..end)?;
+        let mut len = 0usize;
+        for &b in len_slice {
+            len = (len << 8) | usize::from(b);
+        }
+        (end, len)
+    };
+    let val_end = val_start.checked_add(val_len)?;
+    if val_end > buf.len() {
+        return None;
+    }
+    Some((tag, val_start, val_end))
+}
+
+/// Locates the exact byte offset of the zeroed `auth_len`-byte `authentication_parameters`
+/// slice inside a BER-encoded SNMPv3 `Message` so the computed HMAC can be patched in-place.
+fn find_usm_auth_params_offset(
+    whole_msg: &[u8],
+    usm_bytes: &[u8],
+    auth_len: usize,
+) -> Option<usize> {
+    // 1. Inside USMSecurityParameters SEQUENCE, locate element #5 (`authentication_parameters` OCTET STRING).
+    let (usm_tag, mut usm_pos, usm_end) = parse_ber_tlv_bounds(usm_bytes, 0)?;
+    if usm_tag != 0x30 || usm_end != usm_bytes.len() {
+        return None;
+    }
+    for _ in 0..4 {
+        let (_, _, next_pos) = parse_ber_tlv_bounds(usm_bytes, usm_pos)?;
+        usm_pos = next_pos;
+    }
+    let (auth_tag, auth_rel_start, auth_rel_end) = parse_ber_tlv_bounds(usm_bytes, usm_pos)?;
+    if auth_tag != 0x04 || auth_rel_end.checked_sub(auth_rel_start)? != auth_len {
+        return None;
+    }
+
+    // 2. Inside top-level SNMPv3 Message SEQUENCE, locate element #3 (`msgSecurityParameters` OCTET STRING).
+    let (msg_tag, mut msg_pos, msg_end) = parse_ber_tlv_bounds(whole_msg, 0)?;
+    if msg_tag != 0x30 || msg_end != whole_msg.len() {
+        return None;
+    }
+    for _ in 0..2 {
+        let (_, _, next_pos) = parse_ber_tlv_bounds(whole_msg, msg_pos)?;
+        msg_pos = next_pos;
+    }
+    let (sec_tag, sec_val_start, sec_val_end) = parse_ber_tlv_bounds(whole_msg, msg_pos)?;
+    if sec_tag != 0x04 || whole_msg.get(sec_val_start..sec_val_end)? != usm_bytes {
+        return None;
+    }
+
+    let abs_start = sec_val_start.checked_add(auth_rel_start)?;
+    let abs_end = abs_start.checked_add(auth_len)?;
+    let placeholder = whole_msg.get(abs_start..abs_end)?;
+    if placeholder.iter().all(|&b| b == 0) {
+        Some(abs_start)
+    } else {
+        None
+    }
+}
 
 /// Builds an SNMPv1 payload from a [`FrameStatement`].
 ///
@@ -206,6 +342,14 @@ pub fn build_snmp2_payload(stmt: &FrameStatement) -> Result<Vec<u8>, String> {
 ///
 /// Implements RFC 3414 (USM & DES-CBC) and RFC 3826 (AES-128-CFB) cryptography.
 pub fn build_snmp3_payload(stmt: &FrameStatement) -> Result<Vec<u8>, String> {
+    build_snmp3_payload_with_cache(stmt, None)
+}
+
+/// Builds an SNMPv3 payload using an optional per-compile USM localized-key cache.
+pub(crate) fn build_snmp3_payload_with_cache(
+    stmt: &FrameStatement,
+    mut key_cache: Option<&mut SnmpUsmKeyCache>,
+) -> Result<Vec<u8>, String> {
     use rasn_snmp::v3::{HeaderData, Message, ScopedPdu, ScopedPduData, USMSecurityParameters};
 
     let spec = match &stmt.protocol_spec {
@@ -321,25 +465,23 @@ pub fn build_snmp3_payload(stmt: &FrameStatement) -> Result<Vec<u8>, String> {
 
     let mut auth_key = None;
     if let Some((auth_type, pass)) = eff_auth {
-        auth_key = Some(match auth_type {
-            SnmpAuthType::Md5 => password_to_key_md5(pass.as_bytes(), &engine_id_bytes),
-            SnmpAuthType::Sha => password_to_key_sha1(pass.as_bytes(), &engine_id_bytes),
-            SnmpAuthType::Sha256 => password_to_key_sha256(pass.as_bytes(), &engine_id_bytes),
-            SnmpAuthType::Sha384 => password_to_key_sha384(pass.as_bytes(), &engine_id_bytes),
-            SnmpAuthType::Sha512 => password_to_key_sha512(pass.as_bytes(), &engine_id_bytes),
-        });
+        auth_key = Some(derive_or_cached_usm_key(
+            auth_type,
+            pass,
+            &engine_id_bytes,
+            key_cache.as_deref_mut(),
+        ));
     }
 
     let mut priv_key = None;
     if let Some((_priv_type, pass)) = eff_priv {
         let hasher = eff_auth.map(|(t, _)| t).unwrap_or(&SnmpAuthType::Md5);
-        priv_key = Some(match hasher {
-            SnmpAuthType::Md5 => password_to_key_md5(pass.as_bytes(), &engine_id_bytes),
-            SnmpAuthType::Sha => password_to_key_sha1(pass.as_bytes(), &engine_id_bytes),
-            SnmpAuthType::Sha256 => password_to_key_sha256(pass.as_bytes(), &engine_id_bytes),
-            SnmpAuthType::Sha384 => password_to_key_sha384(pass.as_bytes(), &engine_id_bytes),
-            SnmpAuthType::Sha512 => password_to_key_sha512(pass.as_bytes(), &engine_id_bytes),
-        });
+        priv_key = Some(derive_or_cached_usm_key(
+            hasher,
+            pass,
+            &engine_id_bytes,
+            key_cache,
+        ));
     }
 
     if eff_auth.is_none() {
@@ -397,12 +539,12 @@ pub fn build_snmp3_payload(stmt: &FrameStatement) -> Result<Vec<u8>, String> {
             flags: OctetString::from(vec![flags]),
             security_model: Integer::from(3),
         },
-        security_parameters: OctetString::from(usm_bytes),
+        security_parameters: OctetString::from(usm_bytes.clone()),
         scoped_data,
     };
 
     if let Some((auth_type, _)) = eff_auth {
-        let whole_msg =
+        let mut whole_msg =
             rasn::ber::encode(&message).map_err(|e| alloc::format!("Msg encode error: {:?}", e))?;
         let ak = auth_key
             .as_ref()
@@ -414,6 +556,12 @@ pub fn build_snmp3_payload(stmt: &FrameStatement) -> Result<Vec<u8>, String> {
             SnmpAuthType::Sha384 => sign_sha384(ak, &whole_msg)?,
             SnmpAuthType::Sha512 => sign_sha512(ak, &whole_msg)?,
         };
+        if mac.len() == auth_len
+            && let Some(auth_off) = find_usm_auth_params_offset(&whole_msg, &usm_bytes, auth_len)
+        {
+            whole_msg[auth_off..auth_off + auth_len].copy_from_slice(&mac);
+            return Ok(whole_msg);
+        }
         usm_params.authentication_parameters = OctetString::from(mac);
         let usm_bytes = rasn::ber::encode(&usm_params)
             .map_err(|e| alloc::format!("USM encode error: {:?}", e))?;
@@ -673,21 +821,7 @@ fn build_v2_pdus(stmt: &FrameStatement) -> Result<PdusV2, String> {
         .or_else(|| s3.and_then(|s| s.max_repetitions))
         .unwrap_or(10);
 
-    let pdu = Pdu {
-        request_id: req_id,
-        error_status: 0,
-        error_index: 0,
-        variable_bindings: varbinds.clone(),
-    };
-
     match pdu_type {
-        SnmpPduType::Trap => Ok(PdusV2::Trap(rasn_snmp::v2::Trap(pdu))),
-        SnmpPduType::Get => Ok(PdusV2::GetRequest(rasn_snmp::v2::GetRequest(pdu))),
-        SnmpPduType::Set => Ok(PdusV2::SetRequest(rasn_snmp::v2::SetRequest(pdu))),
-        SnmpPduType::Response => Ok(PdusV2::Response(rasn_snmp::v2::Response(pdu))),
-        SnmpPduType::Inform => Ok(PdusV2::InformRequest(rasn_snmp::v2::InformRequest(pdu))),
-        SnmpPduType::GetNext => Ok(PdusV2::GetNextRequest(rasn_snmp::v2::GetNextRequest(pdu))),
-        SnmpPduType::Report => Ok(PdusV2::Report(rasn_snmp::v2::Report(pdu))),
         SnmpPduType::GetBulk => {
             let bulk_pdu = BulkPdu {
                 request_id: req_id,
@@ -698,6 +832,28 @@ fn build_v2_pdus(stmt: &FrameStatement) -> Result<PdusV2, String> {
             Ok(PdusV2::GetBulkRequest(rasn_snmp::v2::GetBulkRequest(
                 bulk_pdu,
             )))
+        }
+        other => {
+            let pdu = Pdu {
+                request_id: req_id,
+                error_status: 0,
+                error_index: 0,
+                variable_bindings: varbinds,
+            };
+            match other {
+                SnmpPduType::Trap => Ok(PdusV2::Trap(rasn_snmp::v2::Trap(pdu))),
+                SnmpPduType::Get => Ok(PdusV2::GetRequest(rasn_snmp::v2::GetRequest(pdu))),
+                SnmpPduType::Set => Ok(PdusV2::SetRequest(rasn_snmp::v2::SetRequest(pdu))),
+                SnmpPduType::Response => Ok(PdusV2::Response(rasn_snmp::v2::Response(pdu))),
+                SnmpPduType::Inform => {
+                    Ok(PdusV2::InformRequest(rasn_snmp::v2::InformRequest(pdu)))
+                }
+                SnmpPduType::GetNext => {
+                    Ok(PdusV2::GetNextRequest(rasn_snmp::v2::GetNextRequest(pdu)))
+                }
+                SnmpPduType::Report => Ok(PdusV2::Report(rasn_snmp::v2::Report(pdu))),
+                SnmpPduType::GetBulk => unreachable!(),
+            }
         }
     }
 }

@@ -18,7 +18,8 @@ use crate::packet::{
 };
 
 use super::state::{
-    EndpointPairPorts, PortPairKey, apply_builder_port_overrides, writeback_port_slot,
+    Canonical4Tuple, EndpointPairPorts, PortPairKey, SctpAssocState, apply_builder_port_overrides,
+    canonical_4tuple, modular_seq_max, writeback_port_slot,
 };
 use super::{derive_mac, err_msg, statement_uses_tcp};
 
@@ -124,8 +125,18 @@ pub(crate) fn try_build_l2_l3_or_sctp_packet(
     dst_port: &mut u16,
     port_slot: Option<&(PortPairKey, bool, bool)>,
     endpoint_ports: &mut HashMap<PortPairKey, EndpointPairPorts>,
+    sctp_associations: &mut HashMap<Canonical4Tuple, SctpAssocState>,
 ) -> Option<Result<Vec<u8>, String>> {
-    build_l2_l3_or_sctp_inner(stmt, dctx, src_port, dst_port, port_slot, endpoint_ports).transpose()
+    build_l2_l3_or_sctp_inner(
+        stmt,
+        dctx,
+        src_port,
+        dst_port,
+        port_slot,
+        endpoint_ports,
+        sctp_associations,
+    )
+    .transpose()
 }
 
 /// Inner dispatch helper returning `Ok(None)` for protocols routed through the L4/L7 path.
@@ -136,6 +147,7 @@ fn build_l2_l3_or_sctp_inner(
     dst_port: &mut u16,
     port_slot: Option<&(PortPairKey, bool, bool)>,
     endpoint_ports: &mut HashMap<PortPairKey, EndpointPairPorts>,
+    sctp_associations: &mut HashMap<Canonical4Tuple, SctpAssocState>,
 ) -> Result<Option<Vec<u8>>, String> {
     let ctx = dctx.wire_ctx;
     let payload_bytes = dctx.payload_bytes;
@@ -196,14 +208,12 @@ fn build_l2_l3_or_sctp_inner(
 
     let emit_frag_udp =
         |s_port: u16, d_port: u16, build_inner: &dyn Fn() -> Vec<u8>| -> Result<Vec<u8>, String> {
-            let l4_payload = if effective_l3.frag_offset.unwrap_or(0) > 0 {
-                payload_bytes.to_vec()
+            if effective_l3.frag_offset.unwrap_or(0) > 0 {
+                emit_raw_ip(payload_bytes, 17)
             } else {
                 let inner = build_inner();
-                build_udp_datagram_with_opts(src_ip, dst_ip, s_port, d_port, &inner, &stmt.l4)
-                    .map_err(err_msg)?
-            };
-            emit_raw_ip(&l4_payload, 17)
+                emit_udp(dst_ip, dst_mac, s_port, d_port, &inner)
+            }
         };
 
     let packet = match stmt.protocol {
@@ -844,10 +854,51 @@ fn build_l2_l3_or_sctp_inner(
                 let mut ctx_ports = ctx.clone();
                 ctx_ports.src_port = *src_port;
                 ctx_ports.dst_port = *dst_port;
-                let spec = match &stmt.protocol_spec {
+                let mut spec = match &stmt.protocol_spec {
                     Some(ProtocolSpec::Sctp(s)) => s.clone(),
                     _ => stmt.l4.sctp_params.clone().unwrap_or_default(),
                 };
+                if spec
+                    .chunk
+                    .as_deref()
+                    .is_some_and(|c| c.eq_ignore_ascii_case("data"))
+                {
+                    let (assoc_key, is_assoc_forward) =
+                        canonical_4tuple((src_ip, *src_port), (dst_ip, *dst_port));
+                    let assoc = sctp_associations.entry(assoc_key).or_insert(SctpAssocState {
+                        vtag: 0,
+                        tsn1: 1000,
+                        tsn2: 1000,
+                        sent1: false,
+                        sent2: false,
+                    });
+                    if let Some(v) = spec.vtag {
+                        assoc.vtag = v;
+                    } else if assoc.vtag != 0 {
+                        spec.vtag = Some(assoc.vtag);
+                    }
+                    let (sender_tsn, sender_sent) = if is_assoc_forward {
+                        (&mut assoc.tsn1, &mut assoc.sent1)
+                    } else {
+                        (&mut assoc.tsn2, &mut assoc.sent2)
+                    };
+                    let resolved_tsn = if let Some(t) = stmt.seq {
+                        let next_t = t.wrapping_add(1);
+                        if !*sender_sent {
+                            *sender_tsn = next_t;
+                            *sender_sent = true;
+                        } else {
+                            *sender_tsn = modular_seq_max(*sender_tsn, next_t);
+                        }
+                        t
+                    } else {
+                        let t = *sender_tsn;
+                        *sender_tsn = t.wrapping_add(1);
+                        *sender_sent = true;
+                        t
+                    };
+                    ctx_ports.seq = Some(resolved_tsn);
+                }
                 let (sctp_pkt, _proto) =
                     crate::builders::l4::build_sctp_payload(&ctx_ports, &spec, payload_bytes)
                         .map_err(err_msg)?;
@@ -857,10 +908,29 @@ fn build_l2_l3_or_sctp_inner(
         }
         // Layer 4 raw DCCP transport
         Protocol::Dccp => {
-            let spec = match &stmt.protocol_spec {
-                Some(ProtocolSpec::Dccp(d)) => Some(d),
-                _ => None,
+            let mut merged = match &stmt.protocol_spec {
+                Some(ProtocolSpec::Dccp(d)) => d.clone(),
+                _ => DccpSpec::default(),
             };
+            if merged.seq.is_none() {
+                merged.seq = stmt.l4.dccp_seq48.or_else(|| stmt.seq.map(u64::from));
+            }
+            if merged.ack_num.is_none() {
+                merged.ack_num = stmt.l4.dccp_ack48.or_else(|| stmt.ack_num.map(u64::from));
+            }
+            if merged.ccval.is_none() {
+                merged.ccval = stmt.l4.ccval;
+            }
+            if merged.cscov.is_none() {
+                merged.cscov = stmt.l4.cscov;
+            }
+            let has_any_field = merged.pkt_type.is_some()
+                || merged.service_code.is_some()
+                || merged.seq.is_some()
+                || merged.ack_num.is_some()
+                || merged.ccval.is_some()
+                || merged.cscov.is_some()
+                || merged.reset_code.is_some();
             let l4_payload = if effective_l3.frag_offset.unwrap_or(0) > 0 {
                 payload_bytes.to_vec()
             } else {
@@ -870,7 +940,7 @@ fn build_l2_l3_or_sctp_inner(
                     *src_port,
                     *dst_port,
                     stmt.l4.bad_checksum,
-                    spec,
+                    has_any_field.then_some(&merged),
                     payload_bytes,
                 )
                 .map_err(err_msg)?
@@ -880,8 +950,8 @@ fn build_l2_l3_or_sctp_inner(
         // Layer 4 raw UDP-Lite transport
         Protocol::Udplite => {
             let coverage = match &stmt.protocol_spec {
-                Some(ProtocolSpec::Udplite(u)) => u.coverage.unwrap_or(0),
-                _ => 0,
+                Some(ProtocolSpec::Udplite(u)) => u.coverage.or(stmt.l4.coverage).unwrap_or(0),
+                _ => stmt.l4.coverage.unwrap_or(0),
             };
             let l4_payload = if effective_l3.frag_offset.unwrap_or(0) > 0 {
                 payload_bytes.to_vec()

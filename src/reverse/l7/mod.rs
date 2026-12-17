@@ -161,20 +161,37 @@ use core::net::{IpAddr, Ipv4Addr};
 use crate::ast::{Protocol, TransportProto};
 use crate::reverse::{ProtocolDissection, escape_fasm_string, push_if};
 
-/// Dispatches a TCP, UDP, or SCTP application-layer payload across all Layer 7 protocol dissectors.
+/// Outer L2/L3 endpoint addresses and framing flags passed into [`dissect_l7`] for default-address elision.
+#[derive(Debug, Clone, Copy, Default)]
+pub(crate) struct L7EndpointCtx {
+    /// Source IPv4 or IPv6 address from the outer IP header, if present.
+    pub src_ip: Option<IpAddr>,
+    /// Destination IPv4 or IPv6 address from the outer IP header, if present.
+    pub dst_ip: Option<IpAddr>,
+    /// Outer Ethernet source MAC address.
+    pub src_mac: [u8; 6],
+    /// Outer Ethernet destination MAC address.
+    pub dst_mac: [u8; 6],
+    /// Whether the original capture lacked Ethernet MAC headers (`RAW`/`IPV4`/`IPV6`/`NULL`/`LOOP`).
+    pub is_l3_only: bool,
+    /// Whether the original capture carried a real destination MAC (`true` only on `ETHERNET`).
+    pub has_dst_mac: bool,
+}
+
+/// Dispatches a TCP, UDP, or universal-L4 application-layer payload across all Layer 7 protocol dissectors.
 pub(crate) fn dissect_l7(
     transport: TransportProto,
     src_port: u16,
     dst_port: u16,
     payload: &[u8],
     is_ipv6: bool,
-    dst_ip: Option<IpAddr>,
+    ep_ctx: L7EndpointCtx,
 ) -> Option<ProtocolDissection> {
     if payload.is_empty() {
         return None;
     }
-    let mut out = dissect_infra(transport, payload, src_port, dst_port, is_ipv6, dst_ip)
-        .or_else(|| dissect_web(transport, payload, src_port, dst_port, dst_ip))
+    let mut out = dissect_infra(transport, payload, src_port, dst_port, is_ipv6, ep_ctx)
+        .or_else(|| dissect_web(transport, payload, src_port, dst_port, ep_ctx))
         .or_else(|| dissect_data_ot(transport, src_port, dst_port, payload))?;
     if transport.is_universal_carrier()
         && out.explicit_transport.is_none()
@@ -202,7 +219,7 @@ fn dissect_infra(
     sp: u16,
     dp: u16,
     is_ipv6: bool,
-    dst_ip: Option<IpAddr>,
+    ep_ctx: L7EndpointCtx,
 ) -> Option<ProtocolDissection> {
     if matches!(transport, TransportProto::Tcp) {
         return on_ports(sp, dp, &[53], || dns::dissect_dns(payload, true))
@@ -211,6 +228,19 @@ fn dissect_infra(
             .or_else(|| {
                 on_ports(sp, dp, &[514, 1514, 6514], || {
                     syslog::dissect_syslog(payload, true)
+                })
+            })
+            .or_else(|| {
+                on_ports(sp, dp, &[161, 162, 10161, 10162], || {
+                    snmp3::dissect_snmp3(payload, transport)
+                        .or_else(|| snmp2::dissect_snmp2(payload, transport))
+                        .or_else(|| snmp1::dissect_snmp1(payload, transport, is_ipv6, ep_ctx.src_ip))
+                })
+            })
+            .or_else(|| on_ports(sp, dp, &[123], || ntp::dissect_ntp(payload, transport)))
+            .or_else(|| {
+                on_ports(sp, dp, &[1812, 1813, 1645, 1646, 3799], || {
+                    radius::dissect_radius(payload, transport, ep_ctx.src_ip)
                 })
             })
             .or_else(|| {
@@ -236,9 +266,9 @@ fn dissect_infra(
         .or_else(|| sflow::dissect_sflow(payload, sp, dp))
         .or_else(|| {
             on_ports(sp, dp, &[161, 162, 10161, 10162], || {
-                snmp3::dissect_snmp3(payload)
-                    .or_else(|| snmp2::dissect_snmp2(payload))
-                    .or_else(|| snmp1::dissect_snmp1(payload, is_ipv6))
+                snmp3::dissect_snmp3(payload, transport)
+                    .or_else(|| snmp2::dissect_snmp2(payload, transport))
+                    .or_else(|| snmp1::dissect_snmp1(payload, transport, is_ipv6, ep_ctx.src_ip))
             })
         })
         .or_else(|| on_ports(sp, dp, &[53], || dns::dissect_dns(payload, false)))
@@ -250,14 +280,14 @@ fn dissect_infra(
         })
         .or_else(|| {
             on_ports(sp, dp, &[67, 68, 546, 547], || {
-                dhcp::dissect_dhcp(payload, is_ipv6, dst_ip)
+                dhcp::dissect_dhcp(payload, is_ipv6, ep_ctx)
             })
         })
-        .or_else(|| on_ports(sp, dp, &[123], || ntp::dissect_ntp(payload)))
+        .or_else(|| on_ports(sp, dp, &[123], || ntp::dissect_ntp(payload, transport)))
         .or_else(|| on_ports(sp, dp, &[319, 320], || ptp::dissect_ptp(payload)))
         .or_else(|| {
             on_ports(sp, dp, &[1812, 1813, 1645, 1646, 3799], || {
-                radius::dissect_radius(payload)
+                radius::dissect_radius(payload, transport, ep_ctx.src_ip)
             })
         })
         .or_else(|| {
@@ -281,8 +311,10 @@ fn dissect_web(
     payload: &[u8],
     src_port: u16,
     dst_port: u16,
-    dst_ip: Option<IpAddr>,
+    ep_ctx: L7EndpointCtx,
 ) -> Option<ProtocolDissection> {
+    let dst_ip = ep_ctx.dst_ip;
+    let src_ip = ep_ctx.src_ip;
     let any_port = |ps: &[u16]| ps.contains(&src_port) || ps.contains(&dst_port);
     let p80 = any_port(&[80, 8080, 8000]);
     let p443 = any_port(&[443, 8443, 6443]);
@@ -310,10 +342,10 @@ fn dissect_web(
             .or_else(|| p80.then(|| doh::dissect_doh(payload, src_port, dst_port, dst_ip)).flatten())
             .or_else(|| p80.then(|| ocsp::dissect_ocsp(payload, src_port, dst_port)).flatten())
             .or_else(|| (p80 && is_h2).then(|| try_h2(payload)).flatten())
-            .or_else(|| (p80 && is_http).then(|| http::dissect_http(payload)).flatten())
+            .or_else(|| (p80 && is_http).then(|| http::dissect_http(payload, dst_ip, dst_port)).flatten())
             .or_else(|| p80.then(|| try_h2(payload)).flatten())
             .or_else(|| p80.then(|| try_ws(payload)).flatten())
-            .or_else(|| p80.then(|| http::dissect_http(payload)).flatten())
+            .or_else(|| p80.then(|| http::dissect_http(payload, dst_ip, dst_port)).flatten())
             .or_else(|| (p443 && is_ntlm).then(|| ntlm::dissect_ntlm(payload)).flatten())
             .or_else(|| p443.then(|| doh::dissect_doh(payload, src_port, dst_port, dst_ip)).flatten())
             .or_else(|| p443.then(|| ocsp::dissect_ocsp(payload, src_port, dst_port)).flatten())
@@ -321,7 +353,7 @@ fn dissect_web(
             .or_else(|| (p443 && is_tls).then(|| tls::dissect_tls(payload)).flatten())
             .or_else(|| p443.then(|| try_h2(payload)).flatten())
             .or_else(|| p443.then(|| try_ws(payload)).flatten())
-            .or_else(|| (p443 && is_http).then(|| http::dissect_http(payload)).flatten())
+            .or_else(|| (p443 && is_http).then(|| http::dissect_http(payload, dst_ip, dst_port)).flatten())
             .or_else(|| any_port(&[21, 2121]).then(|| ftp::dissect_ftp(payload)).flatten())
             .or_else(|| any_port(&[830]).then(|| netconf::dissect_netconf(payload)).flatten())
             .or_else(|| any_port(&[22, 2222, 830]).then(|| ssh::dissect_ssh(payload)).flatten())
@@ -332,8 +364,8 @@ fn dissect_web(
             })
             .or_else(|| any_port(&[23, 2323, 2001, 4000]).then(|| telnet::dissect_telnet(payload)).flatten())
             .or_else(|| any_port(&[43]).then(|| whois::dissect_whois(payload)).flatten())
-            .or_else(|| any_port(&[554, 8554]).then(|| rtsp::dissect_rtsp(payload)).flatten())
-            .or_else(|| p_sip.then(|| sip::dissect_sip(payload, transport)).flatten())
+            .or_else(|| any_port(&[554, 8554]).then(|| rtsp::dissect_rtsp(payload, transport)).flatten())
+            .or_else(|| p_sip.then(|| sip::dissect_sip(payload, transport, src_ip)).flatten())
             .or_else(|| any_port(&[135]).then(|| dcerpc::dissect_dcerpc(payload)).flatten())
             .or_else(|| any_port(&[3389]).then(|| rdp::dissect_rdp(payload)).flatten())
             .or_else(|| any_port(&[1080]).then(|| socks::dissect_socks(transport, src_port, dst_port, payload)).flatten())
@@ -380,15 +412,15 @@ fn dissect_web(
                     .flatten()
             })
             .or_else(|| netconf::dissect_netconf(payload))
-            .or_else(|| rtsp::is_rtsp_signature(payload).then(|| rtsp::dissect_rtsp(payload)).flatten())
-            .or_else(|| is_sip.then(|| sip::dissect_sip(payload, transport)).flatten())
+            .or_else(|| rtsp::is_rtsp_signature(payload).then(|| rtsp::dissect_rtsp(payload, transport)).flatten())
+            .or_else(|| is_sip.then(|| sip::dissect_sip(payload, transport, src_ip)).flatten())
             .or_else(|| mgcp::is_mgcp_signature(payload).then(|| mgcp::dissect_mgcp(transport, src_port, dst_port, payload)).flatten())
             .or_else(|| icap::is_icap_signature(payload).then(|| icap::dissect_icap(transport, payload, dst_ip)).flatten())
             .or_else(|| zabbix::is_zabbix_signature(payload).then(|| zabbix::dissect_zabbix(transport, src_port, dst_port, payload)).flatten())
             .or_else(|| is_ntlm.then(|| ntlm::dissect_ntlm(payload)).flatten())
             .or_else(|| doh::dissect_doh(payload, src_port, dst_port, dst_ip))
             .or_else(|| ocsp::dissect_ocsp(payload, src_port, dst_port))
-            .or_else(|| is_http.then(|| http::dissect_http(payload)).flatten())
+            .or_else(|| is_http.then(|| http::dissect_http(payload, dst_ip, dst_port)).flatten())
             .or_else(|| {
                 (payload.starts_with(b"Domain Name: ")
                     && find_subslice(payload, b"\r\nRegistrar: ").is_some())
@@ -427,7 +459,8 @@ fn dissect_web(
                 .then(|| tftp::dissect_tftp(payload))
                 .flatten()
         })
-        .or_else(|| p_sip.then(|| sip::dissect_sip(payload, transport)).flatten())
+        .or_else(|| p_sip.then(|| sip::dissect_sip(payload, transport, src_ip)).flatten())
+        .or_else(|| any_port(&[554, 8554]).then(|| rtsp::dissect_rtsp(payload, transport)).flatten())
         .or_else(|| p_rtp.then(|| rtp::dissect_rtp(payload)).flatten())
         .or_else(|| p_rtcp.then(|| rtcp::dissect_rtcp(payload)).flatten())
         .or_else(|| any_port(&[3478]).then(|| turn::dissect_turn(transport, src_port, dst_port, payload)).flatten())
@@ -444,7 +477,8 @@ fn dissect_web(
             .then(|| ssdp::dissect_ssdp(payload))
             .flatten()
         })
-        .or_else(|| is_sip.then(|| sip::dissect_sip(payload, transport)).flatten())
+        .or_else(|| rtsp::is_rtsp_signature(payload).then(|| rtsp::dissect_rtsp(payload, transport)).flatten())
+        .or_else(|| is_sip.then(|| sip::dissect_sip(payload, transport, src_ip)).flatten())
         .or_else(|| mgcp::is_mgcp_signature(payload).then(|| mgcp::dissect_mgcp(transport, src_port, dst_port, payload)).flatten())
         .or_else(|| wsdiscovery::dissect_wsdiscovery(transport, src_port, dst_port, payload))
         .or_else(|| is_stun_magic.then(|| turn::dissect_turn(transport, src_port, dst_port, payload)).flatten())

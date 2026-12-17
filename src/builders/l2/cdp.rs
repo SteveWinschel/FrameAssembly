@@ -13,7 +13,7 @@
 use crate::ast::*;
 use crate::builders::WireContext;
 use crate::error::CompilerError;
-use crate::packet::{build_ieee8023_llc_frame, internet_checksum};
+use crate::packet::{internet_checksum, build_ieee8023_llc_frame};
 use alloc::format;
 use alloc::vec::Vec;
 use core::net::IpAddr;
@@ -134,7 +134,7 @@ pub fn build_cdp_frame(
     }
 
     let dst_mac = ctx.l2.dst_mac.unwrap_or([0x01, 0x00, 0x0c, 0xcc, 0xcc, 0xcc]);
-    Ok(build_ieee8023_llc_frame(
+    build_ieee8023_llc_frame(
         ctx.src_mac,
         dst_mac,
         ctx.l2,
@@ -142,5 +142,5 @@ pub fn build_cdp_frame(
         0xAA,
         0x03,
         &snap_payload,
-    ))
+    )
 }

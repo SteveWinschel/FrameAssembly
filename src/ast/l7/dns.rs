@@ -6,13 +6,13 @@
 //! frames or override specific protocol header fields and attributes.
 //!
 //! Canonical `.frasm` syntax:
-//! `a -> b dns [query | response] [txid <u16>] [qname <str>] [qtype <str>] [rdata <str>]... [rcode <u8>] [ansttl <u32>] [edns0] [udpsize <u16>] [dobit] [transport tcp]`
+//! `a -> b dns [query | response] [txid <u16>] [flags <u16>] [qname <str>] [qtype <str>] [rdata <str>]... [rcode <u8>] [ansttl <u32>] [edns0] [udpsize <u16>] [dobit] [transport tcp]`
 
 use alloc::vec::Vec;
 
 /// RFC 1035 / RFC 6762 Domain Name System specification.
 ///
-/// Syntax mapping: `dns [query | response] [txid <u16>] [qname <str>] [qtype <str>] [rdata <str>]... [rcode <u8>] [ansttl <u32>] [edns0] [udpsize <u16>] [dobit] [transport tcp]`
+/// Syntax mapping: `dns [query | response] [txid <u16>] [flags <u16>] [qname <str>] [qtype <str>] [rdata <str>]... [rcode <u8>] [ansttl <u32>] [edns0] [udpsize <u16>] [dobit] [transport tcp]`
 #[doc(alias = "dns")]
 #[doc(alias = "RFC 1035")]
 #[doc(alias = "RFC1035")]
@@ -22,6 +22,7 @@ use alloc::vec::Vec;
 #[doc(alias = "query")]
 #[doc(alias = "response")]
 #[doc(alias = "txid")]
+#[doc(alias = "flags")]
 #[doc(alias = "qname")]
 #[doc(alias = "qtype")]
 #[doc(alias = "rdata")]
@@ -38,6 +39,8 @@ pub struct DnsSpec<'a> {
     pub is_response: bool,
     /// Transaction ID (`txid <u16>`).
     pub txid: Option<u16>,
+    /// Raw 16-bit DNS header flags word override (`flags <u16>`).
+    pub flags: Option<u16>,
     /// Question domain name (`qname <str>`).
     pub qname: Option<&'a str>,
     /// Question record type (`qtype <str>`).
@@ -60,7 +63,7 @@ pub struct DnsSpec<'a> {
 
 /// Type alias for Multicast DNS specification (RFC 6762).
 ///
-/// Syntax mapping: `mdns [query | response] [txid <u16>] [qname <str>] [qtype <str>] [rdata <str>] [rcode <u8>] [ansttl <u32>]`
+/// Syntax mapping: `mdns [query | response] [txid <u16>] [flags <u16>] [qname <str>] [qtype <str>] [rdata <str>] [rcode <u8>] [ansttl <u32>]`
 #[doc(alias = "mdns")]
 #[doc(alias = "RFC 6762")]
 #[doc(alias = "RFC6762")]
@@ -68,6 +71,7 @@ pub struct DnsSpec<'a> {
 #[doc(alias = "query")]
 #[doc(alias = "response")]
 #[doc(alias = "txid")]
+#[doc(alias = "flags")]
 #[doc(alias = "qname")]
 #[doc(alias = "qtype")]
 #[doc(alias = "rdata")]

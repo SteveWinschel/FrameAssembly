@@ -409,7 +409,7 @@
           "name": "constant.numeric.mac.frameassembly"
         },
         {
-          "match": "(?<![A-Za-z0-9_-])(?:(?:[0-9a-fA-F]{1,4}(?::[0-9a-fA-F:.]+)+)|::[0-9a-fA-F:.]*)(?![A-Za-z0-9_-])",
+          "match": "(?<![A-Za-z0-9_-])(?:::[0-9a-fA-F:.]*|[0-9a-fA-F]{1,4}:[0-9a-fA-F.]*:[0-9a-fA-F:.]*)(?![A-Za-z0-9_-])",
           "name": "constant.numeric.ipv6.frameassembly"
         },
         {

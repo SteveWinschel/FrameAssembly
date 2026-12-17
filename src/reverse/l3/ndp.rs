@@ -17,14 +17,23 @@ use crate::reverse::{
 };
 
 /// Decompiles an RFC 4861 IPv6 `ndp` message (`133..=137`) into a [`ProtocolDissection`].
-pub(crate) fn dissect_ndp(b: &[u8], src_mac: [u8; 6], dst_ip: Option<IpAddr>) -> ProtocolDissection {
+pub(crate) fn dissect_ndp(
+    b: &[u8],
+    src_mac: [u8; 6],
+    src_ip: Option<IpAddr>,
+    dst_ip: Option<IpAddr>,
+) -> ProtocolDissection {
     if b.is_empty() {
         return sd(Protocol::Ndp, String::from("ndp"), Vec::new());
     }
     let (tp, mut t) = (b[0], String::from("ndp"));
-    let dtgt = match dst_ip {
+    let dst_default = match dst_ip {
         Some(IpAddr::V6(v6)) if !v6.is_multicast() => IpAddr::V6(v6),
         _ => IpAddr::V6(Ipv6Addr::new(0xfe80, 0, 0, 0, 0, 0, 0, 2)),
+    };
+    let adv_default = match src_ip {
+        Some(IpAddr::V6(v6)) => IpAddr::V6(v6),
+        _ => dst_default,
     };
     let opt_off = match tp {
         133 if b.len() >= 8 => {
@@ -42,12 +51,13 @@ pub(crate) fn dissect_ndp(b: &[u8], src_mac: [u8; 6], dst_ip: Option<IpAddr>) ->
             } else {
                 " neighboradvert"
             });
+            let dtgt = if tp == 136 { adv_default } else { dst_default };
             push_if(&mut t, "target", IpAddr::V6(ipv6_at(b, 8)), dtgt);
             24
         }
         137 if b.len() >= 40 => {
             t.push_str(" redirect");
-            push_if(&mut t, "target", IpAddr::V6(ipv6_at(b, 8)), dtgt);
+            push_if(&mut t, "target", IpAddr::V6(ipv6_at(b, 8)), dst_default);
             40
         }
         _ => b.len(),

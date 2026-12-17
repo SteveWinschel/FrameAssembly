@@ -5,7 +5,7 @@
 //! are omitted in the `.frasm` source, RFC-compliant default values are automatically populated.
 //!
 //! Canonical `.frasm` syntax:
-//! `a -> b quic [initial | zerortt | handshake | retry | short] [version <u32>] [dcid <u64|hex>] [scid <u64|hex>] [token <str>] [pktnum <u32>]`
+//! `a -> b quic [initial | zerortt | handshake | retry | short] [version <u32>] [dcid <u64|hex>] [scid <u64|hex>] [token <str>] [pktnum <u32>] [sni <str>] [alpn <str>]`
 
 use crate::ast::*;
 use crate::builders::WireContext;
@@ -51,7 +51,7 @@ fn encode_pkt_num(pn: u32) -> ([u8; 4], usize) {
 }
 
 /// Builds a default RFC 9000 QUIC `Initial` payload containing a `CRYPTO` frame with a TLS 1.3 `ClientHello`.
-fn build_initial_crypto_frame(scid: &[u8]) -> Vec<u8> {
+fn build_initial_crypto_frame(scid: &[u8], sni: Option<&str>, alpn: Option<&str>) -> Vec<u8> {
     let mut tp = Vec::with_capacity(8 + scid.len());
     tp.extend_from_slice(&[0x01, 0x02, 0x67, 0x10]); // max_idle_timeout = 10000 ms
     tp.push(0x0f); // initial_source_connection_id
@@ -63,7 +63,12 @@ fn build_initial_crypto_frame(scid: &[u8]) -> Vec<u8> {
     tp_ext.extend_from_slice(&(tp.len() as u16).to_be_bytes());
     tp_ext.extend_from_slice(&tp);
 
-    let tls_ch = super::tls::build_tls_client_hello_handshake(None, Some("h3"), 0x1301, &tp_ext);
+    let tls_ch = super::tls::build_tls_client_hello_handshake(
+        sni,
+        Some(alpn.unwrap_or("h3")),
+        0x1301,
+        &tp_ext,
+    );
     let mut crypto = Vec::with_capacity(6 + tls_ch.len());
     crypto.push(0x06); // CRYPTO frame
     crypto.push(0x00); // Offset = 0
@@ -156,7 +161,7 @@ pub fn build_quic_payload(
     }
 
     let initial_body: Option<Vec<u8>> = if hdr_type == 0 && payload_bytes.is_empty() {
-        let mut frames = build_initial_crypto_frame(&scid);
+        let mut frames = build_initial_crypto_frame(&scid, spec.sni, spec.alpn);
         let min_body_len = 1200usize.saturating_sub(pkt.len() + 2 + pn_len);
         if frames.len() < min_body_len && pn_len + min_body_len <= 0x3FFF {
             frames.resize(min_body_len, 0x00); // RFC 9000 §14.1 PADDING frames to >= 1200 bytes

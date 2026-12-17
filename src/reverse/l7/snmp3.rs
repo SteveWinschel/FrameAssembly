@@ -11,12 +11,12 @@
 use alloc::format;
 use alloc::string::String;
 
-use crate::ast::Protocol;
+use crate::ast::{Protocol, TransportProto};
 use crate::reverse::{ProtocolDissection, bytes_to_hex_lower, push_if};
 
 use super::snmp1::int_val;
 use super::snmp2::{append_v2_pdu_body_tokens, v2_pdu_keyword};
-use super::{ok_dissect, push_str_if};
+use super::push_str_if;
 
 /// Dissects an RFC 3414 `snmp3` (USM) ASN.1 BER payload.
 ///
@@ -27,7 +27,10 @@ use super::{ok_dissect, push_str_if};
 /// (`flags & 0x01 != 0`) carry an HMAC in `msgAuthenticationParameters` whose secret password is
 /// not in the capture, causing the byte-for-byte compiler oracle to step down to `udp` +
 /// `hexpayload`.
-pub(crate) fn dissect_snmp3(payload: &[u8]) -> Option<ProtocolDissection> {
+pub(crate) fn dissect_snmp3(
+    payload: &[u8],
+    transport: TransportProto,
+) -> Option<ProtocolDissection> {
     use rasn_snmp::v3::{Message, ScopedPduData, USMSecurityParameters};
 
     let (msg, rem): (Message, &[u8]) = rasn::ber::decode_with_remainder(payload).ok()?;
@@ -51,7 +54,12 @@ pub(crate) fn dissect_snmp3(payload: &[u8]) -> Option<ProtocolDissection> {
     let time = int_val::<u32>(&usm.authoritative_engine_time).unwrap_or(0);
 
     let tokens = format_scoped_pdu_tokens(scoped, user, &engine_id_hex, boots, time)?;
-    ok_dissect(Protocol::Snmp3, tokens, rem.to_vec())
+    Some(ProtocolDissection {
+        protocol: Protocol::Snmp3,
+        tokens,
+        residual_payload: rem.to_vec(),
+        explicit_transport: (transport != TransportProto::Udp).then_some(transport),
+    })
 }
 
 /// Formats an SNMPv3 `ScopedPdu` and USM header parameters into canonical `.frasm` tokens.

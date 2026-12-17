@@ -15,8 +15,13 @@ Thumbs.db
 lints.json
 *.pcap
 *.pcapng
+*.cap
+*.dmp
 *.vsix
+*.rs.bk
 frameassembly-vscode/wasm/
+frameassembly-wasm/pkg/
+node_modules/
 temp/
 dist/
 wasm-dist/

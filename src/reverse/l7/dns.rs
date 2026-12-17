@@ -356,7 +356,20 @@ pub(crate) fn dissect_dns_or_mdns(
         }
     }
 
-    push_if(&mut tokens, "rcode", rcode, 0);
+    let default_flags: u16 = match (is_mdns, is_response) {
+        (false, true) => 0x8180,
+        (false, false) => 0x0100,
+        (true, true) => 0x8400,
+        (true, false) => 0x0000,
+    };
+    if (flags & 0xFFF0) != (default_flags & 0xFFF0) {
+        let _ = write!(tokens, " flags 0x{flags:04x}");
+        if rcode > 15 {
+            let _ = write!(tokens, " rcode {rcode}");
+        }
+    } else {
+        push_if(&mut tokens, "rcode", rcode, 0);
+    }
     if let Some(ttl) = ans_ttl {
         push_if(&mut tokens, "ansttl", ttl, 300);
     }

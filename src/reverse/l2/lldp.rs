@@ -12,8 +12,8 @@ use core::fmt::Write as _;
 
 use crate::ast::Protocol;
 use crate::reverse::{
-    ProtocolDissection, be_u16, escape_fasm_string, format_mac_lower, is_valid_raw_string_body,
-    mac_at, push_if, sd,
+    ProtocolDissection, be_u16, escape_fasm_string, format_mac_lower, ipv4_at, ipv6_at,
+    is_valid_raw_string_body, mac_at, push_if, sd,
 };
 
 /// Formats an L2 string value for `parse_raw_string_lit`, escaping only when required by the lexer.
@@ -75,6 +75,20 @@ pub(crate) fn dissect_lldp(b: &[u8], src_mac: [u8; 6]) -> ProtocolDissection {
                         quote_l2_raw(s)
                     );
                 }
+            }
+            8 if val.len() == 12
+                && val[0] == 5
+                && val[1] == 1
+                && val[6..] == [2, 0, 0, 0, 1, 0] =>
+            {
+                let _ = write!(t, " addr {}", ipv4_at(val, 2));
+            }
+            8 if val.len() == 24
+                && val[0] == 17
+                && val[1] == 2
+                && val[18..] == [2, 0, 0, 0, 1, 0] =>
+            {
+                let _ = write!(t, " addr {}", ipv6_at(val, 2));
             }
             _ => {
                 ext.extend_from_slice(&hdr.to_be_bytes());

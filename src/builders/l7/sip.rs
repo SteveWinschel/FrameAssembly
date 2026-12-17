@@ -5,7 +5,7 @@
 //! are omitted in the `.frasm` source, RFC-compliant default values are automatically populated.
 //!
 //! Canonical `.frasm` syntax:
-//! `a -> b sip [invite | bye | cancel | method <str>] [uri <str>] [status <u16>] [reason <str>] [from <str>] [to <str>] [callid <str>] [cseq <u32>] [via <str>] [contact <str>] [contenttype <str>] [body <str>] [transport tcp]`
+//! `a -> b sip [invite | bye | cancel | method <str>] [uri <str>] [status <u16>] [reason <str>] [from <str>] [to <str>] [callid <str>] [cseq <u32>] [via <str>] [contact <str>] [contenttype <str>] [header <str> <str>]... [body <str>] [transport tcp]`
 
 use crate::ast::*;
 use crate::builders::WireContext;
@@ -81,15 +81,22 @@ fn format_sip_via_header(ctx: &WireContext, spec_via: Option<&str>, tp_str: &str
     }
 }
 
-/// Appends optional `Contact`, `Content-Type`, matching `Content-Length`, and body bytes to a SIP message.
+/// Appends optional `Contact`, extra `header <key> <val>` pairs, `Content-Type`, matching `Content-Length`, and body bytes to a SIP message.
 fn finalize_sip_message(
     mut out: String,
     spec: &SipSpec,
     payload_bytes: &[u8],
+    skip_header_idx: Option<usize>,
 ) -> Vec<u8> {
     if let Some(contact) = spec.contact {
         let c_hdr = format_sip_addr_header(contact, None);
         out.push_str(&format!("Contact: {c_hdr}\r\n"));
+    }
+    for (idx, (k, v)) in spec.headers.iter().enumerate() {
+        if Some(idx) == skip_header_idx {
+            continue;
+        }
+        out.push_str(&format!("{k}: {v}\r\n"));
     }
     let body_slice = spec.body.map(str::as_bytes).unwrap_or(&[]);
     let total_len = body_slice.len() + payload_bytes.len();
@@ -137,6 +144,7 @@ pub fn build_sip_payload(
     let from_hdr = format_sip_addr_header(spec.from.unwrap_or("sip:alice@pbx"), Some("1"));
     let to_raw = spec.to.unwrap_or("sip:bob@pbx");
 
+    let mut skip_header_idx = None;
     if let Some(status) = spec.status {
         let reason = spec.reason.unwrap_or("OK");
         let to_hdr = format_sip_addr_header(to_raw, Some("2"));
@@ -147,10 +155,21 @@ pub fn build_sip_payload(
         let method = spec.method.unwrap_or("INVITE");
         let uri = bracket_sip_ipv6_uri(spec.uri.unwrap_or("sip:service@pbx.local"));
         let to_hdr = format_sip_addr_header(to_raw, None);
+        let (mf_key, mf_val) = if let Some((idx, (k, v))) = spec
+            .headers
+            .iter()
+            .enumerate()
+            .find(|(_, (k, _))| k.eq_ignore_ascii_case("Max-Forwards"))
+        {
+            skip_header_idx = Some(idx);
+            (*k, *v)
+        } else {
+            ("Max-Forwards", "70")
+        };
         out.push_str(&format!(
-            "{method} {uri} SIP/2.0\r\nVia: {via}\r\nFrom: {from_hdr}\r\nTo: {to_hdr}\r\nCall-ID: {call_id}\r\nCSeq: {cseq} {method}\r\nMax-Forwards: 70\r\n"
+            "{method} {uri} SIP/2.0\r\nVia: {via}\r\nFrom: {from_hdr}\r\nTo: {to_hdr}\r\nCall-ID: {call_id}\r\nCSeq: {cseq} {method}\r\n{mf_key}: {mf_val}\r\n"
         ));
     }
 
-    finalize_sip_message(out, spec, payload_bytes)
+    finalize_sip_message(out, spec, payload_bytes, skip_header_idx)
 }

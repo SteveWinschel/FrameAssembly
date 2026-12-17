@@ -332,15 +332,16 @@ pub(crate) fn build_topology(packets: &[DissectedPacket]) -> CaptureTopology {
             if let Some(dip) = pkt.dst_ip
                 && is_unicast_ip(dip)
             {
-                // `Protocol::Ndp` writes a synthetic `00:00:00:00:00:02` L2 destination on unicast targets;
-                // do not split an IP onto a second host for that synthetic NDP target MAC alone.
-                let effective_dst_mac =
-                    if pkt.dissection.protocol == Protocol::Ndp && pkt.dst_mac == [0, 0, 0, 0, 0, 2]
-                    {
-                        [0; 6]
-                    } else {
-                        pkt.dst_mac
-                    };
+                // `LINUX_SLL`/`LINUX_SLL2` lack a destination MAC (`!pkt.has_dst_mac`), and `Protocol::Ndp`
+                // writes a synthetic `00:00:00:00:00:02` L2 destination on unicast targets; do not split an IP
+                // onto a second host for a synthetic placeholder MAC.
+                let effective_dst_mac = if !pkt.has_dst_mac
+                    || (pkt.dissection.protocol == Protocol::Ndp && pkt.dst_mac == [0, 0, 0, 0, 0, 2])
+                {
+                    [0; 6]
+                } else {
+                    pkt.dst_mac
+                };
                 register_ip_host(
                     &mut hosts,
                     &mut ip_mac_to_host,
@@ -362,7 +363,7 @@ pub(crate) fn build_topology(packets: &[DissectedPacket]) -> CaptureTopology {
                     new_idx
                 });
             }
-            if is_unicast_mac(pkt.dst_mac) {
+            if pkt.has_dst_mac && is_unicast_mac(pkt.dst_mac) {
                 mac_to_l2_host.entry(pkt.dst_mac).or_insert_with(|| {
                     let new_idx = hosts.len();
                     hosts.push(DiscoveredHost {
@@ -395,7 +396,7 @@ pub(crate) fn build_topology(packets: &[DissectedPacket]) -> CaptureTopology {
                     .or_else(|| ip_primary_host.get(&ip).copied())
             });
             let d_opt = pkt.dst_ip.filter(|&ip| is_unicast_ip(ip)).and_then(|ip| {
-                (!pkt.is_l3_only && is_unicast_mac(pkt.dst_mac))
+                (!pkt.is_l3_only && pkt.has_dst_mac && is_unicast_mac(pkt.dst_mac))
                     .then(|| ip_mac_to_host.get(&(ip, pkt.dst_mac)).copied())
                     .flatten()
                     .or_else(|| ip_primary_host.get(&ip).copied())
@@ -449,7 +450,7 @@ pub(crate) fn build_topology(packets: &[DissectedPacket]) -> CaptureTopology {
             let s_opt = is_unicast_mac(pkt.src_mac)
                 .then(|| mac_to_l2_host.get(&pkt.src_mac).copied())
                 .flatten();
-            let d_opt = is_unicast_mac(pkt.dst_mac)
+            let d_opt = (pkt.has_dst_mac && is_unicast_mac(pkt.dst_mac))
                 .then(|| mac_to_l2_host.get(&pkt.dst_mac).copied())
                 .flatten();
 
@@ -494,7 +495,8 @@ pub(crate) fn build_topology(packets: &[DissectedPacket]) -> CaptureTopology {
             dir,
         );
         let emit_src_mac = (!pkt.is_l3_only && pkt.src_mac != synth_src).then_some(pkt.src_mac);
-        let emit_dst_mac = (!pkt.is_l3_only && pkt.dst_mac != synth_dst).then_some(pkt.dst_mac);
+        let emit_dst_mac =
+            (!pkt.is_l3_only && pkt.has_dst_mac && pkt.dst_mac != synth_dst).then_some(pkt.dst_mac);
 
         frame_endpoints.push(ResolvedFrameEndpoints {
             caller_idx,

@@ -1059,3 +1059,69 @@ compile {
         assert_eq!(frames.len(), expected_frames, "frame count mismatch in {name}");
     }
 }
+
+/// Verifies `O(V + E)` memoized semantic validation on a 30-level diamond `flow` DAG (`2^30`
+/// logical paths) and static rejection when emitted frames exceed the `100,000`-frame ceiling.
+#[test]
+fn test_diamond_flow_dag_memoized_linear_validation_and_frame_cap() {
+    let mut dag_src = String::from(
+        "host h1 { ip 10.0.0.1 mac 00:11:22:33:44:01 }\n\
+         host h2 { ip 10.0.0.2 mac 00:11:22:33:44:02 }\n\
+         flow f0(a, b) {}\n",
+    );
+    for lvl in 1..=30 {
+        let prev = lvl - 1;
+        dag_src.push_str(&format!(
+            "flow f{lvl}(a, b) {{ f{prev}(a, b)\n f{prev}(b, a) }}\n"
+        ));
+    }
+    dag_src.push_str("compile { f30(h1, h2) }\n");
+
+    let t0 = std::time::Instant::now();
+    let prog = parse_program(&dag_src).expect("30-level diamond DAG must parse");
+    validate_semantics(&prog, &dag_src).expect("30-level empty diamond DAG must validate in O(V+E)");
+    assert!(
+        t0.elapsed() < std::time::Duration::from_secs(2),
+        "30-level diamond DAG validation took {:?} (expected linear memoized time)",
+        t0.elapsed()
+    );
+
+    let mut over_cap_src = String::from(
+        "host h1 { ip 10.0.0.1 mac 00:11:22:33:44:01 }\n\
+         host h2 { ip 10.0.0.2 mac 00:11:22:33:44:02 }\n\
+         flow f0(a, b) { a -> b icmp }\n",
+    );
+    for lvl in 1..=17 {
+        let prev = lvl - 1;
+        over_cap_src.push_str(&format!(
+            "flow f{lvl}(a, b) {{ f{prev}(a, b)\n f{prev}(b, a) }}\n"
+        ));
+    }
+    over_cap_src.push_str("compile { f17(h1, h2) }\n");
+    assert!(
+        matches!(
+            parse_program(&over_cap_src),
+            Err(CompilerError::SemanticError { .. })
+        ),
+        "2^17 (131,072 > 100,000) emitted frames must fail static semantic validation"
+    );
+}
+
+/// Verifies unrecognized trailing or standalone statement tokens fail closed (`ErrMode::Cut`)
+/// instead of silently stopping and synthesizing a phantom `TCP SYN`.
+#[test]
+fn test_unrecognized_statement_tokens_fail_closed_without_phantom_tcp_syn() {
+    for bad_stmt in [
+        "c -> s \"hello\"",
+        "c -> s vlan 100 bogus",
+        "c -> s 12345",
+    ] {
+        let src = format!(
+            "host c {{ ip 10.0.0.1 }}\nhost s {{ ip 10.0.0.2 }}\ncompile {{ {bad_stmt} }}\n"
+        );
+        assert!(
+            parse_program(&src).is_err(),
+            "Expected fail-closed parse error on '{bad_stmt}'"
+        );
+    }
+}

@@ -1,21 +1,22 @@
 //! Self-update command (`frameassembly update`) for the FrameAssembly CLI binary.
 //!
 //! This module resolves the latest stable release via GitHub `/releases/latest` redirects with a
-//! Crates.io sparse-index fallback, prefers `cargo install` when `rustc >= 1.89.0` and a C/MSVC
-//! linker are ready, prompts on interactive terminals (or falls back automatically in headless
-//! runs) to install `rustup` or a SHA-256-verified prebuilt GitHub Release binary, atomically
-//! swaps the binary across Linux, macOS, and Windows, and refreshes existing shell completions.
+//! Crates.io sparse-index fallback, prefers `cargo install --locked --force` when `cargo` and
+//! `rustc >= 1.89.0` are already active, falls back directly to a SHA-256-verified prebuilt
+//! GitHub Release binary when Rust/Cargo is absent or `cargo install` fails, atomically swaps the
+//! executable across Linux, macOS, and Windows, and refreshes existing shell completions.
 
 use miette::{IntoDiagnostic, Result};
 use sha2::{Digest, Sha256};
 use std::collections::HashSet;
 use std::ffi::{OsStr, OsString};
 use std::fmt::{self, Write as _};
-use std::fs::{self, File};
-use std::io::{self, BufReader, IsTerminal, Read, Write};
+use std::fs::{self, DirBuilder, File, OpenOptions};
+use std::io::{self, BufReader, Read, Write};
 use std::path::{Path, PathBuf};
 use std::process::Command;
 use std::sync::atomic::{AtomicU64, Ordering};
+use std::time::{SystemTime, UNIX_EPOCH};
 
 /// Current compiled crate version.
 const CURRENT_VERSION_STR: &str = env!("CARGO_PKG_VERSION");
@@ -38,8 +39,6 @@ const RELEASES_DOWNLOAD_BASE: &str =
     "https://github.com/SteveWinschel/FrameAssembly/releases/download";
 /// Crates.io sparse index URL for `frameassembly`.
 const CRATES_SPARSE_INDEX_URL: &str = "https://index.crates.io/fr/am/frameassembly";
-/// Raw GitHub content base URL for shell completion files.
-const RAW_GITHUB_BASE: &str = "https://raw.githubusercontent.com/SteveWinschel/FrameAssembly";
 /// Monotonic counter isolating temporary working directories.
 static TEMP_WORK_COUNTER: AtomicU64 = AtomicU64::new(0);
 
@@ -86,16 +85,31 @@ struct TempWorkDir(
 );
 
 impl TempWorkDir {
-    /// Creates an isolated directory under `std::env::temp_dir()`.
+    /// Creates an exclusive `0o700` (on Unix) isolated directory under `std::env::temp_dir()`.
     fn new(prefix: &str) -> Result<Self> {
-        let id = TEMP_WORK_COUNTER.fetch_add(1, Ordering::Relaxed);
-        let dir = std::env::temp_dir().join(format!(
-            "frameassembly_{prefix}_{}_{}",
-            std::process::id(),
-            id
-        ));
-        fs::create_dir_all(&dir).into_diagnostic()?;
-        Ok(Self(dir))
+        let base = std::env::temp_dir();
+        let pid = std::process::id();
+        for _ in 0..16 {
+            let id = TEMP_WORK_COUNTER.fetch_add(1, Ordering::Relaxed);
+            let nanos = SystemTime::now()
+                .duration_since(UNIX_EPOCH)
+                .map_or(0u128, |d| d.as_nanos());
+            let dir = base.join(format!("frameassembly_{prefix}_{pid}_{id}_{nanos:x}"));
+            let mut builder = DirBuilder::new();
+            #[cfg(unix)]
+            {
+                use std::os::unix::fs::DirBuilderExt;
+                builder.mode(0o700);
+            }
+            match builder.create(&dir) {
+                Ok(()) => return Ok(Self(dir)),
+                Err(e) if e.kind() == io::ErrorKind::AlreadyExists => continue,
+                Err(e) => return Err(e).into_diagnostic(),
+            }
+        }
+        Err(miette::miette!(
+            "Failed to allocate a unique temporary directory"
+        ))
     }
 }
 
@@ -105,7 +119,7 @@ impl Drop for TempWorkDir {
     }
 }
 
-/// Discovered Rust toolchain and linker availability.
+/// Discovered Rust toolchain availability on the local system.
 struct ToolchainProbe {
     /// Resolved `<CARGO_HOME>/bin` directory.
     cargo_bin: Option<PathBuf>,
@@ -113,46 +127,14 @@ struct ToolchainProbe {
     child_path: OsString,
     /// Discovered `cargo` executable.
     cargo_exe: Option<PathBuf>,
-    /// Discovered `rustup` executable.
-    rustup_exe: Option<PathBuf>,
     /// Parsed `rustc` version.
     rustc_version: Option<SemVer>,
-    /// Whether a C or MSVC linker is usable.
-    has_linker: bool,
 }
 
 impl ToolchainProbe {
-    /// Returns `true` when `cargo`, `rustc >= 1.89.0`, and a linker are ready.
+    /// Returns `true` when `cargo` and `rustc >= 1.89.0` are available.
     fn is_ready(&self) -> bool {
-        self.cargo_exe.is_some()
-            && self.rustc_version.is_some_and(|v| v >= MIN_RUST_VERSION)
-            && self.has_linker
-    }
-
-    /// Returns human-readable descriptions of missing prerequisites.
-    fn missing_descriptions(&self) -> Vec<String> {
-        let mut out = Vec::new();
-        if self.cargo_exe.is_none() {
-            out.push("cargo (Rust package manager)".into());
-        }
-        match self.rustc_version {
-            None => out.push(format!("rustc >= {MIN_RUST_VERSION}")),
-            Some(v) if v < MIN_RUST_VERSION => {
-                out.push(format!("rustc >= {MIN_RUST_VERSION} (found {v})"))
-            }
-            _ => {}
-        }
-        if !self.has_linker {
-            let lbl = if cfg!(windows) {
-                "MSVC C++ linker (link.exe / Visual Studio Build Tools)"
-            } else if cfg!(target_os = "macos") {
-                "C linker (Xcode Command Line Tools: cc/clang)"
-            } else {
-                "C linker (cc/gcc/clang)"
-            };
-            out.push(lbl.into());
-        }
-        out
+        self.cargo_exe.is_some() && self.rustc_version.is_some_and(|v| v >= MIN_RUST_VERSION)
     }
 }
 
@@ -183,76 +165,11 @@ pub(crate) fn run_update() -> Result<()> {
     }
 
     println!("New release available: v{current} -> v{latest}");
-    let mut probe = probe_toolchain();
-
-    if !probe.is_ready()
-        && probe.rustc_version.is_none_or(|v| v < MIN_RUST_VERSION)
-        && let Some(rustup) = &probe.rustup_exe
-    {
-        println!("Updating Rust toolchain via rustup (need rustc >= {MIN_RUST_VERSION})...");
-        if Command::new(rustup)
-            .args(["update", "stable"])
-            .env("PATH", &probe.child_path)
-            .status()
-            .is_ok_and(|s| s.success())
-        {
-            probe = probe_toolchain();
-        } else {
-            eprintln!("Warning: 'rustup update stable' did not complete cleanly.");
-        }
-    }
-
+    let probe = probe_toolchain();
     if probe.is_ready() {
         return update_via_cargo(&probe, latest);
     }
-
-    let missing = probe.missing_descriptions();
-    if !is_interactive_tty() {
-        println!(
-            "Non-interactive environment missing {}; falling back to verified prebuilt binary.",
-            missing.join(", ")
-        );
-        return update_via_prebuilt_release(latest);
-    }
-
-    println!("\nCannot build from source because prerequisites are missing:");
-    for item in &missing {
-        println!("  - {item}");
-    }
-    println!("\n  [1] Install/update Rust toolchain via rustup (recommended)");
-    println!("  [2] Install verified prebuilt GitHub Release binary");
-
-    if prompt_choice("Select an option [1/2] (default: 1): ", &["1", "2", ""])? == "2" {
-        return update_via_prebuilt_release(latest);
-    }
-
-    ensure_rustup_and_cargo(&mut probe)?;
-    if !probe.has_linker {
-        eprintln!("\nA C/MSVC linker is still required to compile FrameAssembly from source:");
-        if cfg!(windows) {
-            eprintln!(
-                "  winget install Microsoft.VisualStudio.2022.BuildTools --override \"--wait --add Microsoft.VisualStudio.Workload.VCTools --includeRecommended\""
-            );
-        } else if cfg!(target_os = "macos") {
-            eprintln!("  xcode-select --install");
-        } else {
-            eprintln!(
-                "  Debian/Ubuntu: sudo apt-get update && sudo apt-get install -y build-essential\n  Fedora/RHEL:   sudo dnf install -y gcc\n  Arch/Alpine:   sudo pacman -S base-devel / apk add build-base"
-            );
-        }
-        let confirm = prompt_choice(
-            "Install verified prebuilt GitHub Release binary instead? [Y/n]: ",
-            &["y", "yes", "n", "no", ""],
-        )?;
-        if matches!(confirm.as_str(), "" | "y" | "yes") {
-            return update_via_prebuilt_release(latest);
-        }
-        return Err(miette::miette!(
-            "Update aborted: install the C/MSVC linker and re-run 'frameassembly update'."
-        ));
-    }
-
-    update_via_cargo(&probe, latest)
+    update_via_prebuilt_release(latest)
 }
 
 /// Checks GitHub `/releases/latest` redirect first, falling back to Crates.io sparse index.
@@ -267,8 +184,11 @@ fn check_latest_version() -> Result<SemVer> {
     let body = fetch_text(CRATES_SPARSE_INDEX_URL).map_err(|e| {
         miette::miette!("Unable to check for updates (GitHub: {gh_err}; Crates.io index: {e})")
     })?;
-    parse_highest_crates_index_version(&body)
-        .ok_or_else(|| miette::miette!("Unable to determine latest version (GitHub: {gh_err}; Crates.io index had no non-yanked stable release)"))
+    parse_highest_crates_index_version(&body).ok_or_else(|| {
+        miette::miette!(
+            "Unable to determine latest version (GitHub: {gh_err}; Crates.io index had no non-yanked stable release)"
+        )
+    })
 }
 
 /// Extracts `SemVer` from a resolved `/releases/tag/vX.Y.Z` URL.
@@ -446,7 +366,7 @@ fn find_executable(stem: &str, search_path: &OsStr) -> Option<PathBuf> {
         })
 }
 
-/// Probes `cargo`, `rustc`, `rustup`, and C/MSVC linker readiness.
+/// Probes `cargo` and `rustc` readiness without invoking external installers.
 fn probe_toolchain() -> ToolchainProbe {
     let cargo_env = std::env::var_os("CARGO_HOME");
     let home = user_home_dir();
@@ -467,8 +387,6 @@ fn probe_toolchain() -> ToolchainProbe {
     });
     ToolchainProbe {
         cargo_exe: find_executable("cargo", &child_path),
-        rustup_exe: find_executable("rustup", &child_path),
-        has_linker: has_c_or_msvc_linker(&child_path),
         cargo_bin,
         child_path,
         rustc_version,
@@ -480,184 +398,27 @@ fn parse_rustc_version_output(stdout: &str) -> Option<SemVer> {
     SemVer::parse(stdout.split_whitespace().nth(1)?.split(['-', '+']).next()?)
 }
 
-/// Checks for `CC`, `cc`, `gcc`, or `clang` on Unix (verifying macOS Xcode CLT).
-#[cfg(not(windows))]
-fn has_c_or_msvc_linker(search_path: &OsStr) -> bool {
-    let usable = |p: &Path| -> bool {
-        #[cfg(target_os = "macos")]
-        if p.starts_with("/usr/bin") {
-            return Command::new("xcode-select")
-                .arg("-p")
-                .stdout(std::process::Stdio::null())
-                .stderr(std::process::Stdio::null())
-                .status()
-                .is_ok_and(|s| s.success());
-        }
-        let _ = p;
-        true
-    };
-    if let Some(cc) = std::env::var_os("CC").filter(|v| !v.is_empty()) {
-        let p = Path::new(&cc);
-        let found = if p.components().count() > 1 {
-            p.is_file().then(|| p.to_path_buf())
-        } else {
-            find_executable(&cc.to_string_lossy(), search_path)
-        };
-        if found.as_deref().is_some_and(usable) {
-            return true;
-        }
+/// Builds `cargo install` arguments pinned to `--locked --force --version <latest>`,
+/// optionally targeting an isolated staging `--root` directory on Windows.
+fn build_cargo_install_args(latest: SemVer, stage_root: Option<&Path>) -> Vec<OsString> {
+    let mut args = vec![
+        OsString::from("install"),
+        OsString::from("--locked"),
+        OsString::from("--force"),
+        OsString::from("--version"),
+        OsString::from(latest.to_string()),
+    ];
+    if let Some(root) = stage_root {
+        args.push(OsString::from("--root"));
+        args.push(root.as_os_str().to_os_string());
     }
-    ["cc", "gcc", "clang"]
-        .into_iter()
-        .filter_map(|t| find_executable(t, search_path))
-        .any(|p| usable(&p))
+    args.push(OsString::from("frameassembly"));
+    args
 }
 
-/// Checks for MSVC `link.exe` on `PATH` (ignoring MSYS/Git shims) or via `vswhere.exe`.
-#[cfg(windows)]
-fn has_c_or_msvc_linker(search_path: &OsStr) -> bool {
-    for dir in std::env::split_paths(search_path) {
-        let cand = dir.join("link.exe");
-        if cand.is_file() {
-            let lower = cand.to_string_lossy().to_ascii_lowercase();
-            if !lower.ends_with("\\usr\\bin\\link.exe") && !lower.ends_with("/usr/bin/link.exe") {
-                return true;
-            }
-        }
-    }
-    let pf86 = std::env::var_os("ProgramFiles(x86)")
-        .unwrap_or_else(|| OsString::from("C:\\Program Files (x86)"));
-    let vswhere = PathBuf::from(pf86).join("Microsoft Visual Studio\\Installer\\vswhere.exe");
-    vswhere.is_file()
-        && Command::new(vswhere)
-            .args([
-                "-latest",
-                "-products",
-                "*",
-                "-requiresAny",
-                "-requires",
-                "Microsoft.VisualStudio.Component.VC.Tools.x86.x64",
-                "Microsoft.VisualStudio.Component.VC.Tools.ARM64",
-                "-property",
-                "installationPath",
-            ])
-            .output()
-            .is_ok_and(|o| {
-                o.status.success() && !String::from_utf8_lossy(&o.stdout).trim().is_empty()
-            })
-}
-
-/// Bootstraps or updates `rustup` + `cargo` + `rustc >= 1.89.0` for Option `[1]`.
-fn ensure_rustup_and_cargo(probe: &mut ToolchainProbe) -> Result<()> {
-    if probe.cargo_exe.is_some() && probe.rustc_version.is_some_and(|v| v >= MIN_RUST_VERSION) {
-        return Ok(());
-    }
-    if let Some(rustup) = &probe.rustup_exe {
-        println!("Ensuring stable Rust toolchain via rustup...");
-        let st = Command::new(rustup)
-            .args(["toolchain", "install", "stable"])
-            .env("PATH", &probe.child_path)
-            .status()
-            .into_diagnostic()?;
-        if !st.success() {
-            return Err(miette::miette!("'rustup toolchain install stable' failed"));
-        }
-        let _ = Command::new(rustup)
-            .args(["default", "stable"])
-            .env("PATH", &probe.child_path)
-            .status();
-    } else {
-        let work = TempWorkDir::new("rustup")?;
-        #[cfg(not(windows))]
-        let (url, target) = ("https://sh.rustup.rs", work.0.join("rustup-init.sh"));
-        #[cfg(windows)]
-        let (url, target) = (
-            if cfg!(target_arch = "aarch64") {
-                "https://win.rustup.rs/aarch64"
-            } else {
-                "https://win.rustup.rs/x86_64"
-            },
-            work.0.join("rustup-init.exe"),
-        );
-        println!("Downloading and running rustup installer ({url})...");
-        download_file(url, &target).map_err(|e| miette::miette!("{e}"))?;
-        #[cfg(not(windows))]
-        let mut cmd = {
-            let mut c = Command::new("sh");
-            c.arg(&target);
-            c
-        };
-        #[cfg(windows)]
-        let mut cmd = Command::new(&target);
-        let st = cmd
-            .args(["-y", "--default-toolchain", "stable"])
-            .env("PATH", &probe.child_path)
-            .status()
-            .into_diagnostic()?;
-        if !st.success() {
-            return Err(miette::miette!("rustup installer exited with status {st}"));
-        }
-    }
-    *probe = probe_toolchain();
-    if probe.cargo_exe.is_none() || probe.rustc_version.is_none_or(|v| v < MIN_RUST_VERSION) {
-        return Err(miette::miette!(
-            "Rust >= {MIN_RUST_VERSION} and cargo not found after rustup (found {:?}).",
-            probe.rustc_version
-        ));
-    }
-    Ok(())
-}
-
-/// Detects whether an interactive terminal (or `/dev/tty` on Unix) is attached.
-fn is_interactive_tty() -> bool {
-    if io::stdin().is_terminal() && io::stdout().is_terminal() {
-        return true;
-    }
-    #[cfg(unix)]
-    if io::stdout().is_terminal()
-        && fs::OpenOptions::new()
-            .read(true)
-            .write(true)
-            .open("/dev/tty")
-            .is_ok()
-    {
-        return true;
-    }
-    false
-}
-
-/// Prompts for one of `valid_choices` (case-insensitive) up to three attempts.
-fn prompt_choice(prompt: &str, valid_choices: &[&str]) -> Result<String> {
-    for _ in 0..3 {
-        print!("{prompt}");
-        io::stdout().flush().into_diagnostic()?;
-        let mut line = String::new();
-        if io::stdin().is_terminal() {
-            io::stdin().read_line(&mut line).into_diagnostic()?;
-        } else {
-            #[cfg(unix)]
-            {
-                use std::io::BufRead as _;
-                BufReader::new(File::open("/dev/tty").into_diagnostic()?)
-                    .read_line(&mut line)
-                    .into_diagnostic()?;
-            }
-            #[cfg(not(unix))]
-            io::stdin().read_line(&mut line).into_diagnostic()?;
-        }
-        let norm = line.trim().to_ascii_lowercase();
-        if valid_choices.iter().any(|c| *c == norm) {
-            return Ok(norm);
-        }
-        println!("Please enter a valid choice.");
-    }
-    Err(miette::miette!(
-        "Too many invalid responses; aborting update."
-    ))
-}
-
-/// Installs the update via `cargo install`, handles Windows `.exe.old` swap + rollback, and
-/// de-shadows any user-writable binary outside `${CARGO_HOME}/bin`.
+/// Installs the update via `cargo install --locked --force --version <latest>`, falling back
+/// directly to the SHA-256-verified prebuilt GitHub Release archive if `cargo install` fails,
+/// and de-shadowing any user-writable binary outside `${CARGO_HOME}/bin`.
 fn update_via_cargo(probe: &ToolchainProbe, latest: SemVer) -> Result<()> {
     let cargo = probe
         .cargo_exe
@@ -674,38 +435,52 @@ fn update_via_cargo(probe: &ToolchainProbe, latest: SemVer) -> Result<()> {
     });
 
     #[cfg(windows)]
-    let moved_old: Option<(PathBuf, PathBuf)> = if in_cargo_bin && let Some(exe) = &current_exe {
-        let old = cargo_bin.join("frameassembly.exe.old");
-        let _ = fs::remove_file(&old);
-        fs::rename(exe, &old).into_diagnostic()?;
-        Some((exe.clone(), old))
+    let stage_root = if in_cargo_bin {
+        Some(TempWorkDir::new("cargo_root")?)
     } else {
         None
     };
+    #[cfg(not(windows))]
+    let stage_root: Option<TempWorkDir> = None;
+
+    let cargo_args = build_cargo_install_args(latest, stage_root.as_ref().map(|w| w.0.as_path()));
 
     println!(
-        "Updating via Cargo ({} install --force frameassembly)...",
+        "Updating via Cargo ({} install --locked --force --version {latest} frameassembly)...",
         cargo.display()
     );
     let status = Command::new(cargo)
-        .args(["install", "--force", "frameassembly"])
+        .args(&cargo_args)
         .env("PATH", &probe.child_path)
         .status();
     if !status.as_ref().is_ok_and(|s| s.success()) {
-        #[cfg(windows)]
-        if let Some((orig, old)) = &moved_old {
-            let _ = fs::rename(old, orig);
-        }
-        return match status {
-            Ok(s) => Err(miette::miette!(
-                "'cargo install --force frameassembly' exited with {s}"
-            )),
-            Err(e) => Err(miette::miette!("Failed to launch cargo: {e}")),
+        let err_detail = match status {
+            Ok(s) => format!("'cargo install' exited with {s}"),
+            Err(e) => format!("failed to launch cargo: {e}"),
         };
+        eprintln!(
+            "Warning: {err_detail}; falling back to verified prebuilt GitHub Release binary."
+        );
+        return update_via_prebuilt_release(latest);
     }
 
-    let built = cargo_bin.join(BIN_NAME);
-    if !in_cargo_bin
+    let built = match &stage_root {
+        Some(root) => root.0.join("bin").join(BIN_NAME),
+        None => cargo_bin.join(BIN_NAME),
+    };
+    if stage_root.is_some()
+        && let Some(exe) = &current_exe
+    {
+        if !built.is_file() {
+            return Err(miette::miette!(
+                "Cargo completed without producing staged binary at {}",
+                built.display()
+            ));
+        }
+        atomic_replace_binary(&built, exe).map_err(|err| {
+            miette::miette!("Failed to replace {}: {err}", exe.display())
+        })?;
+    } else if !in_cargo_bin
         && let Some(exe) = &current_exe
         && built.is_file()
     {
@@ -727,7 +502,6 @@ fn update_via_cargo(probe: &ToolchainProbe, latest: SemVer) -> Result<()> {
             ),
         }
     }
-    refresh_existing_completions(None, latest);
     println!("Successfully updated frameassembly to v{latest} via Cargo.");
     Ok(())
 }
@@ -799,7 +573,7 @@ fn update_via_prebuilt_release(latest: SemVer) -> Result<()> {
         }
     })?;
 
-    refresh_existing_completions(Some(&extract_dir), latest);
+    refresh_existing_completions(&extract_dir);
     println!(
         "Successfully updated frameassembly to v{latest} at {}.",
         target_exe.display()
@@ -852,14 +626,28 @@ fn verify_file_sha256(file_path: &Path, archive_name: &str, sums_text: &str) -> 
     Ok(())
 }
 
-/// Stages `src_bin` into a sibling temp file and atomically replaces `target_exe`.
+/// Stages `src_bin` into a sibling temp file (`sync_all` durable) and atomically replaces `target_exe`.
 fn atomic_replace_binary(src_bin: &Path, target_exe: &Path) -> io::Result<()> {
     let dir = target_exe
         .parent()
         .ok_or_else(|| io::Error::new(io::ErrorKind::InvalidInput, "executable has no parent"))?;
-    let staged = dir.join(format!(".frameassembly.update.{}.tmp", std::process::id()));
+    let seq = TEMP_WORK_COUNTER.fetch_add(1, Ordering::Relaxed);
+    let staged = dir.join(format!(
+        ".frameassembly.update.{}.{seq}.tmp",
+        std::process::id()
+    ));
     let _ = fs::remove_file(&staged);
-    if let Err(err) = fs::copy(src_bin, &staged) {
+    let write_res = (|| -> io::Result<()> {
+        let mut reader = File::open(src_bin)?;
+        let mut writer = OpenOptions::new()
+            .write(true)
+            .create_new(true)
+            .open(&staged)?;
+        io::copy(&mut reader, &mut writer)?;
+        writer.sync_all()?;
+        Ok(())
+    })();
+    if let Err(err) = write_res {
         let _ = fs::remove_file(&staged);
         return Err(err);
     }
@@ -917,28 +705,27 @@ fn find_file_recursive(root: &Path, target_name: &str) -> Option<PathBuf> {
     None
 }
 
-/// Refreshes existing Bash/Zsh/Fish/PowerShell completion scripts without creating new ones.
-fn refresh_existing_completions(extract_dir: Option<&Path>, latest: SemVer) {
+/// Refreshes existing Bash/Zsh/Fish/PowerShell completion scripts strictly from a SHA-256-verified
+/// extracted release archive without creating new completion files.
+fn refresh_existing_completions(extract_dir: &Path) {
     let (mut updated, mut seen) = (0usize, HashSet::new());
     for (src_name, dest) in existing_completion_targets() {
         if !seen.insert(fs::canonicalize(&dest).unwrap_or_else(|_| dest.clone())) {
             continue;
         }
-        let bytes = extract_dir
-            .and_then(|dir| find_file_recursive(dir, src_name))
-            .and_then(|p| fs::read(p).ok())
-            .or_else(|| {
-                fetch_text(&format!(
-                    "{RAW_GITHUB_BASE}/v{latest}/contrib/completions/{src_name}"
-                ))
-                .ok()
-                .map(String::into_bytes)
-            });
+        let bytes = find_file_recursive(extract_dir, src_name).and_then(|p| fs::read(p).ok());
         if let Some(content) = bytes
             && let Some(parent) = dest.parent()
         {
-            let tmp = parent.join(format!(".frameassembly.comp.{}.tmp", std::process::id()));
-            let ok = File::create(&tmp)
+            let seq = TEMP_WORK_COUNTER.fetch_add(1, Ordering::Relaxed);
+            let tmp = parent.join(format!(
+                ".frameassembly.comp.{}.{seq}.tmp",
+                std::process::id()
+            ));
+            let ok = OpenOptions::new()
+                .write(true)
+                .create_new(true)
+                .open(&tmp)
                 .and_then(|mut f| {
                     f.write_all(&content)?;
                     f.sync_all()
@@ -983,6 +770,10 @@ fn existing_completion_targets() -> Vec<(&'static str, PathBuf)> {
         }
         out.push((
             bash,
+            PathBuf::from("/opt/homebrew/share/bash-completion/completions/frameassembly"),
+        ));
+        out.push((
+            bash,
             PathBuf::from("/usr/local/share/bash-completion/completions/frameassembly"),
         ));
         out.push((
@@ -992,6 +783,14 @@ fn existing_completion_targets() -> Vec<(&'static str, PathBuf)> {
         out.push((
             zsh,
             PathBuf::from("/usr/local/share/zsh/site-functions/_frameassembly"),
+        ));
+        out.push((
+            fish,
+            PathBuf::from("/opt/homebrew/share/fish/vendor_completions.d/frameassembly.fish"),
+        ));
+        out.push((
+            fish,
+            PathBuf::from("/usr/local/share/fish/vendor_completions.d/frameassembly.fish"),
         ));
     }
     #[cfg(windows)]
@@ -1025,9 +824,26 @@ fn windows_sys32_tool(name: &str) -> PathBuf {
     PathBuf::from(root).join("System32").join(name)
 }
 
-/// Executes `curl` with `args`, falling back to PowerShell on Windows when `curl` fails.
-fn curl_or_powershell(
+/// Extracts the `Location:` redirect URL from `wget --server-response` stderr output.
+#[cfg_attr(windows, allow(dead_code))]
+fn parse_wget_location_header(stderr: &str) -> Option<String> {
+    stderr.lines().find_map(|line| {
+        let trimmed = line.trim();
+        let (name, value) = trimmed.split_once(':')?;
+        if name.eq_ignore_ascii_case("location") {
+            let target = value.split_whitespace().next()?;
+            (!target.is_empty()).then(|| target.to_string())
+        } else {
+            None
+        }
+    })
+}
+
+/// Executes `curl` with `args`, falling back to `wget` on Unix (when present on `PATH`) or
+/// PowerShell on Windows when `curl` fails.
+fn curl_or_fallback(
     args: &[&OsStr],
+    unix_wget_fallback: impl FnOnce(&Path) -> std::result::Result<String, String>,
     ps_fallback: impl FnOnce() -> String,
 ) -> std::result::Result<String, String> {
     #[cfg(not(windows))]
@@ -1051,10 +867,16 @@ fn curl_or_powershell(
         Err(e) => format!("failed to run curl: {e}"),
     };
     #[cfg(windows)]
-    return run_powershell(&ps_fallback()).map_err(|ps_err| format!("{err}; {ps_err}"));
+    {
+        let _ = unix_wget_fallback;
+        run_powershell(&ps_fallback()).map_err(|ps_err| format!("{err}; {ps_err}"))
+    }
     #[cfg(not(windows))]
     {
         let _ = ps_fallback;
+        if let Some(wget) = std::env::var_os("PATH").and_then(|p| find_executable("wget", &p)) {
+            return unix_wget_fallback(&wget).map_err(|wget_err| format!("{err}; {wget_err}"));
+        }
         Err(err)
     }
 }
@@ -1078,16 +900,51 @@ fn run_powershell(body: &str) -> std::result::Result<String, String> {
     Ok(String::from_utf8_lossy(&out.stdout).into_owned())
 }
 
-/// Resolves the final effective redirect URL for `url`.
+/// Resolves the final effective redirect URL for `url` over HTTPS/TLS 1.2+ with bounded timeouts.
 fn resolve_effective_url(url: &str) -> std::result::Result<String, String> {
     let null = if cfg!(windows) { "NUL" } else { "/dev/null" };
-    let args = ["-fsSLI", "-o", null, "-w", "%{url_effective}", url].map(OsStr::new);
-    let out = curl_or_powershell(&args, || {
-        let u = url.replace('\'', "''");
-        format!(
-            "try{{$r=Invoke-WebRequest -Uri '{u}' -MaximumRedirection 0 -UseBasicParsing -ErrorAction Stop;if($r.Headers['Location']){{Write-Output $r.Headers['Location']}}}}catch{{$h=$_.Exception.Response.Headers;if($h){{$l=$h['Location'];if(-not $l -and $h.Location){{$l=$h.Location.ToString()}};if($l){{Write-Output $l}}}}}}"
-        )
-    })?;
+    let args = [
+        "--proto",
+        "=https",
+        "--tlsv1.2",
+        "--connect-timeout",
+        "15",
+        "--max-time",
+        "120",
+        "-fsSLI",
+        "-o",
+        null,
+        "-w",
+        "%{url_effective}",
+        url,
+    ]
+    .map(OsStr::new);
+    let out = curl_or_fallback(
+        &args,
+        |wget| {
+            let output = Command::new(wget)
+                .args([
+                    "--https-only",
+                    "--secure-protocol=TLSv1_2",
+                    "--timeout=120",
+                    "--max-redirect=0",
+                    "--server-response",
+                    "--spider",
+                    url,
+                ])
+                .output()
+                .map_err(|e| format!("failed to run wget: {e}"))?;
+            let stderr = String::from_utf8_lossy(&output.stderr);
+            parse_wget_location_header(&stderr)
+                .ok_or_else(|| format!("wget did not return a Location header: {}", stderr.trim()))
+        },
+        || {
+            let u = url.replace('\'', "''");
+            format!(
+                "try{{$r=Invoke-WebRequest -Uri '{u}' -TimeoutSec 120 -MaximumRedirection 0 -UseBasicParsing -ErrorAction Stop;if($r.Headers['Location']){{Write-Output $r.Headers['Location']}}}}catch{{$h=$_.Exception.Response.Headers;if($h){{$l=$h['Location'];if(-not $l -and $h.Location){{$l=$h.Location.ToString()}};if($l){{Write-Output $l}}}}}}"
+            )
+        },
+    )?;
     let t = out.trim();
     if t.is_empty() {
         Err("empty redirect URL".into())
@@ -1096,38 +953,103 @@ fn resolve_effective_url(url: &str) -> std::result::Result<String, String> {
     }
 }
 
-/// Fetches UTF-8 text from `url` via `curl` (with Windows PowerShell fallback).
+/// Fetches UTF-8 text from `url` over HTTPS/TLS 1.2+ via `curl` (with Unix `wget` or Windows PowerShell fallback).
 fn fetch_text(url: &str) -> std::result::Result<String, String> {
-    curl_or_powershell(&["-fsSL", url].map(OsStr::new), || {
-        format!(
-            "(Invoke-WebRequest -Uri '{}' -UseBasicParsing -ErrorAction Stop).Content",
-            url.replace('\'', "''")
-        )
-    })
+    let args = [
+        "--proto",
+        "=https",
+        "--tlsv1.2",
+        "--connect-timeout",
+        "15",
+        "--max-time",
+        "120",
+        "-fsSL",
+        url,
+    ]
+    .map(OsStr::new);
+    curl_or_fallback(
+        &args,
+        |wget| {
+            let output = Command::new(wget)
+                .args([
+                    "--https-only",
+                    "--secure-protocol=TLSv1_2",
+                    "--timeout=120",
+                    "-qO-",
+                    url,
+                ])
+                .output()
+                .map_err(|e| format!("failed to run wget: {e}"))?;
+            if output.status.success() {
+                Ok(String::from_utf8_lossy(&output.stdout).into_owned())
+            } else {
+                Err(format!(
+                    "wget exited with {}: {}",
+                    output.status,
+                    String::from_utf8_lossy(&output.stderr).trim()
+                ))
+            }
+        },
+        || {
+            format!(
+                "(Invoke-WebRequest -Uri '{}' -TimeoutSec 120 -UseBasicParsing -ErrorAction Stop).Content",
+                url.replace('\'', "''")
+            )
+        },
+    )
 }
 
-/// Downloads `url` over HTTPS to `dest` via `curl` (with Windows PowerShell fallback).
+/// Downloads `url` over HTTPS/TLS 1.2+ to `dest` via `curl` (with Unix `wget` or Windows PowerShell fallback).
 fn download_file(url: &str, dest: &Path) -> std::result::Result<(), String> {
     let args = [
         OsStr::new("--proto"),
         OsStr::new("=https"),
         OsStr::new("--tlsv1.2"),
+        OsStr::new("--connect-timeout"),
+        OsStr::new("15"),
+        OsStr::new("--max-time"),
+        OsStr::new("120"),
         OsStr::new("-fsSL"),
         OsStr::new(url),
         OsStr::new("-o"),
         dest.as_os_str(),
     ];
-    curl_or_powershell(&args, || {
-        format!(
-            "Invoke-WebRequest -Uri '{}' -OutFile '{}' -UseBasicParsing -ErrorAction Stop",
-            url.replace('\'', "''"),
-            dest.to_string_lossy().replace('\'', "''")
-        )
-    })?;
+    curl_or_fallback(
+        &args,
+        |wget| {
+            let output = Command::new(wget)
+                .args([
+                    OsStr::new("--https-only"),
+                    OsStr::new("--secure-protocol=TLSv1_2"),
+                    OsStr::new("--timeout=120"),
+                    OsStr::new("-qO"),
+                    dest.as_os_str(),
+                    OsStr::new(url),
+                ])
+                .output()
+                .map_err(|e| format!("failed to run wget: {e}"))?;
+            if output.status.success() {
+                Ok(String::new())
+            } else {
+                Err(format!(
+                    "wget exited with {}: {}",
+                    output.status,
+                    String::from_utf8_lossy(&output.stderr).trim()
+                ))
+            }
+        },
+        || {
+            format!(
+                "Invoke-WebRequest -Uri '{}' -OutFile '{}' -TimeoutSec 120 -UseBasicParsing -ErrorAction Stop",
+                url.replace('\'', "''"),
+                dest.to_string_lossy().replace('\'', "''")
+            )
+        },
+    )?;
     Ok(())
 }
 
-/// Extracts `.tar.gz` on Unix or `.zip` via `System32\tar.exe` / PowerShell on Windows.
+/// Extracts `.tar.gz` on Unix or `.zip` via `System32\tar.exe` / PowerShell (`-LiteralPath`) on Windows.
 fn extract_archive(archive: &Path, dest_dir: &Path) -> Result<()> {
     #[cfg(not(windows))]
     let out = Command::new("tar")
@@ -1160,7 +1082,7 @@ fn extract_archive(archive: &Path, dest_dir: &Path) -> Result<()> {
                 "-NoProfile",
                 "-NonInteractive",
                 "-Command",
-                &format!("Expand-Archive -Path '{a}' -DestinationPath '{d}' -Force"),
+                &format!("Expand-Archive -LiteralPath '{a}' -DestinationPath '{d}' -Force"),
             ])
             .output()
             .into_diagnostic()?
@@ -1310,5 +1232,59 @@ mod tests {
             parse_rustc_version_output("rustc 1.100.0-nightly (0ef1bc386 2026-11-09)"),
             SemVer::parse("1.100.0")
         );
+    }
+
+    /// Verifies Cargo install args include `--locked --force --version <latest>` (plus optional `--root`),
+    /// `wget` Location header parsing, `0o700` `TempWorkDir`, and synced atomic swaps.
+    #[test]
+    fn test_hardened_cargo_args_temp_dir_wget_and_atomic_replace() {
+        let v = SemVer::parse("3.6.0").expect("valid semver");
+        let args: Vec<String> = build_cargo_install_args(v, None)
+            .into_iter()
+            .map(|a| a.to_string_lossy().into_owned())
+            .collect();
+        assert_eq!(
+            args,
+            vec!["install", "--locked", "--force", "--version", "3.6.0", "frameassembly"]
+        );
+
+        let staged_root = Path::new("/tmp/stage_root");
+        let root_args: Vec<String> = build_cargo_install_args(v, Some(staged_root))
+            .into_iter()
+            .map(|a| a.to_string_lossy().into_owned())
+            .collect();
+        assert_eq!(
+            root_args,
+            vec![
+                "install",
+                "--locked",
+                "--force",
+                "--version",
+                "3.6.0",
+                "--root",
+                "/tmp/stage_root",
+                "frameassembly"
+            ]
+        );
+
+        let wget_stderr = "  HTTP/1.1 302 Found\n  Location: https://github.com/SteveWinschel/FrameAssembly/releases/tag/v3.2.1 [following]\n";
+        assert_eq!(
+            parse_wget_location_header(wget_stderr).as_deref(),
+            Some("https://github.com/SteveWinschel/FrameAssembly/releases/tag/v3.2.1")
+        );
+
+        let work = TempWorkDir::new("hardened").expect("temp dir");
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::PermissionsExt;
+            let mode = fs::metadata(&work.0).expect("meta").permissions().mode() & 0o777;
+            assert_eq!(mode, 0o700, "TempWorkDir must be owner-only 0o700");
+        }
+        let src = work.0.join("new_bin");
+        let dst = work.0.join("active_bin");
+        fs::write(&src, b"new-binary-payload").expect("write src");
+        fs::write(&dst, b"old-binary-payload").expect("write dst");
+        atomic_replace_binary(&src, &dst).expect("atomic replace");
+        assert_eq!(fs::read(&dst).expect("read dst"), b"new-binary-payload");
     }
 }

@@ -206,7 +206,7 @@ fn lex_error_help(src: &str, span: (usize, usize)) -> String {
     let snippet = slice_at_span(src, span);
     let rest = src.get(span.0.min(src.len())..).unwrap_or("");
     if rest.starts_with('#') {
-        "Replace '#' with '//' to write a comment (for example: // Define client and server hosts)."
+        "Comments use '//': replace '#' with '//' (for example: // Define client and server hosts)."
             .to_string()
     } else if rest.starts_with("/*") || rest.starts_with("*/") {
         "Start each comment line with '//' instead of wrapping comments in '/* ... */'.".to_string()
@@ -387,7 +387,10 @@ fn semantic_error_help(message: &str) -> String {
     if message.contains("Mixed IPv4 and IPv6") {
         "Use either two IPv4 hosts or two IPv6 hosts in the same flow call — a single packet cannot have an IPv4 source and an IPv6 destination.".to_string()
     } else if message.contains("requires an 'ip <address>'") {
-        "Add 'ip <address>' to the host declaration (for example: host r1 { ip 10.0.0.1 mac 00:11:22:33:44:55 }), or use a Layer 2 protocol (such as arp, vlan, qinq, mpls, lldp, stp, lacp, eapol, cdp, isis, macsec, pfc, pppoe, nsh, goose, or sv).".to_string()
+        alloc::format!(
+            "Add 'ip <address>' to the host declaration (for example: host r1 {{ ip 10.0.0.1 mac 00:11:22:33:44:55 }}), or use a Layer 2 protocol ({}).",
+            crate::ast::registry::l2_protocol_list()
+        )
     } else if message.contains("Multiple protocols") {
         "Write only the highest-layer protocol on each packet line (for example: 'c -> s http get' automatically encapsulates HTTP over TCP port 80; use 'transport tcp' or 'transport udp' on dual-transport protocols like dns or modbus).".to_string()
     } else if message.contains("requires IPv4 endpoints") || message.contains("requires IPv6 endpoints") {
@@ -457,6 +460,15 @@ impl Diagnostic for CompilerError {
                 Some(Box::new(parse_error_help(message, src, *span)))
             }
             Self::SemanticError { message, .. } => Some(Box::new(semantic_error_help(message))),
+            Self::BackendError(_) => None,
+        }
+    }
+
+    fn source_code(&self) -> Option<&dyn miette::SourceCode> {
+        match self {
+            Self::LexError { src, .. }
+            | Self::ParseError { src, .. }
+            | Self::SemanticError { src, .. } => Some(src),
             Self::BackendError(_) => None,
         }
     }

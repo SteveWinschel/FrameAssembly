@@ -10,9 +10,9 @@
 use alloc::string::String;
 use alloc::vec::Vec;
 use core::fmt::Write as _;
-use core::net::IpAddr;
 
 use crate::ast::{DccpType, L4Modifiers, Protocol, TransportProto};
+use crate::reverse::l7::L7EndpointCtx;
 use crate::reverse::{ProtocolDissection, be_u16, be_u32, sd, sd_tp};
 
 /// Default DCCP initial sequence number elided when equal on the wire.
@@ -38,8 +38,7 @@ fn read_be_u48(buf: &[u8]) -> Option<u64> {
 pub(crate) fn dissect_dccp_packet(
     b: &[u8],
     is_ipv6: bool,
-    src_ip: Option<IpAddr>,
-    dst_ip: Option<IpAddr>,
+    ep_ctx: L7EndpointCtx,
     l4: &mut L4Modifiers,
     seq_out: &mut Option<u32>,
     l4_payload_out: &mut Vec<u8>,
@@ -53,12 +52,37 @@ pub(crate) fn dissect_dccp_packet(
     let hdr_bytes = usize::from(doff_words) * 4;
     let ccval = b[5] >> 4;
     let cscov = b[5] & 0x0F;
+    let wire_csum = be_u16(b, 6);
     let type_code = (b[8] >> 1) & 0x0F;
     let x_bit = b[8] & 0x01;
     let min_gen_hdr = if x_bit == 1 { 16 } else { 12 };
 
     if hdr_bytes < min_gen_hdr || hdr_bytes > b.len() {
         return sd(Protocol::Dccp, String::from("dccp"), b.to_vec());
+    }
+
+    if wire_csum != 0
+        && let (Some(sip), Some(dip)) = (ep_ctx.src_ip, ep_ctx.dst_ip)
+        && sip.is_ipv4() == dip.is_ipv4()
+    {
+        let cov_len = if cscov == 0 {
+            b.len()
+        } else {
+            hdr_bytes
+                .saturating_add((usize::from(cscov) - 1) * 4)
+                .min(b.len())
+        };
+        let raw_sum = crate::packet::l4_pseudo_checksum(
+            sip,
+            dip,
+            crate::builders::l4::DCCP_IP_PROTO,
+            b.len(),
+            &[&b[..6], &[0, 0], &b[8..cov_len]],
+        );
+        let expected = if raw_sum == 0 { 0xFFFF } else { raw_sum };
+        if wire_csum != expected {
+            l4.bad_checksum = true;
+        }
     }
 
     let seq = if x_bit == 1 {
@@ -146,8 +170,7 @@ pub(crate) fn dissect_dccp_packet(
             dport,
             data_payload,
             is_ipv6,
-            src_ip,
-            dst_ip,
+            ep_ctx,
         )
     {
         d.explicit_transport = Some(TransportProto::Dccp);

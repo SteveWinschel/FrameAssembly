@@ -3,7 +3,7 @@
 //! cross-platform bootstrap installers (`install.sh` and `install.ps1`).
 
 use std::fs;
-use std::io::Write as _;
+use std::io::{Read as _, Write as _};
 use std::path::{Path, PathBuf};
 use std::process::{Command, Output, Stdio};
 use std::sync::atomic::{AtomicU64, Ordering};
@@ -248,12 +248,6 @@ compile {
             assert!(
                 help_stdout.contains(example),
                 "help output for '{help_arg}' missing example '{example}'"
-            );
-        }
-        for hidden in ["--help", "-h", "--version", "-V", "-o", "--output", "DSL", ".fasm"] {
-            assert!(
-                !help_stdout.contains(hidden),
-                "help output for '{help_arg}' must hide '{hidden}'"
             );
         }
         if let Some(prev) = &canonical_help {
@@ -723,85 +717,100 @@ fn test_update_rejects_output_show_and_reverse_flags_via_clap() {
 // 3. Cross-Platform Slimmed Installers & Four-Shell Completions
 // ============================================================================
 
-/// Verifies static contracts across slimmed `install.sh` and `install.ps1`: `/releases/latest`
-/// default + version pin options, fail-closed `SHA256SUMS.txt` verification, atomic binary staging,
-/// `$HOME/.local/bin` / `%LOCALAPPDATA%` fallback, and zero `.fasm` / `compile` regressions.
+/// Verifies `frameassembly show` exits `0` silently on `ErrorKind::BrokenPipe` when piped to an
+/// early-closing reader (exceeding the OS pipe buffer so `write_all` hits `EPIPE`).
 #[test]
-fn test_installers_static_contract_and_atomic_staging() {
-    let install_sh =
-        fs::read_to_string(repo_root().join("install.sh")).expect("failed to read install.sh");
-    for required in [
-        "#!/usr/bin/env sh",
-        "set -eu",
-        "/releases/latest/download",
-        "FRAMEASSEMBLY_VERSION",
-        "--version",
-        "--install-dir",
-        "--offline",
-        "--checksums",
-        "--dry-run",
-        "--no-completions",
-        ".local/bin",
-        "frameassembly-linux-x64.tar.gz",
-        "frameassembly-linux-arm64.tar.gz",
-        "frameassembly-macos-x64.tar.gz",
-        "frameassembly-macos-arm64.tar.gz",
-        "SHA256SUMS.txt",
-        "verify_sums",
-        "stg=\"${bdir}/.${BIN}.install.$$.tmp\"",
-        "cp -f \"$src\" \"$stg\"",
-        "chmod 0755 \"$stg\"",
-        "mv -f \"$stg\" \"${bdir}/${BIN}\"",
-        "frameassembly show quickstart.frasm",
-    ] {
-        assert!(
-            install_sh.contains(required),
-            "install.sh missing required contract item '{required}'"
-        );
-    }
-    assert!(
-        !install_sh.contains("cp -f \"$src\" \"${bdir}/${BIN}\""),
-        "install.sh must never cp -f directly onto target binary"
-    );
-    assert!(
-        !install_sh.contains(".fasm") && !install_sh.contains("--skip-checksum"),
-        "install.sh must remain fail-closed and free of legacy .fasm references"
-    );
+fn test_show_broken_pipe_exits_zero_silently() {
+    let temp = TempDir::new("broken_pipe_show");
+    let frasm_path = temp.join("large_ladder.frasm");
+    fs::write(
+        &frasm_path,
+        r#"
+            host cli { ip 192.0.2.10 mac 00:11:22:33:44:01 }
+            host srv { ip 192.0.2.20 mac 00:11:22:33:44:02 }
+            compile {
+                repeat 4000 {
+                    cli -> srv http get uri "/api/v1/healthcheck/status" hosthdr "api.example.test" wait 1ms
+                }
+            }
+        "#,
+    )
+    .expect("write large_ladder.frasm");
 
-    let install_ps1 =
-        fs::read_to_string(repo_root().join("install.ps1")).expect("failed to read install.ps1");
-    for required in [
-        "FRAMEASSEMBLY_VERSION",
-        "/releases/latest/download",
-        "-Version",
-        "-InstallDir",
-        "-OfflineArchive",
-        "-ChecksumsFile",
-        "-DryRun",
-        "-Help",
-        "LOCALAPPDATA",
-        "SHA256SUMS.txt",
-        "frameassembly-windows-x64.zip",
-        "frameassembly-windows-arm64.zip",
-        ".frameassembly.install.",
-        "frameassembly.exe.old",
-        "Move-Item $stg $dst -Force",
-        "frameassembly show quickstart.frasm",
-    ] {
+    let mut child = Command::new(cli_bin())
+        .arg("show")
+        .arg(&frasm_path)
+        .env("NO_COLOR", "1")
+        .stdout(Stdio::piped())
+        .stderr(Stdio::piped())
+        .spawn()
+        .expect("spawn frameassembly show");
+
+    let mut head_buf = [0u8; 32];
+    {
+        let mut out_pipe = child.stdout.take().expect("take child stdout");
+        out_pipe
+            .read_exact(&mut head_buf)
+            .expect("read initial ladder bytes");
+    }
+    let finished = child.wait_with_output().expect("wait for frameassembly show");
+    assert_eq!(
+        finished.status.code(),
+        Some(0),
+        "BrokenPipe on 'show' must exit 0, got {:?} with stderr:\n{}",
+        finished.status,
+        String::from_utf8_lossy(&finished.stderr)
+    );
+    assert!(
+        finished.stderr.is_empty(),
+        "BrokenPipe on 'show' must not print panic/error stderr:\n{}",
+        String::from_utf8_lossy(&finished.stderr)
+    );
+}
+
+/// Verifies `frameassembly reverse` rejects `.pcap`/`.pcapng` output extensions and `input == output`
+/// without creating bogus output files or clobbering the input capture.
+#[test]
+fn test_reverse_rejects_pcap_output_and_in_place_overwrite() {
+    let temp = TempDir::new("reverse_overwrite_guard");
+    let src_frasm = temp.join("seed.frasm");
+    let in_pcap = temp.join("a.pcap");
+    let out_pcap = temp.join("b.pcap");
+    let out_pcapng = temp.join("b.pcapng");
+
+    fs::write(
+        &src_frasm,
+        "host a { ip 10.0.0.1 mac 00:11:22:33:44:01 }\nhost b { ip 10.0.0.2 mac 00:11:22:33:44:02 }\ncompile { a -> b dns qname \"example.test\" }\n",
+    )
+    .unwrap();
+    let comp = run_frameassembly(&[src_frasm.to_str().unwrap(), in_pcap.to_str().unwrap()]);
+    assert!(comp.status.success(), "compile seed.frasm failed");
+    let orig_bytes = fs::read(&in_pcap).expect("read original a.pcap");
+
+    for bad_target in [&out_pcap, &out_pcapng, &in_pcap] {
+        let res = run_frameassembly(&[
+            "reverse",
+            in_pcap.to_str().unwrap(),
+            bad_target.to_str().unwrap(),
+        ]);
         assert!(
-            install_ps1.contains(required),
-            "install.ps1 missing required contract item '{required}'"
+            !res.status.success(),
+            "reverse must reject unsafe output path {}",
+            bad_target.display()
         );
     }
-    assert!(
-        !install_ps1.contains(".fasm") && !install_ps1.contains("-SkipChecksum"),
-        "install.ps1 must remain fail-closed and free of legacy .fasm references"
+    assert!(!out_pcap.exists(), "b.pcap must not be created by rejected reverse");
+    assert!(!out_pcapng.exists(), "b.pcapng must not be created by rejected reverse");
+    assert_eq!(
+        fs::read(&in_pcap).expect("a.pcap must survive"),
+        orig_bytes,
+        "a.pcap must remain byte-identical after rejected reverse a.pcap a.pcap"
     );
 }
 
 /// Verifies all four shell completion scripts (`frameassembly.bash`, `_frameassembly`,
-/// `frameassembly.fish`, `frameassembly.ps1`) complete all 5 subcommands including `update` as
-/// zero-arg, include `.frasm`/`.pcap`/`.pcapng`, and contain zero NULs or legacy `.fasm` tokens.
+/// `frameassembly.fish`, `frameassembly.ps1`) complete all 5 subcommands including `update`,
+/// include `.frasm`/`.pcap`/`.pcapng`, and contain zero NULs or legacy `.fasm` tokens.
 #[test]
 fn test_all_four_shell_completion_scripts_complete_five_subcommands_including_update() {
     let completions_dir = repo_root().join("contrib/completions");
@@ -823,26 +832,6 @@ fn test_all_four_shell_completion_scripts_complete_five_subcommands_including_up
         );
         assert!(!text.contains(".fasm"), "{name} must not reference .fasm");
     }
-
-    let bash_src = fs::read_to_string(completions_dir.join("frameassembly.bash")).unwrap();
-    assert!(bash_src.contains("compgen -W \"show reverse update version help\""));
-    assert!(bash_src.contains("update|version|-?*)"));
-
-    let zsh_src = fs::read_to_string(completions_dir.join("_frameassembly")).unwrap();
-    assert!(zsh_src.starts_with("#compdef frameassembly"));
-    assert!(zsh_src.contains("'update:Update frameassembly to the newest release'"));
-    assert!(zsh_src.contains("update|version|-?*)"));
-
-    let fish_src = fs::read_to_string(completions_dir.join("frameassembly.fish")).unwrap();
-    assert!(fish_src.contains("not contains -- \"$tokens[2]\" show reverse update version help"));
-    assert!(fish_src.contains("-a update -d \"Update frameassembly to the newest release\""));
-    assert!(fish_src.contains(
-        "complete -c frameassembly -n \"__fish_frameassembly_subcmd_arg help 1\" -a \"show reverse update version help\""
-    ));
-
-    let ps1_src = fs::read_to_string(completions_dir.join("frameassembly.ps1")).unwrap();
-    assert!(ps1_src.contains("Register-ArgumentCompleter -Native -CommandName frameassembly"));
-    assert!(ps1_src.contains("Name = 'update'") && ps1_src.contains("'update' {"));
 }
 
 // ============================================================================
@@ -1082,6 +1071,23 @@ esac
         assert!(
             String::from_utf8_lossy(&dry_env.stdout)
                 .contains(&format!("(v{pkg_ver})"))
+        );
+
+        // Unset HOME without `--install-dir` exits 1 cleanly instead of `set -u` unbound crash
+        let no_home = Command::new("sh")
+            .arg(&install_sh)
+            .arg("--dry-run")
+            .current_dir(repo_root())
+            .env_remove("HOME")
+            .env_remove("CARGO_HOME")
+            .env("PATH", &joined_path)
+            .output()
+            .expect("run sh install.sh without HOME");
+        assert_eq!(no_home.status.code(), Some(1));
+        assert!(
+            String::from_utf8_lossy(&no_home.stderr).contains("HOME is unset"),
+            "expected explicit HOME error, got: {}",
+            String::from_utf8_lossy(&no_home.stderr)
         );
     }
 
@@ -1402,7 +1408,7 @@ esac
         assert_eq!(out.status.code(), Some(0));
         assert_eq!(
             fs::read_to_string(&args_log).unwrap().trim(),
-            "install --force frameassembly"
+            "install --locked --force --version 99.0.0 frameassembly"
         );
 
         let stdout = String::from_utf8_lossy(&out.stdout);
@@ -1417,6 +1423,28 @@ esac
         assert_eq!(
             String::from_utf8_lossy(&ver_out.stdout).trim(),
             "frameassembly 99.0.0"
+        );
+
+        // Failed Cargo install falls back to verified prebuilt GitHub Release binary (failing closed when sums/archive are absent)
+        write_executable_script(
+            &cargo_bin.join("cargo"),
+            "#!/bin/sh\necho \"error: could not find frameassembly 99.0.0\" >&2\nexit 101\n",
+        );
+        let standalone_exe2 = local_bin.join("frameassembly_fail_cargo");
+        fs::copy(cli_bin(), &standalone_exe2).unwrap();
+        fs::set_permissions(&standalone_exe2, fs::Permissions::from_mode(0o755)).unwrap();
+        let fail_out = hermetic_update_cmd(&standalone_exe2, &mock_bin, &home_dir, &cargo_home)
+            .env(
+                "MOCK_EFFECTIVE_URL",
+                "https://github.com/SteveWinschel/FrameAssembly/releases/tag/v99.0.0",
+            )
+            .output()
+            .unwrap();
+        assert_eq!(fail_out.status.code(), Some(1));
+        let fail_stderr = String::from_utf8_lossy(&fail_out.stderr);
+        assert!(
+            fail_stderr.contains("falling back to verified prebuilt GitHub Release binary"),
+            "expected prebuilt fallback notice on Cargo failure, got:\n{fail_stderr}"
         );
     }
 

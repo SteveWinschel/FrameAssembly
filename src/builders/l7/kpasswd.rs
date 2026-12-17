@@ -126,11 +126,12 @@ pub fn build_kpasswd_payload(
     let ap_token = if is_reply { build_ap_rep() } else { build_ap_req() };
     let krb_priv = build_krb_priv(result_code);
     let msg_len = (6 + ap_token.len() + krb_priv.len()) as u16;
+    let ap_len = ap_token.len() as u16;
 
     let mut msg = Vec::with_capacity(usize::from(msg_len));
     msg.extend_from_slice(&msg_len.to_be_bytes());
     msg.extend_from_slice(&version.to_be_bytes());
-    msg.extend_from_slice(&(ap_token.len() as u16).to_be_bytes());
+    msg.extend_from_slice(&ap_len.to_be_bytes());
     msg.extend_from_slice(&ap_token);
     msg.extend_from_slice(&krb_priv);
 

@@ -22,7 +22,7 @@ use logos::Logos;
 /// assert_eq!(token, Token::Host);
 /// ```
 #[allow(clippy::duplicated_attributes)]
-#[derive(Logos, Debug, PartialEq, Clone)]
+#[derive(Logos, Debug, PartialEq, Clone, Copy)]
 #[logos(skip r"[ \t\r\n\f\u{feff}]+")]
 #[logos(skip r"//[^\r\n]*")]
 pub enum Token<'a> {
@@ -4551,10 +4551,10 @@ pub enum Token<'a> {
     /// String literal
     #[regex(r#""([^"\\\r\n]|\\[^\r\n])*""#)]
     StringLit(&'a str),
-    // Match IPv4 and IPv6-like strings loosely, parser will validate
+    // Match IPv4 and RFC 4291 IPv6-like strings (requiring `::` or >= 2 colons); parser validates full syntax
     /// IPv4/IPv6 address
     #[regex(r"[0-9]+\.[0-9]+\.[0-9]+\.[0-9]+", priority = 5)]
-    #[regex(r"::[0-9a-fA-F:.]*|[0-9a-fA-F]{1,4}(:[0-9a-fA-F:.]*)+", priority = 2)]
+    #[regex(r"::[0-9a-fA-F:.]*|[0-9a-fA-F]{1,4}:[0-9a-fA-F.]*:[0-9a-fA-F:.]*", priority = 2)]
     IpAddress(&'a str),
     // Match MAC addresses in colon (00:1a:2b:3c:4d:5e), hyphen (00-1A-2B-3C-4D-5E), or Cisco dotted-quad (001a.2b3c.4d5e) notation
     /// MAC address
@@ -4627,6 +4627,35 @@ fn expand_lex_error_span(input: &str, span: std::ops::Range<usize>) -> (usize, u
     (start, len)
 }
 
+/// Applies the logos 0.14 trailing-`-` rewind guard so `client->server` splits cleanly into
+/// `Token::Ident("client")` followed by `Token::RightArrow`.
+#[inline]
+fn rewind_trailing_hyphen<'a>(
+    input: &'a str,
+    token: Token<'a>,
+    abs_start: usize,
+    abs_end: usize,
+) -> Option<(Token<'a>, usize, &'a str)> {
+    if abs_end > abs_start
+        && !matches!(token, Token::LeftArrow | Token::StringLit(_))
+        && input.as_bytes()[abs_end - 1] == b'-'
+    {
+        let new_end = abs_end - 1;
+        let slice = &input[abs_start..new_end];
+        let rewound = match token {
+            Token::Ident(_) => Token::Ident(slice),
+            Token::MacAddress(_) => Token::MacAddress(slice),
+            Token::IpAddress(_) => Token::IpAddress(slice),
+            Token::OidStr(_) => Token::OidStr(slice),
+            Token::Number(_) => Token::Number(slice),
+            other => other,
+        };
+        Some((rewound, new_end, slice))
+    } else {
+        None
+    }
+}
+
 /// Lexes an input string into a sequence of tokens and their source spans.
 ///
 /// # Examples
@@ -4645,34 +4674,58 @@ pub fn lex<'a>(
 ) -> Result<alloc::vec::Vec<(Token<'a>, std::ops::Range<usize>)>, crate::error::CompilerError> {
     let mut base = 0usize;
     let mut lexer = Token::lexer(input);
-    let mut tokens = alloc::vec::Vec::new();
+    let mut tokens = alloc::vec::Vec::with_capacity(input.len() / 6);
     while let Some(res) = lexer.next() {
         let local_span = lexer.span();
         let abs_start = base + local_span.start;
-        let mut abs_end = base + local_span.end;
+        let abs_end = base + local_span.end;
         match res {
-            Ok(mut token) => {
-                // Guard against logos 0.14 DFA non-rewinding lookahead on `(-[a-zA-Z0-9_]+)*`
-                // when an identifier or keyword is followed directly by `->` (with no space).
-                if abs_end > abs_start
-                    && !matches!(token, Token::LeftArrow | Token::StringLit(_))
-                    && input.as_bytes()[abs_end - 1] == b'-'
+            Ok(token) => {
+                if let Some((rewound, new_end, _)) =
+                    rewind_trailing_hyphen(input, token, abs_start, abs_end)
                 {
-                    abs_end -= 1;
-                    let slice = &input[abs_start..abs_end];
-                    token = match token {
-                        Token::Ident(_) => Token::Ident(slice),
-                        Token::MacAddress(_) => Token::MacAddress(slice),
-                        Token::IpAddress(_) => Token::IpAddress(slice),
-                        Token::OidStr(_) => Token::OidStr(slice),
-                        Token::Number(_) => Token::Number(slice),
-                        other => other,
-                    };
-                    tokens.push((token, abs_start..abs_end));
-                    base = abs_end;
+                    tokens.push((rewound, abs_start..new_end));
+                    base = new_end;
                     lexer = Token::lexer(&input[base..]);
                 } else {
                     tokens.push((token, abs_start..abs_end));
+                }
+            }
+            Err(_) => {
+                return Err(crate::error::CompilerError::LexError {
+                    src: input.to_string(),
+                    span: expand_lex_error_span(input, abs_start..abs_end),
+                });
+            }
+        }
+    }
+    Ok(tokens)
+}
+
+/// Spanned lexical token paired with its byte range and zero-copy source slice.
+pub type SpannedSliceToken<'a> = (Token<'a>, core::ops::Range<usize>, &'a str);
+
+/// Lexes an input string into `(Token, Range<usize>, &str)` triples in a single pre-sized pass.
+pub(crate) fn lex_with_slices<'a>(
+    input: &'a str,
+) -> Result<alloc::vec::Vec<SpannedSliceToken<'a>>, crate::error::CompilerError> {
+    let mut base = 0usize;
+    let mut lexer = Token::lexer(input);
+    let mut tokens = alloc::vec::Vec::with_capacity(input.len() / 6);
+    while let Some(res) = lexer.next() {
+        let local_span = lexer.span();
+        let abs_start = base + local_span.start;
+        let abs_end = base + local_span.end;
+        match res {
+            Ok(token) => {
+                if let Some((rewound, new_end, slice)) =
+                    rewind_trailing_hyphen(input, token, abs_start, abs_end)
+                {
+                    tokens.push((rewound, abs_start..new_end, slice));
+                    base = new_end;
+                    lexer = Token::lexer(&input[base..]);
+                } else {
+                    tokens.push((token, abs_start..abs_end, &input[abs_start..abs_end]));
                 }
             }
             Err(_) => {

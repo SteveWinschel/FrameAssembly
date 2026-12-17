@@ -37,12 +37,16 @@ pub fn build_ndp_payload(
         }
     };
 
+    let ndp_type = spec.ndp_type.unwrap_or(NdpType::NeighborSolicit);
+    let default_target = if ndp_type == NdpType::NeighborAdvert {
+        src_v6
+    } else {
+        dst_v6
+    };
     let target_v6 = match spec.target {
         Some(IpAddr::V6(t)) => t,
-        _ => dst_v6,
+        _ => default_target,
     };
-
-    let ndp_type = spec.ndp_type.unwrap_or(NdpType::NeighborSolicit);
     let mut ndp_body = Vec::with_capacity(32 + payload.len());
 
     let mut actual_dst_ip = IpAddr::V6(dst_v6);

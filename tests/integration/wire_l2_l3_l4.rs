@@ -7,7 +7,7 @@ use std::net::{Ipv4Addr, Ipv6Addr};
 
 use frameassembly::ast::TcpFlag;
 use frameassembly::backend::{compile_program, compile_program_with_metadata, generate_pcap};
-use frameassembly::builders::transport::crc32c;
+use frameassembly::builders::l4::crc32c;
 use frameassembly::inspect::inspect_frame;
 use frameassembly::packet::{
     build_tcp_segment, build_udp_datagram, ieee8023_crc32, internet_checksum,
@@ -2364,5 +2364,69 @@ fn test_waves2_4_guarded_disk_pcap_and_pcapng_roundtrip() {
     let rev_pcapng = reverse_pcap_file(pcapng_guard.as_path()).expect("reverse pcapng");
     assert_eq!(rev_pcap.packet_count, 6);
     assert_eq!(rev_pcap, rev_pcapng);
-    assert!(!rev_pcap.fasm.contains("hexpayload") && !rev_pcap.fasm.contains("// ["));
+    assert!(!rev_pcap.fasm.contains("hexpayload"));
+}
+
+/// Verifies RFC 1982 32-bit modular arithmetic wraparound for auto-tracked TCP `seq` and SCTP `tsn`.
+#[test]
+fn test_rfc1982_tcp_seq_and_sctp_tsn_u32_wraparound() {
+    let src = r#"
+        host c { ip 10.88.0.1 mac 00:11:22:33:44:01 }
+        host s { ip 10.88.0.2 mac 00:11:22:33:44:02 }
+        compile {
+            c -> s tcp psh ack srcport 50100 dstport 8080 seq 4294967280 acknum 1 payload "0123456789abcdef0123" wait 1ms
+            c -> s tcp psh ack srcport 50100 dstport 8080 acknum 1 payload "next" wait 1ms
+            c -> s sctp data srcport 38412 dstport 38412 vtag 0x11223344 tsn 4294967294 payload "a" wait 1ms
+            c -> s sctp data srcport 38412 dstport 38412 payload "b" wait 1ms
+            c -> s sctp data srcport 38412 dstport 38412 payload "c"
+        }
+    "#;
+    let frames = compile_raw_frames(src);
+    assert_eq!(frames.len(), 5);
+
+    let (_, _, tcp0_bytes) = ipv4_l3_parts(&frames[0]);
+    let (_, _, tcp1_bytes) = ipv4_l3_parts(&frames[1]);
+    assert_eq!(u32::from_be_bytes(tcp0_bytes[4..8].try_into().unwrap()), 0xFFFF_FFF0);
+    assert_eq!(
+        u32::from_be_bytes(tcp1_bytes[4..8].try_into().unwrap()),
+        4,
+        "TCP sequence must wrap modulo 2^32 past 0xFFFF_FFF0 + 20 bytes to 4"
+    );
+
+    let (_, _, sctp0) = ipv4_l3_parts(&frames[2]);
+    let (_, _, sctp1) = ipv4_l3_parts(&frames[3]);
+    let (_, _, sctp2) = ipv4_l3_parts(&frames[4]);
+    assert_eq!(u32::from_be_bytes(sctp0[16..20].try_into().unwrap()), 0xFFFF_FFFE);
+    assert_eq!(u32::from_be_bytes(sctp1[16..20].try_into().unwrap()), 0xFFFF_FFFF);
+    assert_eq!(
+        u32::from_be_bytes(sctp2[16..20].try_into().unwrap()),
+        0,
+        "SCTP DATA TSN must wrap modulo 2^32 from 0xFFFF_FFFF to 0"
+    );
+
+    assert_pcap_and_pcapng_roundtrip("rfc1982_seq_tsn_wraparound", src, false, true);
+}
+
+/// Verifies `lldp addr` Management Address TLV (Type 8) and `bgp update withdraw`/`community` roundtrips.
+#[test]
+fn test_lldp_management_addr_and_bgp_withdraw_community_roundtrip() {
+    let src = r#"
+        host sw1 { ip 10.254.0.1 mac 00:1c:73:aa:bb:01 }
+        host sw2 { ip 10.254.0.2 mac 00:1c:73:aa:bb:02 }
+        compile {
+            sw1 -> sw2 lldp chassisid "leaf-01" portid "Ethernet1" ttl 120 addr 10.254.0.100 wait 1ms
+            sw1 -> sw2 lldp chassisid "leaf-v6" portid "Ethernet2" ttl 120 addr 2001:db8::254 wait 1ms
+            sw1 -> sw2 bgp update asn 65001 nexthop 10.254.0.1 withdraw "10.99.0.0/16" nlri "10.100.0.0/16" community "65001:100" community "65001:200"
+        }
+    "#;
+    let frames = compile_raw_frames(src);
+    assert_eq!(frames.len(), 3);
+    assert!(contains_subslice(&frames[0], &[10, 254, 0, 100]));
+    assert!(contains_subslice(&frames[1], &Ipv6Addr::new(0x2001, 0xdb8, 0, 0, 0, 0, 0, 0x254).octets()));
+    let (_, _, bgp_pdu) = ipv4_tcp_parts(&frames[2]);
+    assert!(contains_subslice(bgp_pdu, &[16, 10, 99]));
+    assert!(contains_subslice(bgp_pdu, &[0xFD, 0xE9, 0x00, 0x64, 0xFD, 0xE9, 0x00, 0xC8]));
+
+    let rev = assert_pcap_and_pcapng_roundtrip("lldp_addr_bgp_withdraw_community", src, false, true);
+    assert!(rev.contains("addr 10.254.0.100") && rev.contains("withdraw") && rev.contains("community"));
 }

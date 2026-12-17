@@ -8,11 +8,13 @@
 //! System Name (Type 5) and System Description (Type 6) TLVs, and ending with End Of LLDPDU (Type 0).
 //!
 //! Canonical `.frasm` syntax:
-//! `a -> b lldp [chassisid "<str>"] [portid "<str>"] [ttl <u16>] [sysname "<str>"] [sysdesc "<str>"]`
+//! `a -> b lldp [chassisid "<str>"] [portid "<str>"] [ttl <u16>] [sysname "<str>"] [sysdesc "<str>"] [addr <ip>]`
+
+use core::net::IpAddr;
 
 /// Link Layer Discovery Protocol (IEEE 802.1AB) frame specification.
 ///
-/// Syntax mapping: `lldp [chassisid "<str>"] [portid "<str>"] [ttl <u16>] [sysname "<str>"] [sysdesc "<str>"]`
+/// Syntax mapping: `lldp [chassisid "<str>"] [portid "<str>"] [ttl <u16>] [sysname "<str>"] [sysdesc "<str>"] [addr <ip>]`
 #[doc(alias = "lldp")]
 #[doc(alias = "802.1AB")]
 #[doc(alias = "0x88CC")]
@@ -21,6 +23,7 @@
 #[doc(alias = "ttl")]
 #[doc(alias = "sysname")]
 #[doc(alias = "sysdesc")]
+#[doc(alias = "addr")]
 #[derive(Debug, Clone, PartialEq, Eq, Default)]
 pub struct LldpSpec<'a> {
     /// Mandatory Chassis ID TLV string (`chassisid "<str>"`, Type 1).
@@ -33,4 +36,6 @@ pub struct LldpSpec<'a> {
     pub sysname: Option<&'a str>,
     /// Optional System Description TLV string (`sysdesc "<str>"`, Type 6).
     pub sysdesc: Option<&'a str>,
+    /// Optional Management Address TLV IPv4 or IPv6 address (`addr <ip>`, Type 8).
+    pub addr: Option<IpAddr>,
 }

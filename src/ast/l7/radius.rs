@@ -13,12 +13,12 @@
 //! and attributes.
 //!
 //! Canonical `.frasm` syntax:
-//! `a -> b radius [accessrequest | accessaccept | accessreject | accesschallenge | accountingrequest | accountingresponse | disconnectrequest | disconnectack | disconnectnak | coarequest | coaack | coanak | code <str>] [id <u8>] [user <str>] [nasip <ip>] [servicetype <u32>] [framedip <ip>]`
+//! `a -> b radius [accessrequest | accessaccept | accessreject | accesschallenge | accountingrequest | accountingresponse | disconnectrequest | disconnectack | disconnectnak | coarequest | coaack | coanak | code <str>] [id <u8>] [user <str>] [nasip <ip>] [servicetype <u32>] [framedip <ip>] [callingid <str>] [calledid <str>] [hostname <str>]`
 
 use core::net::IpAddr;
 /// RFC 2865 / RFC 2866 / RFC 5176 RADIUS authentication, accounting, and dynamic authorization specification.
 ///
-/// Syntax mapping: `radius [accessrequest | accessaccept | accessreject | accesschallenge | accountingrequest | accountingresponse | disconnectrequest | disconnectack | disconnectnak | coarequest | coaack | coanak | code <str>] [id <u8>] [user <str>] [nasip <ip>] [servicetype <u32>] [framedip <ip>]`
+/// Syntax mapping: `radius [accessrequest | accessaccept | accessreject | accesschallenge | accountingrequest | accountingresponse | disconnectrequest | disconnectack | disconnectnak | coarequest | coaack | coanak | code <str>] [id <u8>] [user <str>] [nasip <ip>] [servicetype <u32>] [framedip <ip>] [callingid <str>] [calledid <str>] [hostname <str>]`
 #[doc(alias = "radius")]
 #[doc(alias = "RFC 2865")]
 #[doc(alias = "RFC2865")]
@@ -44,6 +44,9 @@ use core::net::IpAddr;
 #[doc(alias = "nasip")]
 #[doc(alias = "servicetype")]
 #[doc(alias = "framedip")]
+#[doc(alias = "callingid")]
+#[doc(alias = "calledid")]
+#[doc(alias = "hostname")]
 #[derive(Debug, Clone, PartialEq, Eq, Default)]
 pub struct RadiusSpec<'a> {
     /// Packet code (e.g. ACCESS_REQUEST, ACCESS_ACCEPT).
@@ -58,4 +61,10 @@ pub struct RadiusSpec<'a> {
     pub service_type: Option<u32>,
     /// Framed IP address.
     pub framed_ip: Option<IpAddr>,
+    /// Calling-Station-Id attribute string (`callingid "<str>"`, AVP Type 31).
+    pub calling_id: Option<&'a str>,
+    /// Called-Station-Id attribute string (`calledid "<str>"`, AVP Type 30).
+    pub called_id: Option<&'a str>,
+    /// NAS-Identifier attribute string (`hostname "<str>"`, AVP Type 32).
+    pub hostname: Option<&'a str>,
 }

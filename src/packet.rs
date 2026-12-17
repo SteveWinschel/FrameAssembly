@@ -16,23 +16,107 @@ use crate::ast::{
 };
 use crate::error::CompilerError;
 
-/// Computes the reflected IEEE 802.3 CRC-32 Frame Check Sequence over `data`.
-///
-/// Uses the standard IEEE 802.3 polynomial (`0xEDB88320`), `init = 0xFFFFFFFF`, and
-/// `xorout = 0xFFFFFFFF`; callers serialize the resulting value in little-endian wire order.
-pub fn ieee8023_crc32(data: &[u8]) -> u32 {
-    let mut crc: u32 = 0xFFFF_FFFF;
-    for &byte in data {
-        crc ^= byte as u32;
-        for _ in 0..8 {
+/// Precomputed reflected IEEE 802.3 CRC-32 lookup table (polynomial `0xEDB88320`).
+const IEEE8023_CRC32_TABLE: [u32; 256] = {
+    let mut table = [0u32; 256];
+    let mut i = 0;
+    while i < 256 {
+        let mut crc = i as u32;
+        let mut j = 0;
+        while j < 8 {
             let mask = (crc & 1).wrapping_neg();
             crc = (crc >> 1) ^ (0xEDB8_8320 & mask);
+            j += 1;
+        }
+        table[i] = crc;
+        i += 1;
+    }
+    table
+};
+
+/// Computes the reflected IEEE 802.3 CRC-32 Frame Check Sequence across multiple contiguous slices.
+///
+/// Uses the precomputed 256-entry table for polynomial `0xEDB88320` (`init = 0xFFFFFFFF`,
+/// `xorout = 0xFFFFFFFF`) with zero heap allocations.
+pub(crate) fn ieee8023_crc32_slices(slices: &[&[u8]]) -> u32 {
+    let mut crc: u32 = 0xFFFF_FFFF;
+    for slice in slices {
+        for &byte in *slice {
+            let idx = ((crc ^ u32::from(byte)) & 0xFF) as usize;
+            crc = (crc >> 8) ^ IEEE8023_CRC32_TABLE[idx];
         }
     }
     !crc
 }
 
+/// Computes the reflected IEEE 802.3 CRC-32 Frame Check Sequence over `data`.
+///
+/// Uses the standard IEEE 802.3 polynomial (`0xEDB88320`), `init = 0xFFFFFFFF`, and
+/// `xorout = 0xFFFFFFFF`; callers serialize the resulting value in little-endian wire order.
+pub fn ieee8023_crc32(data: &[u8]) -> u32 {
+    ieee8023_crc32_slices(&[data])
+}
+
+/// Accumulates big-endian 16-bit words from `slice` into a `u64` one's-complement sum,
+/// preserving cross-slice odd-byte alignment via `carry`.
+#[inline]
+fn internet_checksum_accumulate(sum: &mut u64, carry: &mut Option<u8>, mut slice: &[u8]) {
+    if slice.is_empty() {
+        return;
+    }
+    if let Some(hi) = carry.take() {
+        *sum += u64::from(u16::from_be_bytes([hi, slice[0]]));
+        slice = &slice[1..];
+    }
+    let (blocks, tail) = slice.as_chunks::<32>();
+    if !blocks.is_empty() {
+        let mut lanes = [0u64; 4];
+        for block in blocks {
+            let (words, _) = block.as_chunks::<2>();
+            lanes[0] += u64::from(u16::from_be_bytes(words[0]))
+                + u64::from(u16::from_be_bytes(words[4]))
+                + u64::from(u16::from_be_bytes(words[8]))
+                + u64::from(u16::from_be_bytes(words[12]));
+            lanes[1] += u64::from(u16::from_be_bytes(words[1]))
+                + u64::from(u16::from_be_bytes(words[5]))
+                + u64::from(u16::from_be_bytes(words[9]))
+                + u64::from(u16::from_be_bytes(words[13]));
+            lanes[2] += u64::from(u16::from_be_bytes(words[2]))
+                + u64::from(u16::from_be_bytes(words[6]))
+                + u64::from(u16::from_be_bytes(words[10]))
+                + u64::from(u16::from_be_bytes(words[14]));
+            lanes[3] += u64::from(u16::from_be_bytes(words[3]))
+                + u64::from(u16::from_be_bytes(words[7]))
+                + u64::from(u16::from_be_bytes(words[11]))
+                + u64::from(u16::from_be_bytes(words[15]));
+        }
+        *sum += lanes[0] + lanes[1] + lanes[2] + lanes[3];
+    }
+    let (pairs, rem) = tail.as_chunks::<2>();
+    for pair in pairs {
+        *sum += u64::from(u16::from_be_bytes(*pair));
+    }
+    if let Some(&last) = rem.first() {
+        *carry = Some(last);
+    }
+}
+
+/// Folds a 64-bit RFC 1071 accumulator (plus any trailing odd byte) into the 16-bit one's complement.
+#[inline]
+fn finalize_internet_checksum(mut sum: u64, carry: Option<u8>) -> u16 {
+    if let Some(hi) = carry {
+        sum += u64::from(hi) << 8;
+    }
+    while (sum >> 16) != 0 {
+        sum = (sum & 0xFFFF) + (sum >> 16);
+    }
+    !(sum as u16)
+}
+
 /// Computes the 16-bit one's complement Internet Checksum (RFC 1071) over multiple byte slices.
+///
+/// Correctly carries odd-length bytes across slice boundaries and accumulates in `u64` to avoid
+/// 32-bit overflow on large buffers while enabling LLVM auto-vectorization over 32-byte blocks.
 ///
 /// # Examples
 /// ```
@@ -43,20 +127,12 @@ pub fn ieee8023_crc32(data: &[u8]) -> u32 {
 /// assert_ne!(csum, 0);
 /// ```
 pub fn internet_checksum(data: &[&[u8]]) -> u16 {
-    let mut sum: u32 = 0;
+    let mut sum: u64 = 0;
+    let mut carry: Option<u8> = None;
     for slice in data {
-        let (chunks, remainder) = slice.as_chunks::<2>();
-        for chunk in chunks {
-            sum += u16::from_be_bytes(*chunk) as u32;
-        }
-        if !remainder.is_empty() {
-            sum += (remainder[0] as u32) << 8;
-        }
+        internet_checksum_accumulate(&mut sum, &mut carry, slice);
     }
-    while (sum >> 16) != 0 {
-        sum = (sum & 0xffff) + (sum >> 16);
-    }
-    !sum as u16
+    finalize_internet_checksum(sum, carry)
 }
 
 /// Computes the RFC 1071 one's complement pseudo-header + payload Layer 4 checksum for IPv4 or IPv6.
@@ -71,54 +147,43 @@ pub fn l4_pseudo_checksum(
     pseudo_len: usize,
     covered_slices: &[&[u8]],
 ) -> u16 {
-    let mut slices: Vec<&[u8]> = Vec::with_capacity(4 + covered_slices.len());
-    let len_u16 = (pseudo_len as u16).to_be_bytes();
-    let len_u32 = (pseudo_len as u32).to_be_bytes();
-    let v4_proto = [0u8, proto];
-    let v6_proto = [0u8, 0u8, 0u8, proto];
+    let mut sum: u64 = 0;
+    let mut carry: Option<u8> = None;
     match (src_ip, dst_ip) {
         (IpAddr::V4(src), IpAddr::V4(dst)) => {
             let s = src.octets();
             let d = dst.octets();
-            slices.push(&s);
-            slices.push(&d);
-            slices.push(&v4_proto);
-            slices.push(&len_u16);
-            slices.extend_from_slice(covered_slices);
-            internet_checksum(&slices)
+            let len_u16 = (pseudo_len as u16).to_be_bytes();
+            let pseudo = [
+                s[0], s[1], s[2], s[3], d[0], d[1], d[2], d[3], 0, proto, len_u16[0], len_u16[1],
+            ];
+            internet_checksum_accumulate(&mut sum, &mut carry, &pseudo);
         }
         (IpAddr::V6(src), IpAddr::V6(dst)) => {
-            let s = src.octets();
-            let d = dst.octets();
-            slices.push(&s);
-            slices.push(&d);
-            slices.push(&len_u32);
-            slices.push(&v6_proto);
-            slices.extend_from_slice(covered_slices);
-            internet_checksum(&slices)
+            let mut pseudo = [0u8; 40];
+            pseudo[0..16].copy_from_slice(&src.octets());
+            pseudo[16..32].copy_from_slice(&dst.octets());
+            pseudo[32..36].copy_from_slice(&(pseudo_len as u32).to_be_bytes());
+            pseudo[39] = proto;
+            internet_checksum_accumulate(&mut sum, &mut carry, &pseudo);
         }
-        _ => 0,
+        _ => return 0,
     }
+    for slice in covered_slices {
+        internet_checksum_accumulate(&mut sum, &mut carry, slice);
+    }
+    finalize_internet_checksum(sum, carry)
 }
 
-/// Constructs a 20-byte (or 24-byte with Router Alert) IPv4 header with RFC 791 fields and checksum.
-pub fn build_ipv4_header(
+/// Encodes a 20-byte (or 24-byte with Router Alert) IPv4 header directly onto a fixed stack array.
+fn encode_ipv4_header_stack(
     src: [u8; 4],
     dst: [u8; 4],
     protocol: u8,
     l3: &L3Modifiers,
     l4_and_payload_len: usize,
-) -> Result<Vec<u8>, CompilerError> {
+) -> Result<([u8; 24], usize), CompilerError> {
     let hdr_len: usize = if l3.router_alert { 24 } else { 20 };
-    let mut header = Vec::with_capacity(hdr_len);
-    // Byte 0: Version 4, IHL 5 (20 bytes) or IHL 6 (24 bytes with Router Alert option)
-    header.push(if l3.router_alert { 0x46 } else { 0x45 });
-    // Byte 1: Type of Service (DSCP 6 bits + ECN 2 bits)
-    let dscp = l3.dscp.unwrap_or(0) & 0x3F;
-    let ecn = l3.ecn.unwrap_or(0) & 0x03;
-    let tos = (dscp << 2) | ecn;
-    header.push(tos);
-    // Bytes 2..4: Total Length (header + payload)
     let total_len_usize = hdr_len
         .checked_add(l4_and_payload_len)
         .filter(|&n| n <= u16::MAX as usize)
@@ -129,11 +194,10 @@ pub fn build_ipv4_header(
             ))
         })?;
     let total_len = total_len_usize as u16;
-    header.extend_from_slice(&total_len.to_be_bytes());
-    // Bytes 4..6: Identification
+    let dscp = l3.dscp.unwrap_or(0) & 0x3F;
+    let ecn = l3.ecn.unwrap_or(0) & 0x03;
+    let tos = (dscp << 2) | ecn;
     let ipid = l3.ipid.unwrap_or(0);
-    header.extend_from_slice(&ipid.to_be_bytes());
-    // Bytes 6..8: Flags and Fragment Offset
     let mut flags_and_offset: u16 = l3.frag_offset.unwrap_or(0) & 0x1FFF;
     if l3.df {
         flags_and_offset |= 0x4000;
@@ -141,32 +205,100 @@ pub fn build_ipv4_header(
     if l3.mf {
         flags_and_offset |= 0x2000;
     }
-    header.extend_from_slice(&flags_and_offset.to_be_bytes());
-    // Byte 8: TTL
     let ttl = l3.ttl.unwrap_or(64);
-    header.push(ttl);
-    // Byte 9: Protocol
-    header.push(protocol);
-    // Bytes 10..12: Checksum placeholder (0x0000)
-    header.push(0);
-    header.push(0);
-    // Bytes 12..16: Source IPv4
-    header.extend_from_slice(&src);
-    // Bytes 16..20: Destination IPv4
-    header.extend_from_slice(&dst);
-    // Optional 4-byte RFC 2113 Router Alert IP option (copied=1, class=0, number=20 -> 0x94, len=4, val=0x0000)
+
+    let mut header = [0u8; 24];
+    header[0] = if l3.router_alert { 0x46 } else { 0x45 };
+    header[1] = tos;
+    header[2..4].copy_from_slice(&total_len.to_be_bytes());
+    header[4..6].copy_from_slice(&ipid.to_be_bytes());
+    header[6..8].copy_from_slice(&flags_and_offset.to_be_bytes());
+    header[8] = ttl;
+    header[9] = protocol;
+    header[12..16].copy_from_slice(&src);
+    header[16..20].copy_from_slice(&dst);
     if l3.router_alert {
-        header.extend_from_slice(&[0x94, 0x04, 0x00, 0x00]);
+        header[20..24].copy_from_slice(&[0x94, 0x04, 0x00, 0x00]);
     }
 
-    // Compute and insert header checksum (inverted when `bad_ip_checksum` negative testing is enabled)
-    let mut checksum = internet_checksum(&[&header[..]]);
+    let mut checksum = internet_checksum(&[&header[..hdr_len]]);
     if l3.bad_ip_checksum {
         checksum ^= 0xFFFF;
     }
     header[10..12].copy_from_slice(&checksum.to_be_bytes());
+    Ok((header, hdr_len))
+}
 
-    Ok(header)
+/// Constructs a 20-byte (or 24-byte with Router Alert) IPv4 header with RFC 791 fields and checksum.
+pub fn build_ipv4_header(
+    src: [u8; 4],
+    dst: [u8; 4],
+    protocol: u8,
+    l3: &L3Modifiers,
+    l4_and_payload_len: usize,
+) -> Result<Vec<u8>, CompilerError> {
+    let (buf, len) = encode_ipv4_header_stack(src, dst, protocol, l3, l4_and_payload_len)?;
+    Ok(buf[..len].to_vec())
+}
+
+/// Encodes a 40-byte IPv6 header (plus optional 8-byte Hop-by-Hop and 8-byte Fragment extension
+/// headers) directly onto a fixed stack array.
+fn encode_ipv6_header_stack(
+    src: [u8; 16],
+    dst: [u8; 16],
+    next_header: u8,
+    l3: &L3Modifiers,
+    l4_and_payload_len: usize,
+) -> Result<([u8; 56], usize), CompilerError> {
+    let has_hbh = l3.router_alert;
+    let has_frag = l3.ipid.is_some() || l3.mf || l3.frag_offset.is_some();
+    let ext_len = usize::from(has_hbh) * 8 + usize::from(has_frag) * 8;
+    let after_hbh_nh = if has_frag { 44_u8 } else { next_header };
+    let outer_nh = if has_hbh { 0_u8 } else { after_hbh_nh };
+
+    let total_v6_payload = ext_len
+        .checked_add(l4_and_payload_len)
+        .filter(|&n| n <= u16::MAX as usize)
+        .ok_or_else(|| {
+            CompilerError::BackendError(alloc::format!(
+                "IPv6 payload length ({} bytes) exceeds the 65,535-byte RFC 8200 header limit",
+                ext_len.saturating_add(l4_and_payload_len)
+            ))
+        })?;
+    let payload_len = total_v6_payload as u16;
+    let dscp = l3.dscp.unwrap_or(0) & 0x3F;
+    let ecn = l3.ecn.unwrap_or(0) & 0x03;
+    let tc = (dscp << 2) | ecn;
+    let flow_label = l3.flowlabel.unwrap_or(0) & 0x000F_FFFF;
+    let v_tc_fl: u32 = (0x6_u32 << 28) | ((tc as u32) << 20) | flow_label;
+    let hop_limit = l3.ttl.unwrap_or(64);
+
+    let mut header = [0u8; 56];
+    header[0..4].copy_from_slice(&v_tc_fl.to_be_bytes());
+    header[4..6].copy_from_slice(&payload_len.to_be_bytes());
+    header[6] = outer_nh;
+    header[7] = hop_limit;
+    header[8..24].copy_from_slice(&src);
+    header[24..40].copy_from_slice(&dst);
+
+    let mut pos = 40usize;
+    if has_hbh {
+        header[pos..pos + 8]
+            .copy_from_slice(&[after_hbh_nh, 0x00, 0x05, 0x02, 0x00, 0x00, 0x01, 0x00]);
+        pos += 8;
+    }
+    if has_frag {
+        let frag_off = l3.frag_offset.unwrap_or(0) & 0x1FFF;
+        let mf_bit = u16::from(l3.mf);
+        let off_m = (frag_off << 3) | mf_bit;
+        let frag_id = u32::from(l3.ipid.unwrap_or(0));
+        header[pos] = next_header;
+        header[pos + 1] = 0x00;
+        header[pos + 2..pos + 4].copy_from_slice(&off_m.to_be_bytes());
+        header[pos + 4..pos + 8].copy_from_slice(&frag_id.to_be_bytes());
+        pos += 8;
+    }
+    Ok((header, pos))
 }
 
 /// Constructs a 40-byte IPv6 header per RFC 8200 with optional Hop-by-Hop Router Alert (`0`)
@@ -178,120 +310,85 @@ pub fn build_ipv6_header(
     l3: &L3Modifiers,
     l4_and_payload_len: usize,
 ) -> Result<Vec<u8>, CompilerError> {
-    let has_hbh = l3.router_alert;
-    let has_frag = l3.ipid.is_some() || l3.mf || l3.frag_offset.is_some();
-    let ext_len = usize::from(has_hbh) * 8 + usize::from(has_frag) * 8;
-    let after_hbh_nh = if has_frag { 44_u8 } else { next_header };
-    let outer_nh = if has_hbh { 0_u8 } else { after_hbh_nh };
-
-    let mut header = Vec::with_capacity(40 + ext_len);
-    // Version (4 bits: 6) + Traffic Class (8 bits: DSCP/ECN) + Flow Label (20 bits)
-    let dscp = l3.dscp.unwrap_or(0) & 0x3F;
-    let ecn = l3.ecn.unwrap_or(0) & 0x03;
-    let tc = (dscp << 2) | ecn;
-    let flow_label = l3.flowlabel.unwrap_or(0) & 0x000F_FFFF;
-    let v_tc_fl: u32 = (0x6_u32 << 28) | ((tc as u32) << 20) | flow_label;
-    header.extend_from_slice(&v_tc_fl.to_be_bytes());
-    // Bytes 4..6: Payload Length (extension headers + L4 + payload)
-    let total_v6_payload = ext_len
-        .checked_add(l4_and_payload_len)
-        .filter(|&n| n <= u16::MAX as usize)
-        .ok_or_else(|| {
-            CompilerError::BackendError(alloc::format!(
-                "IPv6 payload length ({} bytes) exceeds the 65,535-byte RFC 8200 header limit",
-                ext_len.saturating_add(l4_and_payload_len)
-            ))
-        })?;
-    let payload_len = total_v6_payload as u16;
-    header.extend_from_slice(&payload_len.to_be_bytes());
-    // Byte 6: Next Header
-    header.push(outer_nh);
-    // Byte 7: Hop Limit (from TTL)
-    let hop_limit = l3.ttl.unwrap_or(64);
-    header.push(hop_limit);
-    // Bytes 8..24: Source IPv6 address
-    header.extend_from_slice(&src);
-    // Bytes 24..40: Destination IPv6 address
-    header.extend_from_slice(&dst);
-
-    // Optional RFC 2711 Hop-by-Hop Router Alert extension header (NextHeader = 0)
-    if has_hbh {
-        header.extend_from_slice(&[after_hbh_nh, 0x00, 0x05, 0x02, 0x00, 0x00, 0x01, 0x00]);
-    }
-    // Optional RFC 8200 Fragment extension header (NextHeader = 44)
-    if has_frag {
-        let frag_off = l3.frag_offset.unwrap_or(0) & 0x1FFF;
-        let mf_bit = u16::from(l3.mf);
-        let off_m = (frag_off << 3) | mf_bit;
-        let frag_id = u32::from(l3.ipid.unwrap_or(0));
-        header.push(next_header);
-        header.push(0x00);
-        header.extend_from_slice(&off_m.to_be_bytes());
-        header.extend_from_slice(&frag_id.to_be_bytes());
-    }
-
-    Ok(header)
+    let (buf, len) = encode_ipv6_header_stack(src, dst, next_header, l3, l4_and_payload_len)?;
+    Ok(buf[..len].to_vec())
 }
 
-/// Encodes TCP options into a 4-byte-aligned byte vector capped at the 40-byte RFC 9293 limit.
-fn encode_tcp_options(opts: &TcpOptions) -> Result<Vec<u8>, CompilerError> {
-    let mut buf = Vec::new();
-    if let Some(mss) = opts.mss {
-        buf.push(2); // Kind 2 (MSS)
-        buf.push(4); // Length 4
-        buf.extend_from_slice(&mss.to_be_bytes());
-    }
-    let has_ts = opts.tsval.is_some() || opts.tsecr.is_some();
-    if opts.sack_perm && has_ts {
-        // Compact Linux-style 20-byte SYN option packing: MSS(4) + SACKPerm(2) + TS(10) + NOP+WS(4)
-        buf.push(4);
-        buf.push(2);
-        buf.push(8);
-        buf.push(10);
-        buf.extend_from_slice(&opts.tsval.unwrap_or(0).to_be_bytes());
-        buf.extend_from_slice(&opts.tsecr.unwrap_or(0).to_be_bytes());
-    } else {
-        if opts.sack_perm {
-            buf.push(4); // Kind 4 (SACK Permitted)
-            buf.push(2); // Length 2
-        }
-        if has_ts {
-            while buf.len() % 4 != 2 {
-                buf.push(1); // NOP align so 8-byte timestamps sit on 4-byte boundary
-            }
-            buf.push(8); // Kind 8 (Timestamp)
-            buf.push(10); // Length 10
-            buf.extend_from_slice(&opts.tsval.unwrap_or(0).to_be_bytes());
-            buf.extend_from_slice(&opts.tsecr.unwrap_or(0).to_be_bytes());
-        }
-    }
-    if let Some(wscale) = opts.wscale {
-        if buf.len() % 4 != 1 {
-            buf.push(1); // NOP align before 3-byte WScale
-        }
-        buf.push(3); // Kind 3 (Window Scale)
-        buf.push(3); // Length 3
-        buf.push(wscale);
-    }
-    if !opts.sack_blocks.is_empty() {
-        let opt_len = 2 + opts.sack_blocks.len() * 8;
-        if buf.len() + opt_len > 40 {
+/// Encodes TCP options into a 4-byte-aligned 40-byte stack buffer capped at the RFC 9293 limit.
+fn encode_tcp_options_stack(opts: &TcpOptions) -> Result<([u8; 40], usize), CompilerError> {
+    let mut buf = [0u8; 40];
+    let mut len = 0usize;
+    let push_byte = |buf: &mut [u8; 40], len: &mut usize, b: u8| -> Result<(), CompilerError> {
+        if *len >= 40 {
             return Err(CompilerError::BackendError(
                 "TCP options exceed the 40-byte RFC 9293 header options limit".to_string(),
             ));
         }
-        buf.push(5); // Kind 5 (SACK blocks)
-        buf.push(opt_len as u8);
+        buf[*len] = b;
+        *len += 1;
+        Ok(())
+    };
+    let push_slice =
+        |buf: &mut [u8; 40], len: &mut usize, bytes: &[u8]| -> Result<(), CompilerError> {
+            if len.saturating_add(bytes.len()) > 40 {
+                return Err(CompilerError::BackendError(
+                    "TCP options exceed the 40-byte RFC 9293 header options limit".to_string(),
+                ));
+            }
+            buf[*len..*len + bytes.len()].copy_from_slice(bytes);
+            *len += bytes.len();
+            Ok(())
+        };
+
+    if let Some(mss) = opts.mss {
+        push_byte(&mut buf, &mut len, 2)?;
+        push_byte(&mut buf, &mut len, 4)?;
+        push_slice(&mut buf, &mut len, &mss.to_be_bytes())?;
+    }
+    let has_ts = opts.tsval.is_some() || opts.tsecr.is_some();
+    if opts.sack_perm && has_ts {
+        // Compact Linux-style 20-byte SYN option packing: MSS(4) + SACKPerm(2) + TS(10) + NOP+WS(4)
+        push_slice(&mut buf, &mut len, &[4, 2, 8, 10])?;
+        push_slice(&mut buf, &mut len, &opts.tsval.unwrap_or(0).to_be_bytes())?;
+        push_slice(&mut buf, &mut len, &opts.tsecr.unwrap_or(0).to_be_bytes())?;
+    } else {
+        if opts.sack_perm {
+            push_slice(&mut buf, &mut len, &[4, 2])?;
+        }
+        if has_ts {
+            while len % 4 != 2 {
+                push_byte(&mut buf, &mut len, 1)?;
+            }
+            push_slice(&mut buf, &mut len, &[8, 10])?;
+            push_slice(&mut buf, &mut len, &opts.tsval.unwrap_or(0).to_be_bytes())?;
+            push_slice(&mut buf, &mut len, &opts.tsecr.unwrap_or(0).to_be_bytes())?;
+        }
+    }
+    if let Some(wscale) = opts.wscale {
+        if len % 4 != 1 {
+            push_byte(&mut buf, &mut len, 1)?;
+        }
+        push_slice(&mut buf, &mut len, &[3, 3, wscale])?;
+    }
+    if !opts.sack_blocks.is_empty() {
+        let opt_len = 2usize.saturating_add(opts.sack_blocks.len().saturating_mul(8));
+        if len.saturating_add(opt_len) > 40 {
+            return Err(CompilerError::BackendError(
+                "TCP options exceed the 40-byte RFC 9293 header options limit".to_string(),
+            ));
+        }
+        push_byte(&mut buf, &mut len, 5)?;
+        push_byte(&mut buf, &mut len, opt_len as u8)?;
         for &(left, right) in &opts.sack_blocks {
-            buf.extend_from_slice(&left.to_be_bytes());
-            buf.extend_from_slice(&right.to_be_bytes());
+            push_slice(&mut buf, &mut len, &left.to_be_bytes())?;
+            push_slice(&mut buf, &mut len, &right.to_be_bytes())?;
         }
     }
     if let Some(md5) = &opts.tcp_md5 {
-        push_tcp_tlv_option(&mut buf, 19, md5)?;
+        push_tcp_tlv_option_stack(&mut buf, &mut len, 19, md5)?;
     }
     if let Some(tfo) = &opts.tfo {
-        push_tcp_tlv_option(&mut buf, 34, tfo)?;
+        push_tcp_tlv_option_stack(&mut buf, &mut len, 34, tfo)?;
     }
     if let Some(tcp_ao) = &opts.tcp_ao {
         const DEFAULT_TCP_AO: [u8; 14] = [
@@ -302,7 +399,7 @@ fn encode_tcp_options(opts: &TcpOptions) -> Result<Vec<u8>, CompilerError> {
         } else {
             tcp_ao.as_slice()
         };
-        push_tcp_tlv_option(&mut buf, 29, payload)?;
+        push_tcp_tlv_option_stack(&mut buf, &mut len, 29, payload)?;
     }
     if let Some(mptcp) = &opts.mptcp {
         const DEFAULT_MPTCP: [u8; 10] = [0x10, 0x81, 0, 0, 0, 0, 0, 0, 0, 1];
@@ -311,31 +408,141 @@ fn encode_tcp_options(opts: &TcpOptions) -> Result<Vec<u8>, CompilerError> {
         } else {
             mptcp.as_slice()
         };
-        push_tcp_tlv_option(&mut buf, 30, payload)?;
+        push_tcp_tlv_option_stack(&mut buf, &mut len, 30, payload)?;
     }
-    while buf.len() % 4 != 0 {
-        buf.push(1); // Pad with NOP to 32-bit boundary
+    while !len.is_multiple_of(4) {
+        push_byte(&mut buf, &mut len, 1)?;
     }
-    if buf.len() > 40 {
-        return Err(CompilerError::BackendError(
-            "TCP options exceed the 40-byte RFC 9293 header options limit".to_string(),
-        ));
-    }
-    Ok(buf)
+    Ok((buf, len))
 }
 
-/// Appends a TLV-encoded TCP option (`kind`, `2 + payload.len()`, `payload`) within the 40-byte limit.
-fn push_tcp_tlv_option(buf: &mut Vec<u8>, kind: u8, bytes: &[u8]) -> Result<(), CompilerError> {
+/// Appends a TLV-encoded TCP option (`kind`, `2 + bytes.len()`, `bytes`) into a 40-byte stack buffer.
+fn push_tcp_tlv_option_stack(
+    buf: &mut [u8; 40],
+    len: &mut usize,
+    kind: u8,
+    bytes: &[u8],
+) -> Result<(), CompilerError> {
     let opt_len = 2usize.saturating_add(bytes.len());
-    if buf.len().saturating_add(opt_len) > 40 || opt_len > usize::from(u8::MAX) {
+    if len.saturating_add(opt_len) > 40 || opt_len > usize::from(u8::MAX) {
         return Err(CompilerError::BackendError(
             "TCP options exceed the 40-byte RFC 9293 header options limit".to_string(),
         ));
     }
-    buf.push(kind);
-    buf.push(opt_len as u8);
-    buf.extend_from_slice(bytes);
+    buf[*len] = kind;
+    buf[*len + 1] = opt_len as u8;
+    buf[*len + 2..*len + 2 + bytes.len()].copy_from_slice(bytes);
+    *len += opt_len;
     Ok(())
+}
+
+/// Encodes TCP options into a 4-byte-aligned byte vector capped at the 40-byte RFC 9293 limit.
+#[cfg(test)]
+fn encode_tcp_options(opts: &TcpOptions) -> Result<Vec<u8>, CompilerError> {
+    let (buf, len) = encode_tcp_options_stack(opts)?;
+    Ok(buf[..len].to_vec())
+}
+
+/// Encodes a complete TCP header (20..=60 bytes) with checksum onto a fixed 60-byte stack array.
+#[allow(clippy::too_many_arguments)]
+fn encode_tcp_header_stack(
+    src_ip: IpAddr,
+    dst_ip: IpAddr,
+    src_port: u16,
+    dst_port: u16,
+    flags: &[TcpFlag],
+    seq: Option<u32>,
+    ack_num: Option<u32>,
+    win: Option<u16>,
+    urgent: Option<u16>,
+    tcp_options: Option<&TcpOptions>,
+    payload: &[u8],
+    bad_checksum: bool,
+) -> Result<([u8; 60], usize), CompilerError> {
+    let (opts_buf, opts_len) = match tcp_options {
+        Some(opts) => encode_tcp_options_stack(opts)?,
+        None => ([0u8; 40], 0usize),
+    };
+    let tcp_header_len = 20 + opts_len;
+    let tcp_len_usize = tcp_header_len
+        .checked_add(payload.len())
+        .filter(|&n| n <= u16::MAX as usize)
+        .ok_or_else(|| {
+            CompilerError::BackendError(alloc::format!(
+                "TCP segment length ({} bytes) exceeds the 65,535-byte packet limit",
+                tcp_header_len.saturating_add(payload.len())
+            ))
+        })?;
+    let tcp_len = tcp_len_usize as u32;
+    let data_offset = (tcp_header_len / 4) as u8;
+
+    let mut tcp_header = [0u8; 60];
+    tcp_header[0..2].copy_from_slice(&src_port.to_be_bytes());
+    tcp_header[2..4].copy_from_slice(&dst_port.to_be_bytes());
+    tcp_header[4..8].copy_from_slice(&seq.unwrap_or(0).to_be_bytes());
+    tcp_header[8..12].copy_from_slice(&ack_num.unwrap_or(0).to_be_bytes());
+    tcp_header[12] = data_offset << 4;
+
+    let mut flag_byte = 0u8;
+    for f in flags {
+        match f {
+            TcpFlag::Fin => flag_byte |= 0x01,
+            TcpFlag::Syn => flag_byte |= 0x02,
+            TcpFlag::Rst => flag_byte |= 0x04,
+            TcpFlag::Psh => flag_byte |= 0x08,
+            TcpFlag::Ack => flag_byte |= 0x10,
+            TcpFlag::Urg => flag_byte |= 0x20,
+            TcpFlag::Ece => flag_byte |= 0x40,
+            TcpFlag::Cwr => flag_byte |= 0x80,
+        }
+    }
+    tcp_header[13] = flag_byte;
+    tcp_header[14..16].copy_from_slice(&win.unwrap_or(64240).to_be_bytes());
+    tcp_header[18..20].copy_from_slice(&urgent.unwrap_or(0).to_be_bytes());
+    if opts_len > 0 {
+        tcp_header[20..20 + opts_len].copy_from_slice(&opts_buf[..opts_len]);
+    }
+
+    let hdr_slice = &tcp_header[..tcp_header_len];
+    let mut checksum = match (src_ip, dst_ip) {
+        (IpAddr::V4(s), IpAddr::V4(d)) => {
+            let so = s.octets();
+            let do_ = d.octets();
+            let pseudo = [
+                so[0],
+                so[1],
+                so[2],
+                so[3],
+                do_[0],
+                do_[1],
+                do_[2],
+                do_[3],
+                0,
+                6,
+                (tcp_len >> 8) as u8,
+                tcp_len as u8,
+            ];
+            internet_checksum(&[&pseudo, hdr_slice, payload])
+        }
+        (IpAddr::V6(s), IpAddr::V6(d)) => {
+            let mut pseudo = [0u8; 40];
+            pseudo[0..16].copy_from_slice(&s.octets());
+            pseudo[16..32].copy_from_slice(&d.octets());
+            pseudo[32..36].copy_from_slice(&tcp_len.to_be_bytes());
+            pseudo[39] = 6;
+            internet_checksum(&[&pseudo, hdr_slice, payload])
+        }
+        _ => {
+            return Err(CompilerError::BackendError(
+                "Source and Destination IP versions must match".to_string(),
+            ));
+        }
+    };
+    if bad_checksum {
+        checksum ^= 0x0001;
+    }
+    tcp_header[16..18].copy_from_slice(&checksum.to_be_bytes());
+    Ok((tcp_header, tcp_header_len))
 }
 
 /// Constructs a complete TCP segment including options, flags, and pseudo-header checksum.
@@ -385,86 +592,112 @@ pub fn build_tcp_segment_with_opts(
     payload: &[u8],
     bad_checksum: bool,
 ) -> Result<Vec<u8>, CompilerError> {
-    let opts_buf = match tcp_options {
-        Some(opts) => encode_tcp_options(opts)?,
-        None => Vec::new(),
-    };
-    let tcp_header_len = 20 + opts_buf.len();
-    let data_offset = (tcp_header_len / 4) as u8;
+    let (hdr, hdr_len) = encode_tcp_header_stack(
+        src_ip,
+        dst_ip,
+        src_port,
+        dst_port,
+        flags,
+        seq,
+        ack_num,
+        win,
+        urgent,
+        tcp_options,
+        payload,
+        bad_checksum,
+    )?;
+    let mut segment = Vec::with_capacity(hdr_len + payload.len());
+    segment.extend_from_slice(&hdr[..hdr_len]);
+    segment.extend_from_slice(payload);
+    Ok(segment)
+}
 
-    let mut tcp_header = Vec::with_capacity(tcp_header_len);
-    tcp_header.extend_from_slice(&src_port.to_be_bytes());
-    tcp_header.extend_from_slice(&dst_port.to_be_bytes());
-    tcp_header.extend_from_slice(&seq.unwrap_or(0).to_be_bytes());
-    tcp_header.extend_from_slice(&ack_num.unwrap_or(0).to_be_bytes());
-    tcp_header.push(data_offset << 4);
-
-    let mut flag_byte = 0u8;
-    for f in flags {
-        match f {
-            TcpFlag::Fin => flag_byte |= 0x01,
-            TcpFlag::Syn => flag_byte |= 0x02,
-            TcpFlag::Rst => flag_byte |= 0x04,
-            TcpFlag::Psh => flag_byte |= 0x08,
-            TcpFlag::Ack => flag_byte |= 0x10,
-            TcpFlag::Urg => flag_byte |= 0x20,
-            TcpFlag::Ece => flag_byte |= 0x40,
-            TcpFlag::Cwr => flag_byte |= 0x80,
-        }
-    }
-    tcp_header.push(flag_byte);
-    tcp_header.extend_from_slice(&win.unwrap_or(64240).to_be_bytes());
-    // Checksum placeholder
-    tcp_header.push(0);
-    tcp_header.push(0);
-    tcp_header.extend_from_slice(&urgent.unwrap_or(0).to_be_bytes());
-    tcp_header.extend_from_slice(&opts_buf);
-
-    let tcp_len_usize = tcp_header
-        .len()
+/// Encodes an 8-byte RFC 768 UDP header (including mandatory RFC 8200 IPv6 zero-sum folding)
+/// directly onto a fixed stack array.
+fn encode_udp_header_stack(
+    src_ip: IpAddr,
+    dst_ip: IpAddr,
+    src_port: u16,
+    dst_port: u16,
+    payload: &[u8],
+    l4: &L4Modifiers,
+) -> Result<[u8; 8], CompilerError> {
+    let udp_len_usize = 8usize
         .checked_add(payload.len())
         .filter(|&n| n <= u16::MAX as usize)
         .ok_or_else(|| {
             CompilerError::BackendError(alloc::format!(
-                "TCP segment length ({} bytes) exceeds the 65,535-byte packet limit",
-                tcp_header.len().saturating_add(payload.len())
+                "UDP datagram length ({} bytes) exceeds the 65,535-byte RFC 768 header limit",
+                8usize.saturating_add(payload.len())
             ))
         })?;
-    let tcp_len = tcp_len_usize as u32;
+    let udp_len = udp_len_usize as u16;
+    let mut udp_header = [0u8; 8];
+    udp_header[0..2].copy_from_slice(&src_port.to_be_bytes());
+    udp_header[2..4].copy_from_slice(&dst_port.to_be_bytes());
+    udp_header[4..6].copy_from_slice(&udp_len.to_be_bytes());
 
-    let mut checksum = match (src_ip, dst_ip) {
-        (IpAddr::V4(s), IpAddr::V4(d)) => {
-            let pseudo = [
-                s.octets()[0], s.octets()[1], s.octets()[2], s.octets()[3],
-                d.octets()[0], d.octets()[1], d.octets()[2], d.octets()[3],
-                0, 6,
-                (tcp_len >> 8) as u8, tcp_len as u8,
-            ];
-            internet_checksum(&[&pseudo, &tcp_header, payload])
+    let udp_len_u32 = udp_len as u32;
+    let checksum = if l4.no_checksum {
+        match (src_ip, dst_ip) {
+            (IpAddr::V4(_), IpAddr::V4(_)) | (IpAddr::V6(_), IpAddr::V6(_)) => 0_u16,
+            _ => {
+                return Err(CompilerError::BackendError(
+                    "Source and Destination IP versions must match".to_string(),
+                ));
+            }
         }
-        (IpAddr::V6(s), IpAddr::V6(d)) => {
-            let mut pseudo = Vec::with_capacity(40);
-            pseudo.extend_from_slice(&s.octets());
-            pseudo.extend_from_slice(&d.octets());
-            pseudo.extend_from_slice(&tcp_len.to_be_bytes());
-            pseudo.extend_from_slice(&[0, 0, 0, 6]);
-            internet_checksum(&[&pseudo, &tcp_header, payload])
-        }
-        _ => {
-            return Err(CompilerError::BackendError(
-                "Source and Destination IP versions must match".to_string(),
-            ));
+    } else {
+        let computed = match (src_ip, dst_ip) {
+            (IpAddr::V4(s), IpAddr::V4(d)) => {
+                let so = s.octets();
+                let do_ = d.octets();
+                let pseudo = [
+                    so[0],
+                    so[1],
+                    so[2],
+                    so[3],
+                    do_[0],
+                    do_[1],
+                    do_[2],
+                    do_[3],
+                    0,
+                    17,
+                    (udp_len >> 8) as u8,
+                    udp_len as u8,
+                ];
+                let c = internet_checksum(&[&pseudo, &udp_header, payload]);
+                if c == 0 { 0xFFFF } else { c }
+            }
+            (IpAddr::V6(s), IpAddr::V6(d)) => {
+                let mut pseudo = [0u8; 40];
+                pseudo[0..16].copy_from_slice(&s.octets());
+                pseudo[16..32].copy_from_slice(&d.octets());
+                pseudo[32..36].copy_from_slice(&udp_len_u32.to_be_bytes());
+                pseudo[39] = 17;
+                let c = internet_checksum(&[&pseudo, &udp_header, payload]);
+                if c == 0 { 0xFFFF } else { c }
+            }
+            _ => {
+                return Err(CompilerError::BackendError(
+                    "Source and Destination IP versions must match".to_string(),
+                ));
+            }
+        };
+        if l4.bad_checksum {
+            let flipped = computed ^ 0x0001;
+            if flipped == 0 {
+                computed ^ 0x0002
+            } else {
+                flipped
+            }
+        } else {
+            computed
         }
     };
-    if bad_checksum {
-        checksum ^= 0x0001;
-    }
 
-    tcp_header[16..18].copy_from_slice(&checksum.to_be_bytes());
-
-    let mut segment = tcp_header;
-    segment.extend_from_slice(payload);
-    Ok(segment)
+    udp_header[6..8].copy_from_slice(&checksum.to_be_bytes());
+    Ok(udp_header)
 }
 
 /// Constructs a UDP datagram including mandatory IPv6 checksum handling per RFC 8200 §8.1.
@@ -494,72 +727,9 @@ pub fn build_udp_datagram_with_opts(
     payload: &[u8],
     l4: &L4Modifiers,
 ) -> Result<Vec<u8>, CompilerError> {
-    let udp_len_usize = 8usize
-        .checked_add(payload.len())
-        .filter(|&n| n <= u16::MAX as usize)
-        .ok_or_else(|| {
-            CompilerError::BackendError(alloc::format!(
-                "UDP datagram length ({} bytes) exceeds the 65,535-byte RFC 768 header limit",
-                8usize.saturating_add(payload.len())
-            ))
-        })?;
-    let udp_len = udp_len_usize as u16;
-    let mut udp_header = Vec::with_capacity(8);
-    udp_header.extend_from_slice(&src_port.to_be_bytes());
-    udp_header.extend_from_slice(&dst_port.to_be_bytes());
-    udp_header.extend_from_slice(&udp_len.to_be_bytes());
-    udp_header.push(0);
-    udp_header.push(0);
-
-    let udp_len_u32 = udp_len as u32;
-
-    let checksum = if l4.no_checksum {
-        match (src_ip, dst_ip) {
-            (IpAddr::V4(_), IpAddr::V4(_)) | (IpAddr::V6(_), IpAddr::V6(_)) => 0_u16,
-            _ => {
-                return Err(CompilerError::BackendError(
-                    "Source and Destination IP versions must match".to_string(),
-                ));
-            }
-        }
-    } else {
-        let computed = match (src_ip, dst_ip) {
-            (IpAddr::V4(s), IpAddr::V4(d)) => {
-                let pseudo = [
-                    s.octets()[0], s.octets()[1], s.octets()[2], s.octets()[3],
-                    d.octets()[0], d.octets()[1], d.octets()[2], d.octets()[3],
-                    0, 17,
-                    (udp_len >> 8) as u8, udp_len as u8,
-                ];
-                let c = internet_checksum(&[&pseudo, &udp_header, payload]);
-                if c == 0 { 0xFFFF } else { c }
-            }
-            (IpAddr::V6(s), IpAddr::V6(d)) => {
-                let mut pseudo = Vec::with_capacity(40);
-                pseudo.extend_from_slice(&s.octets());
-                pseudo.extend_from_slice(&d.octets());
-                pseudo.extend_from_slice(&udp_len_u32.to_be_bytes());
-                pseudo.extend_from_slice(&[0, 0, 0, 17]);
-                let c = internet_checksum(&[&pseudo, &udp_header, payload]);
-                if c == 0 { 0xFFFF } else { c }
-            }
-            _ => {
-                return Err(CompilerError::BackendError(
-                    "Source and Destination IP versions must match".to_string(),
-                ));
-            }
-        };
-        if l4.bad_checksum {
-            let flipped = computed ^ 0x0001;
-            if flipped == 0 { computed ^ 0x0002 } else { flipped }
-        } else {
-            computed
-        }
-    };
-
-    udp_header[6..8].copy_from_slice(&checksum.to_be_bytes());
-
-    let mut datagram = udp_header;
+    let hdr = encode_udp_header_stack(src_ip, dst_ip, src_port, dst_port, payload, l4)?;
+    let mut datagram = Vec::with_capacity(8 + payload.len());
+    datagram.extend_from_slice(&hdr);
     datagram.extend_from_slice(payload);
     Ok(datagram)
 }
@@ -575,46 +745,66 @@ pub fn build_ip_packet(
     l3: &L3Modifiers,
     payload: &[u8],
 ) -> Result<Vec<u8>, CompilerError> {
-    let (mut header, _) = match (src_ip, dst_ip) {
-        (IpAddr::V4(s), IpAddr::V4(d)) => (
-            build_ipv4_header(s.octets(), d.octets(), protocol, l3, payload.len())?,
-            0x0800_u16,
-        ),
-        (IpAddr::V6(s), IpAddr::V6(d)) => (
-            build_ipv6_header(s.octets(), d.octets(), protocol, l3, payload.len())?,
-            0x86DD_u16,
-        ),
-        _ => {
-            return Err(CompilerError::BackendError(
-                "Source and Destination IP versions must match".to_string(),
-            ));
+    match (src_ip, dst_ip) {
+        (IpAddr::V4(s), IpAddr::V4(d)) => {
+            let (hdr, hdr_len) =
+                encode_ipv4_header_stack(s.octets(), d.octets(), protocol, l3, payload.len())?;
+            let mut packet = Vec::with_capacity(hdr_len + payload.len());
+            packet.extend_from_slice(&hdr[..hdr_len]);
+            packet.extend_from_slice(payload);
+            Ok(packet)
         }
-    };
-    header.extend_from_slice(payload);
-    Ok(header)
+        (IpAddr::V6(s), IpAddr::V6(d)) => {
+            let (hdr, hdr_len) =
+                encode_ipv6_header_stack(s.octets(), d.octets(), protocol, l3, payload.len())?;
+            let mut packet = Vec::with_capacity(hdr_len + payload.len());
+            packet.extend_from_slice(&hdr[..hdr_len]);
+            packet.extend_from_slice(payload);
+            Ok(packet)
+        }
+        _ => Err(CompilerError::BackendError(
+            "Source and Destination IP versions must match".to_string(),
+        )),
+    }
 }
 
-/// Prepends Ethernet, 802.1Q, 802.1ad QinQ, RFC 3032 multi-label MPLS (with RFC 4448 EoMPLS for
-/// pure-L2 payloads), and optional IEEE 802.3 CRC-32 FCS trailers around an inner packet.
-///
-/// Note: Minimum 60-byte Ethernet runt padding is intentionally NOT appended implicitly so exact
-/// unpadded wire-length expectations in unit and reverse-roundtrip suites remain deterministic.
-pub fn build_ethernet_and_l2(
-    src_mac: [u8; 6],
-    dst_mac: [u8; 6],
-    l2: &L2Modifiers,
-    ip_ethertype: u16,
-    inner_packet: &[u8],
-) -> Vec<u8> {
+/// Returns the exact Layer 2 header byte length (Ethernet II + optional QinQ/VLAN + MPLS/EoMPLS).
+fn l2_prefix_len(l2: &L2Modifiers, ip_ethertype: u16) -> usize {
     let mpls_labels: &[MplsSpec] = if !l2.mpls_stack.is_empty() {
         &l2.mpls_stack
     } else {
         l2.mpls.as_slice()
     };
-    let fcs_len = if l2.fcs || l2.bad_fcs { 4 } else { 0 };
-    let mut frame = Vec::with_capacity(
-        14 + 8 + (mpls_labels.len() * 4) + 18 + inner_packet.len() + fcs_len,
-    );
+    let tag_len = if l2.qinq.is_some() {
+        8
+    } else if l2.vlan.is_some() {
+        4
+    } else {
+        0
+    };
+    let mpls_len = mpls_labels.len() * 4;
+    let eompls_len =
+        if !mpls_labels.is_empty() && !matches!(ip_ethertype, 0x0800 | 0x86DD | 0x8847 | 0x8848) {
+            18
+        } else {
+            0
+        };
+    14 + tag_len + mpls_len + eompls_len
+}
+
+/// Writes the Ethernet II, optional QinQ/VLAN, and optional MPLS/EoMPLS header prefix into `frame`.
+fn write_l2_prefix(
+    frame: &mut Vec<u8>,
+    src_mac: [u8; 6],
+    dst_mac: [u8; 6],
+    l2: &L2Modifiers,
+    ip_ethertype: u16,
+) {
+    let mpls_labels: &[MplsSpec] = if !l2.mpls_stack.is_empty() {
+        &l2.mpls_stack
+    } else {
+        l2.mpls.as_slice()
+    };
     frame.extend_from_slice(&dst_mac);
     frame.extend_from_slice(&src_mac);
 
@@ -662,20 +852,42 @@ pub fn build_ethernet_and_l2(
         let next_et = l2.ethertype.unwrap_or(ip_ethertype);
         frame.extend_from_slice(&next_et.to_be_bytes());
     }
+}
 
-    frame.extend_from_slice(inner_packet);
-
+/// Appends the optional 4-byte IEEE 802.3 CRC-32 FCS (or inverted `badfcs`) trailer to `frame`.
+#[inline]
+fn append_optional_fcs(frame: &mut Vec<u8>, l2: &L2Modifiers) {
     if l2.fcs || l2.bad_fcs {
-        let crc = ieee8023_crc32(&frame);
+        let crc = ieee8023_crc32(frame);
         let wire_crc = if l2.bad_fcs { crc ^ 0xFFFF_FFFF } else { crc };
         frame.extend_from_slice(&wire_crc.to_le_bytes());
     }
+}
 
+/// Prepends Ethernet, 802.1Q, 802.1ad QinQ, RFC 3032 multi-label MPLS (with RFC 4448 EoMPLS for
+/// pure-L2 payloads), and optional IEEE 802.3 CRC-32 FCS trailers around an inner packet.
+///
+/// Note: Minimum 60-byte Ethernet runt padding is intentionally NOT appended implicitly so exact
+/// unpadded wire-length expectations in unit and reverse-roundtrip suites remain deterministic.
+pub fn build_ethernet_and_l2(
+    src_mac: [u8; 6],
+    dst_mac: [u8; 6],
+    l2: &L2Modifiers,
+    ip_ethertype: u16,
+    inner_packet: &[u8],
+) -> Vec<u8> {
+    let fcs_len = if l2.fcs || l2.bad_fcs { 4 } else { 0 };
+    let mut frame = Vec::with_capacity(
+        l2_prefix_len(l2, ip_ethertype) + inner_packet.len() + fcs_len,
+    );
+    write_l2_prefix(&mut frame, src_mac, dst_mac, l2, ip_ethertype);
+    frame.extend_from_slice(inner_packet);
+    append_optional_fcs(&mut frame, l2);
     frame
 }
 
 /// Builds an IEEE 802.3 Ethernet frame wrapping a 3-byte LLC header (`dsap`, `ssap`, `ctrl`)
-/// and `llc_payload` using an IEEE 802.3 length field (`<= 1500`, falling back to `0x88B5`).
+/// and `llc_payload`, returning `Err` if the total LLC length exceeds the 1,500-byte IEEE 802.3 ceiling.
 pub fn build_ieee8023_llc_frame(
     src_mac: [u8; 6],
     dst_mac: [u8; 6],
@@ -684,20 +896,29 @@ pub fn build_ieee8023_llc_frame(
     ssap: u8,
     ctrl: u8,
     llc_payload: &[u8],
-) -> Vec<u8> {
-    let mut llc_packet = Vec::with_capacity(3 + llc_payload.len());
-    llc_packet.push(dsap);
-    llc_packet.push(ssap);
-    llc_packet.push(ctrl);
-    llc_packet.extend_from_slice(llc_payload);
-    let length_field = u16::try_from(llc_packet.len())
-        .ok()
-        .filter(|&n| n <= 1500)
-        .unwrap_or(0x88B5);
-    build_ethernet_and_l2(src_mac, dst_mac, l2, length_field, &llc_packet)
+) -> Result<Vec<u8>, CompilerError> {
+    let llc_len = 3usize.saturating_add(llc_payload.len());
+    if llc_len > 1500 {
+        return Err(CompilerError::BackendError(alloc::format!(
+            "IEEE 802.3 LLC length ({llc_len} bytes) exceeds the 1,500-byte IEEE 802.3 frame limit"
+        )));
+    }
+    let length_field = llc_len as u16;
+    let fcs_len = if l2.fcs || l2.bad_fcs { 4 } else { 0 };
+    let mut frame = Vec::with_capacity(l2_prefix_len(l2, length_field) + llc_len + fcs_len);
+    write_l2_prefix(&mut frame, src_mac, dst_mac, l2, length_field);
+    frame.push(dsap);
+    frame.push(ssap);
+    frame.push(ctrl);
+    frame.extend_from_slice(llc_payload);
+    append_optional_fcs(&mut frame, l2);
+    Ok(frame)
 }
 
 /// Builds a complete wire-level packet supporting dual-stack IPv4/IPv6, L2, L3, and L4 modifiers.
+///
+/// Assembles Ethernet/VLAN/QinQ/MPLS, IPv4/IPv6, TCP/UDP, payload, and optional FCS directly
+/// into a single pre-sized output buffer to eliminate intermediate per-layer allocations.
 ///
 /// # Examples
 /// ```
@@ -747,29 +968,83 @@ pub fn build_wire_packet(
         _ if is_tcp => 6_u8,
         _ => 17_u8,
     };
-    let l4_segment = if l3.frag_offset.unwrap_or(0) > 0 {
-        payload_bytes.to_vec()
-    } else {
-        match l4.transport {
-            Some(TransportProto::Dccp) => crate::builders::l4::build_dccp_l7_packet(
+
+    let fcs_len = if l2.fcs || l2.bad_fcs { 4 } else { 0 };
+
+    // Fast single-allocation path for non-initial fragments, TCP, and UDP.
+    if l3.frag_offset.unwrap_or(0) > 0 {
+        let (ip_buf, ip_len, ip_ethertype) = encode_ip_header_dual_stack(
+            src_ip,
+            dst_ip,
+            l4_proto_num,
+            l3,
+            payload_bytes.len(),
+        )?;
+        let mut frame = Vec::with_capacity(
+            l2_prefix_len(l2, ip_ethertype) + ip_len + payload_bytes.len() + fcs_len,
+        );
+        write_l2_prefix(&mut frame, src_mac, dst_mac, l2, ip_ethertype);
+        frame.extend_from_slice(&ip_buf[..ip_len]);
+        frame.extend_from_slice(payload_bytes);
+        append_optional_fcs(&mut frame, l2);
+        return Ok(frame);
+    }
+
+    match l4.transport {
+        Some(TransportProto::Dccp) => {
+            let eff_seq = l4
+                .dccp_seq48
+                .or_else(|| seq.map(u64::from))
+                .unwrap_or(crate::builders::l4::DEFAULT_DCCP_SEQ);
+            let eff_ack = l4.dccp_ack48.or_else(|| ack_num.map(u64::from));
+            let l4_segment = crate::builders::l4::build_dccp_l7_packet_with_opts(
                 src_ip,
                 dst_ip,
                 src_port,
                 dst_port,
-                seq.unwrap_or(crate::builders::l4::DEFAULT_DCCP_SEQ as u32),
+                eff_seq,
+                eff_ack,
+                l4.ccval.unwrap_or(0),
+                l4.cscov.unwrap_or(0),
                 l4.bad_checksum,
                 payload_bytes,
-            )?,
-            Some(TransportProto::Udplite) => crate::builders::l4::build_udplite_payload(
+            )?;
+            assemble_single_frame_with_l4_slice(
+                src_ip,
+                dst_ip,
+                src_mac,
+                dst_mac,
+                l2,
+                l3,
+                l4_proto_num,
+                &l4_segment,
+                fcs_len,
+            )
+        }
+        Some(TransportProto::Udplite) => {
+            let l4_segment = crate::builders::l4::build_udplite_payload(
                 src_ip,
                 dst_ip,
                 src_port,
                 dst_port,
-                0,
+                l4.coverage.unwrap_or(0),
                 l4.bad_checksum,
                 payload_bytes,
-            )?,
-            _ if is_tcp => build_tcp_segment_with_opts(
+            )?;
+            assemble_single_frame_with_l4_slice(
+                src_ip,
+                dst_ip,
+                src_mac,
+                dst_mac,
+                l2,
+                l3,
+                l4_proto_num,
+                &l4_segment,
+                fcs_len,
+            )
+        }
+        _ if is_tcp => {
+            let (tcp_hdr, tcp_hdr_len) = encode_tcp_header_stack(
                 src_ip,
                 dst_ip,
                 src_port,
@@ -782,143 +1057,89 @@ pub fn build_wire_packet(
                 l4.tcp_options.as_ref(),
                 payload_bytes,
                 l4.bad_checksum,
-            )?,
-            _ => build_udp_datagram_with_opts(src_ip, dst_ip, src_port, dst_port, payload_bytes, l4)?,
+            )?;
+            let l4_total_len = tcp_hdr_len + payload_bytes.len();
+            let (ip_buf, ip_len, ip_ethertype) =
+                encode_ip_header_dual_stack(src_ip, dst_ip, l4_proto_num, l3, l4_total_len)?;
+            let mut frame = Vec::with_capacity(
+                l2_prefix_len(l2, ip_ethertype) + ip_len + l4_total_len + fcs_len,
+            );
+            write_l2_prefix(&mut frame, src_mac, dst_mac, l2, ip_ethertype);
+            frame.extend_from_slice(&ip_buf[..ip_len]);
+            frame.extend_from_slice(&tcp_hdr[..tcp_hdr_len]);
+            frame.extend_from_slice(payload_bytes);
+            append_optional_fcs(&mut frame, l2);
+            Ok(frame)
         }
-    };
-
-    let (ip_header, ip_ethertype) = match (src_ip, dst_ip) {
-        (IpAddr::V4(s), IpAddr::V4(d)) => (
-            build_ipv4_header(s.octets(), d.octets(), l4_proto_num, l3, l4_segment.len())?,
-            0x0800_u16,
-        ),
-        (IpAddr::V6(s), IpAddr::V6(d)) => (
-            build_ipv6_header(s.octets(), d.octets(), l4_proto_num, l3, l4_segment.len())?,
-            0x86DD_u16,
-        ),
         _ => {
-            return Err(CompilerError::BackendError(
-                "Source and Destination IP versions must match".to_string(),
-            ));
+            let udp_hdr =
+                encode_udp_header_stack(src_ip, dst_ip, src_port, dst_port, payload_bytes, l4)?;
+            let l4_total_len = 8 + payload_bytes.len();
+            let (ip_buf, ip_len, ip_ethertype) =
+                encode_ip_header_dual_stack(src_ip, dst_ip, l4_proto_num, l3, l4_total_len)?;
+            let mut frame = Vec::with_capacity(
+                l2_prefix_len(l2, ip_ethertype) + ip_len + l4_total_len + fcs_len,
+            );
+            write_l2_prefix(&mut frame, src_mac, dst_mac, l2, ip_ethertype);
+            frame.extend_from_slice(&ip_buf[..ip_len]);
+            frame.extend_from_slice(&udp_hdr);
+            frame.extend_from_slice(payload_bytes);
+            append_optional_fcs(&mut frame, l2);
+            Ok(frame)
         }
-    };
-
-    let mut ip_packet = ip_header;
-    ip_packet.extend_from_slice(&l4_segment);
-
-    let frame = build_ethernet_and_l2(src_mac, dst_mac, l2, ip_ethertype, &ip_packet);
-    Ok(frame)
+    }
 }
 
-/// Builds a complete Ethernet, IPv4/IPv6, and TCP packet.
-///
-/// Backward-compatible wrapper forwarding to [`build_wire_packet`].
-///
-/// # Examples
-/// ```
-/// use std::net::Ipv4Addr;
-/// use frameassembly::packet::build_tcp_packet;
-///
-/// let src_ip = Ipv4Addr::new(10, 0, 0, 1).into();
-/// let dst_ip = Ipv4Addr::new(10, 0, 0, 2).into();
-/// let mac = [0; 6];
-///
-/// let packet = build_tcp_packet(
-///     src_ip, 12345, dst_ip, 80, &[frameassembly::ast::TcpFlag::Syn], None, None, None, Some(b"Hello"), mac, mac
-/// ).unwrap();
-/// assert!(!packet.is_empty());
-/// ```
-///
-/// # Errors
-/// Returns `CompilerError::BackendError` if IP versions do not match or serialization fails.
+/// Encodes either an IPv4 or IPv6 header onto a 56-byte stack buffer, returning `(buf, len, ethertype)`.
+fn encode_ip_header_dual_stack(
+    src_ip: IpAddr,
+    dst_ip: IpAddr,
+    protocol: u8,
+    l3: &L3Modifiers,
+    l4_and_payload_len: usize,
+) -> Result<([u8; 56], usize, u16), CompilerError> {
+    match (src_ip, dst_ip) {
+        (IpAddr::V4(s), IpAddr::V4(d)) => {
+            let (v4, len) =
+                encode_ipv4_header_stack(s.octets(), d.octets(), protocol, l3, l4_and_payload_len)?;
+            let mut out = [0u8; 56];
+            out[..len].copy_from_slice(&v4[..len]);
+            Ok((out, len, 0x0800))
+        }
+        (IpAddr::V6(s), IpAddr::V6(d)) => {
+            let (v6, len) =
+                encode_ipv6_header_stack(s.octets(), d.octets(), protocol, l3, l4_and_payload_len)?;
+            Ok((v6, len, 0x86DD))
+        }
+        _ => Err(CompilerError::BackendError(
+            "Source and Destination IP versions must match".to_string(),
+        )),
+    }
+}
+
+/// Wraps a serialized Layer 4 segment in IPv4/IPv6 + Layer 2 headers in a single allocation.
 #[allow(clippy::too_many_arguments)]
-pub fn build_tcp_packet(
+fn assemble_single_frame_with_l4_slice(
     src_ip: IpAddr,
-    src_port: u16,
     dst_ip: IpAddr,
-    dst_port: u16,
-    flags: &[crate::ast::TcpFlag],
-    seq: Option<u32>,
-    ack_num: Option<u32>,
-    win: Option<u16>,
-    payload: Option<&[u8]>,
     src_mac: [u8; 6],
     dst_mac: [u8; 6],
+    l2: &L2Modifiers,
+    l3: &L3Modifiers,
+    l4_proto_num: u8,
+    l4_segment: &[u8],
+    fcs_len: usize,
 ) -> Result<Vec<u8>, CompilerError> {
-    let l2 = L2Modifiers::default();
-    let l3 = L3Modifiers::default();
-    let l4 = L4Modifiers::default();
-    build_wire_packet(
-        src_ip,
-        dst_ip,
-        src_mac,
-        dst_mac,
-        &l2,
-        &l3,
-        &l4,
-        true,
-        src_port,
-        dst_port,
-        flags,
-        seq,
-        ack_num,
-        win,
-        None,
-        payload,
-    )
-}
-
-/// Builds a complete Ethernet, IPv4/IPv6, and UDP packet.
-///
-/// Backward-compatible wrapper forwarding to [`build_wire_packet`].
-///
-/// # Examples
-/// ```
-/// use std::net::Ipv4Addr;
-/// use frameassembly::packet::build_udp_packet;
-///
-/// let src_ip = Ipv4Addr::new(10, 0, 0, 1).into();
-/// let dst_ip = Ipv4Addr::new(10, 0, 0, 2).into();
-/// let mac = [0; 6];
-///
-/// let packet = build_udp_packet(
-///     src_ip, 12345, dst_ip, 53, Some(b"DNS Query"), mac, mac
-/// ).unwrap();
-/// assert!(!packet.is_empty());
-/// ```
-///
-/// # Errors
-/// Returns `CompilerError::BackendError` if IP versions do not match or serialization fails.
-pub fn build_udp_packet(
-    src_ip: IpAddr,
-    src_port: u16,
-    dst_ip: IpAddr,
-    dst_port: u16,
-    payload: Option<&[u8]>,
-    src_mac: [u8; 6],
-    dst_mac: [u8; 6],
-) -> Result<Vec<u8>, CompilerError> {
-    let l2 = L2Modifiers::default();
-    let l3 = L3Modifiers::default();
-    let l4 = L4Modifiers::default();
-    build_wire_packet(
-        src_ip,
-        dst_ip,
-        src_mac,
-        dst_mac,
-        &l2,
-        &l3,
-        &l4,
-        false,
-        src_port,
-        dst_port,
-        &[],
-        None,
-        None,
-        None,
-        None,
-        payload,
-    )
+    let (ip_buf, ip_len, ip_ethertype) =
+        encode_ip_header_dual_stack(src_ip, dst_ip, l4_proto_num, l3, l4_segment.len())?;
+    let mut frame = Vec::with_capacity(
+        l2_prefix_len(l2, ip_ethertype) + ip_len + l4_segment.len() + fcs_len,
+    );
+    write_l2_prefix(&mut frame, src_mac, dst_mac, l2, ip_ethertype);
+    frame.extend_from_slice(&ip_buf[..ip_len]);
+    frame.extend_from_slice(l4_segment);
+    append_optional_fcs(&mut frame, l2);
+    Ok(frame)
 }
 
 #[cfg(test)]
@@ -993,7 +1214,8 @@ mod tests {
             ],
             ..L2Modifiers::default()
         };
-        let eompls = build_ieee8023_llc_frame([1; 6], [2; 6], &l2, 0x42, 0x42, 0x03, b"bpdu");
+        let eompls =
+            build_ieee8023_llc_frame([1; 6], [2; 6], &l2, 0x42, 0x42, 0x03, b"bpdu").unwrap();
         assert_eq!(&eompls[12..14], &0x8847u16.to_be_bytes());
         assert_eq!((u32::from_be_bytes(eompls[14..18].try_into().unwrap()) >> 8) & 1, 0);
         assert_eq!((u32::from_be_bytes(eompls[18..22].try_into().unwrap()) >> 8) & 1, 1);

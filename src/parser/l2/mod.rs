@@ -8,11 +8,10 @@
 //! `dstmac`), explicit `ethertype`, and trailing `fcs`/`badfcs` Frame Check Sequence directives.
 
 use winnow::ModalResult as PResult;
-use winnow::combinator::{alt, cut_err};
+use winnow::combinator::alt;
 use winnow::prelude::*;
 
-use crate::lexer::Token;
-use crate::parser::{ParsedField, Stream, parse_mac, parse_u16, tag};
+use crate::parser::{ParsedField, Stream};
 
 pub(crate) mod arp;
 pub(crate) mod cdp;
@@ -84,27 +83,17 @@ pub(crate) use udld::*;
 pub(crate) use vtp::*;
 pub(crate) use dtp::*;
 
-/// Parses core Layer 2 protocol fields and generic Ethernet header modifiers (`<= 8` `alt` arms).
+/// Parses core Layer 2 protocol fields (`<= 8` `alt` arms; universal L2 headers run first).
 pub(crate) fn parse_legacy_l2_field<'i, 'a>(input: &mut Stream<'i, 'a>) -> PResult<ParsedField<'a>> {
     alt((
-        alt((
-            parse_arp_field,
-            parse_vlan_field,
-            parse_qinq_field,
-            parse_lldp_field,
-            parse_stp_field,
-            parse_lacp_field,
-            parse_eapol_field,
-            parse_mpls_field,
-        )),
-        alt((
-            (tag(Token::SrcMac), cut_err(parse_mac))
-                .map(|((_, s), v)| ParsedField::SrcMac(v, (s.start, s.end - s.start))),
-            (tag(Token::DstMac), cut_err(parse_mac))
-                .map(|((_, s), v)| ParsedField::DstMac(v, (s.start, s.end - s.start))),
-            (tag(Token::EtherType), cut_err(parse_u16))
-                .map(|((_, s), v)| ParsedField::EtherType(v, (s.start, s.end - s.start))),
-        )),
+        parse_arp_field,
+        parse_vlan_field,
+        parse_qinq_field,
+        parse_lldp_field,
+        parse_stp_field,
+        parse_lacp_field,
+        parse_eapol_field,
+        parse_mpls_field,
     ))
     .parse_next(input)
 }
@@ -145,10 +134,4 @@ pub(crate) fn parse_ext_l2_field<'i, 'a>(input: &mut Stream<'i, 'a>) -> PResult<
         alt((parse_vtp_field, parse_dtp_field)),
     ))
     .parse_next(input)
-}
-
-/// Parses a Layer 2 protocol or modifier field from a token stream.
-#[allow(dead_code)]
-pub(crate) fn parse_l2_field<'i, 'a>(input: &mut Stream<'i, 'a>) -> PResult<ParsedField<'a>> {
-    alt((parse_legacy_l2_field, parse_ext_l2_field)).parse_next(input)
 }

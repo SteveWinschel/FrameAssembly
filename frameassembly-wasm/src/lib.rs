@@ -1,27 +1,28 @@
-//! WebAssembly bindings, PCAP/PCAPNG-to-`.frasm` decompiler, frame inspector, and UTF-16 IDE
-//! diagnostics for the FrameAssembly (`.frasm` v3.5.2) network packet synthesis compiler.
+//! WebAssembly bindings, PCAP/PCAPNG-to-`.frasm` decompiler, frame inspector, symbol analyzer,
+//! and UTF-16 IDE diagnostics for the FrameAssembly (`.frasm`) network packet synthesis compiler.
 //!
 //! This crate exposes `validate_frasm` (`validateFrasm`), `inspect_frasm` (`inspectFrasm`),
-//! `compile_frasm_to_pcap` (`compileFrasmToPcap`), `compile_frasm_to_pcapng` (`compileFrasm`), and
-//! `reverse_pcap` (`reversePcap`) to browser environments, VS Code Desktop and Web extensions,
-//! Node.js test harnesses, and web-based code editors (Monaco, CodeMirror, VS Code Web) via
-//! `wasm-bindgen`. It compiles
-//! `.frasm` specifications across all 206 native Layer 2 through Layer 7 protocols
-//! (`34` L2, `39` L3, `5` L4, `128` L7; `1,495` keywords) into deterministic
-//! classic `.pcap` and nanosecond-resolution `PCAPNG` byte arrays (`Uint8Array`), including
-//! industrial OT/TSN (`hsr`, `prp`, `gptp`, `ams`, `dlms`, `rgoose`), campus/SAN (`mka`, `fcoe`,
-//! `udld`, `vtp`), telecom/5G (`m3ua`, `xnap`, `f1ap`, `e1ap`, `x2ap`), database/storage/IoT
-//! (`cql`, `drda`, `p9`, `isns`, `proxyproto`, `matter`), `socks` v4/v4a, `radius` CoA (`3799`),
-//! and `amqp` v1.0. It decompiles binary `.pcap` and `.pcapng` packet captures back into
-//! lowercase `.frasm` code in memory via [`frameassembly::reverse::reverse_pcap_bytes`], delegates
-//! Ethernet/VLAN/QinQ/MPLS/LLC and Layer 3/4/7 frame dissection to
-//! [`frameassembly::inspect::summarize_frame`], serializes structured JS outputs as plain objects
-//! (`serialize_maps_as_objects(true)`), enforces bounded browser input sizes
+//! `compile_frasm_to_pcap` (`compileFrasmToPcap`), `compile_frasm_to_pcapng` (`compileFrasm`),
+//! `reverse_pcap` (`reversePcap`), `analyzeFrasmSymbols`, and `getFrasmLanguageData` to browser
+//! environments, VS Code Desktop and Web extensions, Node.js test harnesses, and web-based code
+//! editors (Monaco, CodeMirror, VS Code Web) via `wasm-bindgen`. It compiles `.frasm`
+//! specifications across all 206 native Layer 2 through Layer 7 protocols (`34` L2, `39` L3,
+//! `5` L4, `128` L7) into classic `.pcap` and nanosecond-resolution `PCAPNG` byte arrays
+//! (`Uint8Array`), decompiles binary `.pcap` and `.pcapng` packet captures back into lowercase
+//! `.frasm` code in memory via [`frameassembly::reverse::reverse_pcap_bytes`], delegates frame
+//! dissection to [`frameassembly::inspect::summarize_frame`], exposes zero-drift protocol and
+//! modifier metadata from [`frameassembly::ast::registry`], serializes structured JS outputs as
+//! plain objects (`serialize_maps_as_objects(true)`), enforces bounded browser input sizes
 //! ([`MAX_WASM_SOURCE_BYTES`] and [`MAX_WASM_PCAP_BYTES`]), and maps compiler diagnostic byte spans
 //! (including LF, CRLF, and bare CR line breaks) into zero-based UTF-16 line and column coordinates.
 
-use std::fmt::Write;
+use core::net::IpAddr;
 
+use frameassembly::ast::TransportProto;
+use frameassembly::ast::registry::{
+    ALL_PROTOCOLS, SNMP_VALUE_KEYWORDS, STRUCTURAL_KEYWORDS, TIME_UNITS, TransportClass,
+    UNIVERSAL_MODIFIERS,
+};
 use frameassembly::backend::{compile_program, compile_program_with_metadata};
 use frameassembly::inspect::summarize_frame;
 use frameassembly::parser::parse_program;
@@ -39,6 +40,9 @@ pub const MAX_WASM_SOURCE_BYTES: usize = 4 * 1024 * 1024;
 /// Maximum `.pcap` / `.pcapng` capture length accepted by WebAssembly reverse entry points (`64 MiB`).
 pub const MAX_WASM_PCAP_BYTES: usize = 64 * 1024 * 1024;
 
+/// Lowercase hexadecimal nibble lookup table for zero-fmt packet hex serialization.
+const HEX_LOWER: &[u8; 16] = b"0123456789abcdef";
+
 /// Custom TypeScript interface definitions appended to the generated `.d.ts` bindings.
 #[wasm_bindgen(typescript_custom_section)]
 const TS_APPEND_CONTENT: &'static str = r#"
@@ -49,6 +53,64 @@ export interface IdeDiagnostic {
     end_col: number;
     message: string;
     help?: string;
+}
+
+export interface IdeRange {
+    startLine: number;
+    startCol: number;
+    endLine: number;
+    endCol: number;
+}
+
+export interface IdeHostSymbol {
+    name: string;
+    ip?: string;
+    mac?: string;
+    derivedMac: string;
+    range: IdeRange;
+    selectionRange: IdeRange;
+}
+
+export interface IdeParamSymbol {
+    name: string;
+    selectionRange: IdeRange;
+}
+
+export interface IdeFlowSymbol {
+    name: string;
+    params: IdeParamSymbol[];
+    range: IdeRange;
+    selectionRange: IdeRange;
+}
+
+export interface IdeBlockSymbol {
+    range: IdeRange;
+    selectionRange: IdeRange;
+}
+
+export interface IdeSymbolAnalysis {
+    hosts: IdeHostSymbol[];
+    flows: IdeFlowSymbol[];
+    compile?: IdeBlockSymbol;
+}
+
+export interface IdeProtocolInfo {
+    keyword: string;
+    displayLabel: string;
+    layer: string;
+    defaultTransport: string;
+    defaultPort?: number;
+    requiresIp: boolean;
+    transports: string[];
+    modifiers: string[];
+}
+
+export interface IdeLanguageData {
+    protocols: IdeProtocolInfo[];
+    universalModifiers: string[];
+    structuralKeywords: string[];
+    timeUnits: string[];
+    snmpValueKeywords: string[];
 }
 
 export interface PacketPreview {
@@ -66,6 +128,7 @@ export interface ReversePcapResult {
     frasm: string;
     packetCount: number;
     hostCount: number;
+    warnings: string[];
 }
 
 export type ReverseJsResult = ReversePcapResult;
@@ -94,6 +157,122 @@ pub struct IdeDiagnostic {
     pub help: Option<String>,
 }
 
+/// Zero-based UTF-16 source span used for IDE document symbols and go-to-definition targets.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct IdeRange {
+    /// Zero-based starting line index.
+    pub start_line: u32,
+    /// Zero-based starting UTF-16 column offset.
+    pub start_col: u32,
+    /// Zero-based ending line index.
+    pub end_line: u32,
+    /// Zero-based ending UTF-16 column offset.
+    pub end_col: u32,
+}
+
+/// Fault-tolerant `host` declaration metadata extracted for IDE outline, hover, and go-to-definition.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct IdeHostSymbol {
+    /// Declared host identifier.
+    pub name: String,
+    /// Optional explicit IPv4 or IPv6 address literal.
+    pub ip: Option<String>,
+    /// Optional explicit Ethernet MAC address literal.
+    pub mac: Option<String>,
+    /// Effective MAC address (explicit `mac`, multicast RFC 1112/2464 MAC, or 1-based default MAC).
+    pub derived_mac: String,
+    /// Full `host <name> { ... }` block UTF-16 span (guaranteed to enclose `selection_range`).
+    pub range: IdeRange,
+    /// UTF-16 span of the `<name>` identifier token.
+    pub selection_range: IdeRange,
+}
+
+/// Parameter identifier and UTF-16 span inside a `flow <name>(...)` header.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct IdeParamSymbol {
+    /// Parameter identifier text.
+    pub name: String,
+    /// UTF-16 span of the parameter identifier token.
+    pub selection_range: IdeRange,
+}
+
+/// Fault-tolerant `flow` declaration metadata extracted for IDE outline, hover, and go-to-definition.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct IdeFlowSymbol {
+    /// Declared flow identifier.
+    pub name: String,
+    /// Ordered parameter symbols declared inside `flow <name>(...)`.
+    pub params: Vec<IdeParamSymbol>,
+    /// Full `flow <name>(...) { ... }` block UTF-16 span (guaranteed to enclose `selection_range`).
+    pub range: IdeRange,
+    /// UTF-16 span of the `<name>` identifier token.
+    pub selection_range: IdeRange,
+}
+
+/// UTF-16 span metadata for the top-level `compile { ... }` block.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct IdeBlockSymbol {
+    /// Full `compile { ... }` block UTF-16 span.
+    pub range: IdeRange,
+    /// UTF-16 span of the `compile` keyword token.
+    pub selection_range: IdeRange,
+}
+
+/// Combined symbol table returned by `analyzeFrasmSymbols` for a `.frasm` document.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct IdeSymbolAnalysis {
+    /// Declared `host` symbols in source order.
+    pub hosts: Vec<IdeHostSymbol>,
+    /// Declared `flow` symbols in source order.
+    pub flows: Vec<IdeFlowSymbol>,
+    /// Optional `compile` block symbol.
+    pub compile: Option<IdeBlockSymbol>,
+}
+
+/// Registry-backed protocol descriptor returned inside [`IdeLanguageData`].
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct IdeProtocolInfo {
+    /// Strictly lowercase `.frasm` protocol keyword.
+    pub keyword: &'static str,
+    /// Uppercase display protocol acronym (e.g. `"TLS"`, `"SNMP3"`, `"HTTP2"`).
+    pub display_label: &'static str,
+    /// OSI layer label (`"L2"`, `"L3"`, `"L4"`, or `"L7"`).
+    pub layer: &'static str,
+    /// Default carrier or encapsulation label (`"TCP"`, `"UDP"`, `"SCTP"`, `"IP"`, `"Ethernet"`).
+    pub default_transport: &'static str,
+    /// Default destination port when carried over a port-bearing L4 transport.
+    pub default_port: Option<u16>,
+    /// Whether endpoints require IP addresses by default.
+    pub requires_ip: bool,
+    /// Accepted `transport <proto>` override keywords for this protocol.
+    pub transports: Vec<&'static str>,
+    /// Protocol-scoped modifier keywords accepted on statements of this protocol.
+    pub modifiers: &'static [&'static str],
+}
+
+/// Static registry metadata returned by `getFrasmLanguageData` for zero-drift IDE intelligence.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct IdeLanguageData {
+    /// Metadata for all 206 built-in FrameAssembly protocols.
+    pub protocols: Vec<IdeProtocolInfo>,
+    /// Universal frame modifier keywords (`wait`, `vlan`, `dscp`, `ttl`, `srcport`, `dstport`, etc.).
+    pub universal_modifiers: &'static [&'static str],
+    /// Top-level structural keywords (`host`, `ip`, `mac`, `flow`, `compile`, `repeat`).
+    pub structural_keywords: &'static [&'static str],
+    /// Duration unit suffixes (`ns`, `us`, `ms`, `s`, `m`).
+    pub time_units: &'static [&'static str],
+    /// SNMP `varbind`, `auth`, and `priv` value keywords.
+    pub snmp_value_keywords: &'static [&'static str],
+}
+
 /// Summary metadata, protocol dissection, and hexadecimal wire dump for a synthesized Ethernet frame.
 #[derive(Debug, Clone, PartialEq, Serialize)]
 pub struct PacketPreview {
@@ -113,7 +292,7 @@ pub struct PacketPreview {
     pub summary: String,
 }
 
-/// Decompilation summary and canonical `.frasm` code returned by [`reverse_pcap`].
+/// Decompilation summary, warnings, and canonical `.frasm` code returned by [`reverse_pcap`].
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct ReversePcapResult {
@@ -125,6 +304,8 @@ pub struct ReversePcapResult {
     pub packet_count: usize,
     /// Total number of `host1`, `host2`, ... definitions emitted in the `.frasm` program.
     pub host_count: usize,
+    /// Non-fatal container or confidentiality step-down warnings emitted during reversal.
+    pub warnings: Vec<String>,
 }
 
 impl From<ReverseOutput> for ReversePcapResult {
@@ -135,6 +316,7 @@ impl From<ReverseOutput> for ReversePcapResult {
             frasm: out.fasm,
             packet_count: out.packet_count,
             host_count: out.host_count,
+            warnings: out.warnings,
         }
     }
 }
@@ -152,6 +334,8 @@ struct ReversePcapJsPayload<'a> {
     packet_count: usize,
     /// Total number of `host1`, `host2`, ... definitions emitted in the `.frasm` program.
     host_count: usize,
+    /// Non-fatal container or confidentiality step-down warnings emitted during reversal.
+    warnings: &'a [String],
 }
 
 /// Type alias for [`ReversePcapResult`] returned to JavaScript callers by [`reverse_pcap`].
@@ -185,6 +369,23 @@ impl ReversePcapError {
 fn serialize_to_js_object<T: Serialize>(value: &T) -> Result<JsValue, serde_wasm_bindgen::Error> {
     let serializer = serde_wasm_bindgen::Serializer::new().serialize_maps_as_objects(true);
     value.serialize(&serializer)
+}
+
+/// Formats `bytes` as a space-delimited lowercase hex string using a 16-byte nibble LUT.
+fn format_hex_spaced(bytes: &[u8]) -> String {
+    if bytes.is_empty() {
+        return String::new();
+    }
+    let out_len = bytes.len() * 3 - 1;
+    let mut buf = Vec::with_capacity(out_len);
+    for (i, &b) in bytes.iter().enumerate() {
+        if i > 0 {
+            buf.push(b' ');
+        }
+        buf.push(HEX_LOWER[(b >> 4) as usize]);
+        buf.push(HEX_LOWER[(b & 0x0F) as usize]);
+    }
+    String::from_utf8(buf).unwrap_or_default()
 }
 
 /// Enforces [`MAX_WASM_SOURCE_BYTES`] on incoming `.frasm` source strings.
@@ -243,106 +444,34 @@ pub fn byte_offset_to_utf16_line_col(source: &str, byte_offset: usize) -> (u32, 
     (line, col_utf16)
 }
 
-/// Scans `source` outside `//` line comments and `"..."` string literals, yielding
-/// `(token_str, start_byte, end_byte)` for each identifier or keyword run.
-fn scan_code_words(source: &str) -> Vec<(&str, usize, usize)> {
-    let bytes = source.as_bytes();
-    let mut out = Vec::new();
-    let mut i = 0;
-
-    while i < bytes.len() {
-        let b = bytes[i];
-        if b == b'/' && i + 1 < bytes.len() && bytes[i + 1] == b'/' {
-            i += 2;
-            while i < bytes.len() && !matches!(bytes[i], b'\n' | b'\r') {
-                i += 1;
-            }
-        } else if b == b'"' {
-            i += 1;
-            while i < bytes.len() {
-                if bytes[i] == b'\\' {
-                    i = (i + 2).min(bytes.len());
-                } else if bytes[i] == b'"' {
-                    i += 1;
-                    break;
-                } else {
-                    i += 1;
-                }
-            }
-        } else if b.is_ascii_alphanumeric() || b == b'_' {
-            let start = i;
-            i += 1;
-            while i < bytes.len()
-                && (bytes[i].is_ascii_alphanumeric()
-                    || bytes[i] == b'_'
-                    || (bytes[i] == b'-'
-                        && i + 1 < bytes.len()
-                        && (bytes[i + 1].is_ascii_alphanumeric() || bytes[i + 1] == b'_')))
-            {
-                i += 1;
-            }
-            if let Some(slice) = source.get(start..i) {
-                out.push((slice, start, i));
-            }
-        } else {
-            i += 1;
-        }
+/// Builds an [`IdeRange`] from UTF-8 byte offsets `[start_byte, end_byte)` in `source`.
+fn make_ide_range(source: &str, start_byte: usize, end_byte: usize) -> IdeRange {
+    let safe_start = start_byte.min(source.len());
+    let safe_end = end_byte.max(safe_start).min(source.len());
+    let (start_line, start_col) = byte_offset_to_utf16_line_col(source, safe_start);
+    let (end_line, end_col) = byte_offset_to_utf16_line_col(source, safe_end);
+    IdeRange {
+        start_line,
+        start_col,
+        end_line,
+        end_col,
     }
-
-    out
 }
 
-/// Extracts the first single-quoted token `'...'` from a backend error message, if present.
-fn extract_single_quoted_subject(err_msg: &str) -> Option<&str> {
-    let start = err_msg.find('\'')? + 1;
-    let rest = err_msg.get(start..)?;
-    let end = rest.find('\'')?;
-    let token = &rest[..end];
-    if token.is_empty() { None } else { Some(token) }
-}
-
-/// Locates the most accurate UTF-8 `(start_byte, end_byte)` span in `source` for a backend
-/// compilation error, preferring the offending statement/identifier token inside code or falling
-/// back to the `compile` block keyword span instead of `(0, 0)`.
-fn find_backend_error_span(source: &str, err_msg: &str) -> (usize, usize) {
-    let words = scan_code_words(source);
-    let compile_span = words
-        .iter()
-        .rev()
-        .find(|(w, _, _)| w.eq_ignore_ascii_case("compile"))
-        .map(|&(_, s, e)| (s, e));
-
-    if let Some(subject) = extract_single_quoted_subject(err_msg)
-        && let Some(&(_, s, e)) = words
-            .iter()
-            .rev()
-            .find(|(w, s, _)| *w == subject && compile_span.is_none_or(|(cs, _)| *s >= cs))
-            .or_else(|| words.iter().rev().find(|(w, _, _)| *w == subject))
-    {
-        return (s, e);
+/// Advances a zero-width byte span at `start_byte` by one full UTF-8 scalar (`char::len_utf8`).
+fn non_empty_end_byte(source: &str, start_byte: usize, raw_len: usize) -> usize {
+    let mut safe_start = start_byte.min(source.len());
+    while safe_start > 0 && !source.is_char_boundary(safe_start) {
+        safe_start -= 1;
     }
-
-    if err_msg.contains("SNMPv1")
-        && let Some(&(_, s, e)) = words.iter().find(|(w, _, _)| *w == "snmp1")
-    {
-        return (s, e);
+    if raw_len > 0 {
+        return safe_start.saturating_add(raw_len).min(source.len());
     }
-
-    if err_msg.contains("SNMPv3")
-        && let Some(&(_, s, e)) = words.iter().find(|(w, _, _)| *w == "snmp3")
-    {
-        return (s, e);
-    }
-
-    if let Some(span) = compile_span {
-        return span;
-    }
-
-    if let Some(&(_, s, e)) = words.first() {
-        return (s, e);
-    }
-
-    (0, source.len().min(1))
+    let step = source
+        .get(safe_start..)
+        .and_then(|s| s.chars().next())
+        .map_or(0, char::len_utf8);
+    safe_start.saturating_add(step).min(source.len())
 }
 
 /// Builds an [`IdeDiagnostic`] from clamped UTF-8 byte offsets `[start_byte, end_byte)`.
@@ -353,15 +482,12 @@ fn make_diagnostic(
     message: String,
     help: Option<String>,
 ) -> IdeDiagnostic {
-    let safe_start = start_byte.min(source.len());
-    let safe_end = end_byte.max(safe_start).min(source.len());
-    let (start_line, start_col) = byte_offset_to_utf16_line_col(source, safe_start);
-    let (end_line, end_col) = byte_offset_to_utf16_line_col(source, safe_end);
+    let range = make_ide_range(source, start_byte, end_byte);
     IdeDiagnostic {
-        start_line,
-        start_col,
-        end_line,
-        end_col,
+        start_line: range.start_line,
+        start_col: range.start_col,
+        end_line: range.end_line,
+        end_col: range.end_col,
         message,
         help,
     }
@@ -376,23 +502,16 @@ fn push_diagnostic(source: &str, err: &dyn Diagnostic, out: &mut Vec<IdeDiagnost
         && let Some(span) = labels.next()
     {
         let start_byte = span.offset().min(source.len());
-        let end_byte = start_byte
-            .saturating_add(span.len().max(1))
-            .min(source.len());
+        let end_byte = non_empty_end_byte(source, start_byte, span.len());
         out.push(make_diagnostic(source, start_byte, end_byte, message, help));
     } else {
-        let (start_byte, end_byte) = find_backend_error_span(source, &message);
-        out.push(make_diagnostic(
-            source,
-            start_byte,
-            end_byte.max(start_byte.saturating_add(1)),
-            message,
-            help,
-        ));
+        let end_byte = non_empty_end_byte(source, 0, 0);
+        out.push(make_diagnostic(source, 0, end_byte, message, help));
     }
 }
 
-/// Validates `.frasm` source and returns typed [`IdeDiagnostic`] entries without invoking JS bindings.
+/// Validates `.frasm` source via `< 1 ms` lexer, parser, and semantic checks, returning typed
+/// [`IdeDiagnostic`] entries without synthesizing wire packet buffers.
 pub fn validate_frasm_to_diagnostics(source: &str) -> Vec<IdeDiagnostic> {
     if let Err(err_msg) = check_source_size(source) {
         let mut preview_end = source.len().min(64);
@@ -417,23 +536,9 @@ pub fn validate_frasm_to_diagnostics(source: &str) -> Vec<IdeDiagnostic> {
     }
 
     let mut diagnostics = Vec::new();
-
-    match parse_program(source) {
-        Ok(program) => {
-            if let Err(err) = compile_program(&program) {
-                let (start_byte, end_byte) = find_backend_error_span(source, &err);
-                diagnostics.push(make_diagnostic(
-                    source,
-                    start_byte,
-                    end_byte.max(start_byte.saturating_add(1)),
-                    err,
-                    None,
-                ));
-            }
-        }
-        Err(err) => push_diagnostic(source, &err, &mut diagnostics),
+    if let Err(err) = parse_program(source) {
+        push_diagnostic(source, &err, &mut diagnostics);
     }
-
     diagnostics
 }
 
@@ -456,6 +561,389 @@ pub fn validate_frasm_js(source: &str) -> Result<JsValue, JsError> {
     validate_frasm(source)
 }
 
+/// Lightweight lexical token kind used by fault-tolerant IDE symbol extraction.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum SymTok<'a> {
+    /// Identifier or non-punctuation word (`host`, `flow`, `compile`, IP, MAC, user identifier).
+    Word(&'a str),
+    /// Left brace `{`.
+    LBrace,
+    /// Right brace `}`.
+    RBrace,
+    /// Left parenthesis `(`.
+    LParen,
+    /// Right parenthesis `)`.
+    RParen,
+    /// Comma `,`.
+    Comma,
+}
+
+/// Tokenizes `source` into `(SymTok, start_byte, end_byte)` outside `//` comments and `"..."` strings
+/// without failing on incomplete lines or unclosed quotes.
+fn scan_symbol_tokens(source: &str) -> Vec<(SymTok<'_>, usize, usize)> {
+    let bytes = source.as_bytes();
+    let mut out = Vec::new();
+    let mut i = 0usize;
+
+    while i < bytes.len() {
+        let b = bytes[i];
+        if b.is_ascii_whitespace() {
+            i += 1;
+        } else if b == b'/' && bytes.get(i + 1) == Some(&b'/') {
+            i += 2;
+            while i < bytes.len() && !matches!(bytes[i], b'\n' | b'\r') {
+                i += 1;
+            }
+        } else if b == b'"' {
+            i += 1;
+            while i < bytes.len() && !matches!(bytes[i], b'\n' | b'\r') {
+                if bytes[i] == b'\\' {
+                    i = (i + 2).min(bytes.len());
+                } else if bytes[i] == b'"' {
+                    i += 1;
+                    break;
+                } else {
+                    i += 1;
+                }
+            }
+        } else {
+            match b {
+                b'{' => {
+                    out.push((SymTok::LBrace, i, i + 1));
+                    i += 1;
+                }
+                b'}' => {
+                    out.push((SymTok::RBrace, i, i + 1));
+                    i += 1;
+                }
+                b'(' => {
+                    out.push((SymTok::LParen, i, i + 1));
+                    i += 1;
+                }
+                b')' => {
+                    out.push((SymTok::RParen, i, i + 1));
+                    i += 1;
+                }
+                b',' => {
+                    out.push((SymTok::Comma, i, i + 1));
+                    i += 1;
+                }
+                _ => {
+                    let start = i;
+                    i += 1;
+                    while i < bytes.len()
+                        && !bytes[i].is_ascii_whitespace()
+                        && !matches!(bytes[i], b'{' | b'}' | b'(' | b')' | b',' | b'"')
+                        && !(bytes[i] == b'/' && bytes.get(i + 1) == Some(&b'/'))
+                    {
+                        i += 1;
+                    }
+                    if let Some(word) = source.get(start..i) {
+                        out.push((SymTok::Word(word), start, i));
+                    }
+                }
+            }
+        }
+    }
+
+    out
+}
+
+/// Returns `true` if `word` is a valid `.frasm` identifier (`[A-Za-z_][A-Za-z0-9_]*(-[A-Za-z0-9_]+)*`).
+fn is_valid_symbol_ident(word: &str) -> bool {
+    let bytes = word.as_bytes();
+    let Some(&first) = bytes.first() else {
+        return false;
+    };
+    if !(first.is_ascii_alphabetic() || first == b'_') {
+        return false;
+    }
+    let mut prev_hyphen = false;
+    for &b in &bytes[1..] {
+        if b == b'-' {
+            if prev_hyphen {
+                return false;
+            }
+            prev_hyphen = true;
+        } else if b.is_ascii_alphanumeric() || b == b'_' {
+            prev_hyphen = false;
+        } else {
+            return false;
+        }
+    }
+    !prev_hyphen
+}
+
+/// Computes the effective lowercase colon-hex MAC address for the `host_index`-th host declaration.
+fn compute_derived_host_mac(explicit_mac: Option<&str>, ip_str: Option<&str>, host_index: usize) -> String {
+    if let Some(mac) = explicit_mac {
+        return mac.to_ascii_lowercase();
+    }
+    if let Some(raw_ip) = ip_str
+        && let Ok(ip) = raw_ip.parse::<IpAddr>()
+    {
+        match ip {
+            IpAddr::V4(v4) if v4.is_broadcast() => {
+                return "ff:ff:ff:ff:ff:ff".to_string();
+            }
+            IpAddr::V4(v4) if (224..=239).contains(&v4.octets()[0]) => {
+                let o = v4.octets();
+                return format!("01:00:5e:{:02x}:{:02x}:{:02x}", o[1] & 0x7f, o[2], o[3]);
+            }
+            IpAddr::V6(v6) if v6.octets()[0] == 0xff => {
+                let o = v6.octets();
+                return format!("33:33:{:02x}:{:02x}:{:02x}:{:02x}", o[12], o[13], o[14], o[15]);
+            }
+            _ => {}
+        }
+    }
+    let id = (host_index as u32).saturating_add(1).to_be_bytes();
+    format!("00:00:{:02x}:{:02x}:{:02x}:{:02x}", id[0], id[1], id[2], id[3])
+}
+
+/// Advances `idx` from an opening `{` at `tokens[*idx]` past its matching `}`, returning the
+/// inclusive ending byte offset (or `source_len` if the block is still unclosed mid-edit).
+fn consume_balanced_braces(
+    tokens: &[(SymTok<'_>, usize, usize)],
+    idx: &mut usize,
+    source_len: usize,
+) -> usize {
+    let mut depth = 0usize;
+    let mut last_end = source_len;
+    while let Some(&(tok, _, end)) = tokens.get(*idx) {
+        last_end = end;
+        *idx += 1;
+        match tok {
+            SymTok::LBrace => depth += 1,
+            SymTok::RBrace => {
+                depth = depth.saturating_sub(1);
+                if depth == 0 {
+                    return end;
+                }
+            }
+            _ => {}
+        }
+    }
+    last_end
+}
+
+/// Extracts fault-tolerant `host`, `flow`, and `compile` symbol definitions and UTF-16 ranges from
+/// `source`, preserving outline, hover, and go-to-definition even while unrelated lines are mid-edit.
+pub fn analyze_frasm_symbols_data(source: &str) -> IdeSymbolAnalysis {
+    let clean = source.strip_prefix('\u{feff}').map_or(source, |_| source);
+    if clean.len() > MAX_WASM_SOURCE_BYTES {
+        return IdeSymbolAnalysis::default();
+    }
+
+    let tokens = scan_symbol_tokens(source);
+    let mut analysis = IdeSymbolAnalysis::default();
+    let mut i = 0usize;
+
+    while let Some(&(tok, kw_start, kw_end)) = tokens.get(i) {
+        match tok {
+            SymTok::Word("host") => {
+                i += 1;
+                if let Some(&(SymTok::Word(name), name_start, name_end)) = tokens.get(i)
+                    && is_valid_symbol_ident(name)
+                {
+                    i += 1;
+                    let mut ip: Option<String> = None;
+                    let mut mac: Option<String> = None;
+                    let mut block_end = name_end;
+
+                    if matches!(tokens.get(i), Some((SymTok::LBrace, _, _))) {
+                        let body_start = i + 1;
+                        block_end = consume_balanced_braces(&tokens, &mut i, source.len());
+                        let body_end = i.saturating_sub(1);
+                        let mut j = body_start;
+                        while j < body_end {
+                            match tokens.get(j) {
+                                Some(&(SymTok::Word("ip"), _, _)) => {
+                                    if let Some(&(SymTok::Word(val), _, _)) = tokens.get(j + 1) {
+                                        ip = Some(val.to_string());
+                                        j += 2;
+                                        continue;
+                                    }
+                                }
+                                Some(&(SymTok::Word("mac"), _, _)) => {
+                                    if let Some(&(SymTok::Word(val), _, _)) = tokens.get(j + 1) {
+                                        mac = Some(val.to_string());
+                                        j += 2;
+                                        continue;
+                                    }
+                                }
+                                _ => {}
+                            }
+                            j += 1;
+                        }
+                    }
+
+                    let host_index = analysis.hosts.len();
+                    let derived_mac = compute_derived_host_mac(mac.as_deref(), ip.as_deref(), host_index);
+                    analysis.hosts.push(IdeHostSymbol {
+                        name: name.to_string(),
+                        ip,
+                        mac,
+                        derived_mac,
+                        range: make_ide_range(source, kw_start, block_end.max(name_end)),
+                        selection_range: make_ide_range(source, name_start, name_end),
+                    });
+                }
+            }
+            SymTok::Word("flow") => {
+                i += 1;
+                if let Some(&(SymTok::Word(name), name_start, name_end)) = tokens.get(i)
+                    && is_valid_symbol_ident(name)
+                {
+                    i += 1;
+                    let mut params = Vec::new();
+                    let mut block_end = name_end;
+
+                    if let Some(&(_, _, lp_end)) =
+                        tokens.get(i).filter(|t| matches!(t.0, SymTok::LParen))
+                    {
+                        block_end = lp_end;
+                        i += 1;
+                        while let Some(&(ptok, p_start, p_end)) = tokens.get(i) {
+                            block_end = p_end;
+                            match ptok {
+                                SymTok::RParen => {
+                                    i += 1;
+                                    break;
+                                }
+                                SymTok::Comma => {
+                                    i += 1;
+                                }
+                                SymTok::Word(pname) if is_valid_symbol_ident(pname) => {
+                                    params.push(IdeParamSymbol {
+                                        name: pname.to_string(),
+                                        selection_range: make_ide_range(source, p_start, p_end),
+                                    });
+                                    i += 1;
+                                }
+                                SymTok::LBrace => break,
+                                _ => {
+                                    i += 1;
+                                }
+                            }
+                        }
+                    }
+
+                    if matches!(tokens.get(i), Some((SymTok::LBrace, _, _))) {
+                        block_end = consume_balanced_braces(&tokens, &mut i, source.len());
+                    }
+
+                    analysis.flows.push(IdeFlowSymbol {
+                        name: name.to_string(),
+                        params,
+                        range: make_ide_range(source, kw_start, block_end.max(name_end)),
+                        selection_range: make_ide_range(source, name_start, name_end),
+                    });
+                }
+            }
+            SymTok::Word("compile") => {
+                i += 1;
+                let mut block_end = kw_end;
+                if matches!(tokens.get(i), Some((SymTok::LBrace, _, _))) {
+                    block_end = consume_balanced_braces(&tokens, &mut i, source.len());
+                }
+                analysis.compile = Some(IdeBlockSymbol {
+                    range: make_ide_range(source, kw_start, block_end.max(kw_end)),
+                    selection_range: make_ide_range(source, kw_start, kw_end),
+                });
+            }
+            SymTok::LBrace => {
+                let _ = consume_balanced_braces(&tokens, &mut i, source.len());
+            }
+            _ => {
+                i += 1;
+            }
+        }
+    }
+
+    analysis
+}
+
+/// Analyzes `.frasm` source and returns fault-tolerant `host`, `flow`, and `compile` UTF-16 symbols
+/// for VS Code Outline, Hover, Go-to-Definition, and Completion providers.
+///
+/// # Errors
+/// Returns a JavaScript `Error` if symbol serialization fails.
+#[wasm_bindgen(js_name = analyzeFrasmSymbols, unchecked_return_type = "IdeSymbolAnalysis")]
+pub fn analyze_frasm_symbols_js(source: &str) -> Result<JsValue, JsError> {
+    let symbols = analyze_frasm_symbols_data(source);
+    Ok(serialize_to_js_object(&symbols)?)
+}
+
+/// Builds the complete [`IdeLanguageData`] descriptor directly from [`frameassembly::ast::registry`].
+pub fn get_frasm_language_data_model() -> IdeLanguageData {
+    let candidate_transports = [
+        (TransportProto::Tcp, "tcp"),
+        (TransportProto::Udp, "udp"),
+        (TransportProto::Sctp, "sctp"),
+        (TransportProto::Dccp, "dccp"),
+        (TransportProto::Udplite, "udplite"),
+    ];
+
+    let protocols = ALL_PROTOCOLS
+        .iter()
+        .map(|meta| {
+            let default_transport = match meta.transport {
+                TransportClass::L2MacOnly | TransportClass::L2OptionalUdp => "Ethernet",
+                TransportClass::L3Raw => "IP",
+                TransportClass::L7Sctp => "SCTP",
+                TransportClass::L4Native => meta.protocol.display_label(),
+                TransportClass::L3Udp
+                | TransportClass::L3UdpOptional
+                | TransportClass::L3Tcp
+                | TransportClass::L3DualTcpUdp
+                | TransportClass::L7Tcp
+                | TransportClass::L7Udp
+                | TransportClass::L7DualTcpUdp => {
+                    if meta.default_tcp {
+                        "TCP"
+                    } else {
+                        "UDP"
+                    }
+                }
+            };
+            let transports = candidate_transports
+                .into_iter()
+                .filter_map(|(tp, label)| meta.supports_transport(tp).then_some(label))
+                .collect();
+
+            IdeProtocolInfo {
+                keyword: meta.keyword,
+                display_label: meta.protocol.display_label(),
+                layer: meta.layer.as_str(),
+                default_transport,
+                default_port: meta.default_port,
+                requires_ip: meta.requires_ip(),
+                transports,
+                modifiers: meta.modifiers,
+            }
+        })
+        .collect();
+
+    IdeLanguageData {
+        protocols,
+        universal_modifiers: UNIVERSAL_MODIFIERS,
+        structural_keywords: STRUCTURAL_KEYWORDS,
+        time_units: TIME_UNITS,
+        snmp_value_keywords: SNMP_VALUE_KEYWORDS,
+    }
+}
+
+/// Returns static protocol, modifier, transport, and keyword metadata from the compiler registry.
+///
+/// # Errors
+/// Returns a JavaScript `Error` if serialization fails.
+#[wasm_bindgen(js_name = getFrasmLanguageData, unchecked_return_type = "IdeLanguageData")]
+pub fn get_frasm_language_data_js() -> Result<JsValue, JsError> {
+    let data = get_frasm_language_data_model();
+    Ok(serialize_to_js_object(&data)?)
+}
+
 /// Compiles `.frasm` source into typed [`PacketPreview`] entries without invoking JS bindings,
 /// delegating frame dissection to [`frameassembly::inspect::summarize_frame`].
 ///
@@ -473,13 +961,7 @@ pub fn inspect_frasm_to_previews(source: &str) -> Result<Vec<PacketPreview>, Str
         .iter()
         .enumerate()
         .map(|(idx, (bytes, ts_ns))| {
-            let mut hex = String::with_capacity(bytes.len().saturating_mul(3));
-            for (i, b) in bytes.iter().enumerate() {
-                if i > 0 {
-                    hex.push(' ');
-                }
-                let _ = write!(hex, "{b:02x}");
-            }
+            let hex = format_hex_spaced(bytes);
             let (source_dest, detected_proto, summary) = summarize_frame(bytes);
             let protocol = ast_protocols
                 .get(idx)
@@ -606,7 +1088,7 @@ pub fn reverse_pcap_to_result(pcap_bytes: &[u8]) -> Result<ReversePcapResult, Re
 }
 
 /// Decompiles an in-memory `.pcap` or `.pcapng` capture (`Uint8Array`) into canonical `.frasm`
-/// source code and summary counts (`{ success: true, frasm, packetCount, hostCount }`).
+/// source code, summary counts, and warnings (`{ success: true, frasm, packetCount, hostCount, warnings }`).
 ///
 /// # Errors
 /// Returns a structured plain `JsValue` error object (`{ success: false, error, message }`) if
@@ -620,6 +1102,7 @@ pub fn reverse_pcap(pcap_bytes: &[u8]) -> Result<JsValue, JsValue> {
                 frasm: &out.fasm,
                 packet_count: out.packet_count,
                 host_count: out.host_count,
+                warnings: &out.warnings,
             };
             serialize_to_js_object(&payload).map_err(|e| JsValue::from_str(&e.to_string()))
         }
@@ -646,8 +1129,8 @@ pub fn packets_to_pcapng(packets: &[(Vec<u8>, u64)]) -> Vec<u8> {
     serialize_pcapng(packets).unwrap_or_default()
 }
 
-/// Unit tests for UTF-16 span mapping, diagnostics, packet previews, PCAP/PCAPNG serialization,
-/// input size caps, and capture decompilation.
+/// Unit tests for UTF-16 span mapping, diagnostics, symbol extraction, registry metadata,
+/// packet previews, PCAP/PCAPNG serialization, input size caps, and capture decompilation.
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -665,6 +1148,11 @@ mod tests {
             byte_offset_to_utf16_line_col(src, src.len() + 100),
             byte_offset_to_utf16_line_col(src, src.len())
         );
+
+        let emoji_src = "🔥";
+        assert_eq!(non_empty_end_byte(emoji_src, 0, 0), 4);
+        let range = make_ide_range(emoji_src, 0, non_empty_end_byte(emoji_src, 0, 0));
+        assert_eq!((range.start_col, range.end_col), (0, 2));
     }
 
     /// Verifies that `byte_offset_to_utf16_line_col`, `make_diagnostic`, and
@@ -700,9 +1188,13 @@ mod tests {
         assert_eq!((eof_diag.end_line, eof_diag.end_col), (1, 0));
     }
 
-    /// Verifies in-memory `.frasm` -> PCAPNG compilation, enriched `PacketPreview` summaries, and `reverse_pcap_to_result`.
+    /// Verifies in-memory `.frasm` -> PCAPNG compilation, LUT hex formatting, enriched `PacketPreview`
+    /// summaries, and `reverse_pcap_to_result` warnings propagation.
     #[test]
     fn test_packets_to_pcapng_preview_and_reverse_pcap_roundtrip_in_memory() {
+        assert_eq!(format_hex_spaced(&[0x00, 0xab, 0xff]), "00 ab ff");
+        assert_eq!(format_hex_spaced(&[]), "");
+
         let src = "host host1 { ip 192.0.2.10 mac 00:11:22:33:44:55 }\n\
                    host host2 { ip 192.0.2.20 mac 00:aa:bb:cc:dd:ee }\n\
                    compile {\n\
@@ -726,33 +1218,24 @@ mod tests {
         assert!(rev.success);
         assert_eq!(rev.packet_count, 1);
         assert_eq!(rev.host_count, 2);
+        assert!(rev.warnings.is_empty());
         assert!(rev.frasm.contains("host1"));
         assert!(rev.frasm.contains("host2"));
         assert!(rev.frasm.contains("dns"));
     }
 
-    /// Verifies that backend errors highlight the offending statement or `compile` block instead of `(0, 0)`,
-    /// and that keyword typo hints are preserved in `IdeDiagnostic.help`.
+    /// Verifies semantic spans, keyword typo hints in `IdeDiagnostic.help`, fault-tolerant symbol
+    /// extraction, and registry language data.
     #[test]
-    fn test_validate_frasm_backend_span_and_lowercase_help_hints() {
-        let comment_and_compile = "// compile comment on line 0\n\
-                                   host host1 { ip 10.0.0.1 }\n\
-                                   compile {\n\
-                                       host1 -> host1 icmp\n\
-                                   }";
-        let (s_byte, e_byte) = find_backend_error_span(comment_and_compile, "generic backend failure");
-        assert_eq!(&comment_and_compile[s_byte..e_byte], "compile");
-        assert_eq!(byte_offset_to_utf16_line_col(comment_and_compile, s_byte), (2, 0));
-
-        let bad_backend = "host host1 { ip 10.0.0.1 }\n\
-                           host host2 { ip 10.0.0.2 }\n\
-                           compile {\n\
-                               host1 -> host2 snmp3 trap user \"ops\" priv aes \"PrivPass123!\"\n\
-                           }";
-        let diags = validate_frasm_to_diagnostics(bad_backend);
+    fn test_validate_frasm_semantics_symbols_and_registry_data() {
+        let bad_sem = "host host1 { ip 10.0.0.1 }\n\
+                       host host2 { ip 2001:db8::2 }\n\
+                       compile {\n\
+                           host1 -> host2 icmp echorequest\n\
+                       }";
+        let diags = validate_frasm_to_diagnostics(bad_sem);
         assert_eq!(diags.len(), 1);
         assert_eq!(diags[0].start_line, 3);
-        assert!(diags[0].start_col > 0);
 
         let bad_kw = "host host1 { ip 10.0.0.1 }\n\
                       compile {\n\
@@ -765,6 +1248,31 @@ mod tests {
             help.contains("replace 'echo_request' with 'echorequest'"),
             "expected keyword typo help hint, got: {help}"
         );
+
+        let mid_edit = "// header\n\
+                        host client { ip 10.0.0.10 }\n\
+                        host server { ip 10.0.0.20 mac aa:bb:cc:dd:ee:ff }\n\
+                        flow web(c, s) {\n\
+                            c -> s tls clienthello sni \"unclosed\n\
+                        }\n\
+                        compile { web(client, server) }";
+        let syms = analyze_frasm_symbols_data(mid_edit);
+        assert_eq!(syms.hosts.len(), 2);
+        assert_eq!(syms.hosts[0].name, "client");
+        assert_eq!(syms.hosts[0].ip.as_deref(), Some("10.0.0.10"));
+        assert_eq!(syms.hosts[0].derived_mac, "00:00:00:00:00:01");
+        assert_eq!(syms.hosts[1].derived_mac, "aa:bb:cc:dd:ee:ff");
+        assert_eq!(syms.flows.len(), 1);
+        assert_eq!(syms.flows[0].name, "web");
+        assert_eq!(syms.flows[0].params.len(), 2);
+        assert_eq!(syms.flows[0].params[0].name, "c");
+        assert!(syms.compile.is_some());
+
+        let lang = get_frasm_language_data_model();
+        assert_eq!(lang.protocols.len(), 206);
+        assert!(lang.universal_modifiers.contains(&"wait"));
+        assert!(lang.structural_keywords.contains(&"compile"));
+        assert!(lang.time_units.contains(&"ms"));
     }
 
     /// Verifies that corrupt or empty capture inputs return a structured [`ReversePcapError`] without panicking.
@@ -797,7 +1305,6 @@ mod tests {
         assert_eq!(previews.len(), 2);
         assert_eq!(previews[0].protocol, "HTTP2");
         assert_eq!(previews[1].protocol, "WEBSOCKET");
-
         let rev = reverse_pcap_to_result(&pcap_bytes).expect("reverse classic .pcap");
         assert_eq!(rev.packet_count, 2);
 
@@ -813,8 +1320,8 @@ mod tests {
         );
     }
 
-    /// Verifies v3.3.0 frame dissection delegation (`frameassembly::inspect::summarize_frame`),
-    /// `compile_frasm_to_pcapng_bytes` NRB/comment metadata, and reverse roundtrips on new L2/L3/L7 protocols.
+    /// Verifies frame dissection delegation (`frameassembly::inspect::summarize_frame`),
+    /// `compile_frasm_to_pcapng_bytes` NRB/comment metadata, and reverse roundtrips on L2/L3/L7 protocols.
     #[test]
     fn test_v330_inspect_delegation_pcapng_metadata_and_reverse() {
         let src = "host h1 { ip 10.10.0.1 mac 00:11:22:33:44:01 }\n\
@@ -829,7 +1336,7 @@ mod tests {
                    }";
         assert!(validate_frasm_to_diagnostics(src).is_empty());
 
-        let previews = inspect_frasm_to_previews(src).expect("inspect v3.3.0 protocols");
+        let previews = inspect_frasm_to_previews(src).expect("inspect protocols");
         assert_eq!(previews.len(), 5);
         assert_eq!(previews[0].protocol, "PPPOE");
         assert!(previews[0].summary.contains("PPPoE"));
@@ -839,12 +1346,12 @@ mod tests {
         assert_eq!(previews[3].protocol, "LLMNR");
         assert_eq!(previews[4].protocol, "LLMNR");
 
-        let pcapng = compile_frasm_to_pcapng_bytes(src).expect("compile v3.3.0 pcapng");
+        let pcapng = compile_frasm_to_pcapng_bytes(src).expect("compile pcapng");
         assert_eq!(&pcapng[0..4], &[0x0A, 0x0D, 0x0D, 0x0A]);
         assert!(pcapng.windows(9).any(|w| w == b"pppoe pdi"));
         assert!(pcapng.windows(7).any(|w| w == b"5g ngap"));
 
-        let rev = reverse_pcap_to_result(&pcapng).expect("reverse v3.3.0 pcapng");
+        let rev = reverse_pcap_to_result(&pcapng).expect("reverse pcapng");
         assert_eq!(rev.packet_count, 5);
         assert!(rev.frasm.contains("pppoe"));
         assert!(rev.frasm.contains("ngap"));

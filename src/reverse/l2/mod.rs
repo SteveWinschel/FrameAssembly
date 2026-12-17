@@ -56,7 +56,6 @@ pub(crate) mod vtp;
 use alloc::string::String;
 use alloc::vec::Vec;
 use core::net::IpAddr;
-use etherparse::{LaxSlicedPacket, SlicedPacket};
 
 use crate::ast::{L2Modifiers, L3Modifiers, L4Modifiers, Protocol, TransportProto};
 use crate::reverse::container::NormalizedFrame;
@@ -71,26 +70,9 @@ pub(crate) use crate::reverse::{
 
 /// Dissects a normalized Ethernet II / IEEE 802.3 frame across Layers 2, 3, 4, and 7.
 pub(crate) fn dissect_packet(frame: NormalizedFrame) -> DissectedPacket {
-    let raw = frame.eth_bytes.as_slice();
-    let mut b = raw;
-    let mut fcs = frame.fcs;
-    let mut bad_fcs = frame.bad_fcs;
-    if !frame.is_l3_only && !fcs && !bad_fcs && raw.len() >= 18 {
-        let split = raw.len() - 4;
-        let computed_crc = crate::packet::ieee8023_crc32(&raw[..split]);
-        let trailing = le_u32(raw, split);
-        if trailing == computed_crc {
-            fcs = true;
-            b = &raw[..split];
-        } else if trailing == (computed_crc ^ 0xFFFF_FFFF) {
-            bad_fcs = true;
-            b = &raw[..split];
-        }
-    }
-
-    let _ = SlicedPacket::from_ethernet(b)
-        .map(|_| true)
-        .or_else(|_| LaxSlicedPacket::from_ethernet(b).map(|_| false));
+    let b = frame.eth_bytes.as_slice();
+    let fcs = frame.fcs;
+    let bad_fcs = frame.bad_fcs;
 
     let dst_mac = if b.len() >= 6 { mac_at(b, 0) } else { [0; 6] };
     let src_mac = if b.len() >= 12 { mac_at(b, 6) } else { [0; 6] };
@@ -168,7 +150,7 @@ pub(crate) fn dissect_packet(frame: NormalizedFrame) -> DissectedPacket {
             mf: v4.mf,
             frag_offset: (v4.frag_offset != 0).then_some(v4.frag_offset),
             router_alert: v4.router_alert,
-            ..L3Modifiers::default()
+            bad_ip_checksum: v4.bad_ip_checksum,
         };
         l3_body = Some(v4.payload);
     } else if et == 0x86DD
@@ -196,6 +178,14 @@ pub(crate) fn dissect_packet(frame: NormalizedFrame) -> DissectedPacket {
     let dissection = if let (true, Some(proto), Some(ip_body)) = (has_ip_header, ip_proto, l3_body)
     {
         let is_ipv6 = matches!(src_ip, Some(IpAddr::V6(_)));
+        let ep_ctx = crate::reverse::l7::L7EndpointCtx {
+            src_ip,
+            dst_ip,
+            src_mac,
+            dst_mac,
+            is_l3_only: frame.is_l3_only,
+            has_dst_mac: frame.has_dst_mac,
+        };
         l4_payload = ip_body.to_vec();
         if l3.frag_offset.unwrap_or(0) > 0 {
             // Guard non-initial IPv4/IPv6 fragments so L4/L3 headers are never fabricated.
@@ -211,6 +201,8 @@ pub(crate) fn dissect_packet(frame: NormalizedFrame) -> DissectedPacket {
                 6 => {
                     if let Some((sp, dp)) = crate::reverse::l4::tcp::dissect_tcp_header(
                         ip_body,
+                        src_ip,
+                        dst_ip,
                         &mut l4,
                         &mut seq,
                         &mut ack_num,
@@ -233,7 +225,7 @@ pub(crate) fn dissect_packet(frame: NormalizedFrame) -> DissectedPacket {
                                     dp,
                                     &l4_payload,
                                     is_ipv6,
-                                    dst_ip,
+                                    ep_ctx,
                                 )
                             })
                             .unwrap_or_else(|| crate::reverse::l4::tcp::dissect_tcp(&l4_payload))
@@ -247,6 +239,8 @@ pub(crate) fn dissect_packet(frame: NormalizedFrame) -> DissectedPacket {
                 17 => {
                     if let Some((sp, dp)) = crate::reverse::l4::udp::dissect_udp_header(
                         ip_body,
+                        src_ip,
+                        dst_ip,
                         &mut l4,
                         &mut l4_payload,
                     ) {
@@ -273,7 +267,7 @@ pub(crate) fn dissect_packet(frame: NormalizedFrame) -> DissectedPacket {
                                     dp,
                                     &l4_payload,
                                     is_ipv6,
-                                    dst_ip,
+                                    ep_ctx,
                                 )
                             })
                             .unwrap_or_else(|| crate::reverse::l4::udp::dissect_udp(&l4_payload))
@@ -287,8 +281,7 @@ pub(crate) fn dissect_packet(frame: NormalizedFrame) -> DissectedPacket {
                 132 => crate::reverse::l4::dissect_sctp_packet(
                     ip_body,
                     is_ipv6,
-                    src_ip,
-                    dst_ip,
+                    ep_ctx,
                     &mut l4,
                     &mut seq,
                     &mut l4_payload,
@@ -296,8 +289,7 @@ pub(crate) fn dissect_packet(frame: NormalizedFrame) -> DissectedPacket {
                 33 => crate::reverse::l4::dissect_dccp_packet(
                     ip_body,
                     is_ipv6,
-                    src_ip,
-                    dst_ip,
+                    ep_ctx,
                     &mut l4,
                     &mut seq,
                     &mut l4_payload,
@@ -305,8 +297,7 @@ pub(crate) fn dissect_packet(frame: NormalizedFrame) -> DissectedPacket {
                 136 => crate::reverse::l4::dissect_udplite_packet(
                     ip_body,
                     is_ipv6,
-                    src_ip,
-                    dst_ip,
+                    ep_ctx,
                     &mut l4,
                     &mut l4_payload,
                 ),
@@ -431,6 +422,7 @@ pub(crate) fn dissect_packet(frame: NormalizedFrame) -> DissectedPacket {
         timestamp_ns: frame.timestamp_ns,
         raw_eth_frame: frame.eth_bytes,
         is_l3_only: frame.is_l3_only,
+        has_dst_mac: frame.has_dst_mac,
         src_mac,
         dst_mac,
         l2,

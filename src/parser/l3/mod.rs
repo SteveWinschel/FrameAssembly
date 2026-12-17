@@ -9,11 +9,10 @@
 //! `lspping`, and `teredo`.
 
 use winnow::ModalResult as PResult;
-use winnow::combinator::{alt, cut_err};
+use winnow::combinator::alt;
 use winnow::prelude::*;
 
-use crate::lexer::Token;
-use crate::parser::{ParsedField, Stream, parse_u8, parse_u16, parse_u32, tag};
+use crate::parser::{ParsedField, Stream};
 
 pub(crate) mod ah;
 pub(crate) mod bfd;
@@ -95,7 +94,7 @@ pub(crate) use openvpn::*;
 pub(crate) use lspping::*;
 pub(crate) use teredo::*;
 
-/// Parses core Layer 3 protocol fields and generic IPv4/IPv6 header modifiers (`<= 8` `alt` arms).
+/// Parses core Layer 3 protocol fields (`<= 8` `alt` arms; universal L3 headers run first).
 pub(crate) fn parse_legacy_l3_field<'i, 'a>(input: &mut Stream<'i, 'a>) -> PResult<ParsedField<'a>> {
     alt((
         alt((
@@ -124,24 +123,6 @@ pub(crate) fn parse_legacy_l3_field<'i, 'a>(input: &mut Stream<'i, 'a>) -> PResu
             parse_bfd_field,
             parse_openflow_field,
         )),
-        alt((
-            (tag(Token::Dscp), cut_err(parse_u32))
-                .map(|((_, s), v)| ParsedField::Dscp(v, (s.start, s.end - s.start))),
-            (tag(Token::Ecn), cut_err(parse_u32))
-                .map(|((_, s), v)| ParsedField::Ecn(v, (s.start, s.end - s.start))),
-            (tag(Token::Ttl), cut_err(parse_u32))
-                .map(|((_, s), v)| ParsedField::Ttl(v, (s.start, s.end - s.start))),
-            (tag(Token::FlowLabel), cut_err(parse_u32))
-                .map(|((_, s), v)| ParsedField::FlowLabel(v, (s.start, s.end - s.start))),
-            (tag(Token::IpId), cut_err(parse_u16))
-                .map(|((_, s), v)| ParsedField::IpId(v, (s.start, s.end - s.start))),
-            tag(Token::Df).map(|(_, s)| ParsedField::Df((s.start, s.len()))),
-            tag(Token::Mf).map(|(_, s)| ParsedField::Mf((s.start, s.len()))),
-            (tag(Token::FragOffset), cut_err(parse_u16))
-                .map(|((_, s), v)| ParsedField::FragOffset(v, (s.start, s.end - s.start))),
-        )),
-        (tag(Token::NextHeader), cut_err(parse_u8))
-            .map(|((_, s), v)| ParsedField::NextHeader(v, (s.start, s.end - s.start))),
     ))
     .parse_next(input)
 }
@@ -172,10 +153,4 @@ pub(crate) fn parse_ext_l3_field<'i, 'a>(input: &mut Stream<'i, 'a>) -> PResult<
         alt((parse_openvpn_field, parse_lspping_field, parse_teredo_field)),
     ))
     .parse_next(input)
-}
-
-/// Parses a Layer 3 protocol or modifier field from a token stream.
-#[allow(dead_code)]
-pub(crate) fn parse_l3_field<'i, 'a>(input: &mut Stream<'i, 'a>) -> PResult<ParsedField<'a>> {
-    alt((parse_legacy_l3_field, parse_ext_l3_field)).parse_next(input)
 }

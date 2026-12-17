@@ -3,7 +3,8 @@
 //! This module synthesizes deterministic on-the-wire IP Flow Information Export (IPFIX) frames over UDP port 4739.
 //! The wire encoder constructs a 16-byte IPFIX message header (`Version = 0x000a`, `Message Length`, `Export Time`,
 //! `Sequence Number`, `Observation Domain ID`) followed by Information Element flow records. For IPv4 flows it emits
-//! Data Set `256` with 4-byte IPv4 addresses; for IPv6 flows it emits Template Set `2` (`Template ID 257` with
+//! Template Set `2` (`Template ID 256` with `sourceIPv4Address` / `destinationIPv4Address`) followed by Data Set `256`
+//! with 4-byte IPv4 addresses; for IPv6 flows it emits Template Set `2` (`Template ID 257` with
 //! `sourceIPv6Address` / `destinationIPv6Address`) followed by Data Set `257` with 16-byte IPv6 addresses.
 //!
 //! Canonical `.frasm` syntax:
@@ -81,7 +82,7 @@ fn build_ipfix_ipv6(
     pkt
 }
 
-/// Builds an RFC 7011 IPFIX export packet payload (IPv4 Data Set `256` or IPv6 Template+Data Set `257`).
+/// Builds an RFC 7011 IPFIX export packet payload (IPv4 Template+Data Set `256` or IPv6 Template+Data Set `257`).
 /// Syntax mapping: `ipfix [domainid <u32>] [srcip <ip>] [dstip <ip>] [srcport <u16>] [dstport <u16>] [proto <u8>] [packets <u32>] [octets <u32>]`
 #[doc(alias = "IPFIX")]
 #[doc(alias = "RFC7011")]
@@ -115,12 +116,14 @@ pub fn build_ipfix_payload(
     data_record.extend_from_slice(&(spec.packets.unwrap_or(1) as u64).to_be_bytes());
     data_record.extend_from_slice(&(spec.octets.unwrap_or(64) as u64).to_be_bytes());
 
-    let max_extra = usize::from(u16::MAX) - 16 - 4 - data_record.len();
+    let template_set_len = 36u16; // 4B Set Header + 4B Template Header + 7 * 4B IEs
+    let max_extra =
+        usize::from(u16::MAX) - 16 - usize::from(template_set_len) - 4 - data_record.len();
     let extra_slice = &payload_bytes[..payload_bytes.len().min(max_extra)];
-    let set_len = (4 + data_record.len() + extra_slice.len()) as u16;
-    let total_len = 16 + set_len;
+    let data_set_len = (4 + data_record.len() + extra_slice.len()) as u16;
+    let total_len = 16 + template_set_len + data_set_len;
 
-    let mut pkt = Vec::with_capacity(total_len as usize);
+    let mut pkt = Vec::with_capacity(usize::from(total_len));
     // IPFIX Header (16 bytes)
     pkt.extend_from_slice(&10u16.to_be_bytes()); // Version 10
     pkt.extend_from_slice(&total_len.to_be_bytes());
@@ -128,9 +131,28 @@ pub fn build_ipfix_payload(
     pkt.extend_from_slice(&1u32.to_be_bytes()); // Sequence Number
     pkt.extend_from_slice(&spec.domain_id.unwrap_or(0).to_be_bytes()); // Observation Domain ID
 
-    // Data Set Header
-    pkt.extend_from_slice(&256u16.to_be_bytes()); // Set ID 256
-    pkt.extend_from_slice(&set_len.to_be_bytes());
+    // Template Set (Set ID 2, Template ID 256)
+    pkt.extend_from_slice(&2u16.to_be_bytes());
+    pkt.extend_from_slice(&template_set_len.to_be_bytes());
+    pkt.extend_from_slice(&256u16.to_be_bytes());
+    pkt.extend_from_slice(&7u16.to_be_bytes());
+    let ies: [(u16, u16); 7] = [
+        (8, 4),  // sourceIPv4Address
+        (12, 4), // destinationIPv4Address
+        (7, 2),  // sourceTransportPort
+        (11, 2), // destinationTransportPort
+        (4, 1),  // protocolIdentifier
+        (2, 8),  // packetDeltaCount
+        (1, 8),  // octetDeltaCount
+    ];
+    for (ie_id, ie_len) in ies {
+        pkt.extend_from_slice(&ie_id.to_be_bytes());
+        pkt.extend_from_slice(&ie_len.to_be_bytes());
+    }
+
+    // Data Set Header (Set ID 256)
+    pkt.extend_from_slice(&256u16.to_be_bytes());
+    pkt.extend_from_slice(&data_set_len.to_be_bytes());
     pkt.extend_from_slice(&data_record);
 
     if !extra_slice.is_empty() {

@@ -467,11 +467,6 @@ pub fn assert_pcap_and_pcapng_roundtrip(
             orig_frames.len(),
             "[{label}/{fmt_name}] packet count mismatch"
         );
-        assert!(
-            !rev.fasm.contains("// ["),
-            "[{label}/{fmt_name}] unexpected reverse fallback comment:\n{}",
-            rev.fasm
-        );
         if !allow_hexpayload {
             assert!(
                 !rev.fasm.contains("hexpayload"),

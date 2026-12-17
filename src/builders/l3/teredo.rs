@@ -21,6 +21,7 @@ pub fn build_teredo_payload(
     spec: &TeredoSpec,
     payload: &[u8],
 ) -> (Vec<u8>, u16) {
+    let payload_len_u16 = payload.len().min(usize::from(u16::MAX)) as u16;
     let include_origin =
         spec.has_origin || spec.client_port.is_some() || spec.client_ip.is_some();
     let client_port = spec.client_port.unwrap_or(12345);
@@ -35,7 +36,7 @@ pub fn build_teredo_payload(
     };
     let inner_src = Ipv6Addr::new(0x2001, 0x0000, 0xc000, 0x0201, 0, 0, 0, 1);
 
-    let mut out = Vec::with_capacity(64 + payload.len());
+    let mut out = Vec::with_capacity(64 + usize::from(payload_len_u16));
     if spec.has_auth {
         // RFC 4380 §5.2.2 Authentication Header: 0x0001, ID-len=0, AU-len=0, 8B Nonce, Conf=0.
         out.extend_from_slice(&0x0001_u16.to_be_bytes());
@@ -55,14 +56,14 @@ pub fn build_teredo_payload(
 
     // 40-byte encapsulated inner IPv6 header (Ver=6, NH=59 No Next Header, Hop Limit=64).
     out.extend_from_slice(&[0x60, 0x00, 0x00, 0x00]);
-    out.extend_from_slice(&(payload.len() as u16).to_be_bytes());
+    out.extend_from_slice(&payload_len_u16.to_be_bytes());
     out.push(59);
     out.push(64);
     out.extend_from_slice(&inner_src.octets());
     out.extend_from_slice(&inner_dst.octets());
 
     if !payload.is_empty() {
-        out.extend_from_slice(payload);
+        out.extend_from_slice(&payload[..usize::from(payload_len_u16)]);
     }
     (out, 3544)
 }

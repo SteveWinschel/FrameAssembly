@@ -145,11 +145,12 @@ pub fn build_tls_payload(
         } else {
             &[2, 40] // Level 2 (Fatal), Description 40 (handshake_failure)
         };
-        let mut rec = Vec::with_capacity(5 + body.len());
+        let body_len = body.len().min(usize::from(u16::MAX)) as u16;
+        let mut rec = Vec::with_capacity(5 + usize::from(body_len));
         rec.push(21); // ContentType: Alert (21)
         rec.extend_from_slice(&rec_version.to_be_bytes());
-        rec.extend_from_slice(&(body.len() as u16).to_be_bytes());
-        rec.extend_from_slice(body);
+        rec.extend_from_slice(&body_len.to_be_bytes());
+        rec.extend_from_slice(&body[..usize::from(body_len)]);
         return rec;
     }
 
@@ -159,11 +160,12 @@ pub fn build_tls_payload(
         } else {
             b"\x00\x01\x02\x03\x04\x05\x06\x07"
         };
-        let mut rec = Vec::with_capacity(5 + body.len());
+        let body_len = body.len().min(usize::from(u16::MAX)) as u16;
+        let mut rec = Vec::with_capacity(5 + usize::from(body_len));
         rec.push(23); // ContentType: ApplicationData (23)
         rec.extend_from_slice(&rec_version.to_be_bytes());
-        rec.extend_from_slice(&(body.len() as u16).to_be_bytes());
-        rec.extend_from_slice(body);
+        rec.extend_from_slice(&body_len.to_be_bytes());
+        rec.extend_from_slice(&body[..usize::from(body_len)]);
         return rec;
     }
 
@@ -249,10 +251,10 @@ pub fn build_tls_payload(
     hs.extend_from_slice(&hs_body);
 
     let rec_len = hs.len().min(usize::from(u16::MAX)) as u16;
-    let mut rec = Vec::with_capacity(5 + hs.len());
+    let mut rec = Vec::with_capacity(5 + usize::from(rec_len));
     rec.push(22); // ContentType: Handshake (22)
     rec.extend_from_slice(&rec_version.to_be_bytes());
     rec.extend_from_slice(&rec_len.to_be_bytes());
-    rec.extend_from_slice(&hs);
+    rec.extend_from_slice(&hs[..usize::from(rec_len)]);
     rec
 }

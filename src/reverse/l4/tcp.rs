@@ -9,14 +9,18 @@
 
 use alloc::string::String;
 use alloc::vec::Vec;
+use core::net::IpAddr;
 
 use crate::ast::{L4Modifiers, Protocol, TcpFlag, TcpOptions};
 use crate::reverse::{ProtocolDissection, be_u16, be_u32, sd};
 
 /// Slices a 20+ byte TCP header from `ip_body`, populating `l4`, `seq`, `ack_num`, `win`, and
 /// `l4_payload`, and returning `Some((src_port, dst_port))` when at least 20 bytes are present.
+#[allow(clippy::too_many_arguments)]
 pub(crate) fn dissect_tcp_header(
     ip_body: &[u8],
+    src_ip: Option<IpAddr>,
+    dst_ip: Option<IpAddr>,
     l4: &mut L4Modifiers,
     seq: &mut Option<u32>,
     ack_num: &mut Option<u32>,
@@ -44,6 +48,23 @@ pub(crate) fn dissect_tcp_header(
         .filter_map(|(m, f)| ((fb & m) != 0).then_some(f))
         .collect();
 
+    let wire_csum = be_u16(ip_body, 16);
+    if wire_csum != 0
+        && let (Some(sip), Some(dip)) = (src_ip, dst_ip)
+        && sip.is_ipv4() == dip.is_ipv4()
+    {
+        let expected = crate::packet::l4_pseudo_checksum(
+            sip,
+            dip,
+            6,
+            ip_body.len(),
+            &[&ip_body[..16], &[0, 0], &ip_body[18..]],
+        );
+        if wire_csum != expected {
+            l4.bad_checksum = true;
+        }
+    }
+
     let ap = &ip_body[doff..];
     *l4_payload = ap.to_vec();
     *seq = Some(be_u32(ip_body, 4));
@@ -56,7 +77,7 @@ pub(crate) fn dissect_tcp_header(
     Some((sp, dp))
 }
 
-/// Parses RFC 793 / RFC 7323 TCP header options (`mss`, `wscale`, `sackperm`, `tsval`/`tsecr`).
+/// Parses RFC 793 / RFC 2018 / RFC 2385 / RFC 7323 / RFC 7413 TCP header options.
 pub(crate) fn parse_tcp_options(opts: &[u8]) -> Option<TcpOptions> {
     let (mut p, mut any, mut i) = (TcpOptions::default(), false, 0usize);
     while i < opts.len() {
@@ -72,6 +93,20 @@ pub(crate) fn parse_tcp_options(opts: &[u8]) -> Option<TcpOptions> {
             4 if i + 2 <= opts.len() && opts[i + 1] == 2 => {
                 (p.sack_perm, any, i) = (true, true, i + 2);
             }
+            5 if i + 2 <= opts.len()
+                && opts[i + 1] >= 10
+                && (usize::from(opts[i + 1]) - 2).is_multiple_of(8)
+                && i + usize::from(opts[i + 1]) <= opts.len() =>
+            {
+                let len = usize::from(opts[i + 1]);
+                let mut off = i + 2;
+                while off + 8 <= i + len {
+                    p.sack_blocks.push((be_u32(opts, off), be_u32(opts, off + 4)));
+                    off += 8;
+                }
+                any = true;
+                i += len;
+            }
             8 if i + 10 <= opts.len() && opts[i + 1] == 10 => {
                 (p.tsval, p.tsecr, any, i) = (
                     Some(be_u32(opts, i + 2)),
@@ -79,6 +114,11 @@ pub(crate) fn parse_tcp_options(opts: &[u8]) -> Option<TcpOptions> {
                     true,
                     i + 10,
                 );
+            }
+            19 if i + 18 <= opts.len() && opts[i + 1] == 18 => {
+                p.tcp_md5 = Some(opts[i + 2..i + 18].to_vec());
+                any = true;
+                i += 18;
             }
             29 if i + 2 <= opts.len() && opts[i + 1] >= 2 && i + usize::from(opts[i + 1]) <= opts.len() => {
                 let len = usize::from(opts[i + 1]);
@@ -92,11 +132,61 @@ pub(crate) fn parse_tcp_options(opts: &[u8]) -> Option<TcpOptions> {
                 any = true;
                 i += len;
             }
+            34 if i + 2 <= opts.len() && opts[i + 1] >= 2 && i + usize::from(opts[i + 1]) <= opts.len() => {
+                let len = usize::from(opts[i + 1]);
+                p.tfo = Some(opts[i + 2..i + len].to_vec());
+                any = true;
+                i += len;
+            }
+            254 if i + 4 <= opts.len()
+                && opts[i + 1] >= 4
+                && i + usize::from(opts[i + 1]) <= opts.len()
+                && opts[i + 2..i + 4] == [0xF9, 0x89] =>
+            {
+                let len = usize::from(opts[i + 1]);
+                p.tfo = Some(opts[i + 4..i + len].to_vec());
+                any = true;
+                i += len;
+            }
             _ if i + 2 <= opts.len() => i = i.saturating_add((opts[i + 1] as usize).max(2)),
             _ => break,
         }
     }
     any.then_some(p)
+}
+
+/// Appends `sackblock`, `tcpmd5`, and `tfo` modifiers from parsed [`TcpOptions`].
+pub(crate) fn append_sack_md5_tfo_tokens(
+    parts: &mut Vec<String>,
+    opts: &TcpOptions,
+    skip_sack: bool,
+    skip_md5: bool,
+    skip_tfo: bool,
+) {
+    use core::fmt::Write as _;
+    if !skip_sack {
+        for &(left, right) in &opts.sack_blocks {
+            parts.push(alloc::format!("sackblock {left} {right}"));
+        }
+    }
+    if !skip_md5
+        && let Some(md5) = &opts.tcp_md5
+    {
+        let mut hex = String::with_capacity(md5.len() * 2);
+        for b in md5 {
+            let _ = write!(hex, "{b:02x}");
+        }
+        parts.push(alloc::format!("tcpmd5 \"{hex}\""));
+    }
+    if !skip_tfo
+        && let Some(tfo) = &opts.tfo
+    {
+        let mut hex = String::with_capacity(tfo.len() * 2);
+        for b in tfo {
+            let _ = write!(hex, "{b:02x}");
+        }
+        parts.push(alloc::format!("tfo \"{hex}\""));
+    }
 }
 
 /// Appends `tcpao` and `mptcp` keyword modifiers from parsed [`TcpOptions`], compacting canonical defaults to `""`.

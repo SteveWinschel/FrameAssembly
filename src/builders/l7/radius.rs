@@ -12,7 +12,7 @@
 //! source, RFC-compliant default values are automatically populated.
 //!
 //! Canonical `.frasm` syntax:
-//! `a -> b radius [accessrequest | accessaccept | accessreject | accesschallenge | accountingrequest | accountingresponse | disconnectrequest | disconnectack | disconnectnak | coarequest | coaack | coanak | code <str>] [id <u8>] [user <str>] [nasip <ip>] [servicetype <u32>] [framedip <ip>]`
+//! `a -> b radius [accessrequest | accessaccept | accessreject | accesschallenge | accountingrequest | accountingresponse | disconnectrequest | disconnectack | disconnectnak | coarequest | coaack | coanak | code <str>] [id <u8>] [user <str>] [nasip <ip>] [servicetype <u32>] [framedip <ip>] [callingid <str>] [calledid <str>] [hostname <str>]`
 
 use crate::ast::*;
 use crate::builders::WireContext;
@@ -107,6 +107,21 @@ pub fn build_radius_payload(
             avps.extend_from_slice(&v6.octets());
         }
         None => {}
+    }
+
+    // Called-Station-Id (Type 30), Calling-Station-Id (Type 31), NAS-Identifier (Type 32)
+    for (avp_type, val_opt) in [
+        (30u8, spec.called_id),
+        (31u8, spec.calling_id),
+        (32u8, spec.hostname),
+    ] {
+        if let Some(val) = val_opt {
+            let raw = val.as_bytes();
+            let slice = &raw[..raw.len().min(253)];
+            avps.push(avp_type);
+            avps.push((slice.len() + 2) as u8);
+            avps.extend_from_slice(slice);
+        }
     }
 
     if !payload_bytes.is_empty() {

@@ -93,7 +93,7 @@ pub fn build_l2tp_payload(
 
         let ns = spec.ns.unwrap_or(0);
         let nr = spec.nr.unwrap_or(0);
-        let msg_len = (12 + avps.len() + payload.len()).min(usize::from(u16::MAX)) as u16;
+        let msg_len = (12usize + avps.len() + payload.len()).min(usize::from(u16::MAX)) as u16;
         if ver == 3 {
             if use_ip_115 {
                 l2tp.extend_from_slice(&0_u32.to_be_bytes()); // Session ID = 0 marks L2TPv3 Control
@@ -132,7 +132,7 @@ pub fn build_l2tp_payload(
         let has_seq = spec.ns.is_some() || spec.nr.is_some();
         let default_flags = if has_seq { 0x4802_u16 } else { 0x4002_u16 };
         let flags_ver = spec.flags.map_or(default_flags, |f| (f & 0x7FF0) | 2);
-        let hdr_len = if (flags_ver & 0x0800) != 0 { 12 } else { 8 };
+        let hdr_len: usize = if (flags_ver & 0x0800) != 0 { 12 } else { 8 };
         let mut inner = Vec::new();
         if payload.is_empty() {
             inner.extend_from_slice(&[0xFF, 0x03, 0x00, 0x21]); // PPP IPv4
@@ -140,7 +140,7 @@ pub fn build_l2tp_payload(
         } else {
             inner.extend_from_slice(payload);
         }
-        let total_len = (hdr_len + inner.len()).min(usize::from(u16::MAX)) as u16;
+        let total_len = hdr_len.saturating_add(inner.len()).min(usize::from(u16::MAX)) as u16;
         l2tp.extend_from_slice(&flags_ver.to_be_bytes());
         l2tp.extend_from_slice(&total_len.to_be_bytes());
         l2tp.extend_from_slice(&(tunnel_id as u16).to_be_bytes());

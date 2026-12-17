@@ -6,11 +6,13 @@
 //! frames or override specific protocol header fields and attributes.
 //!
 //! Canonical `.frasm` syntax:
-//! `a -> b sip [invite | bye | cancel | method <str>] [uri <str>] [status <u16>] [reason <str>] [from <str>] [to <str>] [callid <str>] [cseq <u32>] [via <str>] [contact <str>] [contenttype <str>] [body <str>] [transport tcp]`
+//! `a -> b sip [invite | bye | cancel | method <str>] [uri <str>] [status <u16>] [reason <str>] [from <str>] [to <str>] [callid <str>] [cseq <u32>] [via <str>] [contact <str>] [contenttype <str>] [header <str> <str>]... [body <str>] [transport tcp]`
+
+use alloc::vec::Vec;
 
 /// RFC 3261 Session Initiation Protocol specification.
 ///
-/// Syntax mapping: `sip [invite | bye | cancel | method <str>] [uri <str>] [status <u16>] [reason <str>] [from <str>] [to <str>] [callid <str>] [cseq <u32>] [via <str>] [contact <str>] [contenttype <str>] [body <str>] [transport tcp]`
+/// Syntax mapping: `sip [invite | bye | cancel | method <str>] [uri <str>] [status <u16>] [reason <str>] [from <str>] [to <str>] [callid <str>] [cseq <u32>] [via <str>] [contact <str>] [contenttype <str>] [header <str> <str>]... [body <str>] [transport tcp]`
 #[doc(alias = "sip")]
 #[doc(alias = "VOIP")]
 #[doc(alias = "RFC 3261")]
@@ -29,6 +31,7 @@
 #[doc(alias = "via")]
 #[doc(alias = "contact")]
 #[doc(alias = "contenttype")]
+#[doc(alias = "header")]
 #[doc(alias = "body")]
 #[derive(Debug, Clone, PartialEq, Eq, Default)]
 pub struct SipSpec<'a> {
@@ -56,4 +59,6 @@ pub struct SipSpec<'a> {
     pub body: Option<&'a str>,
     /// Request URI.
     pub uri: Option<&'a str>,
+    /// Additional custom SIP header name/value pairs (`header "<name>" "<value>"`), preserved in order.
+    pub headers: Vec<(&'a str, &'a str)>,
 }

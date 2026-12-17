@@ -49,9 +49,15 @@ pub fn build_ntp_payload(
     pkt[8..12].copy_from_slice(&root_dispersion.to_be_bytes());
 
     if let Some(refid) = spec.refid {
-        let bytes = refid.as_bytes();
-        let len = bytes.len().min(4);
-        pkt[12..12 + len].copy_from_slice(&bytes[..len]);
+        if stratum >= 2
+            && let Ok(v4) = refid.parse::<core::net::Ipv4Addr>()
+        {
+            pkt[12..16].copy_from_slice(&v4.octets());
+        } else {
+            let bytes = refid.as_bytes();
+            let len = bytes.len().min(4);
+            pkt[12..12 + len].copy_from_slice(&bytes[..len]);
+        }
     } else if stratum == 0 && mode == 4 {
         // RFC 5905 §7.4 server Kiss-o'-Death default reference identifier ("RATE").
         pkt[12..16].copy_from_slice(b"RATE");

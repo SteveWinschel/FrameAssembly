@@ -101,6 +101,7 @@ pub fn build_doh_payload(
         is_query: spec.is_query,
         is_response: is_resp && !spec.is_query,
         txid: Some(spec.txid.unwrap_or(0)),
+        flags: spec.flags,
         qname: spec.qname,
         qtype: spec.qtype,
         rdata: spec.rdata,
@@ -124,6 +125,7 @@ pub fn build_doh_payload(
             || spec.rcode.is_some()
             || spec.ans_ttl.is_some()
             || spec.txid.is_some()
+            || spec.flags.is_some()
             || spec.edns0
             || spec.udp_size.is_some()
             || spec.do_bit;

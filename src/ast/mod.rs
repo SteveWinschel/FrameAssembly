@@ -15,6 +15,7 @@ pub mod l2;
 pub mod l3;
 pub mod l4;
 pub mod l7;
+pub mod registry;
 
 /// SNMP protocol specifications and variable bindings (backwards-compatible alias for [`l7::snmp`]).
 pub mod snmp {
@@ -63,16 +64,11 @@ impl<T> core::ops::Deref for Spanned<T> {
 ///
 /// # Examples
 /// ```frameassembly
-/// // PROMPT: Declare IPv4 endpoints with explicit MAC addresses and execute an ICMP Echo Request.
-/// // TOKENS: host, ip, mac, flow, icmp, echorequest, compile
-/// // INSTRUCTION: Declare two IPv4 hosts.
 /// host client { ip 10.0.0.1 mac 00:11:22:33:44:55 }
 /// host server { ip 10.0.0.2 mac 00:aa:bb:cc:dd:ee }
-/// // INSTRUCTION: Define a minimal ICMP flow.
 /// flow ping(a, b) {
 ///     a -> b icmp echorequest
 /// }
-/// // INSTRUCTION: Compile the flow.
 /// compile {
 ///     ping(client, server)
 /// }
@@ -117,7 +113,7 @@ pub type ArrowDirection = Direction;
 /// use frameassembly::ast::Protocol;
 /// let proto = Protocol::Tcp;
 /// ```
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Protocol {
     /// Transmission Control Protocol (RFC 9293)
     Tcp,
@@ -534,6 +530,228 @@ pub enum Protocol {
 }
 
 impl Protocol {
+    /// Complete ordered list of all 206 built-in FrameAssembly [`Protocol`] variants.
+    pub const ALL: &'static [Self] = &[
+        Self::Tcp,
+        Self::Udp,
+        Self::Sctp,
+        Self::Dccp,
+        Self::Udplite,
+        Self::Snmp1,
+        Self::Snmp2,
+        Self::Snmp3,
+        Self::Arp,
+        Self::Vlan,
+        Self::Qinq,
+        Self::Lldp,
+        Self::Stp,
+        Self::Lacp,
+        Self::Eapol,
+        Self::Mpls,
+        Self::Cdp,
+        Self::Isis,
+        Self::Macsec,
+        Self::Pfc,
+        Self::Pppoe,
+        Self::Nsh,
+        Self::Profinet,
+        Self::Goose,
+        Self::Sv,
+        Self::Ethercat,
+        Self::Cfm,
+        Self::Icmp,
+        Self::Ndp,
+        Self::Igmp,
+        Self::Mld,
+        Self::Gre,
+        Self::Vxlan,
+        Self::Geneve,
+        Self::Ipsec,
+        Self::Esp,
+        Self::Ah,
+        Self::Ikev2,
+        Self::Wireguard,
+        Self::Ospf,
+        Self::Bgp,
+        Self::Rip,
+        Self::Vrrp,
+        Self::Hsrp,
+        Self::Pim,
+        Self::Bfd,
+        Self::Openflow,
+        Self::Ipip,
+        Self::Srv6,
+        Self::Erspan,
+        Self::Rsvp,
+        Self::Ldp,
+        Self::Bmp,
+        Self::Rpkirtr,
+        Self::L2tp,
+        Self::Lisp,
+        Self::Glbp,
+        Self::Gtpu,
+        Self::Eigrp,
+        Self::Pcep,
+        Self::Nhrp,
+        Self::Babel,
+        Self::Capwap,
+        Self::Openvpn,
+        Self::Dns,
+        Self::Mdns,
+        Self::Dhcp,
+        Self::Ntp,
+        Self::Ptp,
+        Self::Radius,
+        Self::Tacacs,
+        Self::Syslog,
+        Self::Netflow,
+        Self::Ipfix,
+        Self::Sflow,
+        Self::Tftp,
+        Self::Ftp,
+        Self::Ssh,
+        Self::Telnet,
+        Self::Http,
+        Self::Http2,
+        Self::Grpc,
+        Self::Websocket,
+        Self::Tls,
+        Self::Quic,
+        Self::Stun,
+        Self::Sip,
+        Self::Rtp,
+        Self::Rtsp,
+        Self::Smtp,
+        Self::Imap,
+        Self::Pop3,
+        Self::Kerberos,
+        Self::Ldap,
+        Self::Smb,
+        Self::Nfs,
+        Self::Redis,
+        Self::Memcached,
+        Self::Mysql,
+        Self::Postgres,
+        Self::Mqtt,
+        Self::Coap,
+        Self::Amqp,
+        Self::Ssdp,
+        Self::Whois,
+        Self::Modbus,
+        Self::Bacnet,
+        Self::Dnp3,
+        Self::S7comm,
+        Self::Ethernetip,
+        Self::Opcua,
+        Self::Dcerpc,
+        Self::Ntlm,
+        Self::Rdp,
+        Self::Llmnr,
+        Self::Nbns,
+        Self::Socks,
+        Self::Vnc,
+        Self::Doh,
+        Self::Wsdiscovery,
+        Self::Irc,
+        Self::Iec104,
+        Self::Mms,
+        Self::S7commplus,
+        Self::Synchrophasor,
+        Self::Hartip,
+        Self::Fins,
+        Self::Melsec,
+        Self::Someip,
+        Self::Doip,
+        Self::C1222,
+        Self::Gesrtp,
+        Self::Rocplus,
+        Self::Bsap,
+        Self::Knxnetip,
+        Self::Rocev2,
+        Self::Ipmi,
+        Self::Twamp,
+        Self::Netconf,
+        Self::Gtpc,
+        Self::Pfcp,
+        Self::Diameter,
+        Self::Ngap,
+        Self::S1ap,
+        Self::Mssql,
+        Self::Kafka,
+        Self::Mongodb,
+        Self::Tns,
+        Self::Iscsi,
+        Self::Nvmetcp,
+        Self::Rtcp,
+        Self::Turn,
+        Self::H323,
+        Self::Sccp,
+        Self::Mgcp,
+        Self::Ocsp,
+        Self::Portmap,
+        Self::Bittorrent,
+        Self::Zabbix,
+        Self::Dtls,
+        Self::Icap,
+        Self::Hsr,
+        Self::Prp,
+        Self::Mrp,
+        Self::Epl,
+        Self::Sercosiii,
+        Self::Gptp,
+        Self::Rtag,
+        Self::Avtp,
+        Self::Mka,
+        Self::Efmoam,
+        Self::Fcoe,
+        Self::Fip,
+        Self::Udld,
+        Self::Vtp,
+        Self::Dtp,
+        Self::Lspping,
+        Self::Teredo,
+        Self::Ams,
+        Self::Rtps,
+        Self::Dlms,
+        Self::Rgoose,
+        Self::Pcom,
+        Self::Lon,
+        Self::Asterix,
+        Self::Nbss,
+        Self::Nbdgm,
+        Self::Smb1,
+        Self::Collectd,
+        Self::Agentx,
+        Self::Kpasswd,
+        Self::M3ua,
+        Self::Smpp,
+        Self::Xnap,
+        Self::F1ap,
+        Self::E1ap,
+        Self::X2ap,
+        Self::Cql,
+        Self::Drda,
+        Self::P9,
+        Self::Isns,
+        Self::Srt,
+        Self::Proxyproto,
+        Self::Slp,
+        Self::Zep,
+        Self::Matter,
+    ];
+
+    /// Returns the canonical lowercase `.frasm` keyword for this protocol in O(1) time.
+    #[must_use]
+    pub const fn keyword(&self) -> &'static str {
+        registry::protocol_meta(*self).keyword
+    }
+
+    /// Returns the canonical [`registry::ProtocolMeta`] record for this protocol in O(1) time.
+    #[must_use]
+    pub const fn meta(&self) -> &'static registry::ProtocolMeta {
+        registry::protocol_meta(*self)
+    }
+
     /// Returns the canonical uppercase display label for packet ladders and IDE inspectors.
     pub const fn display_label(&self) -> &'static str {
         match self {
@@ -1245,6 +1463,8 @@ pub struct FrameStatement<'a> {
     pub raw_bounds: Vec<RawBoundEntry>,
     /// Source span of a bare `nop` modifier for cross-protocol validation.
     pub raw_nop_span: Option<(usize, usize)>,
+    /// Source span of an explicit `tsn` modifier for SCTP carrier validation.
+    pub raw_tsn_span: Option<(usize, usize)>,
     /// Any duplicate statement modifiers detected during parsing.
     pub duplicate_modifiers: Vec<(String, (usize, usize))>,
 
@@ -1439,6 +1659,28 @@ impl<'a> Program<'a> {
         out
     }
 
+    /// Repeats `out[before_len..]` up to `cap` total iterations via exponential slice doubling,
+    /// bounded by [`Self::MAX_COLLECTED_PROTOCOLS`].
+    fn repeat_collected_slice(out: &mut Vec<Protocol>, before_len: usize, cap: usize) {
+        let one_iter = out.len().saturating_sub(before_len);
+        if one_iter == 0 || cap <= 1 {
+            return;
+        }
+        let remaining_slots = Self::MAX_COLLECTED_PROTOCOLS.saturating_sub(out.len());
+        let target_extra = (cap - 1).saturating_mul(one_iter).min(remaining_slots);
+        if target_extra == 0 {
+            return;
+        }
+        out.reserve(target_extra);
+        let mut copied = 0usize;
+        while copied < target_extra {
+            let available = one_iter + copied;
+            let chunk = available.min(target_extra - copied);
+            out.extend_from_within(before_len..before_len + chunk);
+            copied += chunk;
+        }
+    }
+
     /// Recursively collects emitted [`Protocol`] variants from `compile` block [`RunStatement`] items.
     fn collect_run_protocols(
         &self,
@@ -1451,18 +1693,18 @@ impl<'a> Program<'a> {
                 break;
             }
             match item {
-                RunStatement::Frame(stmt) => out.push(stmt.protocol.clone()),
+                RunStatement::Frame(stmt) => out.push(stmt.protocol),
                 RunStatement::Invocation(inv) => {
                     self.collect_flow_by_name(inv.name, visiting, out);
                 }
                 RunStatement::Repeat { count, body, .. } => {
                     let cap = (*count).min(Self::MAX_COLLECTED_PROTOCOLS as u64) as usize;
-                    for _ in 0..cap {
-                        if out.len() >= Self::MAX_COLLECTED_PROTOCOLS || body.is_empty() {
-                            break;
-                        }
-                        self.collect_run_protocols(body, visiting, out);
+                    if cap == 0 || body.is_empty() {
+                        continue;
                     }
+                    let before_len = out.len();
+                    self.collect_run_protocols(body, visiting, out);
+                    Self::repeat_collected_slice(out, before_len, cap);
                 }
             }
         }
@@ -1491,7 +1733,7 @@ impl<'a> Program<'a> {
                 if out.len() >= Self::MAX_COLLECTED_PROTOCOLS {
                     break;
                 }
-                out.push(stmt.protocol.clone());
+                out.push(stmt.protocol);
             }
         } else {
             self.collect_flow_statements(&flow.body, visiting, out);
@@ -1511,18 +1753,18 @@ impl<'a> Program<'a> {
                 break;
             }
             match item {
-                FlowStatement::Frame(stmt) => out.push(stmt.protocol.clone()),
+                FlowStatement::Frame(stmt) => out.push(stmt.protocol),
                 FlowStatement::Invocation(inv) => {
                     self.collect_flow_by_name(inv.name, visiting, out);
                 }
                 FlowStatement::Repeat { count, body, .. } => {
                     let cap = (*count).min(Self::MAX_COLLECTED_PROTOCOLS as u64) as usize;
-                    for _ in 0..cap {
-                        if out.len() >= Self::MAX_COLLECTED_PROTOCOLS || body.is_empty() {
-                            break;
-                        }
-                        self.collect_flow_statements(body, visiting, out);
+                    if cap == 0 || body.is_empty() {
+                        continue;
                     }
+                    let before_len = out.len();
+                    self.collect_flow_statements(body, visiting, out);
+                    Self::repeat_collected_slice(out, before_len, cap);
                 }
             }
         }

@@ -7,14 +7,17 @@
 
 use alloc::string::String;
 use alloc::vec::Vec;
+use core::net::IpAddr;
 
 use crate::ast::{L4Modifiers, Protocol};
 use crate::reverse::{ProtocolDissection, be_u16, sd};
 
-/// Slices an 8-byte UDP header from `ip_body`, populating `l4.src_port`, `l4.dst_port`, and
-/// `l4_payload`, and returning `Some((src_port, dst_port))` when at least 8 bytes are present.
+/// Slices an 8-byte UDP header from `ip_body`, populating `l4.src_port`, `l4.dst_port`,
+/// `l4.no_checksum`, `l4.bad_checksum`, and `l4_payload`, and returning `Some((src_port, dst_port))`.
 pub(crate) fn dissect_udp_header(
     ip_body: &[u8],
+    src_ip: Option<IpAddr>,
+    dst_ip: Option<IpAddr>,
     l4: &mut L4Modifiers,
     l4_payload: &mut Vec<u8>,
 ) -> Option<(u16, u16)> {
@@ -22,6 +25,25 @@ pub(crate) fn dissect_udp_header(
         return None;
     }
     let (sp, dp, ap) = (be_u16(ip_body, 0), be_u16(ip_body, 2), &ip_body[8..]);
+    let wire_csum = be_u16(ip_body, 6);
+    if wire_csum == 0 {
+        l4.no_checksum = true;
+    } else if let (Some(sip), Some(dip)) = (src_ip, dst_ip)
+        && sip.is_ipv4() == dip.is_ipv4()
+    {
+        let udp_len = (be_u16(ip_body, 4) as usize).clamp(8, ip_body.len());
+        let raw_sum = crate::packet::l4_pseudo_checksum(
+            sip,
+            dip,
+            17,
+            udp_len,
+            &[&ip_body[..6], &[0, 0], &ip_body[8..udp_len]],
+        );
+        let expected = if raw_sum == 0 { 0xFFFF } else { raw_sum };
+        if wire_csum != expected {
+            l4.bad_checksum = true;
+        }
+    }
     *l4_payload = ap.to_vec();
     (l4.src_port, l4.dst_port) = (Some(sp), Some(dp));
     Some((sp, dp))

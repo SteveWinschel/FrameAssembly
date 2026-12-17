@@ -20,10 +20,10 @@ use logos::Logos;
 use crate::ast::{Direction, Protocol, SnmpPduType, TcpFlag, TransportProto};
 use crate::backend::is_tcp_protocol;
 use crate::backend::state::{
-    Canonical4Tuple, DEFAULT_SRC_PORT, EndpointPairPorts, PortPairKey, PortQuery, TcpStreamState,
-    apply_builder_port_overrides, canonical_4tuple, canonical_host_pair, classify_port_transport,
-    default_dst_port, preview_pair_ports, resolve_and_update_pair_ports,
-    rotate_closed_client_port, writeback_port_slot,
+    Canonical4Tuple, DEFAULT_SRC_PORT, EndpointPairPorts, PortPairKey, PortQuery, SctpAssocState,
+    TcpStreamState, apply_builder_port_overrides, canonical_4tuple, canonical_host_pair_idx,
+    classify_port_transport, default_dst_port, modular_seq_max, preview_pair_ports,
+    resolve_and_update_pair_ports, rotate_closed_client_port, writeback_port_slot,
 };
 use crate::lexer::Token;
 
@@ -61,13 +61,25 @@ struct ExistingTokens {
     has_tcp_ao: bool,
     /// Whether `mptcp` is already present.
     has_mptcp: bool,
+    /// Whether `sackblock` is already present.
+    has_sack_block: bool,
+    /// Whether `tcpmd5` is already present.
+    has_tcp_md5: bool,
+    /// Whether `tfo` is already present.
+    has_tfo: bool,
+    /// Whether `nochecksum` is already present.
+    has_no_checksum: bool,
+    /// Whether `badchecksum` is already present.
+    has_bad_checksum: bool,
+    /// Whether `badipchecksum` is already present.
+    has_bad_ip_checksum: bool,
     /// Whether `transport` is already present.
     has_transport: bool,
     /// Whether `srcport` is already present.
     has_srcport: bool,
     /// Whether `dstport` is already present.
     has_dstport: bool,
-    /// Whether `seq` is already present.
+    /// Whether `seq` or `tsn` is already present.
     has_seq: bool,
     /// Whether `acknum` is already present.
     has_acknum: bool,
@@ -143,10 +155,16 @@ impl ExistingTokens {
                 Token::Tsecr => out.has_tsecr = true,
                 Token::TcpAo => out.has_tcp_ao = true,
                 Token::Mptcp => out.has_mptcp = true,
+                Token::SackBlock => out.has_sack_block = true,
+                Token::TcpMd5 => out.has_tcp_md5 = true,
+                Token::Tfo => out.has_tfo = true,
+                Token::NoChecksum => out.has_no_checksum = true,
+                Token::BadChecksum => out.has_bad_checksum = true,
+                Token::BadIpChecksum => out.has_bad_ip_checksum = true,
                 Token::Transport => out.has_transport = true,
                 Token::SrcPort if !seen_netflow_ipfix => out.has_srcport = true,
                 Token::DstPort if !seen_netflow_ipfix => out.has_dstport = true,
-                Token::Seq if !seen_tacacs && !seen_eigrp => out.has_seq = true,
+                Token::Seq | Token::Tsn if !seen_tacacs && !seen_eigrp => out.has_seq = true,
                 Token::AckNum if !seen_eigrp => out.has_acknum = true,
                 Token::Win => out.has_win = true,
                 Token::Urgent => out.has_urgent = true,
@@ -199,8 +217,9 @@ pub(crate) fn emit_fasm_program(
 
     let mut endpoint_ports: HashMap<PortPairKey, EndpointPairPorts> = HashMap::new();
     let mut tcp_connections: HashMap<Canonical4Tuple, TcpStreamState> = HashMap::new();
-    let mut sctp_associations: HashMap<(String, String), (u32, u32)> = HashMap::new();
+    let mut sctp_associations: HashMap<Canonical4Tuple, SctpAssocState> = HashMap::new();
     let mut oracle_cache = OracleCache::default();
+    let mut warnings: Vec<String> = Vec::new();
 
     for (idx, pkt) in packets.iter().enumerate() {
         let ep = topo
@@ -272,6 +291,10 @@ pub(crate) fn emit_fasm_program(
             None => verified.statement_body,
         };
 
+        if let Some(warn) = detect_unredacted_hexpayload_warning(idx, pkt, &emitted_body) {
+            warnings.push(warn);
+        }
+
         let _ = writeln!(
             fasm,
             "    {} {} {} {}",
@@ -285,7 +308,7 @@ pub(crate) fn emit_fasm_program(
         fasm,
         packet_count: packets.len(),
         host_count: topo.hosts.len(),
-        warnings: Vec::new(),
+        warnings,
     }
 }
 
@@ -576,8 +599,8 @@ fn canonical_port_key(
     protocol: &Protocol,
     tokens_str: &str,
     transport_override: Option<TransportProto>,
-    src_name_lower: &str,
-    dst_name_lower: &str,
+    src_idx: usize,
+    dst_idx: usize,
     dir: Direction,
 ) -> (PortPairKey, bool) {
     let transport_class = classify_port_transport(
@@ -585,7 +608,7 @@ fn canonical_port_key(
         transport_override,
         shadow_uses_tcp(protocol, tokens_str, transport_override),
     );
-    let (ep_a, ep_b, src_is_b) = canonical_host_pair(src_name_lower, dst_name_lower, dir);
+    let (ep_a, ep_b, src_is_b) = canonical_host_pair_idx(src_idx, dst_idx, dir);
     ((ep_a, ep_b, transport_class), src_is_b)
 }
 
@@ -596,12 +619,10 @@ struct WirePortContext<'a> {
     dir: Direction,
     /// Whether the IP header uses IPv6 (`true`) or IPv4 (`false`).
     is_ipv6: bool,
-    /// Explicit or observed L4 transport override (`tcp`, `udp`, or `sctp`).
+    /// Explicit or observed L4 transport override (`tcp`, `udp`, `sctp`, `dccp`, or `udplite`).
     transport_override: Option<TransportProto>,
-    /// Lowercased source host name used to detect loopback traffic.
-    src_name_lower: &'a str,
-    /// Lowercased destination host name used to detect loopback traffic.
-    dst_name_lower: &'a str,
+    /// Whether source and destination endpoints refer to the same host (`src_idx == dst_idx`).
+    is_loopback: bool,
     /// Whether the source host corresponds to `ep_b` in the canonical pair key.
     src_is_b: bool,
     /// Previously recorded shadow port state for this endpoint pair, if any.
@@ -624,8 +645,7 @@ fn predict_wire_ports(
     let query = PortQuery {
         protocol,
         dir: ctx.dir,
-        src_name_lower: ctx.src_name_lower,
-        dst_name_lower: ctx.dst_name_lower,
+        is_loopback: ctx.is_loopback,
         src_is_b: ctx.src_is_b,
         default_srv_port,
     };
@@ -670,29 +690,136 @@ fn predict_wire_ports(
     (src_port, dst_port, src_is_server)
 }
 
-/// Returns `true` when the emitted `.frasm` statement tracks stateful SCTP association TSNs.
+/// Returns `true` when `tokens_str` selects an SCTP `DATA` chunk (`data`).
+fn is_sctp_data_tokens(tokens_str: &str) -> bool {
+    Token::lexer(tokens_str)
+        .flatten()
+        .any(|t| matches!(t, Token::Data))
+}
+
+/// Returns `true` when the emitted `.frasm` statement tracks stateful 4-tuple SCTP `DATA` TSNs.
 fn shadow_uses_sctp(
     protocol: &Protocol,
     tokens_str: &str,
     transport_override: Option<TransportProto>,
 ) -> bool {
-    !matches!(
-        protocol,
-        Protocol::Tcp | Protocol::Udp | Protocol::Sctp | Protocol::Dccp | Protocol::Udplite
-    ) && (transport_override == Some(TransportProto::Sctp)
-        || tokens_str.contains("transport sctp")
-        || (transport_override.is_none()
-            && !tokens_str.contains("transport ")
-            && crate::backend::is_native_sctp(protocol)))
+    (*protocol == Protocol::Sctp && is_sctp_data_tokens(tokens_str))
+        || (!matches!(
+            protocol,
+            Protocol::Tcp | Protocol::Udp | Protocol::Sctp | Protocol::Dccp | Protocol::Udplite
+        ) && (transport_override == Some(TransportProto::Sctp)
+            || tokens_str.contains("transport sctp")
+            || (transport_override.is_none()
+                && !tokens_str.contains("transport ")
+                && crate::backend::is_native_sctp(protocol))))
 }
 
-/// Computes the canonical unordered `(host_a, host_b)` SCTP association key and forward flag.
-fn canonical_assoc_key(src_lower: &str, dst_lower: &str) -> ((String, String), bool) {
-    if src_lower <= dst_lower {
-        ((src_lower.to_string(), dst_lower.to_string()), true)
-    } else {
-        ((dst_lower.to_string(), src_lower.to_string()), false)
+/// Returns `true` when `buf` starts with any prefix in `prefixes` using ASCII case-insensitive comparison.
+fn starts_with_any_ascii_ci(buf: &[u8], prefixes: &[&[u8]]) -> bool {
+    prefixes.iter().any(|pfx| {
+        buf.get(..pfx.len())
+            .is_some_and(|head| head.eq_ignore_ascii_case(pfx))
+    })
+}
+
+/// Emits a non-fatal confidentiality warning when an emitted statement falls back to `hexpayload`
+/// while carrying recognizable cleartext L2/L7 protocol metadata (SNI, hostnames, communities, AVPs).
+fn detect_unredacted_hexpayload_warning(
+    idx: usize,
+    pkt: &DissectedPacket,
+    emitted_body: &str,
+) -> Option<String> {
+    let mut has_hex = false;
+    let mut is_raw_stepdown = false;
+    for (ti, tok) in Token::lexer(emitted_body).flatten().enumerate() {
+        if ti == 0
+            && matches!(
+                tok,
+                Token::Tcp
+                    | Token::Udp
+                    | Token::Sctp
+                    | Token::Dccp
+                    | Token::Udplite
+                    | Token::Vlan
+                    | Token::Qinq
+                    | Token::Mpls
+            )
+        {
+            is_raw_stepdown = true;
+        }
+        if matches!(tok, Token::HexPayload) {
+            has_hex = true;
+            break;
+        }
     }
+    if !has_hex {
+        return None;
+    }
+
+    let l4 = pkt.l4_payload.as_slice();
+    let sp = pkt.l4.src_port.unwrap_or(0);
+    let dp = pkt.l4.dst_port.unwrap_or(0);
+    let proto_hint = if !pkt.has_ip_header && pkt.inner_ethertype == 0x88CC {
+        Some("LLDP")
+    } else if l4.len() >= 6 && l4[0] == 0x16 && l4[1] == 0x03 && l4[2] <= 0x04 && l4[5] == 0x01 {
+        Some("TLS ClientHello (SNI/ALPN)")
+    } else if l4.len() >= 14 && l4[0] == 0x16 && l4[1] == 0xFE && l4[13] == 0x01 {
+        Some("DTLS ClientHello (SNI/ALPN)")
+    } else if emitted_body.starts_with("quic initial")
+        || (pkt.ip_proto == Some(17)
+            && l4.len() >= 6
+            && (l4[0] & 0xC0) == 0xC0
+            && matches!(
+                u32::from_be_bytes([l4[1], l4[2], l4[3], l4[4]]),
+                1 | 0x6b33_43cf
+            ))
+    {
+        Some("QUIC Initial (SNI/ALPN)")
+    } else if starts_with_any_ascii_ci(
+        l4,
+        &[
+            b"GET ",
+            b"POST ",
+            b"PUT ",
+            b"DELETE ",
+            b"HEAD ",
+            b"OPTIONS ",
+            b"PATCH ",
+            b"CONNECT ",
+            b"HTTP/1.",
+            b"INVITE ",
+            b"REGISTER ",
+            b"BYE ",
+            b"CANCEL ",
+            b"SIP/2.0",
+        ],
+    ) {
+        Some("HTTP/SIP header")
+    } else if is_raw_stepdown
+        && (matches!(sp, 53 | 5353 | 5355) || matches!(dp, 53 | 5353 | 5355))
+        && l4.len() >= 12
+    {
+        Some("DNS name")
+    } else if is_raw_stepdown
+        && (matches!(sp, 161 | 162) || matches!(dp, 161 | 162))
+        && l4.first() == Some(&0x30)
+    {
+        Some("SNMP community/OID")
+    } else if is_raw_stepdown
+        && (matches!(sp, 1812 | 1813 | 3799) || matches!(dp, 1812 | 1813 | 3799))
+        && l4.len() >= 20
+        && matches!(l4[0], 1..=5 | 11..=13 | 40..=45)
+    {
+        Some("RADIUS AVP")
+    } else {
+        None
+    }?;
+
+    Some(format!(
+        "packet {}: opaque hexpayload may contain unredacted {} metadata; inspect hex bytes before sharing",
+        idx + 1,
+        proto_hint
+    ))
 }
 
 /// Builds the candidate statement body (everything after `<caller> ->|<- <callee> `) with
@@ -706,7 +833,7 @@ fn build_candidate_statement_body(
     wait_opt: Option<&str>,
     endpoint_ports: &HashMap<PortPairKey, EndpointPairPorts>,
     tcp_connections: &HashMap<Canonical4Tuple, TcpStreamState>,
-    sctp_associations: &HashMap<(String, String), (u32, u32)>,
+    sctp_associations: &HashMap<Canonical4Tuple, SctpAssocState>,
 ) -> String {
     let existing = ExistingTokens::scan(&pkt.dissection.tokens);
     let mut prefix_parts: Vec<String> = Vec::new();
@@ -728,12 +855,35 @@ fn build_candidate_statement_body(
         }
     }
 
-    let (src_host, dst_host) = match ep.dir {
-        Direction::LeftToRight => (caller, callee),
-        Direction::RightToLeft => (callee, caller),
+    let (src_host, dst_host, src_idx, dst_idx) = match ep.dir {
+        Direction::LeftToRight => (caller, callee, ep.caller_idx, ep.callee_idx),
+        Direction::RightToLeft => (callee, caller, ep.callee_idx, ep.caller_idx),
     };
-    let src_name_lower = src_host.name.to_ascii_lowercase();
-    let dst_name_lower = dst_host.name.to_ascii_lowercase();
+    if *protocol == Protocol::Ndp
+        && parts[0].starts_with("ndp neighborsolicit ")
+        && let Some(IpAddr::V6(dst_v6)) = dst_host.ip
+    {
+        let oct = dst_v6.octets();
+        let snmc = core::net::Ipv6Addr::new(
+            0xff02,
+            0,
+            0,
+            0,
+            0,
+            1,
+            0xff00 | u16::from(oct[13]),
+            u16::from_be_bytes([oct[14], oct[15]]),
+        );
+        if pkt.dst_ip == Some(IpAddr::V6(snmc)) {
+            let redundant_target = format!(" target {dst_v6}");
+            if let Some(stripped) = parts[0].strip_prefix("ndp neighborsolicit")
+                && let Some(rest) = stripped.strip_prefix(&redundant_target)
+                && (rest.is_empty() || rest.starts_with(' '))
+            {
+                parts[0] = format!("ndp neighborsolicit{rest}");
+            }
+        }
+    }
     let src_ip = src_host
         .ip
         .or(pkt.src_ip)
@@ -785,8 +935,8 @@ fn build_candidate_statement_body(
         protocol,
         &pkt.dissection.tokens,
         transport_override,
-        &src_name_lower,
-        &dst_name_lower,
+        src_idx,
+        dst_idx,
         ep.dir,
     );
     let pair_ports = endpoint_ports.get(&pair_key);
@@ -794,8 +944,7 @@ fn build_candidate_statement_body(
         dir: ep.dir,
         is_ipv6,
         transport_override,
-        src_name_lower: &src_name_lower,
-        dst_name_lower: &dst_name_lower,
+        is_loopback: src_idx == dst_idx,
         src_is_b,
         pair_ports,
     };
@@ -843,7 +992,7 @@ fn build_candidate_statement_body(
         }
     }
 
-    // 3. TCP `seq`, `acknum`, `win`, `urgent`, and RFC 7323 TCP options.
+    // 3. TCP `seq`, `acknum`, `win`, `urgent`, and RFC 7323 / SACK / MD5 / TFO / AO / MPTCP options.
     if is_stream_tcp {
         let (key, is_stream_forward) =
             canonical_4tuple((src_ip, effective_src_port), (dst_ip, effective_dst_port));
@@ -923,6 +1072,13 @@ fn build_candidate_statement_body(
             {
                 parts.push(format!("tsecr {tse}"));
             }
+            super::l4::tcp::append_sack_md5_tfo_tokens(
+                &mut parts,
+                opts,
+                existing.has_sack_block,
+                existing.has_tcp_md5,
+                existing.has_tfo,
+            );
             super::l4::tcp::append_tcp_ao_mptcp_tokens(
                 &mut parts,
                 opts,
@@ -937,23 +1093,42 @@ fn build_candidate_statement_body(
         && actual_seq != DEFAULT_TCP_ISN
     {
         parts.push(format!("seq {actual_seq}"));
-    } else if shadow_uses_sctp(protocol, &pkt.dissection.tokens, transport_override)
-        && !existing.has_seq
-        && let Some(actual_tsn) = pkt.seq
-    {
-        let (assoc_key, is_assoc_forward) = canonical_assoc_key(&src_name_lower, &dst_name_lower);
-        let expected_tsn = sctp_associations
-            .get(&assoc_key)
-            .map_or(DEFAULT_TCP_ISN, |&(t1, t2)| {
-                if is_assoc_forward { t1 } else { t2 }
+    } else if shadow_uses_sctp(protocol, &pkt.dissection.tokens, transport_override) {
+        let (assoc_key, is_assoc_forward) =
+            canonical_4tuple((src_ip, effective_src_port), (dst_ip, effective_dst_port));
+        let assoc_opt = sctp_associations.get(&assoc_key);
+        if *protocol == Protocol::Sctp
+            && pkt.l4.sctp_params.as_ref().and_then(|p| p.vtag).is_none()
+            && assoc_opt.is_some_and(|a| a.vtag != 0)
+        {
+            parts.push(String::from("vtag 0"));
+        }
+        if !existing.has_seq
+            && let Some(actual_tsn) = pkt.seq
+        {
+            let expected_tsn = assoc_opt.map_or(DEFAULT_TCP_ISN, |assoc| {
+                if is_assoc_forward {
+                    assoc.tsn1
+                } else {
+                    assoc.tsn2
+                }
             });
-        if actual_tsn != expected_tsn {
-            if *protocol == Protocol::Tacacs {
-                prefix_parts.push(format!("seq {actual_tsn}"));
-            } else {
-                parts.push(format!("seq {actual_tsn}"));
+            if actual_tsn != expected_tsn {
+                if *protocol == Protocol::Sctp {
+                    parts.push(format!("tsn {actual_tsn}"));
+                } else if *protocol == Protocol::Tacacs {
+                    prefix_parts.push(format!("seq {actual_tsn}"));
+                } else {
+                    parts.push(format!("seq {actual_tsn}"));
+                }
             }
         }
+    }
+
+    if pkt.ip_proto == Some(17) && !existing.has_no_checksum && pkt.l4.no_checksum {
+        parts.push(String::from("nochecksum"));
+    } else if !existing.has_bad_checksum && pkt.l4.bad_checksum {
+        parts.push(String::from("badchecksum"));
     }
 
     // 4. L2 & L3 universal modifiers (`srcmac`, `dstmac`, `vlan`, `qinq`, `mpls`, `fcs`/`badfcs`, `ttl`, `dscp`, `ecn`, `flowlabel`, `ipid`, `df`, `mf`, `fragoffset`, `routeralert`).
@@ -1116,6 +1291,9 @@ fn build_candidate_statement_body(
         if !existing.has_routeralert && pkt.l3.router_alert {
             parts.push(String::from("routeralert"));
         }
+        if !is_ipv6 && !existing.has_bad_ip_checksum && pkt.l3.bad_ip_checksum {
+            parts.push(String::from("badipchecksum"));
+        }
     }
 
     // 5. Residual payload (`payload "..."` or `hexpayload "..."`).
@@ -1139,8 +1317,8 @@ fn build_candidate_statement_body(
     }
 }
 
-/// Updates the shadow `EndpointPairPorts` and `TcpStreamState` tables after `verified_body` is
-/// selected by the oracle, mirroring `execute_statement` in `src/backend/mod.rs`.
+/// Updates the shadow `EndpointPairPorts`, `TcpStreamState`, and `SctpAssocState` tables after
+/// `verified_body` is selected by the oracle, mirroring `execute_statement` in `src/backend/mod.rs`.
 #[allow(clippy::too_many_arguments)]
 fn update_shadow_state_after_statement(
     pkt: &DissectedPacket,
@@ -1150,7 +1328,7 @@ fn update_shadow_state_after_statement(
     verified_body: &str,
     endpoint_ports: &mut HashMap<PortPairKey, EndpointPairPorts>,
     tcp_connections: &mut HashMap<Canonical4Tuple, TcpStreamState>,
-    sctp_associations: &mut HashMap<(String, String), (u32, u32)>,
+    sctp_associations: &mut HashMap<Canonical4Tuple, SctpAssocState>,
 ) {
     let scanned = ExistingTokens::scan(verified_body);
     let first_tok = Token::lexer(verified_body).flatten().next();
@@ -1163,15 +1341,13 @@ fn update_shadow_state_after_statement(
         Some(Token::Vlan) => Protocol::Vlan,
         Some(Token::Qinq) => Protocol::Qinq,
         Some(Token::Mpls) => Protocol::Mpls,
-        _ => pkt.dissection.protocol.clone(),
+        _ => pkt.dissection.protocol,
     };
 
-    let (src_host, dst_host) = match ep.dir {
-        Direction::LeftToRight => (caller, callee),
-        Direction::RightToLeft => (callee, caller),
+    let (src_host, dst_host, src_idx, dst_idx) = match ep.dir {
+        Direction::LeftToRight => (caller, callee, ep.caller_idx, ep.callee_idx),
+        Direction::RightToLeft => (callee, caller, ep.callee_idx, ep.caller_idx),
     };
-    let src_name_lower = src_host.name.to_ascii_lowercase();
-    let dst_name_lower = dst_host.name.to_ascii_lowercase();
     let src_ip = src_host
         .ip
         .or(pkt.src_ip)
@@ -1205,11 +1381,11 @@ fn update_shadow_state_after_statement(
             &effective_protocol,
             verified_body,
             transport_override,
-            &src_name_lower,
-            &dst_name_lower,
+            src_idx,
+            dst_idx,
             ep.dir,
         );
-        let pair_ports = endpoint_ports.entry(pair_key.clone()).or_default();
+        let pair_ports = endpoint_ports.entry(pair_key).or_default();
 
         let explicit_sp = if scanned.has_srcport {
             pkt.l4.src_port
@@ -1224,8 +1400,7 @@ fn update_shadow_state_after_statement(
         let query = PortQuery {
             protocol: &effective_protocol,
             dir: ep.dir,
-            src_name_lower: &src_name_lower,
-            dst_name_lower: &dst_name_lower,
+            is_loopback: src_idx == dst_idx,
             src_is_b,
             default_srv_port,
         };
@@ -1312,26 +1487,49 @@ fn update_shadow_state_after_statement(
             *sender_seq = candidate_next;
             *sender_sent = true;
         } else {
-            *sender_seq = (*sender_seq).max(candidate_next);
+            *sender_seq = modular_seq_max(*sender_seq, candidate_next);
         }
         if pkt.l4.tcp_flags.contains(&TcpFlag::Fin) || pkt.l4.tcp_flags.contains(&TcpFlag::Rst) {
             stream.closed = true;
         }
     } else if shadow_uses_sctp(&effective_protocol, verified_body, transport_override) {
-        let (assoc_key, is_assoc_forward) = canonical_assoc_key(&src_name_lower, &dst_name_lower);
+        let default_vtag = if effective_protocol == Protocol::Sctp {
+            0
+        } else {
+            0x1234_5678
+        };
+        let (assoc_key, is_assoc_forward) =
+            canonical_4tuple((src_ip, src_port), (dst_ip, dst_port));
         let assoc = sctp_associations
             .entry(assoc_key)
-            .or_insert((DEFAULT_TCP_ISN, DEFAULT_TCP_ISN));
-        let sender_tsn = if is_assoc_forward {
-            &mut assoc.0
+            .or_insert(SctpAssocState {
+                vtag: default_vtag,
+                tsn1: DEFAULT_TCP_ISN,
+                tsn2: DEFAULT_TCP_ISN,
+                sent1: false,
+                sent2: false,
+            });
+        if let Some(v) = pkt.l4.sctp_params.as_ref().and_then(|p| p.vtag) {
+            assoc.vtag = v;
+        } else if verified_body.contains("vtag 0") {
+            assoc.vtag = 0;
+        }
+        let (sender_tsn, sender_sent) = if is_assoc_forward {
+            (&mut assoc.tsn1, &mut assoc.sent1)
         } else {
-            &mut assoc.1
+            (&mut assoc.tsn2, &mut assoc.sent2)
         };
         let tsn_val = if scanned.has_seq {
             pkt.seq.unwrap_or(*sender_tsn)
         } else {
             *sender_tsn
         };
-        *sender_tsn = (*sender_tsn).max(tsn_val.wrapping_add(1));
+        let next_t = tsn_val.wrapping_add(1);
+        if !*sender_sent {
+            *sender_tsn = next_t;
+            *sender_sent = true;
+        } else {
+            *sender_tsn = modular_seq_max(*sender_tsn, next_t);
+        }
     }
 }

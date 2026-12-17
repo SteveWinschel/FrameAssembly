@@ -22,7 +22,8 @@ use crate::ast::*;
 use crate::lexer::Token;
 
 use super::{
-    Stream, l2, l3, l4, l7, parse_hex_payload, parse_mac, parse_u8, parse_u16, parse_u32, tag,
+    Stream, l2, l3, l4, l7, parse_hex_payload, parse_mac, parse_u8, parse_u16, parse_u32,
+    parse_u64, tag,
 };
 
 /// Internal field representation parsed from a frame statement.
@@ -148,6 +149,8 @@ pub(crate) enum ParsedField<'a> {
     Ssn(u16, (usize, usize)),
     /// SCTP Payload Protocol Identifier.
     Ppid(u32, (usize, usize)),
+    /// SCTP Transmission Sequence Number (`tsn <u32>`).
+    Tsn(u32, (usize, usize)),
     /// SCTP Chunk type.
     Chunk(String, (usize, usize)),
     /// ARP Opcode.
@@ -414,35 +417,30 @@ pub(crate) enum ParsedField<'a> {
     UdpliteCoverage(u16, (usize, usize)),
 }
 
-/// Parses a `wait <u32><unit>` modifier with checked nanosecond scaling.
+/// Parses a `wait <u64><unit>` modifier with checked nanosecond scaling.
 pub(crate) fn parse_wait<'i, 'a>(input: &mut Stream<'i, 'a>) -> PResult<ParsedField<'a>> {
     let (_, wait_kw_span) = tag(Token::Wait).parse_next(input)?;
     let num_saved = *input;
-    let val = cut_err(parse_u32).parse_next(input)?;
-    let suffix = cut_err(alt((
-        tag(Token::Ns).value(1_u64),
-        tag(Token::Us).value(1_000_u64),
-        tag(Token::Ms).value(1_000_000_u64),
-        tag(Token::Sec).value(1_000_000_000_u64),
-        tag(Token::Min).value(60_000_000_000_u64),
+    let val = cut_err(parse_u64).parse_next(input)?;
+    let (suffix, unit_span) = cut_err(alt((
+        tag(Token::Ns).map(|(_, s)| (1_u64, s)),
+        tag(Token::Us).map(|(_, s)| (1_000_u64, s)),
+        tag(Token::Ms).map(|(_, s)| (1_000_000_u64, s)),
+        tag(Token::Sec).map(|(_, s)| (1_000_000_000_u64, s)),
+        tag(Token::Min).map(|(_, s)| (60_000_000_000_u64, s)),
     )))
     .parse_next(input)?;
 
-    let Some(total_ns) = (val as u64).checked_mul(suffix) else {
+    let Some(total_ns) = val.checked_mul(suffix) else {
         *input = num_saved;
         return Err(winnow::error::ErrMode::Cut(
             winnow::error::ContextError::new(),
         ));
     };
 
-    let end_offset = if let Some(last_tok) = input.first() {
-        last_tok.1.start
-    } else {
-        wait_kw_span.end
-    };
     Ok(ParsedField::Wait(
         total_ns,
-        (wait_kw_span.start, end_offset - wait_kw_span.start),
+        (wait_kw_span.start, unit_span.end.saturating_sub(wait_kw_span.start)),
     ))
 }
 
@@ -488,12 +486,10 @@ fn parse_mpls_tag_field<'i, 'a>(input: &mut Stream<'i, 'a>) -> PResult<ParsedFie
     Ok(ParsedField::Mpls(v, (s.start, s.end - s.start)))
 }
 
-/// Parses a `PAYLOAD <string>` modifier into both UTF-8 text and raw byte escapes.
+/// Parses a `PAYLOAD <string>` modifier into both UTF-8 text and raw byte escapes in a single pass.
 pub(crate) fn parse_payload<'i, 'a>(input: &mut Stream<'i, 'a>) -> PResult<ParsedField<'a>> {
     let ((_, s), raw) = (tag(Token::Payload), cut_err(super::parse_raw_string_lit)).parse_next(input)?;
-    let v_str = super::unescape_string(raw)
-        .map_err(|_| winnow::error::ErrMode::Cut(winnow::error::ContextError::new()))?;
-    let v_bytes = super::ident::unescape_bytes(raw)
+    let (v_str, v_bytes) = super::ident::unescape_string_and_bytes(raw)
         .map_err(|_| winnow::error::ErrMode::Cut(winnow::error::ContextError::new()))?;
     Ok(ParsedField::Payload(
         v_str,
@@ -517,189 +513,239 @@ pub(crate) fn parse_comment_field<'i, 'a>(input: &mut Stream<'i, 'a>) -> PResult
     Ok(ParsedField::Comment(unescaped, (s.start, s.end - s.start)))
 }
 
-/// Parses universal frame modifiers (timing, payload, L2/L3/L4 header fields).
+/// Parses universal frame modifiers (timing, payload, L2/L3/L4 header fields, and universal L4 carriers)
+/// using O(1) leading-token jump dispatch.
 pub(crate) fn parse_universal_field<'i, 'a>(
     input: &mut Stream<'i, 'a>,
     current_protocol: Option<&Protocol>,
+    transport_dccp: bool,
 ) -> PResult<ParsedField<'a>> {
-    // For CoAP, DHCP, TFTP, SIP, and EIGRP, ACK and RST are protocol-specific message types or methods rather than TCP flags.
-    if matches!(
-        current_protocol,
-        Some(Protocol::Coap | Protocol::Dhcp | Protocol::Tftp | Protocol::Sip | Protocol::Eigrp)
-    ) && let Some((tok, _, _)) = input.first()
-        && matches!(tok, Token::Ack | Token::Rst)
-    {
+    let Some((tok, _, _)) = input.first() else {
         return Err(winnow::error::ErrMode::Backtrack(
             winnow::error::ContextError::new(),
         ));
-    }
-    // For SRT and ZEP, `ack` is a protocol-specific control packet flag rather than a TCP flag.
-    if matches!(current_protocol, Some(Protocol::Srt | Protocol::Zep))
-        && matches!(input.first(), Some((Token::Ack, _, _)))
-    {
-        return Err(winnow::error::ErrMode::Backtrack(
-            winnow::error::ContextError::new(),
-        ));
-    }
-    // For TACACS+, `seq <u8>` after `tacacs` is the RFC 8907 header sequence number, whereas `seq` before `tacacs` is TCP `seq`.
-    if matches!(current_protocol, Some(Protocol::Tacacs))
-        && let Some((Token::Seq, _, _)) = input.first()
-    {
-        return Err(winnow::error::ErrMode::Backtrack(
-            winnow::error::ContextError::new(),
-        ));
-    }
-    // For DCCP, `seq` and `acknum` are 48-bit (`u64`) and `ack` is the DCCP-Ack packet type.
-    if matches!(current_protocol, Some(Protocol::Dccp))
-        && let Some((Token::Seq | Token::AckNum | Token::Ack, _, _)) = input.first()
-    {
-        return Err(winnow::error::ErrMode::Backtrack(
-            winnow::error::ContextError::new(),
-        ));
-    }
-    // For EIGRP, `seq <u32>` and `acknum <u32>` after `eigrp` belong to the RFC 7868 EIGRP header.
-    if matches!(current_protocol, Some(Protocol::Eigrp))
-        && let Some((Token::Seq | Token::AckNum, _, _)) = input.first()
-    {
-        return Err(winnow::error::ErrMode::Backtrack(
-            winnow::error::ContextError::new(),
-        ));
-    }
-    // For IKEv2, `nextheader <u8>` after `ikev2` aliases `nextpayload <u8>`.
-    if matches!(current_protocol, Some(Protocol::Ikev2))
-        && let Some((Token::NextHeader, _, _)) = input.first()
-    {
-        return Err(winnow::error::ErrMode::Backtrack(
-            winnow::error::ContextError::new(),
-        ));
+    };
+
+    // Yield tokens that have protocol-specific meanings when those protocols are active.
+    match (current_protocol, tok) {
+        (
+            Some(Protocol::Coap | Protocol::Dhcp | Protocol::Tftp | Protocol::Sip | Protocol::Eigrp),
+            Token::Ack | Token::Rst,
+        )
+        | (Some(Protocol::Srt | Protocol::Zep), Token::Ack)
+        | (Some(Protocol::Tacacs), Token::Seq)
+        | (Some(Protocol::Dccp), Token::Seq | Token::AckNum | Token::Ack)
+        | (Some(Protocol::Eigrp), Token::Seq | Token::AckNum)
+        | (Some(Protocol::Ikev2), Token::NextHeader) => {
+            return Err(winnow::error::ErrMode::Backtrack(
+                winnow::error::ContextError::new(),
+            ));
+        }
+        _ => {}
     }
 
-    alt((
-        alt((
-            alt((
-                parse_wait,
-                parse_payload,
-                parse_hex_payload_field,
-                parse_comment_field,
-                tag(Token::Fcs).map(|(_, s)| ParsedField::Fcs((s.start, s.len()))),
-                tag(Token::BadFcs).map(|(_, s)| ParsedField::BadFcs((s.start, s.len()))),
-            )),
-            alt((
-                (tag(Token::SrcMac), cut_err(parse_mac))
-                    .map(|((_, s), v)| ParsedField::SrcMac(v, (s.start, s.end - s.start))),
-                (tag(Token::DstMac), cut_err(parse_mac))
-                    .map(|((_, s), v)| ParsedField::DstMac(v, (s.start, s.end - s.start))),
-                (tag(Token::EtherType), cut_err(parse_u16))
-                    .map(|((_, s), v)| ParsedField::EtherType(v, (s.start, s.end - s.start))),
-                parse_vlan_tag_field,
-                (tag(Token::Pcp), cut_err(parse_u8))
-                    .map(|((_, s), v)| ParsedField::Pcp(v, (s.start, s.end - s.start))),
-                (tag(Token::Dei), cut_err(parse_u8))
-                    .map(|((_, s), v)| ParsedField::Dei(v, (s.start, s.end - s.start))),
-            )),
-            alt((
-                parse_qinq_field,
-                (tag(Token::InnerVlan), cut_err(parse_u16))
-                    .map(|((_, s), v)| ParsedField::InnerVlan(v, (s.start, s.end - s.start))),
-                parse_mpls_tag_field,
-                (tag(Token::Exp), cut_err(parse_u8))
-                    .map(|((_, s), v)| ParsedField::Exp(v, (s.start, s.end - s.start))),
-                (tag(Token::Bos), cut_err(parse_u8))
-                    .map(|((_, s), v)| ParsedField::Bos(v, (s.start, s.end - s.start))),
-                (tag(Token::MplsTtl), cut_err(parse_u8))
-                    .map(|((_, s), v)| ParsedField::MplsTtl(v, (s.start, s.end - s.start))),
-            )),
-            alt((
-                (tag(Token::Dscp), cut_err(parse_u32))
-                    .map(|((_, s), v)| ParsedField::Dscp(v, (s.start, s.end - s.start))),
-                (tag(Token::Ecn), cut_err(parse_u32))
-                    .map(|((_, s), v)| ParsedField::Ecn(v, (s.start, s.end - s.start))),
-                (tag(Token::Ttl), cut_err(parse_u32))
-                    .map(|((_, s), v)| ParsedField::Ttl(v, (s.start, s.end - s.start))),
-                (tag(Token::FlowLabel), cut_err(parse_u32))
-                    .map(|((_, s), v)| ParsedField::FlowLabel(v, (s.start, s.end - s.start))),
-                (tag(Token::IpId), cut_err(parse_u16))
-                    .map(|((_, s), v)| ParsedField::IpId(v, (s.start, s.end - s.start))),
-                tag(Token::Df).map(|(_, s)| ParsedField::Df((s.start, s.len()))),
-            )),
-            alt((
-                tag(Token::Mf).map(|(_, s)| ParsedField::Mf((s.start, s.len()))),
-                (tag(Token::FragOffset), cut_err(parse_u16))
-                    .map(|((_, s), v)| ParsedField::FragOffset(v, (s.start, s.end - s.start))),
-                tag(Token::RouterAlert).map(|(_, s)| ParsedField::RouterAlert((s.start, s.len()))),
-                tag(Token::BadIpChecksum).map(|(_, s)| ParsedField::BadIpChecksum((s.start, s.len()))),
-                (tag(Token::NextHeader), cut_err(parse_u8))
-                    .map(|((_, s), v)| ParsedField::NextHeader(v, (s.start, s.end - s.start))),
-            )),
+    match tok {
+        Token::Wait => parse_wait(input),
+        Token::Payload => parse_payload(input),
+        Token::HexPayload => parse_hex_payload_field(input),
+        Token::Comment => parse_comment_field(input),
+        Token::Fcs => tag(Token::Fcs)
+            .map(|(_, s)| ParsedField::Fcs((s.start, s.len())))
+            .parse_next(input),
+        Token::BadFcs => tag(Token::BadFcs)
+            .map(|(_, s)| ParsedField::BadFcs((s.start, s.len())))
+            .parse_next(input),
+        Token::SrcMac => (tag(Token::SrcMac), cut_err(parse_mac))
+            .map(|((_, s), v)| ParsedField::SrcMac(v, (s.start, s.end - s.start)))
+            .parse_next(input),
+        Token::DstMac => (tag(Token::DstMac), cut_err(parse_mac))
+            .map(|((_, s), v)| ParsedField::DstMac(v, (s.start, s.end - s.start)))
+            .parse_next(input),
+        Token::EtherType => (tag(Token::EtherType), cut_err(parse_u16))
+            .map(|((_, s), v)| ParsedField::EtherType(v, (s.start, s.end - s.start)))
+            .parse_next(input),
+        Token::Vlan => parse_vlan_tag_field(input),
+        Token::Pcp => (tag(Token::Pcp), cut_err(parse_u8))
+            .map(|((_, s), v)| ParsedField::Pcp(v, (s.start, s.end - s.start)))
+            .parse_next(input),
+        Token::Dei => (tag(Token::Dei), cut_err(parse_u8))
+            .map(|((_, s), v)| ParsedField::Dei(v, (s.start, s.end - s.start)))
+            .parse_next(input),
+        Token::Qinq => parse_qinq_field(input),
+        Token::InnerVlan => (tag(Token::InnerVlan), cut_err(parse_u16))
+            .map(|((_, s), v)| ParsedField::InnerVlan(v, (s.start, s.end - s.start)))
+            .parse_next(input),
+        Token::Mpls => parse_mpls_tag_field(input),
+        Token::Exp => (tag(Token::Exp), cut_err(parse_u8))
+            .map(|((_, s), v)| ParsedField::Exp(v, (s.start, s.end - s.start)))
+            .parse_next(input),
+        Token::Bos => (tag(Token::Bos), cut_err(parse_u8))
+            .map(|((_, s), v)| ParsedField::Bos(v, (s.start, s.end - s.start)))
+            .parse_next(input),
+        Token::MplsTtl => (tag(Token::MplsTtl), cut_err(parse_u8))
+            .map(|((_, s), v)| ParsedField::MplsTtl(v, (s.start, s.end - s.start)))
+            .parse_next(input),
+        Token::Dscp => (tag(Token::Dscp), cut_err(parse_u32))
+            .map(|((_, s), v)| ParsedField::Dscp(v, (s.start, s.end - s.start)))
+            .parse_next(input),
+        Token::Ecn => (tag(Token::Ecn), cut_err(parse_u32))
+            .map(|((_, s), v)| ParsedField::Ecn(v, (s.start, s.end - s.start)))
+            .parse_next(input),
+        Token::Ttl => (tag(Token::Ttl), cut_err(parse_u32))
+            .map(|((_, s), v)| ParsedField::Ttl(v, (s.start, s.end - s.start)))
+            .parse_next(input),
+        Token::FlowLabel => (tag(Token::FlowLabel), cut_err(parse_u32))
+            .map(|((_, s), v)| ParsedField::FlowLabel(v, (s.start, s.end - s.start)))
+            .parse_next(input),
+        Token::IpId => (tag(Token::IpId), cut_err(parse_u16))
+            .map(|((_, s), v)| ParsedField::IpId(v, (s.start, s.end - s.start)))
+            .parse_next(input),
+        Token::Df => tag(Token::Df)
+            .map(|(_, s)| ParsedField::Df((s.start, s.len())))
+            .parse_next(input),
+        Token::Mf => tag(Token::Mf)
+            .map(|(_, s)| ParsedField::Mf((s.start, s.len())))
+            .parse_next(input),
+        Token::FragOffset => (tag(Token::FragOffset), cut_err(parse_u16))
+            .map(|((_, s), v)| ParsedField::FragOffset(v, (s.start, s.end - s.start)))
+            .parse_next(input),
+        Token::RouterAlert => tag(Token::RouterAlert)
+            .map(|(_, s)| ParsedField::RouterAlert((s.start, s.len())))
+            .parse_next(input),
+        Token::BadIpChecksum => tag(Token::BadIpChecksum)
+            .map(|(_, s)| ParsedField::BadIpChecksum((s.start, s.len())))
+            .parse_next(input),
+        Token::NextHeader => (tag(Token::NextHeader), cut_err(parse_u8))
+            .map(|((_, s), v)| ParsedField::NextHeader(v, (s.start, s.end - s.start)))
+            .parse_next(input),
+        Token::SrcPort => (tag(Token::SrcPort), cut_err(parse_u16))
+            .map(|((_, s), v)| ParsedField::SrcPort(v, (s.start, s.end - s.start)))
+            .parse_next(input),
+        Token::DstPort => (tag(Token::DstPort), cut_err(parse_u16))
+            .map(|((_, s), v)| ParsedField::DstPort(v, (s.start, s.end - s.start)))
+            .parse_next(input),
+        Token::Transport => (
+            tag(Token::Transport),
+            cut_err(alt((
+                tag(Token::Tcp).value(TransportProto::Tcp),
+                tag(Token::Udp).value(TransportProto::Udp),
+                tag(Token::Sctp).value(TransportProto::Sctp),
+                tag(Token::Dccp).value(TransportProto::Dccp),
+                tag(Token::Udplite).value(TransportProto::Udplite),
+            ))),
+        )
+            .map(|((_, s), v)| ParsedField::Transport(v, (s.start, s.end - s.start)))
+            .parse_next(input),
+        Token::BadChecksum => tag(Token::BadChecksum)
+            .map(|(_, s)| ParsedField::BadChecksum((s.start, s.len())))
+            .parse_next(input),
+        Token::NoChecksum => tag(Token::NoChecksum)
+            .map(|(_, s)| ParsedField::NoChecksum((s.start, s.len())))
+            .parse_next(input),
+        Token::Seq if transport_dccp => (tag(Token::Seq), cut_err(parse_u64))
+            .map(|((_, s), v)| ParsedField::DccpSeq(v, (s.start, s.end - s.start)))
+            .parse_next(input),
+        Token::Seq => (tag(Token::Seq), cut_err(parse_u32))
+            .map(|((_, s), v)| ParsedField::Seq(v, (s.start, s.end - s.start)))
+            .parse_next(input),
+        Token::AckNum if transport_dccp => (tag(Token::AckNum), cut_err(parse_u64))
+            .map(|((_, s), v)| ParsedField::DccpAckNum(v, (s.start, s.end - s.start)))
+            .parse_next(input),
+        Token::AckNum => (tag(Token::AckNum), cut_err(parse_u32))
+            .map(|((_, s), v)| ParsedField::AckNum(v, (s.start, s.end - s.start)))
+            .parse_next(input),
+        Token::Win => (tag(Token::Win), cut_err(parse_u16))
+            .map(|((_, s), v)| ParsedField::Win(v, (s.start, s.end - s.start)))
+            .parse_next(input),
+        Token::Window => (tag(Token::Window), cut_err(parse_u16))
+            .map(|((_, s), v)| ParsedField::Win(v, (s.start, s.end - s.start)))
+            .parse_next(input),
+        Token::Urgent => (tag(Token::Urgent), cut_err(parse_u16))
+            .map(|((_, s), v)| ParsedField::Urgent(v, (s.start, s.end - s.start)))
+            .parse_next(input),
+        Token::Mss => (tag(Token::Mss), cut_err(parse_u16))
+            .map(|((_, s), v)| ParsedField::Mss(v, (s.start, s.end - s.start)))
+            .parse_next(input),
+        Token::Wscale => (tag(Token::Wscale), cut_err(parse_u8))
+            .map(|((_, s), v)| ParsedField::Wscale(v, (s.start, s.end - s.start)))
+            .parse_next(input),
+        Token::SackPerm => tag(Token::SackPerm)
+            .map(|(_, s)| ParsedField::SackPerm((s.start, s.len())))
+            .parse_next(input),
+        Token::SackBlock => (tag(Token::SackBlock), cut_err(parse_u32), cut_err(parse_u32))
+            .map(|((_, s), l, r)| ParsedField::SackBlock(l, r, (s.start, s.len())))
+            .parse_next(input),
+        Token::Tsval => (tag(Token::Tsval), cut_err(parse_u32))
+            .map(|((_, s), v)| ParsedField::Tsval(v, (s.start, s.end - s.start)))
+            .parse_next(input),
+        Token::Tsecr => (tag(Token::Tsecr), cut_err(parse_u32))
+            .map(|((_, s), v)| ParsedField::Tsecr(v, (s.start, s.end - s.start)))
+            .parse_next(input),
+        Token::TcpMd5 => (tag(Token::TcpMd5), cut_err(parse_hex_payload))
+            .map(|((_, s), v)| ParsedField::TcpMd5(v, (s.start, s.len())))
+            .parse_next(input),
+        Token::Tfo => (tag(Token::Tfo), cut_err(parse_hex_payload))
+            .map(|((_, s), v)| ParsedField::Tfo(v, (s.start, s.len())))
+            .parse_next(input),
+        Token::TcpAo => (tag(Token::TcpAo), cut_err(parse_hex_payload))
+            .map(|((_, s), v)| ParsedField::TcpAo(v, (s.start, s.len())))
+            .parse_next(input),
+        Token::Mptcp => (tag(Token::Mptcp), cut_err(parse_hex_payload))
+            .map(|((_, s), v)| ParsedField::Mptcp(v, (s.start, s.len())))
+            .parse_next(input),
+        Token::Syn => tag(Token::Syn)
+            .map(|(_, s)| ParsedField::Flag(TcpFlag::Syn, (s.start, s.len())))
+            .parse_next(input),
+        Token::Ack => tag(Token::Ack)
+            .map(|(_, s)| ParsedField::Flag(TcpFlag::Ack, (s.start, s.len())))
+            .parse_next(input),
+        Token::Fin => tag(Token::Fin)
+            .map(|(_, s)| ParsedField::Flag(TcpFlag::Fin, (s.start, s.len())))
+            .parse_next(input),
+        Token::Rst => tag(Token::Rst)
+            .map(|(_, s)| ParsedField::Flag(TcpFlag::Rst, (s.start, s.len())))
+            .parse_next(input),
+        Token::Psh => tag(Token::Psh)
+            .map(|(_, s)| ParsedField::Flag(TcpFlag::Psh, (s.start, s.len())))
+            .parse_next(input),
+        Token::Urg => tag(Token::Urg)
+            .map(|(_, s)| ParsedField::Flag(TcpFlag::Urg, (s.start, s.len())))
+            .parse_next(input),
+        Token::Ece => tag(Token::Ece)
+            .map(|(_, s)| ParsedField::Flag(TcpFlag::Ece, (s.start, s.len())))
+            .parse_next(input),
+        Token::Cwr => tag(Token::Cwr)
+            .map(|(_, s)| ParsedField::Flag(TcpFlag::Cwr, (s.start, s.len())))
+            .parse_next(input),
+        // Universal L4 carrier modifiers (SCTP, UDP-Lite, DCCP) accepted naturally in post-protocol position.
+        Token::Vtag => (tag(Token::Vtag), cut_err(parse_u32))
+            .map(|((_, s), v)| ParsedField::Vtag(v, (s.start, s.end - s.start)))
+            .parse_next(input),
+        Token::Stream => (tag(Token::Stream), cut_err(parse_u16))
+            .map(|((_, s), v)| ParsedField::Stream(v, (s.start, s.end - s.start)))
+            .parse_next(input),
+        Token::Ssn => (tag(Token::Ssn), cut_err(parse_u16))
+            .map(|((_, s), v)| ParsedField::Ssn(v, (s.start, s.end - s.start)))
+            .parse_next(input),
+        Token::Ppid => (tag(Token::Ppid), cut_err(parse_u32))
+            .map(|((_, s), v)| ParsedField::Ppid(v, (s.start, s.end - s.start)))
+            .parse_next(input),
+        Token::Tsn => (tag(Token::Tsn), cut_err(parse_u32))
+            .map(|((_, s), v)| ParsedField::Tsn(v, (s.start, s.end - s.start)))
+            .parse_next(input),
+        Token::Coverage => (tag(Token::Coverage), cut_err(parse_u16))
+            .map(|((_, s), v)| ParsedField::UdpliteCoverage(v, (s.start, s.len())))
+            .parse_next(input),
+        Token::CcVal => (tag(Token::CcVal), cut_err(parse_u8))
+            .map(|((_, s), v)| ParsedField::DccpCcVal(v, (s.start, s.len())))
+            .parse_next(input),
+        Token::CsCov => (tag(Token::CsCov), cut_err(parse_u8))
+            .map(|((_, s), v)| ParsedField::DccpCsCov(v, (s.start, s.len())))
+            .parse_next(input),
+        _ => Err(winnow::error::ErrMode::Backtrack(
+            winnow::error::ContextError::new(),
         )),
-        alt((
-            alt((
-                (tag(Token::SrcPort), cut_err(parse_u16))
-                    .map(|((_, s), v)| ParsedField::SrcPort(v, (s.start, s.end - s.start))),
-                (tag(Token::DstPort), cut_err(parse_u16))
-                    .map(|((_, s), v)| ParsedField::DstPort(v, (s.start, s.end - s.start))),
-                (
-                    tag(Token::Transport),
-                    cut_err(alt((
-                        tag(Token::Tcp).value(TransportProto::Tcp),
-                        tag(Token::Udp).value(TransportProto::Udp),
-                        tag(Token::Sctp).value(TransportProto::Sctp),
-                        tag(Token::Dccp).value(TransportProto::Dccp),
-                        tag(Token::Udplite).value(TransportProto::Udplite),
-                    ))),
-                )
-                    .map(|((_, s), v)| ParsedField::Transport(v, (s.start, s.end - s.start))),
-                tag(Token::BadChecksum).map(|(_, s)| ParsedField::BadChecksum((s.start, s.len()))),
-                tag(Token::NoChecksum).map(|(_, s)| ParsedField::NoChecksum((s.start, s.len()))),
-            )),
-            alt((
-                (tag(Token::Seq), cut_err(parse_u32))
-                    .map(|((_, s), v)| ParsedField::Seq(v, (s.start, s.end - s.start))),
-                (tag(Token::AckNum), cut_err(parse_u32))
-                    .map(|((_, s), v)| ParsedField::AckNum(v, (s.start, s.end - s.start))),
-                (tag(Token::Win), cut_err(parse_u16))
-                    .map(|((_, s), v)| ParsedField::Win(v, (s.start, s.end - s.start))),
-                (tag(Token::Window), cut_err(parse_u16))
-                    .map(|((_, s), v)| ParsedField::Win(v, (s.start, s.end - s.start))),
-                (tag(Token::Urgent), cut_err(parse_u16))
-                    .map(|((_, s), v)| ParsedField::Urgent(v, (s.start, s.end - s.start))),
-            )),
-            alt((
-                (tag(Token::Mss), cut_err(parse_u16))
-                    .map(|((_, s), v)| ParsedField::Mss(v, (s.start, s.end - s.start))),
-                (tag(Token::Wscale), cut_err(parse_u8))
-                    .map(|((_, s), v)| ParsedField::Wscale(v, (s.start, s.end - s.start))),
-                tag(Token::SackPerm).map(|(_, s)| ParsedField::SackPerm((s.start, s.len()))),
-                (tag(Token::SackBlock), cut_err(parse_u32), cut_err(parse_u32))
-                    .map(|((_, s), l, r)| ParsedField::SackBlock(l, r, (s.start, s.len()))),
-                (tag(Token::Tsval), cut_err(parse_u32))
-                    .map(|((_, s), v)| ParsedField::Tsval(v, (s.start, s.end - s.start))),
-                (tag(Token::Tsecr), cut_err(parse_u32))
-                    .map(|((_, s), v)| ParsedField::Tsecr(v, (s.start, s.end - s.start))),
-                (tag(Token::TcpMd5), cut_err(parse_hex_payload))
-                    .map(|((_, s), v)| ParsedField::TcpMd5(v, (s.start, s.len()))),
-                alt((
-                    (tag(Token::Tfo), cut_err(parse_hex_payload))
-                        .map(|((_, s), v)| ParsedField::Tfo(v, (s.start, s.len()))),
-                    (tag(Token::TcpAo), cut_err(parse_hex_payload))
-                        .map(|((_, s), v)| ParsedField::TcpAo(v, (s.start, s.len()))),
-                    (tag(Token::Mptcp), cut_err(parse_hex_payload))
-                        .map(|((_, s), v)| ParsedField::Mptcp(v, (s.start, s.len()))),
-                )),
-            )),
-            alt((
-                tag(Token::Syn).map(|(_, s)| ParsedField::Flag(TcpFlag::Syn, (s.start, s.len()))),
-                tag(Token::Ack).map(|(_, s)| ParsedField::Flag(TcpFlag::Ack, (s.start, s.len()))),
-                tag(Token::Fin).map(|(_, s)| ParsedField::Flag(TcpFlag::Fin, (s.start, s.len()))),
-                tag(Token::Rst).map(|(_, s)| ParsedField::Flag(TcpFlag::Rst, (s.start, s.len()))),
-                tag(Token::Psh).map(|(_, s)| ParsedField::Flag(TcpFlag::Psh, (s.start, s.len()))),
-                tag(Token::Urg).map(|(_, s)| ParsedField::Flag(TcpFlag::Urg, (s.start, s.len()))),
-                tag(Token::Ece).map(|(_, s)| ParsedField::Flag(TcpFlag::Ece, (s.start, s.len()))),
-                tag(Token::Cwr).map(|(_, s)| ParsedField::Flag(TcpFlag::Cwr, (s.start, s.len()))),
-            )),
-        )),
-    ))
-    .parse_next(input)
+    }
 }
 
 /// Matches an explicit protocol keyword token (excluding L2 wrapper tags `vlan`, `qinq`, `mpls`
@@ -1135,7 +1181,7 @@ pub(crate) fn dispatch_protocol_field<'i, 'a>(
     }
 }
 
-/// Fallback parser across all L2, L3, L4, SNMP, and L7 protocol and field parsers.
+/// Fallback parser across all L2, L3, L4, and L7 protocol and field parsers.
 ///
 /// Legacy parsers run before extended protocol combinators so protocol-scoped `cut_err` modifiers
 /// inside extended leaf modules cannot shadow pre-protocol fields on legacy statements.
@@ -1144,7 +1190,6 @@ pub(crate) fn parse_fallback_field<'i, 'a>(input: &mut Stream<'i, 'a>) -> PResul
         l2::parse_legacy_l2_field,
         l3::parse_legacy_l3_field,
         l4::parse_l4_field,
-        l7::snmp::parse_snmp_field,
         l7::parse_legacy_l7_field,
         l2::parse_ext_l2_field,
         l3::parse_ext_l3_field,

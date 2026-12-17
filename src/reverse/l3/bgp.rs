@@ -58,7 +58,22 @@ pub(crate) fn dissect_bgp(b: &[u8], src_ip: Option<IpAddr>) -> Option<ProtocolDi
         }
         2 if body.len() >= 4 => {
             t.push_str(" update");
-            let pa_off = 2 + be_u16(body, 0) as usize;
+            let w_len = be_u16(body, 0) as usize;
+            let pa_off = 2 + w_len;
+            let mut v4_withdraw_opt: Option<(Ipv4Addr, u8)> = None;
+            if w_len > 0 && pa_off <= body.len() {
+                let plen = body[2];
+                let blen = (plen as usize).div_ceil(8);
+                if plen <= 32 && 1 + blen == w_len {
+                    let mut oct = [0u8; 4];
+                    for (idx, &v) in body[3..3 + blen].iter().enumerate() {
+                        if idx < 4 {
+                            oct[idx] = v;
+                        }
+                    }
+                    v4_withdraw_opt = Some((Ipv4Addr::from(oct), plen));
+                }
+            }
             if pa_off + 2 <= body.len() {
                 let pa_end = (pa_off + 2 + be_u16(body, pa_off) as usize).min(body.len());
                 let mut p = pa_off + 2;
@@ -66,6 +81,8 @@ pub(crate) fn dissect_bgp(b: &[u8], src_ip: Option<IpAddr>) -> Option<ProtocolDi
                 let mut nh_opt: Option<Ipv4Addr> = None;
                 let mut nh_v6_opt: Option<Ipv6Addr> = None;
                 let mut v6_prefix_opt: Option<(Ipv6Addr, u8)> = None;
+                let mut v6_withdraw_opt: Option<(Ipv6Addr, u8)> = None;
+                let mut communities: Vec<(u16, u16)> = Vec::new();
                 while p + 3 <= pa_end {
                     let flags = body[p];
                     let at = body[p + 1];
@@ -87,6 +104,11 @@ pub(crate) fn dissect_bgp(b: &[u8], src_ip: Option<IpAddr>) -> Option<ProtocolDi
                         asn_opt = Some(be_u32(body, p + al - 4));
                     } else if at == 3 && al == 4 && p + 4 <= pa_end {
                         nh_opt = Some(ipv4_at(body, p));
+                    } else if at == 8 && al >= 4 && al.is_multiple_of(4) && p + al <= pa_end {
+                        for &chunk in body[p..p + al].as_chunks::<4>().0 {
+                            let c = u32::from_be_bytes(chunk);
+                            communities.push(((c >> 16) as u16, (c & 0xFFFF) as u16));
+                        }
                     } else if at == 14 && al >= 5 && p + al <= pa_end {
                         let mp = &body[p..p + al];
                         let afi = be_u16(mp, 0);
@@ -113,6 +135,23 @@ pub(crate) fn dissect_bgp(b: &[u8], src_ip: Option<IpAddr>) -> Option<ProtocolDi
                                 }
                             }
                         }
+                    } else if at == 15 && al >= 4 && p + al <= pa_end {
+                        let mp = &body[p..p + al];
+                        let afi = be_u16(mp, 0);
+                        let safi = mp[2];
+                        if afi == 2 && safi == 1 {
+                            let plen = mp[3];
+                            let blen = (plen as usize).div_ceil(8);
+                            if plen <= 128 && 4 + blen == mp.len() {
+                                let mut oct = [0u8; 16];
+                                for (idx, &v) in mp[4..4 + blen].iter().enumerate() {
+                                    if idx < 16 {
+                                        oct[idx] = v;
+                                    }
+                                }
+                                v6_withdraw_opt = Some((Ipv6Addr::from(oct), plen));
+                            }
+                        }
                     }
                     p = p.saturating_add(al);
                 }
@@ -128,8 +167,16 @@ pub(crate) fn dissect_bgp(b: &[u8], src_ip: Option<IpAddr>) -> Option<ProtocolDi
                     };
                     push_if(&mut t, "nexthop", nh6, default_nh6);
                 }
+                if let Some((w4, plen)) = v4_withdraw_opt {
+                    let _ = write!(t, " withdraw \"{w4}/{plen}\"");
+                } else if let Some((w6, plen)) = v6_withdraw_opt {
+                    let _ = write!(t, " withdraw \"{w6}/{plen}\"");
+                }
                 if let Some((p6, plen)) = v6_prefix_opt {
                     let _ = write!(t, " prefix \"{p6}/{plen}\"");
+                }
+                for (hi, lo) in communities {
+                    let _ = write!(t, " community \"{hi}:{lo}\"");
                 }
                 if pa_end < body.len() {
                     if nh_v6_opt.is_none() && v6_prefix_opt.is_none() {

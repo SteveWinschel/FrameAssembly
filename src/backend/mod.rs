@@ -7,6 +7,7 @@
 //! defaults, and emits nanosecond-precision wire frames via [`compile_program`] and [`generate_pcap`].
 
 use crate::ast::*;
+use crate::builders::l7::snmp::SnmpUsmKeyCache;
 use crate::error::CompilerError;
 use crate::packet::build_wire_packet;
 use crate::pcap::write_capture_file_with_metadata;
@@ -24,9 +25,9 @@ use l2_l3_dispatch::{
 };
 use l7_dispatch::build_l7_packet_payload;
 use state::{
-    Canonical4Tuple, DEFAULT_SRC_PORT, EndpointPairPorts, PortPairKey, PortQuery,
-    TcpStreamState, apply_builder_port_overrides, canonical_4tuple, canonical_host_pair,
-    classify_port_transport, default_dst_port, resolve_and_update_pair_ports,
+    Canonical4Tuple, DEFAULT_SRC_PORT, EndpointPairPorts, PortPairKey, PortQuery, SctpAssocState,
+    TcpStreamState, apply_builder_port_overrides, canonical_4tuple, canonical_host_pair_idx,
+    classify_port_transport, default_dst_port, modular_seq_max, resolve_and_update_pair_ports,
     rotate_closed_client_port, writeback_port_slot,
 };
 
@@ -130,20 +131,6 @@ fn derive_host_mac(
     let id = (host_index as u32).saturating_add(1).to_be_bytes();
     [0x00, 0x00, id[0], id[1], id[2], id[3]]
 }
-
-/// Canonical SCTP association state tracking verification tag and monotonic TSN per direction.
-#[derive(Debug, Clone)]
-struct SctpAssocState {
-    /// Active verification tag shared across the endpoint pair when omitted in statements.
-    pub vtag: u32,
-    /// Next TSN for transmissions from endpoint 1.
-    pub tsn1: u32,
-    /// Next TSN for transmissions from endpoint 2.
-    pub tsn2: u32,
-}
-
-/// Canonical host-pair key ordering two endpoint names alphabetically.
-type HostPairKey = (String, String);
 
 /// Returns `true` when `protocol` natively runs over SCTP without an explicit `transport sctp` modifier.
 pub(crate) fn is_native_sctp(protocol: &Protocol) -> bool {
@@ -281,8 +268,8 @@ pub(crate) fn statement_uses_tcp(stmt: &FrameStatement<'_>) -> bool {
 /// Resolves `(src_port, dst_port)` and updates canonical transport-scoped [`EndpointPairPorts`].
 fn resolve_and_record_ports(
     stmt: &FrameStatement<'_>,
-    src_name_lower: &str,
-    dst_name_lower: &str,
+    src_idx: usize,
+    dst_idx: usize,
     endpoint_ports: &mut HashMap<PortPairKey, EndpointPairPorts>,
 ) -> (u16, u16, Option<(PortPairKey, bool, bool)>) {
     let default_srv_port = match (&stmt.protocol, stmt.l4.transport) {
@@ -329,14 +316,13 @@ fn resolve_and_record_ports(
         stmt.l4.transport,
         statement_uses_tcp(stmt),
     );
-    let (ep_a, ep_b, src_is_b) = canonical_host_pair(src_name_lower, dst_name_lower, stmt.dir);
+    let (ep_a, ep_b, src_is_b) = canonical_host_pair_idx(src_idx, dst_idx, stmt.dir);
     let pair_key = (ep_a, ep_b, transport_class);
-    let pair_ports = endpoint_ports.entry(pair_key.clone()).or_default();
+    let pair_ports = endpoint_ports.entry(pair_key).or_default();
     let query = PortQuery {
         protocol: &stmt.protocol,
         dir: stmt.dir,
-        src_name_lower,
-        dst_name_lower,
+        is_loopback: src_idx == dst_idx,
         src_is_b,
         default_srv_port,
     };
@@ -346,20 +332,31 @@ fn resolve_and_record_ports(
     (s_port, d_port, Some((pair_key, src_is_b, src_is_server)))
 }
 
+/// Looks up a host's 0-based declaration index without allocating on exact case matches.
+fn lookup_host_index(
+    name: &str,
+    exact: &HashMap<&str, usize>,
+    lower: &HashMap<String, usize>,
+    fallback: usize,
+) -> usize {
+    if let Some(&idx) = exact.get(name) {
+        idx
+    } else {
+        lower
+            .get(&name.to_ascii_lowercase())
+            .copied()
+            .unwrap_or(fallback)
+    }
+}
+
 /// Synthesizes a single wire frame from a resolved [`FrameStatement`] and updates backend state.
-#[allow(clippy::too_many_arguments)]
-fn execute_statement(
+fn execute_statement<'a>(
     stmt: &FrameStatement<'_>,
     caller_ep: &HostDef<'_>,
     callee_ep: &HostDef<'_>,
-    host_indices: &HashMap<String, usize>,
-    current_time_ns: &mut u64,
-    endpoint_ports: &mut HashMap<PortPairKey, EndpointPairPorts>,
-    tcp_connections: &mut HashMap<Canonical4Tuple, TcpStreamState>,
-    sctp_associations: &mut HashMap<HostPairKey, SctpAssocState>,
-    packet_buffer: &mut Vec<CompiledFrame>,
+    state: &mut ExecutionState<'a>,
 ) -> Result<(), String> {
-    if packet_buffer.len() >= MAX_EMITTED_FRAMES {
+    if state.packet_buffer.len() >= MAX_EMITTED_FRAMES {
         return Err(alloc::format!(
             "Program exceeds maximum emitted frame limit ({MAX_EMITTED_FRAMES})"
         ));
@@ -377,17 +374,25 @@ fn execute_statement(
         .ip
         .unwrap_or(IpAddr::V4(core::net::Ipv4Addr::UNSPECIFIED));
 
-    let src_name_lower = src_host.name.to_ascii_lowercase();
-    let dst_name_lower = dst_host.name.to_ascii_lowercase();
-    let src_idx = host_indices.get(&src_name_lower).copied().unwrap_or(0);
-    let dst_idx = host_indices.get(&dst_name_lower).copied().unwrap_or(1);
+    let src_idx = lookup_host_index(
+        src_host.name,
+        state.host_indices_exact,
+        state.host_indices,
+        0,
+    );
+    let dst_idx = lookup_host_index(
+        dst_host.name,
+        state.host_indices_exact,
+        state.host_indices,
+        1,
+    );
 
     let src_mac = derive_host_mac(src_host.mac, stmt.l2.src_mac, src_host.ip, src_idx);
     let mut dst_mac = derive_host_mac(dst_host.mac, stmt.l2.dst_mac, dst_host.ip, dst_idx);
 
     // Stage 1: Transport-scoped canonical endpoint-pair port inheritance
     let (mut src_port, mut dst_port, port_slot) =
-        resolve_and_record_ports(stmt, &src_name_lower, &dst_name_lower, endpoint_ports);
+        resolve_and_record_ports(stmt, src_idx, dst_idx, &mut state.endpoint_ports);
 
     let payload_bytes = stmt.effective_payload().unwrap_or(&[]);
 
@@ -442,7 +447,7 @@ fn execute_statement(
             &mut src_port,
             &mut dst_port,
         );
-        writeback_port_slot(endpoint_ports, port_slot.as_ref(), src_port, dst_port);
+        writeback_port_slot(&mut state.endpoint_ports, port_slot.as_ref(), src_port, dst_port);
         if let Some(target_ip) = res.target_ip {
             let apply_target = stmt.protocol == Protocol::Mdns
                 || dst_ip.is_unspecified()
@@ -455,6 +460,16 @@ fn execute_statement(
         }
     }
 
+    let snmp_res = match stmt.protocol {
+        Protocol::Snmp1 => Some(crate::builders::l7::snmp::build_snmp1_payload(stmt, src_ip)?),
+        Protocol::Snmp2 => Some(crate::builders::l7::snmp::build_snmp2_payload(stmt)?),
+        Protocol::Snmp3 => Some(crate::builders::l7::snmp::build_snmp3_payload_with_cache(
+            stmt,
+            Some(&mut state.snmp_usm_cache),
+        )?),
+        _ => None,
+    };
+
     // Stage 2: Canonical 4-Tuple TCP Sequence and Acknowledgment State Machine
     let mut final_seq = stmt.seq;
     let mut final_ack_num = stmt.ack_num;
@@ -465,17 +480,22 @@ fn execute_statement(
         let is_fresh_syn =
             stmt.flags.contains(&TcpFlag::Syn) && !stmt.flags.contains(&TcpFlag::Ack);
         let initial_key = canonical_4tuple((src_ip, src_port), (dst_ip, dst_port)).0;
-        if is_fresh_syn && tcp_connections.get(&initial_key).is_some_and(|s| s.closed) {
+        if is_fresh_syn && state.tcp_connections.get(&initial_key).is_some_and(|s| s.closed) {
             if stmt.src_port.is_none() && !src_is_server {
                 src_port = rotate_closed_client_port(
                     src_ip,
                     src_port,
                     dst_ip,
                     dst_port,
-                    tcp_connections,
+                    &state.tcp_connections,
                 );
-                writeback_port_slot(endpoint_ports, port_slot.as_ref(), src_port, dst_port);
-            } else if let Some(existing) = tcp_connections.get_mut(&initial_key) {
+                writeback_port_slot(
+                    &mut state.endpoint_ports,
+                    port_slot.as_ref(),
+                    src_port,
+                    dst_port,
+                );
+            } else if let Some(existing) = state.tcp_connections.get_mut(&initial_key) {
                 existing.seq1 = 1000;
                 existing.seq2 = 1000;
                 existing.sent1 = false;
@@ -486,7 +506,7 @@ fn execute_statement(
 
         let (key, is_stream_forward) = canonical_4tuple((src_ip, src_port), (dst_ip, dst_port));
 
-        let stream = tcp_connections.entry(key).or_insert(TcpStreamState {
+        let stream = state.tcp_connections.entry(key).or_insert(TcpStreamState {
             seq1: 1000,
             seq2: 1000,
             sent1: false,
@@ -511,6 +531,8 @@ fn execute_statement(
 
         let payload_len = if let Some(res) = &l7_res {
             res.payload.len() as u32
+        } else if let Some(snmp_pdu) = &snmp_res {
+            snmp_pdu.len() as u32
         } else if let Some((l3_payload, _)) = build_l3_stream_payload(stmt, &ctx, payload_bytes) {
             l3_payload.len() as u32
         } else {
@@ -529,7 +551,7 @@ fn execute_statement(
             *sender_seq = candidate_next;
             *sender_sent = true;
         } else {
-            *sender_seq = (*sender_seq).max(candidate_next);
+            *sender_seq = modular_seq_max(*sender_seq, candidate_next);
         }
         if stmt.flags.contains(&TcpFlag::Fin) || stmt.flags.contains(&TcpFlag::Rst) {
             stream.closed = true;
@@ -557,7 +579,8 @@ fn execute_statement(
         &mut src_port,
         &mut dst_port,
         port_slot.as_ref(),
-        endpoint_ports,
+        &mut state.endpoint_ports,
+        &mut state.sctp_associations,
     ) {
         res?
     } else {
@@ -565,18 +588,14 @@ fn execute_statement(
 
         let (actual_payload, is_tcp) = if let Some(res) = l7_res {
             (res.payload, res.is_tcp)
+        } else if let Some(snmp_pdu) = snmp_res {
+            (snmp_pdu, is_stream_tcp)
         } else if let Some(l3_res) = build_l3_stream_payload(stmt, &ctx, payload_bytes) {
             l3_res
         } else {
             match stmt.protocol {
                 Protocol::Tcp => (payload_bytes.to_vec(), true),
                 Protocol::Udp => (payload_bytes.to_vec(), false),
-                Protocol::Snmp1 => (
-                    crate::builders::l7::snmp::build_snmp1_payload(stmt, src_ip)?,
-                    false,
-                ),
-                Protocol::Snmp2 => (crate::builders::l7::snmp::build_snmp2_payload(stmt)?, false),
-                Protocol::Snmp3 => (crate::builders::l7::snmp::build_snmp3_payload(stmt)?, false),
                 _ => unreachable!(),
             }
         };
@@ -587,16 +606,18 @@ fn execute_statement(
         ) && (stmt.l4.transport == Some(TransportProto::Sctp)
             || (stmt.l4.transport.is_none() && is_native_sctp(&stmt.protocol)))
         {
-            let (assoc_key, is_assoc_forward) = if src_name_lower <= dst_name_lower {
-                ((src_name_lower.clone(), dst_name_lower.clone()), true)
-            } else {
-                ((dst_name_lower.clone(), src_name_lower.clone()), false)
-            };
-            let assoc = sctp_associations.entry(assoc_key).or_insert(SctpAssocState {
-                vtag: 0x1234_5678,
-                tsn1: 1000,
-                tsn2: 1000,
-            });
+            let (assoc_key, is_assoc_forward) =
+                canonical_4tuple((src_ip, src_port), (effective_dst_ip, dst_port));
+            let assoc = state
+                .sctp_associations
+                .entry(assoc_key)
+                .or_insert(SctpAssocState {
+                    vtag: 0x1234_5678,
+                    tsn1: 1000,
+                    tsn2: 1000,
+                    sent1: false,
+                    sent2: false,
+                });
             let sctp_p = stmt.l4.sctp_params.as_ref();
             let vtag = if let Some(v) = sctp_p.and_then(|p| p.vtag) {
                 assoc.vtag = v;
@@ -604,17 +625,24 @@ fn execute_statement(
             } else {
                 assoc.vtag
             };
-            let sender_tsn = if is_assoc_forward {
-                &mut assoc.tsn1
+            let (sender_tsn, sender_sent) = if is_assoc_forward {
+                (&mut assoc.tsn1, &mut assoc.sent1)
             } else {
-                &mut assoc.tsn2
+                (&mut assoc.tsn2, &mut assoc.sent2)
             };
             let tsn = if let Some(t) = stmt.seq {
-                *sender_tsn = (*sender_tsn).max(t.wrapping_add(1));
+                let next_t = t.wrapping_add(1);
+                if !*sender_sent {
+                    *sender_tsn = next_t;
+                    *sender_sent = true;
+                } else {
+                    *sender_tsn = modular_seq_max(*sender_tsn, next_t);
+                }
                 t
             } else {
                 let t = *sender_tsn;
                 *sender_tsn = t.wrapping_add(1);
+                *sender_sent = true;
                 t
             };
             let stream = sctp_p.and_then(|p| p.stream).unwrap_or(0);
@@ -693,13 +721,13 @@ fn execute_statement(
         }
     };
 
-    packet_buffer.push(CompiledFrame {
+    state.packet_buffer.push(CompiledFrame {
         data: packet_data,
-        timestamp_ns: *current_time_ns,
+        timestamp_ns: state.current_time_ns,
         comment: stmt.comment.clone(),
     });
     let wait_time = stmt.wait.unwrap_or(10_000_000); // 10ms default post-packet delay
-    *current_time_ns = current_time_ns.saturating_add(wait_time);
+    state.current_time_ns = state.current_time_ns.saturating_add(wait_time);
     Ok(())
 }
 
@@ -707,7 +735,9 @@ fn execute_statement(
 struct ExecutionState<'a> {
     /// Global declared hosts mapped by source identifier.
     env: &'a HashMap<&'a str, HostDef<'a>>,
-    /// Host declaration indices mapped by lowercase identifier for default unicast MAC derivation.
+    /// Exact-case host declaration indices for zero-allocation common-case lookups.
+    host_indices_exact: &'a HashMap<&'a str, usize>,
+    /// Lowercased host declaration indices for case-insensitive fallback lookups.
     host_indices: &'a HashMap<String, usize>,
     /// Declared flow templates mapped by lowercase identifier.
     flows: &'a HashMap<String, &'a FlowDef<'a>>,
@@ -717,8 +747,10 @@ struct ExecutionState<'a> {
     endpoint_ports: HashMap<PortPairKey, EndpointPairPorts>,
     /// Per-4-tuple TCP sequence and teardown tracking state.
     tcp_connections: HashMap<Canonical4Tuple, TcpStreamState>,
-    /// Per-host-pair SCTP association verification tag and TSN tracking state.
-    sctp_associations: HashMap<HostPairKey, SctpAssocState>,
+    /// Per-4-tuple SCTP association verification tag and TSN tracking state.
+    sctp_associations: HashMap<Canonical4Tuple, SctpAssocState>,
+    /// Per-compile SNMPv3 USM localized-key cache avoiding repeated 1 MiB key-stretching loops.
+    snmp_usm_cache: SnmpUsmKeyCache,
     /// Accumulated compiled frames with timestamps and optional comments.
     packet_buffer: Vec<CompiledFrame>,
 }
@@ -791,17 +823,7 @@ fn execute_flow_invocation<'a>(
                 resolve_host_or_param(stmt.caller.node, Some(&param_map), state.env, true)?;
             let callee_ep =
                 resolve_host_or_param(stmt.callee.node, Some(&param_map), state.env, false)?;
-            execute_statement(
-                stmt,
-                &caller_ep,
-                &callee_ep,
-                state.host_indices,
-                &mut state.current_time_ns,
-                &mut state.endpoint_ports,
-                &mut state.tcp_connections,
-                &mut state.sctp_associations,
-                &mut state.packet_buffer,
-            )?;
+            execute_statement(stmt, &caller_ep, &callee_ep, state)?;
         }
         Ok(())
     }
@@ -821,17 +843,7 @@ fn execute_flow_statements<'a>(
                     resolve_host_or_param(stmt.caller.node, param_map, state.env, true)?;
                 let callee_ep =
                     resolve_host_or_param(stmt.callee.node, param_map, state.env, false)?;
-                execute_statement(
-                    stmt,
-                    &caller_ep,
-                    &callee_ep,
-                    state.host_indices,
-                    &mut state.current_time_ns,
-                    &mut state.endpoint_ports,
-                    &mut state.tcp_connections,
-                    &mut state.sctp_associations,
-                    &mut state.packet_buffer,
-                )?;
+                execute_statement(stmt, &caller_ep, &callee_ep, state)?;
             }
             FlowStatement::Invocation(inv) => {
                 execute_flow_invocation(inv, param_map, state, depth)?;
@@ -865,17 +877,7 @@ fn execute_run_statements<'a>(
                     resolve_endpoint(&Argument::Variable(frame_stmt.caller.node), state.env)?;
                 let callee_ep =
                     resolve_endpoint(&Argument::Variable(frame_stmt.callee.node), state.env)?;
-                execute_statement(
-                    frame_stmt,
-                    &caller_ep,
-                    &callee_ep,
-                    state.host_indices,
-                    &mut state.current_time_ns,
-                    &mut state.endpoint_ports,
-                    &mut state.tcp_connections,
-                    &mut state.sctp_associations,
-                    &mut state.packet_buffer,
-                )?;
+                execute_statement(frame_stmt, &caller_ep, &callee_ep, state)?;
             }
             RunStatement::Repeat { count, body, .. } => {
                 for iter_idx in 0..*count {
@@ -904,10 +906,12 @@ pub fn compile_program_with_metadata(
     program: &Program,
 ) -> Result<CompiledProgramWithMetadata, String> {
     let mut env = HashMap::new();
+    let mut host_indices_exact = HashMap::new();
     let mut host_indices = HashMap::new();
     let mut hosts_meta = Vec::new();
     for (idx, host) in program.hosts.iter().enumerate() {
         env.insert(host.name, host.clone());
+        host_indices_exact.insert(host.name, idx);
         host_indices.insert(host.name.to_ascii_lowercase(), idx);
         if let Some(ip) = host.ip {
             hosts_meta.push((host.name.to_string(), ip));
@@ -921,12 +925,14 @@ pub fn compile_program_with_metadata(
 
     let mut state = ExecutionState {
         env: &env,
+        host_indices_exact: &host_indices_exact,
         host_indices: &host_indices,
         flows: &flows,
         current_time_ns: 1_700_000_000_000_000_000,
         endpoint_ports: HashMap::new(),
         tcp_connections: HashMap::new(),
         sctp_associations: HashMap::new(),
+        snmp_usm_cache: SnmpUsmKeyCache::default(),
         packet_buffer: Vec::new(),
     };
 

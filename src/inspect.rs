@@ -53,13 +53,13 @@ pub fn port_to_l7_name(port: u16, is_tcp: bool) -> Option<&'static str> {
         (102, false) => Some("RGOOSE"),
         (110 | 995, true) => Some("POP3"),
         (111, _) => Some("PORTMAP"),
-        (123, false) => Some("NTP"),
+        (123, _) => Some("NTP"),
         (135, true) => Some("DCERPC"),
         (137, false) => Some("NBNS"),
         (138, false) => Some("NBDGM"),
         (139 | 445, true) => Some("SMB"),
         (143 | 993, true) => Some("IMAP"),
-        (161 | 162 | 10161 | 10162, false) => Some("SNMP"),
+        (161 | 162 | 10161 | 10162, _) => Some("SNMP"),
         (179, true) => Some("BGP"),
         (319 | 320, false) => Some("PTP"),
         (323, true) => Some("RPKIRTR"),
@@ -73,7 +73,7 @@ pub fn port_to_l7_name(port: u16, is_tcp: bool) -> Option<&'static str> {
         (502, _) => Some("MODBUS"),
         (514 | 6514, _) => Some("SYSLOG"),
         (520 | 521, false) => Some("RIP"),
-        (554 | 8554, true) => Some("RTSP"),
+        (554 | 8554, _) => Some("RTSP"),
         (564, true) => Some("P9"),
         (623, false) => Some("IPMI"),
         (646, _) => Some("LDP"),
@@ -91,8 +91,8 @@ pub fn port_to_l7_name(port: u16, is_tcp: bool) -> Option<&'static str> {
         (1701, false) => Some("L2TP"),
         (1719 | 1720, _) => Some("H323"),
         (1790, true) => Some("BMP"),
-        (1645 | 1646 | 1812 | 1813 | 3799, false) => Some("RADIUS"),
-        (1883 | 8883, true) => Some("MQTT"),
+        (1645 | 1646 | 1812 | 1813 | 3799, _) => Some("RADIUS"),
+        (1883 | 8883, _) => Some("MQTT"),
         (1900, false) => Some("SSDP"),
         (1985 | 2029, false) => Some("HSRP"),
         (2000, true) => Some("SCCP"),
@@ -139,7 +139,7 @@ pub fn port_to_l7_name(port: u16, is_tcp: bool) -> Option<&'static str> {
         (5432, true) => Some("POSTGRES"),
         (5540, _) => Some("MATTER"),
         (5671 | 5672, true) => Some("AMQP"),
-        (5683 | 5684, false) => Some("COAP"),
+        (5683 | 5684, _) => Some("COAP"),
         (5900..=5909, true) => Some("VNC"),
         (6081, false) => Some("GENEVE"),
         (6343 | 16343, false) => Some("SFLOW"),
@@ -1140,6 +1140,310 @@ fn infer_universal_l7_label(sport: u16, dport: u16, payload: &[u8]) -> Option<&'
         .or_else(|| port_to_l7_name(sport, false))
 }
 
+/// Replaces untrusted C0, DEL, and C1 control characters (`\x00`..`\x1F`, `\x7F`, `U+0080`..`U+009F`)
+/// with spaces and caps display length at `max_chars` to prevent terminal ANSI escape injection.
+pub fn sanitize_display_text(input: &str, max_chars: usize) -> String {
+    let mut out = String::with_capacity(input.len().min(max_chars));
+    for (count, ch) in input.chars().enumerate() {
+        if count >= max_chars {
+            out.push_str("...");
+            break;
+        }
+        if ch.is_control() {
+            out.push(' ');
+        } else {
+            out.push(ch);
+        }
+    }
+    out
+}
+
+/// Parses an ASN.1 BER definite length starting at `*pos`, returning the content slice length.
+fn read_ber_len(buf: &[u8], pos: &mut usize) -> Option<usize> {
+    let first = *buf.get(*pos)?;
+    *pos += 1;
+    if (first & 0x80) == 0 {
+        return Some(usize::from(first));
+    }
+    let octets = usize::from(first & 0x7F);
+    if octets == 0 || octets > 4 || *pos + octets > buf.len() {
+        return None;
+    }
+    let mut val = 0usize;
+    for &b in &buf[*pos..*pos + octets] {
+        val = (val << 8) | usize::from(b);
+    }
+    *pos += octets;
+    Some(val)
+}
+
+/// Extracts a concise DNS question summary (`Query A example.com` / `Response A example.com`).
+fn extract_dns_detail(payload: &[u8], is_tcp: bool) -> Option<String> {
+    let dns = if is_tcp && payload.len() >= 14 {
+        let tcp_dns_len = usize::from(u16::from_be_bytes([payload[0], payload[1]]));
+        if 2 + tcp_dns_len <= payload.len() {
+            &payload[2..2 + tcp_dns_len]
+        } else {
+            payload
+        }
+    } else {
+        payload
+    };
+    if dns.len() < 12 {
+        return None;
+    }
+    let flags = u16::from_be_bytes([dns[2], dns[3]]);
+    let kind = if (flags & 0x8000) != 0 {
+        "Response"
+    } else {
+        "Query"
+    };
+    let qdcount = u16::from_be_bytes([dns[4], dns[5]]);
+    if qdcount == 0 {
+        return Some(format!("DNS {kind}"));
+    }
+    let mut pos = 12usize;
+    let mut labels = Vec::new();
+    for _ in 0..64 {
+        let &len = dns.get(pos)?;
+        if len == 0 {
+            pos += 1;
+            break;
+        }
+        if (len & 0xC0) == 0xC0 {
+            pos = pos.saturating_add(2);
+            break;
+        }
+        if (len & 0xC0) != 0 {
+            return None;
+        }
+        let l = usize::from(len);
+        pos += 1;
+        let label_bytes = dns.get(pos..pos + l)?;
+        let label_str = core::str::from_utf8(label_bytes).ok()?;
+        labels.push(sanitize_display_text(label_str, 63));
+        pos += l;
+    }
+    let qname = if labels.is_empty() {
+        String::from(".")
+    } else {
+        sanitize_display_text(&labels.join("."), 96)
+    };
+    let qtype_str = if let Some(&[hi, lo]) = dns.get(pos..pos + 2) {
+        match u16::from_be_bytes([hi, lo]) {
+            1 => " A",
+            2 => " NS",
+            5 => " CNAME",
+            6 => " SOA",
+            12 => " PTR",
+            15 => " MX",
+            16 => " TXT",
+            28 => " AAAA",
+            33 => " SRV",
+            65 => " HTTPS",
+            255 => " ANY",
+            _ => "",
+        }
+    } else {
+        ""
+    };
+    Some(format!("DNS {kind}{qtype_str} {qname}"))
+}
+
+/// Extracts a concise TLS handshake summary including `ClientHello` SNI when present.
+fn extract_tls_detail(payload: &[u8]) -> Option<String> {
+    if payload.len() < 6 || payload[0] != 0x16 || payload[1] != 0x03 {
+        return None;
+    }
+    match payload[5] {
+        0x01 => {
+            if payload.len() < 44 {
+                return Some(String::from("TLS ClientHello"));
+            }
+            let mut pos = 43usize;
+            let sid_len = usize::from(*payload.get(pos)?);
+            pos = pos.checked_add(1 + sid_len)?;
+            let cs_bytes = payload.get(pos..pos + 2)?;
+            let cs_len = usize::from(u16::from_be_bytes([cs_bytes[0], cs_bytes[1]]));
+            pos = pos.checked_add(2 + cs_len)?;
+            let comp_len = usize::from(*payload.get(pos)?);
+            pos = pos.checked_add(1 + comp_len)?;
+            if let Some(ext_total_bytes) = payload.get(pos..pos + 2) {
+                let ext_total =
+                    usize::from(u16::from_be_bytes([ext_total_bytes[0], ext_total_bytes[1]]));
+                pos += 2;
+                let end = pos.saturating_add(ext_total).min(payload.len());
+                while pos + 4 <= end {
+                    let ext_type = u16::from_be_bytes([payload[pos], payload[pos + 1]]);
+                    let ext_len =
+                        usize::from(u16::from_be_bytes([payload[pos + 2], payload[pos + 3]]));
+                    pos += 4;
+                    let Some(ext_body) = payload.get(pos..pos + ext_len) else {
+                        break;
+                    };
+                    if ext_type == 0x0000 && ext_body.len() >= 5 && ext_body[2] == 0x00 {
+                        let host_len =
+                            usize::from(u16::from_be_bytes([ext_body[3], ext_body[4]]));
+                        if let Some(host_bytes) = ext_body.get(5..5 + host_len)
+                            && let Ok(host_str) = core::str::from_utf8(host_bytes)
+                            && !host_str.is_empty()
+                        {
+                            let clean = sanitize_display_text(host_str, 96);
+                            return Some(format!("TLS ClientHello (SNI: {clean})"));
+                        }
+                    }
+                    pos += ext_len;
+                }
+            }
+            Some(String::from("TLS ClientHello"))
+        }
+        0x02 => Some(String::from("TLS ServerHello")),
+        _ => None,
+    }
+}
+
+/// Extracts a concise HTTP/1.x request method + URI + `Host` header or status-line summary.
+fn extract_http_detail(payload: &[u8]) -> Option<String> {
+    if !starts_with_http(payload) {
+        return None;
+    }
+    let head = &payload[..payload.len().min(2048)];
+    let line_end = head
+        .iter()
+        .position(|&b| b == b'\r' || b == b'\n')
+        .unwrap_or(head.len());
+    let first_line = core::str::from_utf8(&head[..line_end]).ok()?.trim();
+    if first_line.starts_with("HTTP/") {
+        return Some(sanitize_display_text(first_line, 80));
+    }
+    let mut tokens = first_line.split_whitespace();
+    let method = sanitize_display_text(tokens.next()?, 16);
+    let uri = sanitize_display_text(tokens.next().unwrap_or("/"), 64);
+    for raw_line in head[line_end..].split(|&b| b == b'\n') {
+        let line = raw_line.strip_suffix(b"\r").unwrap_or(raw_line);
+        if line.is_empty() {
+            break;
+        }
+        if line.len() >= 5
+            && line[..5].eq_ignore_ascii_case(b"host:")
+            && let Ok(val) = core::str::from_utf8(&line[5..])
+        {
+            let host_clean = sanitize_display_text(val.trim(), 64);
+            if !host_clean.is_empty() {
+                return Some(format!("HTTP {method} {uri} (Host: {host_clean})"));
+            }
+        }
+    }
+    Some(format!("HTTP {method} {uri}"))
+}
+
+/// Maps an ASN.1 BER context-specific SNMP PDU tag byte (`0xA0`..`0xA8`) to its standard name.
+fn snmp_pdu_tag_name(tag: u8) -> Option<&'static str> {
+    match tag {
+        0xA0 => Some("GetRequest"),
+        0xA1 => Some("GetNextRequest"),
+        0xA2 => Some("GetResponse"),
+        0xA3 => Some("SetRequest"),
+        0xA4 => Some("Trap"),
+        0xA5 => Some("GetBulkRequest"),
+        0xA6 => Some("InformRequest"),
+        0xA7 => Some("SNMPv2-Trap"),
+        0xA8 => Some("Report"),
+        _ => None,
+    }
+}
+
+/// Extracts a concise SNMP version and PDU type summary (`SNMPv2c GetRequest`, `SNMPv3 Trap`).
+fn extract_snmp_detail(payload: &[u8]) -> Option<String> {
+    if *payload.first()? != 0x30 {
+        return None;
+    }
+    let mut pos = 1usize;
+    let _msg_len = read_ber_len(payload, &mut pos)?;
+    if *payload.get(pos)? != 0x02 {
+        return None;
+    }
+    pos += 1;
+    let ver_len = read_ber_len(payload, &mut pos)?;
+    if ver_len != 1 {
+        return None;
+    }
+    let version = *payload.get(pos)?;
+    pos += 1;
+    match version {
+        0 | 1 => {
+            let ver_str = if version == 0 { "SNMPv1" } else { "SNMPv2c" };
+            if *payload.get(pos)? != 0x04 {
+                return Some(String::from(ver_str));
+            }
+            pos += 1;
+            let comm_len = read_ber_len(payload, &mut pos)?;
+            pos = pos.checked_add(comm_len)?;
+            if let Some(&pdu_tag) = payload.get(pos)
+                && let Some(pdu_name) = snmp_pdu_tag_name(pdu_tag)
+            {
+                return Some(format!("{ver_str} {pdu_name}"));
+            }
+            Some(String::from(ver_str))
+        }
+        3 => {
+            if *payload.get(pos)? != 0x30 {
+                return Some(String::from("SNMPv3"));
+            }
+            pos += 1;
+            let global_len = read_ber_len(payload, &mut pos)?;
+            pos = pos.checked_add(global_len)?;
+            if *payload.get(pos)? != 0x04 {
+                return Some(String::from("SNMPv3"));
+            }
+            pos += 1;
+            let sec_len = read_ber_len(payload, &mut pos)?;
+            pos = pos.checked_add(sec_len)?;
+            match payload.get(pos).copied() {
+                Some(0x04) => Some(String::from("SNMPv3 EncryptedPDU")),
+                Some(0x30) => {
+                    pos += 1;
+                    let _scoped_len = read_ber_len(payload, &mut pos)?;
+                    for _ in 0..2 {
+                        if *payload.get(pos)? != 0x04 {
+                            return Some(String::from("SNMPv3"));
+                        }
+                        pos += 1;
+                        let s_len = read_ber_len(payload, &mut pos)?;
+                        pos = pos.checked_add(s_len)?;
+                    }
+                    if let Some(&pdu_tag) = payload.get(pos)
+                        && let Some(pdu_name) = snmp_pdu_tag_name(pdu_tag)
+                    {
+                        return Some(format!("SNMPv3 {pdu_name}"));
+                    }
+                    Some(String::from("SNMPv3"))
+                }
+                _ => Some(String::from("SNMPv3")),
+            }
+        }
+        _ => None,
+    }
+}
+
+/// Formats an optional everyday L7 detail suffix (` | ...`) for DNS, TLS, HTTP, and SNMP payloads.
+fn format_l7_detail_suffix(label: &str, payload: &[u8], is_tcp: bool) -> String {
+    if payload.is_empty() {
+        return String::new();
+    }
+    let detail = match label {
+        "DNS" | "MDNS" | "LLMNR" => extract_dns_detail(payload, is_tcp),
+        "TLS" => extract_tls_detail(payload),
+        "HTTP" | "DOH" | "OCSP" | "NTLM" | "WEBSOCKET" => extract_http_detail(payload),
+        "SNMP" | "SNMP1" | "SNMP2" | "SNMP3" => extract_snmp_detail(payload),
+        _ => None,
+    };
+    match detail {
+        Some(d) => format!(" | {d}"),
+        None => String::new(),
+    }
+}
+
 /// Maps an RFC 9260 SCTP chunk type identifier to its concise uppercase name.
 fn sctp_chunk_name(chunk_type: u8) -> &'static str {
     match chunk_type {
@@ -1222,10 +1526,11 @@ pub fn summarize_l4(proto: u8, l4: &[u8], tag_prefix: &str) -> (String, String) 
             } else {
                 String::new()
             };
+            let detail_suffix = format_l7_detail_suffix(&label, payload, true);
             (
                 label,
                 format!(
-                    "{tag_prefix}{sport} -> {dport} [{flags_str}] seq={seq}{ack_part} len={payload_len}"
+                    "{tag_prefix}{sport} -> {dport} [{flags_str}] seq={seq}{ack_part} len={payload_len}{detail_suffix}"
                 ),
             )
         }
@@ -1238,6 +1543,8 @@ pub fn summarize_l4(proto: u8, l4: &[u8], tag_prefix: &str) -> (String, String) 
                 Some("DTLS")
             } else if (sport == 3478 || dport == 3478) && !payload.is_empty() {
                 detect_turn_or_stun(payload)
+            } else if !payload.is_empty() {
+                detect_stream_l7(sport, dport, payload)
             } else {
                 None
             };
@@ -1245,9 +1552,10 @@ pub fn summarize_l4(proto: u8, l4: &[u8], tag_prefix: &str) -> (String, String) 
                 .or_else(|| port_to_l7_name(dport, false))
                 .or_else(|| port_to_l7_name(sport, false));
             let label = l7_proto.unwrap_or("UDP").to_string();
+            let detail_suffix = format_l7_detail_suffix(&label, payload, false);
             (
                 label,
-                format!("{tag_prefix}{sport} -> {dport} len={payload_len}"),
+                format!("{tag_prefix}{sport} -> {dport} len={payload_len}{detail_suffix}"),
             )
         }
         1 if l4.len() >= 4 => {
@@ -1422,10 +1730,11 @@ pub fn summarize_l4(proto: u8, l4: &[u8], tag_prefix: &str) -> (String, String) 
                         .or(port_proto)
                         .or_else(|| infer_universal_l7_label(sport, dport, data_payload));
                     let label = l7_proto.unwrap_or("SCTP").to_string();
+                    let detail_suffix = format_l7_detail_suffix(&label, data_payload, false);
                     return (
                         label,
                         format!(
-                            "{tag_prefix}{sport} -> {dport} (ppid={ppid} len={})",
+                            "{tag_prefix}{sport} -> {dport} (ppid={ppid} len={}){detail_suffix}",
                             data_payload.len()
                         ),
                     );
@@ -1456,9 +1765,13 @@ pub fn summarize_l4(proto: u8, l4: &[u8], tag_prefix: &str) -> (String, String) 
                 let label = infer_universal_l7_label(sport, dport, data_payload)
                     .unwrap_or("DCCP")
                     .to_string();
+                let detail_suffix = format_l7_detail_suffix(&label, data_payload, false);
                 return (
                     label,
-                    format!("{tag_prefix}{sport} -> {dport} DCCP-Data (len={})", data_payload.len()),
+                    format!(
+                        "{tag_prefix}{sport} -> {dport} DCCP-Data (len={}){detail_suffix}",
+                        data_payload.len()
+                    ),
                 );
             }
             (
@@ -1476,9 +1789,13 @@ pub fn summarize_l4(proto: u8, l4: &[u8], tag_prefix: &str) -> (String, String) 
             } else {
                 "UDPLITE"
             };
+            let detail_suffix = format_l7_detail_suffix(label, data_payload, false);
             (
                 label.to_string(),
-                format!("{tag_prefix}{sport} -> {dport} Cov={cscov} (len={})", data_payload.len()),
+                format!(
+                    "{tag_prefix}{sport} -> {dport} Cov={cscov} (len={}){detail_suffix}",
+                    data_payload.len()
+                ),
             )
         }
         other => (
@@ -1499,6 +1816,7 @@ pub fn format_show_row(
     let time_ms = timestamp_ns.saturating_sub(base_ts) as f64 / 1_000_000.0;
     let (endpoints, detected_proto, summary) = summarize_frame(data);
     let proto = ast_proto_label.unwrap_or(&detected_proto);
+    let clean_summary = sanitize_display_text(&summary, 240);
     format!(
         "{:<5}  {:<10.3}  {:<39}  {:<10}  {:<5}  {}",
         idx + 1,
@@ -1506,7 +1824,7 @@ pub fn format_show_row(
         endpoints,
         proto,
         data.len(),
-        summary
+        clean_summary
     )
 }
 

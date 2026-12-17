@@ -10,26 +10,8 @@
 
 use crate::ast::*;
 use crate::builders::WireContext;
+use crate::builders::l4::sctp::crc32c as sctp_crc32c;
 use alloc::vec::Vec;
-
-/// Reflected Castagnoli CRC-32C polynomial used for NVMe/TCP header and data digests.
-const CRC32C_POLY: u32 = 0x82F6_3B78;
-
-/// Computes the Castagnoli CRC-32C digest over `data`.
-fn crc32c(data: &[u8]) -> u32 {
-    let mut crc = 0xFFFF_FFFFu32;
-    for &b in data {
-        crc ^= u32::from(b);
-        for _ in 0..8 {
-            crc = if (crc & 1) != 0 {
-                (crc >> 1) ^ CRC32C_POLY
-            } else {
-                crc >> 1
-            };
-        }
-    }
-    !crc
-}
 
 /// Resolves the NVMe/TCP `PduType` code and normalized label from `spec`.
 fn resolve_pdu_type(spec: &NvmetcpSpec) -> (u8, alloc::string::String) {
@@ -211,12 +193,12 @@ pub fn build_nvmetcp_payload(
     let mut pkt = Vec::with_capacity(plen as usize);
     pkt.extend_from_slice(&hdr);
     if has_hdgst {
-        pkt.extend_from_slice(&crc32c(&hdr).to_le_bytes());
+        pkt.extend_from_slice(&sctp_crc32c(&[&hdr]).to_le_bytes());
     }
     if !data.is_empty() {
         pkt.extend_from_slice(data);
         if has_ddgst {
-            pkt.extend_from_slice(&crc32c(data).to_le_bytes());
+            pkt.extend_from_slice(&sctp_crc32c(&[data]).to_le_bytes());
         }
     }
     pkt

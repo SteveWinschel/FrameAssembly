@@ -12,6 +12,32 @@ use crate::builders::WireContext;
 use alloc::vec::Vec;
 use core::net::IpAddr;
 
+/// Returns `true` when raw DHCPv4 TLV option bytes `opts` already carry option `target_code`.
+fn dhcpv4_options_contain(opts: &[u8], target_code: u8) -> bool {
+    let mut pos = 0usize;
+    while pos < opts.len() {
+        let code = opts[pos];
+        if code == 255 {
+            break;
+        }
+        if code == 0 {
+            pos += 1;
+            continue;
+        }
+        let Some(&opt_len) = opts.get(pos + 1) else {
+            break;
+        };
+        if code == target_code {
+            return true;
+        }
+        let Some(next) = pos.checked_add(2).and_then(|p| p.checked_add(usize::from(opt_len))) else {
+            break;
+        };
+        pos = next;
+    }
+    false
+}
+
 /// Builds an RFC 2131 DHCPv4 or RFC 8415 DHCPv6 payload, returning payload, source port, and destination port.
 /// Syntax mapping: `dhcp [discover | offer | request | ack | release | solicit | advertise | reply] [xid <u32>] [ciaddr <ip>] [yiaddr <ip>] [siaddr <ip>] [chaddr <mac>] [hostname <str>] [dnsserver <ip>] [router <ip>] [subnetmask <ip>] [leasetime <u32>]`
 #[doc(alias = "DHCP")]
@@ -71,7 +97,12 @@ pub fn build_dhcp_payload(
         pkt.extend_from_slice(&[0, 0, 0, 0]);
 
         // chaddr (Client hardware address: 16 bytes)
-        let chaddr = spec.chaddr.unwrap_or(ctx.src_mac);
+        let default_chaddr = if is_server_msg && ctx.dst_mac != [0xFF; 6] {
+            ctx.dst_mac
+        } else {
+            ctx.src_mac
+        };
+        let chaddr = spec.chaddr.unwrap_or(default_chaddr);
         pkt.extend_from_slice(&chaddr);
         pkt.extend_from_slice(&[0u8; 10]);
 
@@ -180,7 +211,7 @@ pub fn build_dhcp_payload(
         }
 
         // Option 55: Parameter Request List (Subnet Mask, Router, DNS, Domain, Lease Time, Server ID)
-        if matches!(msg_type, 1 | 3) {
+        if matches!(msg_type, 1 | 3) && !dhcpv4_options_contain(payload_bytes, 55) {
             pkt.extend_from_slice(&[55, 6, 1, 3, 6, 15, 51, 54]);
         }
 

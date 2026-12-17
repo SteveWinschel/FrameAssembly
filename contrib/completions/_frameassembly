@@ -17,7 +17,7 @@ _frameassembly() {
 
     if (( CURRENT == 2 )); then
         _describe -t commands 'frameassembly subcommand' subcommands && ret=0
-        _path_files -/ -g '*.(frasm|FRASM)' && ret=0
+        _files -g '*.(frasm|FRASM)' && ret=0
         if [[ "$PREFIX" == - ]]; then
             _describe -t stdio 'standard input' stdio_stdin && ret=0
         fi

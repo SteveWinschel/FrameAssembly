@@ -157,13 +157,51 @@ pub fn build_dccp_l7_packet(
     bad_checksum: bool,
     payload: &[u8],
 ) -> Result<Vec<u8>, CompilerError> {
+    build_dccp_l7_packet_with_opts(
+        src_ip,
+        dst_ip,
+        src_port,
+        dst_port,
+        u64::from(seq),
+        None,
+        0,
+        0,
+        bad_checksum,
+        payload,
+    )
+}
+
+/// Builds a universal L7 DCCP carrier packet (`DCCP-Data` or `DCCP-DataAck` when `ack_num` is set)
+/// honoring explicit 48-bit `seq`/`ack_num`, `ccval`, `cscov`, and `bad_checksum`.
+///
+/// # Errors
+///
+/// Returns [`CompilerError`] if the encapsulated packet exceeds the 65,535-byte limit.
+#[allow(clippy::too_many_arguments)]
+pub(crate) fn build_dccp_l7_packet_with_opts(
+    src_ip: IpAddr,
+    dst_ip: IpAddr,
+    src_port: u16,
+    dst_port: u16,
+    seq: u64,
+    ack_num: Option<u64>,
+    ccval: u8,
+    cscov: u8,
+    bad_checksum: bool,
+    payload: &[u8],
+) -> Result<Vec<u8>, CompilerError> {
+    let pkt_type = if ack_num.is_some() {
+        DccpType::DataAck
+    } else {
+        DccpType::Data
+    };
     let spec = DccpSpec {
-        pkt_type: Some(DccpType::Data),
+        pkt_type: Some(pkt_type),
         service_code: None,
-        seq: Some(u64::from(seq)),
-        ack_num: None,
-        ccval: Some(0),
-        cscov: Some(0),
+        seq: Some(seq),
+        ack_num,
+        ccval: Some(ccval),
+        cscov: Some(cscov),
         reset_code: None,
     };
     build_dccp_payload(

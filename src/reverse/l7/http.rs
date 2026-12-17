@@ -8,9 +8,11 @@
 //! `useragent`, `contenttype`, custom `header` pairs, and UTF-8 `body` or binary residual
 //! payloads while eliding default `User-Agent: FrameAssembly/<version>` and matching `Content-Length`.
 
-use alloc::string::String;
+use alloc::format;
+use alloc::string::{String, ToString};
 use alloc::vec::Vec;
 use core::fmt::Write as _;
+use core::net::IpAddr;
 
 use crate::ast::Protocol;
 use crate::reverse::{ProtocolDissection, sd};
@@ -33,8 +35,26 @@ pub(crate) fn is_http_signature(payload: &[u8]) -> bool {
         && (line.contains(" HTTP/1.") || line.contains(" HTTP/2."))
 }
 
+/// Computes the default HTTP `Host` header synthesized for `(dst_ip, dst_port)` when `hosthdr` is omitted.
+fn default_http_host_hdr(dst_ip: Option<IpAddr>, dst_port: u16) -> Option<String> {
+    let ip = dst_ip?;
+    let base = match ip {
+        IpAddr::V4(v4) => v4.to_string(),
+        IpAddr::V6(v6) => format!("[{v6}]"),
+    };
+    if dst_port != 80 && dst_port != 0 {
+        Some(format!("{base}:{dst_port}"))
+    } else {
+        Some(base)
+    }
+}
+
 /// Dissects an RFC 9110 / RFC 9112 HTTP/1.x request or response frame.
-pub(crate) fn dissect_http(payload: &[u8]) -> Option<ProtocolDissection> {
+pub(crate) fn dissect_http(
+    payload: &[u8],
+    dst_ip: Option<IpAddr>,
+    dst_port: u16,
+) -> Option<ProtocolDissection> {
     let (hdr_str, body_bytes) = split_crlf_headers(payload)?;
     let mut lines = hdr_str.split("\r\n");
     let first_line = lines.next()?;
@@ -100,20 +120,21 @@ pub(crate) fn dissect_http(payload: &[u8]) -> Option<ProtocolDissection> {
             method.to_ascii_uppercase().as_str(),
             "GET" | "HEAD" | "DELETE"
         );
-        let (mut host_seen, mut ua_seen, mut ct_seen, mut custom_started) =
-            (false, false, false, false);
+        let default_host = default_http_host_hdr(dst_ip, dst_port);
+        let (mut host_val, mut ua_seen, mut ct_seen, mut custom_started) =
+            (None, false, false, false);
+        let mut deferred_headers: Vec<(&str, &str)> = Vec::new();
         for (idx, &hline) in header_lines.iter().enumerate() {
             let (k, v) = hline.split_once(": ")?;
             if idx + 1 == header_lines.len()
-                && k == "Content-Length"
+                && k.eq_ignore_ascii_case("Content-Length")
                 && (!body_bytes.is_empty() || !omit_zero_cl)
                 && v.parse::<usize>().ok() == Some(body_bytes.len())
             {
                 continue;
             }
-            if idx == 0 && !host_seen && k == "Host" {
-                push_str_mod(&mut tokens, "hosthdr", v);
-                host_seen = true;
+            if host_val.is_none() && k.eq_ignore_ascii_case("Host") {
+                host_val = Some((k, v));
             } else if !custom_started && !ct_seen && !ua_seen && k == "User-Agent" {
                 if v != DEFAULT_HTTP_USER_AGENT {
                     push_str_mod(&mut tokens, "useragent", v);
@@ -124,11 +145,19 @@ pub(crate) fn dissect_http(payload: &[u8]) -> Option<ProtocolDissection> {
                 ct_seen = true;
             } else {
                 custom_started = true;
-                let _ = write!(tokens, " header {} {}", quote_web_str(k), quote_web_str(v));
+                deferred_headers.push((k, v));
             }
         }
-        if !host_seen {
-            return None;
+        let (host_key, host_v) = host_val?;
+        let can_elide_host = host_key == "Host"
+            && default_host
+                .as_deref()
+                .is_some_and(|def| def == host_v);
+        if !can_elide_host {
+            push_str_mod(&mut tokens, "hosthdr", host_v);
+        }
+        for (k, v) in deferred_headers {
+            let _ = write!(tokens, " header {} {}", quote_web_str(k), quote_web_str(v));
         }
     }
 

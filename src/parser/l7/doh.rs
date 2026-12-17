@@ -4,7 +4,7 @@
 //! HTTP/1.1 + DNS wire messages in FrameAssembly `.frasm` specifications. It recognizes the `doh`
 //! protocol keyword, HTTP attributes (`get`, `post`, `method`, `uri`, `hosthdr`, `useragent`,
 //! `status`, `reason`), DNS direction flags (`query`, `response`), DNS query/answer fields
-//! (`txid`, `qname`, `qtype`, `rdata`, `rcode`, `ansttl`), and EDNS0 options (`edns0`, `udpsize`,
+//! (`txid`, `flags`, `qname`, `qtype`, `rdata`, `rcode`, `ansttl`), and EDNS0 options (`edns0`, `udpsize`,
 //! `dobit`).
 
 use winnow::ModalResult as PResult;
@@ -47,6 +47,8 @@ pub(crate) fn parse_doh_field<'i, 'a>(input: &mut Stream<'i, 'a>) -> PResult<Par
             tag(Token::Response).map(|(_, s)| ParsedField::L7Flag("RESPONSE", (s.start, s.len()))),
             (tag(Token::Txid), cut_err(parse_u32))
                 .map(|((_, s), v)| ParsedField::L7U32Field("TXID", v, (s.start, s.end - s.start))),
+            (tag(Token::Flags), cut_err(parse_u32))
+                .map(|((_, s), v)| ParsedField::L7U32Field("FLAGS", v, (s.start, s.end - s.start))),
             (tag(Token::Qname), cut_err(parse_any_str)).map(|((_, s), v)| {
                 ParsedField::L7StringField("QNAME", v, (s.start, s.end - s.start))
             }),

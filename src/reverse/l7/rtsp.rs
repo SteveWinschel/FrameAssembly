@@ -9,8 +9,8 @@
 use alloc::string::String;
 use core::fmt::Write as _;
 
-use crate::ast::Protocol;
-use crate::reverse::{ProtocolDissection, sd};
+use crate::ast::{Protocol, TransportProto};
+use crate::reverse::ProtocolDissection;
 
 use super::{first_crlf_line, push_str_mod, split_crlf_headers};
 
@@ -31,8 +31,8 @@ const fn expected_rtsp_reason(status: u16) -> &'static str {
     }
 }
 
-/// Dissects an RFC 7826 / RFC 2326 RTSP session control frame on TCP or SCTP port `554`.
-pub(crate) fn dissect_rtsp(payload: &[u8]) -> Option<ProtocolDissection> {
+/// Dissects an RFC 7826 / RFC 2326 RTSP session control frame over TCP, UDP, or universal carriers.
+pub(crate) fn dissect_rtsp(payload: &[u8], transport: TransportProto) -> Option<ProtocolDissection> {
     let (hdr_str, trailing) = split_crlf_headers(payload)?;
     let mut lines = hdr_str.split("\r\n");
     let first_line = lines.next()?;
@@ -97,5 +97,10 @@ pub(crate) fn dissect_rtsp(payload: &[u8]) -> Option<ProtocolDissection> {
         push_str_mod(&mut tokens, "transporthdr", t);
     }
 
-    Some(sd(Protocol::Rtsp, tokens, trailing.to_vec()))
+    Some(ProtocolDissection {
+        protocol: Protocol::Rtsp,
+        tokens,
+        residual_payload: trailing.to_vec(),
+        explicit_transport: (transport != TransportProto::Tcp).then_some(transport),
+    })
 }

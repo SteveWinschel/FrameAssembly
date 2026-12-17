@@ -1,4 +1,4 @@
-//! Command-line interface entry point for the FrameAssembly `v3.5.2` network packet compiler.
+//! Command-line interface entry point for the FrameAssembly network packet compiler.
 //!
 //! Compiling `.frasm` network traffic code to `.pcap` / `.pcapng` is the default root command,
 //! paired with five subcommands across **206 native Layer 2 through Layer 7 protocols**:
@@ -26,9 +26,15 @@ use frameassembly::reverse::{
 };
 use miette::{IntoDiagnostic, NamedSource, Result};
 use std::ffi::{OsStr, OsString};
-use std::fs;
-use std::io::{Read as _, Write as _};
+use std::fs::{self, File};
+use std::io::{self, Read as _, Write as _};
 use std::path::{Path, PathBuf};
+
+/// Maximum `.frasm` source byte size read by the CLI (`64 MiB`).
+const MAX_CLI_FRASM_BYTES: u64 = 64 * 1024 * 1024;
+
+/// Maximum binary capture or `.frasm` stream size read by `frameassembly show` (`256 MiB`).
+const MAX_CLI_SHOW_BYTES: u64 = 256 * 1024 * 1024;
 
 /// Returns `true` when `bytes` begins with a recognized `PCAP` or `PCAPNG` 4-byte file magic.
 fn is_capture_magic(bytes: &[u8]) -> bool {
@@ -44,14 +50,75 @@ fn is_capture_magic(bytes: &[u8]) -> bool {
     )
 }
 
-/// Reads the entire standard input stream into memory for `-` CLI streaming paths.
-fn read_stdin_bytes() -> Result<Vec<u8>> {
+/// Reads at most `max_bytes` from `reader`, returning an error if the stream exceeds `max_bytes`.
+fn read_bounded_stream<R: io::Read>(reader: R, max_bytes: u64, label: &str) -> Result<Vec<u8>> {
     let mut buf = Vec::new();
-    std::io::stdin()
-        .lock()
+    reader
+        .take(max_bytes.saturating_add(1))
         .read_to_end(&mut buf)
         .into_diagnostic()?;
+    if (buf.len() as u64) > max_bytes {
+        return Err(miette::miette!(
+            "Input '{label}' exceeds maximum supported size of {max_bytes} bytes"
+        ));
+    }
     Ok(buf)
+}
+
+/// Reads at most `max_bytes` from `stdin` (when `is_stdin` is `true`) or from `path` on disk.
+fn read_bounded_input(path: &Path, is_stdin: bool, max_bytes: u64) -> Result<Vec<u8>> {
+    if is_stdin {
+        read_bounded_stream(io::stdin().lock(), max_bytes, "<stdin>")
+    } else {
+        let label = path.display().to_string();
+        let file = File::open(path).into_diagnostic()?;
+        read_bounded_stream(file, max_bytes, &label)
+    }
+}
+
+/// Writes `bytes` to `stdout` and flushes, returning `Ok(false)` on `BrokenPipe` so piped Unix
+/// invocations (`frameassembly show ... | head`) exit `0` cleanly instead of aborting.
+fn write_stdout_checked(bytes: &[u8]) -> Result<bool> {
+    let mut stdout = io::stdout().lock();
+    if let Err(err) = stdout.write_all(bytes).and_then(|()| stdout.flush()) {
+        if err.kind() == io::ErrorKind::BrokenPipe {
+            return Ok(false);
+        }
+        return Err(err).into_diagnostic();
+    }
+    Ok(true)
+}
+
+/// Writes a single newline-terminated line to `stdout`, returning `Ok(false)` on `BrokenPipe`.
+fn println_stdout_checked(line: &str) -> Result<bool> {
+    let mut buf = String::with_capacity(line.len() + 1);
+    buf.push_str(line);
+    buf.push('\n');
+    write_stdout_checked(buf.as_bytes())
+}
+
+/// Strips untrusted C0/C1 control characters (preserving `\n` and `\t`) to prevent ANSI escape injection.
+fn sanitize_terminal_text(text: &str) -> String {
+    text.chars()
+        .filter(|&ch| ch == '\n' || ch == '\t' || !ch.is_control())
+        .collect()
+}
+
+/// Counts reversed packet statements inside `frasm` that carry an opaque `hexpayload "..."` modifier.
+fn count_hexpayload_frames(frasm: &str) -> usize {
+    frasm
+        .lines()
+        .map(str::trim_start)
+        .filter(|line| !line.starts_with("//") && line.contains(" hexpayload \""))
+        .count()
+}
+
+/// Returns `true` when `a` and `b` refer to the same path or existing underlying filesystem entry.
+fn paths_refer_to_same_file(a: &Path, b: &Path) -> bool {
+    if a == b {
+        return true;
+    }
+    matches!((fs::canonicalize(a), fs::canonicalize(b)), (Ok(ca), Ok(cb)) if ca == cb)
 }
 
 /// Nine-role `anstyle` terminal color palette used by `clap` help and usage diagnostics.
@@ -282,7 +349,10 @@ fn run_cli(raw_args: Vec<OsString>) -> Result<()> {
         Some((sub_name, mut sub_matches)) => match sub_name.as_str() {
             "update" => updater::run_update(),
             "version" => {
-                println!("frameassembly {}", env!("CARGO_PKG_VERSION"));
+                let _ = println_stdout_checked(&format!(
+                    "frameassembly {}",
+                    env!("CARGO_PKG_VERSION")
+                ))?;
                 Ok(())
             }
             "reverse" => {
@@ -295,8 +365,34 @@ fn run_cli(raw_args: Vec<OsString>) -> Result<()> {
                     Some(p) => p == Path::new("-"),
                     None => input_is_stdin,
                 };
+                let resolved_out_file = if output_is_stdout {
+                    None
+                } else {
+                    let candidate = output_path
+                        .unwrap_or_else(|| derive_default_output_path(&input_path, "frasm"));
+                    if candidate
+                        .extension()
+                        .and_then(|e| e.to_str())
+                        .is_some_and(|e| {
+                            e.eq_ignore_ascii_case("pcap") || e.eq_ignore_ascii_case("pcapng")
+                        })
+                    {
+                        return Err(miette::miette!(
+                            "Refusing to write .frasm source code to capture path '{}'; specify a '.frasm' output path instead",
+                            candidate.display()
+                        ));
+                    }
+                    if !input_is_stdin && paths_refer_to_same_file(&input_path, &candidate) {
+                        return Err(miette::miette!(
+                            "Refusing to overwrite input capture '{}' in place; specify a distinct '.frasm' output path",
+                            input_path.display()
+                        ));
+                    }
+                    Some(candidate)
+                };
+
                 let res = if input_is_stdin {
-                    let stdin = std::io::stdin();
+                    let stdin = io::stdin();
                     reverse_pcap_reader(stdin.lock())
                         .map_err(|e| miette::miette!("reverse error: {}", e))?
                 } else {
@@ -304,14 +400,24 @@ fn run_cli(raw_args: Vec<OsString>) -> Result<()> {
                         .map_err(|e| miette::miette!("reverse error: {}", e))?
                 };
                 for warning in &res.warnings {
-                    eprintln!("Warning: {warning}");
+                    eprintln!("Warning: {}", sanitize_terminal_text(warning));
                 }
-                if output_is_stdout {
-                    {
-                        let mut stdout = std::io::stdout().lock();
-                        stdout.write_all(res.fasm.as_bytes()).into_diagnostic()?;
-                        stdout.flush().into_diagnostic()?;
-                    }
+                let hex_frames = count_hexpayload_frames(&res.fasm);
+                if hex_frames > 0 {
+                    eprintln!(
+                        "Note: {hex_frames} reversed packet(s) contain raw 'hexpayload' bytes — inspect hex payloads if redacting confidential data."
+                    );
+                }
+                if let Some(out_file) = resolved_out_file {
+                    fs::write(&out_file, &res.fasm).into_diagnostic()?;
+                    let _ = println_stdout_checked(&format!(
+                        "Wrote {} ({} host(s), {} packet(s) reversed from {})",
+                        out_file.display(),
+                        res.host_count,
+                        res.packet_count,
+                        input_path.display(),
+                    ))?;
+                } else if write_stdout_checked(res.fasm.as_bytes())? {
                     eprintln!(
                         "Wrote <stdout> ({} host(s), {} packet(s) reversed from {})",
                         res.host_count,
@@ -322,17 +428,6 @@ fn run_cli(raw_args: Vec<OsString>) -> Result<()> {
                             input_path.display().to_string()
                         }
                     );
-                } else {
-                    let out_file = output_path
-                        .unwrap_or_else(|| derive_default_output_path(&input_path, "frasm"));
-                    fs::write(&out_file, &res.fasm).into_diagnostic()?;
-                    println!(
-                        "Wrote {} ({} host(s), {} packet(s) reversed from {})",
-                        out_file.display(),
-                        res.host_count,
-                        res.packet_count,
-                        input_path.display(),
-                    );
                 }
                 Ok(())
             }
@@ -341,11 +436,7 @@ fn run_cli(raw_args: Vec<OsString>) -> Result<()> {
                     .remove_one::<PathBuf>("input")
                     .ok_or_else(|| miette::miette!("Missing input .frasm or capture file"))?;
                 let is_stdin = file_path == Path::new("-");
-                let raw_bytes = if is_stdin {
-                    read_stdin_bytes()?
-                } else {
-                    fs::read(&file_path).into_diagnostic()?
-                };
+                let raw_bytes = read_bounded_input(&file_path, is_stdin, MAX_CLI_SHOW_BYTES)?;
                 let ext_is_capture = !is_stdin
                     && file_path
                         .extension()
@@ -357,7 +448,7 @@ fn run_cli(raw_args: Vec<OsString>) -> Result<()> {
                     let (pkts, warnings) = read_capture_bytes_for_show(&raw_bytes)
                         .map_err(|e| miette::miette!("show error: {}", e))?;
                     for warning in &warnings {
-                        eprintln!("Warning: {warning}");
+                        eprintln!("Warning: {}", sanitize_terminal_text(warning));
                     }
                     if pkts.is_empty() {
                         eprintln!("Warning: capture contains 0 frames.");
@@ -366,7 +457,8 @@ fn run_cli(raw_args: Vec<OsString>) -> Result<()> {
                         .into_iter()
                         .map(|p| (p.raw_eth_frame, p.timestamp_ns))
                         .collect();
-                    print!("{}", format_packet_ladder(&frames, &[]));
+                    let ladder = sanitize_terminal_text(&format_packet_ladder(&frames, &[]));
+                    let _ = write_stdout_checked(ladder.as_bytes())?;
                     return Ok(());
                 }
 
@@ -375,6 +467,11 @@ fn run_cli(raw_args: Vec<OsString>) -> Result<()> {
                 } else {
                     file_path.display().to_string()
                 };
+                if (raw_bytes.len() as u64) > MAX_CLI_FRASM_BYTES {
+                    return Err(miette::miette!(
+                        "Input '{file_display}' exceeds maximum supported .frasm size of {MAX_CLI_FRASM_BYTES} bytes"
+                    ));
+                }
                 let code = String::from_utf8(raw_bytes).into_diagnostic()?;
                 let program = parse_program(&code).map_err(|e| {
                     miette::Report::new(e)
@@ -392,7 +489,8 @@ fn run_cli(raw_args: Vec<OsString>) -> Result<()> {
                         "Warning: 0 packets emitted — check that 'compile {{ ... }}' invokes a flow or packet statement."
                     );
                 }
-                print!("{}", format_packet_ladder(&frames, &ast_protocols));
+                let ladder = sanitize_terminal_text(&format_packet_ladder(&frames, &ast_protocols));
+                let _ = write_stdout_checked(ladder.as_bytes())?;
                 Ok(())
             }
             _ => unreachable!("clap enforces known subcommands"),
@@ -421,19 +519,28 @@ fn run_cli(raw_args: Vec<OsString>) -> Result<()> {
                     output_pcap.display()
                 ));
             }
+            if !input_is_stdin
+                && !output_is_stdout
+                && paths_refer_to_same_file(&file_path, &output_pcap)
+            {
+                return Err(miette::miette!(
+                    "Refusing to overwrite input file '{}' in place; specify a distinct '.pcap' or '.pcapng' output path",
+                    file_path.display()
+                ));
+            }
 
-            let (file_display, code) = if input_is_stdin {
-                let bytes = read_stdin_bytes()?;
-                (
-                    String::from("<stdin>"),
-                    String::from_utf8(bytes).into_diagnostic()?,
-                )
+            let file_display = if input_is_stdin {
+                String::from("<stdin>")
             } else {
-                (
-                    file_path.display().to_string(),
-                    fs::read_to_string(&file_path).into_diagnostic()?,
-                )
+                file_path.display().to_string()
             };
+            let raw_bytes = read_bounded_input(&file_path, input_is_stdin, MAX_CLI_FRASM_BYTES)?;
+            if is_capture_magic(&raw_bytes) {
+                return Err(miette::miette!(
+                    "Direct capture invocation is not supported for binary capture '{file_display}'; use 'frameassembly reverse {file_display}' or 'frameassembly show {file_display}' instead"
+                ));
+            }
+            let code = String::from_utf8(raw_bytes).into_diagnostic()?;
             let program = parse_program(&code).map_err(|e| {
                 miette::Report::new(e)
                     .with_source_code(NamedSource::new(file_display, code.clone()))
@@ -446,40 +553,27 @@ fn run_cli(raw_args: Vec<OsString>) -> Result<()> {
                 .map(|f: CompiledFrame| (f.data, f.timestamp_ns, f.comment))
                 .collect();
 
+            let parsed_banner = if program.flows.is_empty() {
+                format!("Successfully parsed {} hosts", program.hosts.len())
+            } else {
+                format!(
+                    "Successfully parsed {} hosts, {} flows",
+                    program.hosts.len(),
+                    program.flows.len(),
+                )
+            };
+
             if output_is_stdout {
-                if program.flows.is_empty() {
-                    eprintln!("Successfully parsed {} hosts", program.hosts.len());
-                } else {
-                    eprintln!(
-                        "Successfully parsed {} hosts, {} flows",
-                        program.hosts.len(),
-                        program.flows.len(),
-                    );
-                }
-                if packet_count == 0 {
-                    eprintln!("Warning: 0 packets emitted — capture contains header only.");
-                }
                 let bytes = serialize_pcapng_with_metadata(&raw_meta, &hosts)
                     .map_err(|e| miette::miette!("compile error: {}", e))?;
-                {
-                    let mut stdout = std::io::stdout().lock();
-                    stdout.write_all(&bytes).into_diagnostic()?;
-                    stdout.flush().into_diagnostic()?;
-                }
-                eprintln!("Wrote <stdout> ({packet_count} packet(s), pcapng)");
-            } else {
-                if program.flows.is_empty() {
-                    println!("Successfully parsed {} hosts", program.hosts.len());
-                } else {
-                    println!(
-                        "Successfully parsed {} hosts, {} flows",
-                        program.hosts.len(),
-                        program.flows.len(),
-                    );
-                }
+                eprintln!("{parsed_banner}");
                 if packet_count == 0 {
                     eprintln!("Warning: 0 packets emitted — capture contains header only.");
                 }
+                if write_stdout_checked(&bytes)? {
+                    eprintln!("Wrote <stdout> ({packet_count} packet(s), pcapng)");
+                }
+            } else {
                 let output_pcap_str = output_pcap.to_string_lossy();
                 let fmt_label = if output_pcap_str.len() >= 5
                     && output_pcap_str.as_bytes()[output_pcap_str.len() - 5..]
@@ -491,7 +585,14 @@ fn run_cli(raw_args: Vec<OsString>) -> Result<()> {
                 };
                 write_capture_file_with_metadata(&raw_meta, &hosts, &output_pcap_str)
                     .map_err(|e| miette::miette!("compile error: {}", e))?;
-                println!("Wrote {output_pcap_str} ({packet_count} packet(s), {fmt_label})");
+                if packet_count == 0 {
+                    eprintln!("Warning: 0 packets emitted — capture contains header only.");
+                }
+                if println_stdout_checked(&parsed_banner)? {
+                    let _ = println_stdout_checked(&format!(
+                        "Wrote {output_pcap_str} ({packet_count} packet(s), {fmt_label})"
+                    ))?;
+                }
             }
             Ok(())
         }
@@ -807,5 +908,22 @@ mod tests {
             .collect();
         let cap_ladder = format_packet_ladder(&raw_frames, &[]);
         assert!(cap_ladder.contains("10.0.0.1 -> 10.0.0.2"));
+    }
+
+    /// Verifies terminal C0/C1 control-character sanitization, `hexpayload` frame counting, and bounded stream reads.
+    #[test]
+    fn test_sanitize_terminal_hexpayload_count_and_bounded_stream() {
+        assert_eq!(
+            sanitize_terminal_text("bad\x1b[31m\x07\u{009b}text\nok\tcol"),
+            "bad[31mtext\nok\tcol"
+        );
+        let sample = "// host1 -> host2 udp hexpayload \"deadbeef\"\n\
+                      compile {\n\
+                          host1 -> host2 dns query qname \"example.com\"\n\
+                          host1 -> host2 udp hexpayload \"01020304\"\n\
+                      }";
+        assert_eq!(count_hexpayload_frames(sample), 1);
+        assert!(read_bounded_stream(&b"abcd"[..], 4, "mem").is_ok());
+        assert!(read_bounded_stream(&b"abcde"[..], 4, "mem").is_err());
     }
 }

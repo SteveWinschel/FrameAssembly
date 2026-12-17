@@ -1,5 +1,6 @@
 .vscode/**
 .vscode-test/**
+test/**
 .gitignore
 wasm/.gitignore
 wasm/*.d.ts

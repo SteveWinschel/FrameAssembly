@@ -4,7 +4,8 @@
 //! short-header packets in FrameAssembly `.frasm` specifications. It recognizes the `quic` protocol
 //! keyword, packet type flags (`initial`, `zerortt`, `handshake`, `retry`, `short`), protocol
 //! versions (`version`), destination and source connection IDs (`dcid`, `scid` as numeric or
-//! 0..=20-byte hex string literals), retry/initial tokens (`token`), and packet numbers (`pktnum`).
+//! 0..=20-byte hex string literals), retry/initial tokens (`token`), packet numbers (`pktnum`),
+//! and TLS 1.3 ClientHello attributes (`sni`, `alpn`).
 
 use alloc::vec::Vec;
 use core::str::FromStr;
@@ -16,7 +17,10 @@ use winnow::prelude::*;
 
 use crate::ast::*;
 use crate::lexer::Token;
-use crate::parser::{parse_ident, parse_raw_string_lit, parse_str_val, parse_u32, tag, ParsedField, Stream};
+use crate::parser::{
+    ParsedField, Stream, parse_any_str, parse_ident, parse_raw_string_lit, parse_str_val,
+    parse_u32, tag,
+};
 
 /// Decodes even-length QUIC hex characters (`0..=40` hex digits = `0..=20` bytes).
 fn decode_quic_hex(raw: &str) -> Option<Vec<u8>> {
@@ -130,6 +134,12 @@ pub(crate) fn parse_quic_field<'i, 'a>(input: &mut Stream<'i, 'a>) -> PResult<Pa
             }),
             (tag(Token::PktNum), cut_err(parse_u32)).map(|((_, s), v)| {
                 ParsedField::L7U32Field("PKT_NUM", v, (s.start, s.end - s.start))
+            }),
+            (tag(Token::Sni), cut_err(parse_any_str)).map(|((_, s), v)| {
+                ParsedField::L7StringField("SNI", v, (s.start, s.end - s.start))
+            }),
+            (tag(Token::Alpn), cut_err(parse_any_str)).map(|((_, s), v)| {
+                ParsedField::L7StringField("ALPN", v, (s.start, s.end - s.start))
             }),
         )),
     ))

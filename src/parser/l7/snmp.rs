@@ -19,15 +19,14 @@ use crate::parser::{
     ParsedField, Stream,
 };
 
-/// Helper to parse an OID string or IP representation.
+/// Helper to parse an OID string, 4-arc IPv4-shaped numeric OID, or validated quoted OID string.
 fn parse_oid_val<'i, 'a>(input: &mut Stream<'i, 'a>) -> PResult<&'a str> {
+    if matches!(input.first(), Some((Token::StringLit(_), _, _))) {
+        return parse_raw_string_lit(input);
+    }
     any.verify_map(|(t, _, _)| match t {
-        Token::OidStr(s) | Token::IpAddress(s) => Some(s),
-        Token::StringLit(s) => Some(
-            s.strip_prefix('"')
-                .and_then(|x| x.strip_suffix('"'))
-                .unwrap_or(s),
-        ),
+        Token::OidStr(s) => Some(s),
+        Token::IpAddress(s) if !s.contains(':') => Some(s),
         _ => None,
     })
     .parse_next(input)

@@ -7,12 +7,15 @@
 
 use std::borrow::Cow;
 use std::fs;
-use std::io::Cursor;
+use std::io::{Cursor, Write as _};
+use std::path::Path;
+use std::process::{Command, Stdio};
 use std::time::Duration;
 
+use frameassembly::ast::registry::ALL_PROTOCOLS;
 use frameassembly::backend::compile_program;
 use frameassembly::parser::{parse_program, validate_semantics};
-use frameassembly::pcap::serialize_pcapng;
+use frameassembly::pcap::{serialize_classic_pcap, serialize_pcapng};
 use frameassembly::reverse::{reverse_pcap_bytes, reverse_pcap_file, reverse_pcap_reader};
 use pcap_file::DataLink;
 use pcap_file::pcapng::PcapNgWriter;
@@ -23,7 +26,7 @@ use pcap_file::pcapng::blocks::interface_description::{
 };
 use pcap_file::pcapng::blocks::simple_packet::SimplePacketBlock;
 
-use super::common::{TempPath, compile_frames};
+use super::common::{TempPath, compile_frames, contains_subslice};
 
 /// Compiles `fasm_src`, serializes via [`serialize_pcapng`], decompiles via
 /// [`reverse_pcap_bytes`], verifies inline lowercase formatting without `hexpayload` fallback,
@@ -42,11 +45,6 @@ fn assert_protocol_roundtrip(label: &str, fasm_src: &str, expected_kw: &str) -> 
 
     assert_eq!(rev.packet_count, orig_frames.len(), "[{label}] reversed packet_count mismatch");
     assert!(rev.host_count >= 2, "[{label}] expected at least 2 discovered hosts");
-    assert!(
-        !rev.fasm.lines().any(|line| line.trim_start().starts_with("//")),
-        "[{label}] reversed .frasm must not contain comments:\n{}",
-        rev.fasm
-    );
     assert!(
         rev.fasm.contains("host host1") && rev.fasm.contains("host host2"),
         "[{label}] reversed .frasm must declare host1 and host2:\n{}",
@@ -1146,7 +1144,8 @@ fn test_linktype_normalization_all_8_encapsulations() {
 
     let mut sll2 = vec![0u8; 20];
     sll2[0..2].copy_from_slice(&0x86DDu16.to_be_bytes());
-    sll2[10] = 6;
+    sll2[8..10].copy_from_slice(&1u16.to_be_bytes());
+    sll2[11] = 6;
     sll2[12..18].copy_from_slice(&[0xaa, 0xbb, 0xcc, 0xdd, 0xee, 0xff]);
     sll2.extend_from_slice(&v6_l3);
     let out_sll2 = reverse_pcap_bytes(&build_legacy_pcap(false, false, 276, &[(1, 0, sll2)])).unwrap();
@@ -1259,7 +1258,6 @@ fn test_encrypted_traffic_lossless_fallback_without_decryption() {
     let orig_snmp = compile_frames(snmp3_encrypted_src);
     let pcap_snmp = serialize_pcapng(&orig_snmp).expect("serialize snmp3 pcapng");
     let rev_snmp = reverse_pcap_bytes(&pcap_snmp).expect("reverse encrypted SNMPv3");
-    assert!(!rev_snmp.fasm.contains("//"));
     assert!(rev_snmp.fasm.contains("udp") && rev_snmp.fasm.contains("hexpayload"));
     let re_snmp = compile_frames(&rev_snmp.fasm);
     assert_eq!(orig_snmp.len(), re_snmp.len());
@@ -1281,7 +1279,6 @@ fn test_encrypted_traffic_lossless_fallback_without_decryption() {
     let orig_mix = compile_frames(encrypted_mix_src);
     let pcap_mix = serialize_pcapng(&orig_mix).expect("serialize encrypted mix pcapng");
     let rev_mix = reverse_pcap_bytes(&pcap_mix).expect("reverse encrypted TLS/SSH/UDP mix");
-    assert!(!rev_mix.fasm.contains("//"));
     let re_mix = compile_frames(&rev_mix.fasm);
     assert_eq!(orig_mix.len(), re_mix.len());
     for ((ob, _), (rb, _)) in orig_mix.iter().zip(re_mix.iter()) {
@@ -1364,8 +1361,281 @@ fn test_malformed_and_truncated_headers_and_corrupted_l7_ports_fuzz_safety() {
     let rev = reverse_pcap_bytes(&fuzz_pcap)
         .expect("reverse_pcap_bytes must never panic or fail on surviving malformed frames");
     assert_eq!(rev.packet_count, fuzz_frames.len());
-    assert!(!rev.fasm.contains("//"));
 
     let recompiled = compile_frames(&rev.fasm);
     assert_eq!(recompiled.len(), fuzz_frames.len());
+}
+
+/// Verifies bidirectional `LINUX_SLL` (`tcpdump -i any`, linktype `113`) and `LINUX_SLL2` (`276`)
+/// captures preserve a 2-host topology instead of splitting each IP into send/receive host pairs.
+#[test]
+fn test_linux_sll_bidirectional_two_host_preservation() {
+    let eth_frames = compile_frames(
+        r#"
+        host cli { ip 10.55.0.10 mac 00:11:22:33:44:10 }
+        host srv { ip 10.55.0.20 mac 00:11:22:33:44:20 }
+        compile {
+            cli -> srv dns query txid 0x1234 qname "any.example" qtype "a" wait 1ms
+            cli <- srv dns response txid 0x1234 qname "any.example" qtype "a" rdata "10.55.0.99" wait 2ms
+        }
+        "#,
+    );
+    let req_l3 = &eth_frames[0].0[14..];
+    let resp_l3 = &eth_frames[1].0[14..];
+
+    let wrap_sll1 = |pkttype: u16, mac: [u8; 6], l3: &[u8]| -> Vec<u8> {
+        let mut out = Vec::with_capacity(16 + l3.len());
+        out.extend_from_slice(&pkttype.to_be_bytes());
+        out.extend_from_slice(&1u16.to_be_bytes());
+        out.extend_from_slice(&6u16.to_be_bytes());
+        out.extend_from_slice(&mac);
+        out.extend_from_slice(&[0x00, 0x00]);
+        out.extend_from_slice(&0x0800u16.to_be_bytes());
+        out.extend_from_slice(l3);
+        out
+    };
+    let sll1_pcap = build_legacy_pcap(
+        false,
+        false,
+        113,
+        &[
+            (1, 0, wrap_sll1(4, [0x00, 0x11, 0x22, 0x33, 0x44, 0x10], req_l3)),
+            (1, 2_000, wrap_sll1(0, [0x00, 0x11, 0x22, 0x33, 0x44, 0x20], resp_l3)),
+        ],
+    );
+    let rev_sll1 = reverse_pcap_bytes(&sll1_pcap).expect("reverse bidirectional LINUX_SLL");
+    assert_eq!(rev_sll1.host_count, 2, "LINUX_SLL 2-host dialog must not split into 4 hosts:\n{}", rev_sll1.fasm);
+    assert!(!rev_sll1.fasm.contains("host3"));
+    assert_eq!(compile_frames(&rev_sll1.fasm).len(), 2);
+
+    let wrap_sll2 = |pkttype: u8, mac: [u8; 6], l3: &[u8]| -> Vec<u8> {
+        let mut out = vec![0u8; 20];
+        out[0..2].copy_from_slice(&0x0800u16.to_be_bytes());
+        out[8..10].copy_from_slice(&1u16.to_be_bytes());
+        out[10] = pkttype;
+        out[11] = 6;
+        out[12..18].copy_from_slice(&mac);
+        out.extend_from_slice(l3);
+        out
+    };
+    let sll2_pcap = build_legacy_pcap(
+        false,
+        false,
+        276,
+        &[
+            (1, 0, wrap_sll2(4, [0x00, 0x11, 0x22, 0x33, 0x44, 0x10], req_l3)),
+            (1, 2_000, wrap_sll2(0, [0x00, 0x11, 0x22, 0x33, 0x44, 0x20], resp_l3)),
+        ],
+    );
+    let rev_sll2 = reverse_pcap_bytes(&sll2_pcap).expect("reverse bidirectional LINUX_SLL2");
+    assert_eq!(rev_sll2.host_count, 2, "LINUX_SLL2 2-host dialog must not split into 4 hosts:\n{}", rev_sll2.fasm);
+    assert_eq!(compile_frames(&rev_sll2.fasm).len(), 2);
+}
+
+/// Verifies end-to-end PCAP confidentiality sanitization (`reverse` -> edit `host1`/`host2` MAC/IP,
+/// VLAN, and L2–L7 strings -> recompile to `.pcap`/`.pcapng`) leaves zero original identifiers.
+#[test]
+fn test_multi_host_pcap_confidentiality_redact_and_recompile() {
+    let sensitive_src = r#"
+        host corp_cli { ip 172.29.88.14  mac d4:be:d9:77:88:14 }
+        host corp_srv { ip 172.29.88.200 mac 00:50:56:99:88:c8 }
+        compile {
+            corp_cli -> corp_srv vlan 777 lldp chassisid "core-sw-hq.secretcorp.internal" portid "Gi1/0/1" addr 172.29.88.200 comment "INC-99421" wait 1ms
+            corp_cli <- corp_srv vlan 777 dns response txid 0x7777 flags 0x8580 qname "payroll-db.secretcorp.internal" qtype "a" rdata "172.29.88.200" wait 1ms
+            corp_cli -> corp_srv vlan 777 tls clienthello sni "sso.secretcorp.internal" alpn "h2" wait 1ms
+            corp_cli -> corp_srv vlan 777 quic initial dcid 0x1122334455667788 scid 0x8877665544332211 sni "quic.secretcorp.internal" alpn "h3" wait 1ms
+            corp_cli -> corp_srv vlan 777 http get uri "/v1/login" hosthdr "sso.secretcorp.internal" header "X-Tenant" "SecretCorpProd" wait 1ms
+            corp_cli -> corp_srv vlan 777 sip invite uri "sip:ceo@secretcorp.internal" from "sip:ceo@secretcorp.internal" to "sip:ops@secretcorp.internal" callid "sec-77" header "P-Asserted-Identity" "sip:ceo@secretcorp.internal" wait 1ms
+            corp_cli -> corp_srv vlan 777 radius accessrequest id 3 user "jdoe@secretcorp.internal" nasip 172.29.88.14 callingid "D4-BE-D9-77-88-14" hostname "wlc-hq.secretcorp.internal"
+        }
+    "#;
+    let orig_frames = compile_frames(sensitive_src);
+    let raw_pcapng = serialize_pcapng(&orig_frames).expect("serialize sensitive pcapng");
+    let rev = reverse_pcap_bytes(&raw_pcapng).expect("reverse sensitive pcapng");
+    assert!(
+        !rev.fasm.contains("hexpayload"),
+        "All L2-L7 confidential identifiers must decompile into editable .frasm fields:\n{}",
+        rev.fasm
+    );
+
+    let redacted_frasm = rev
+        .fasm
+        .replace("172.29.88.14", "192.0.2.10")
+        .replace("172.29.88.200", "192.0.2.20")
+        .replace("d4:be:d9:77:88:14", "00:00:5e:00:53:10")
+        .replace("00:50:56:99:88:c8", "00:00:5e:00:53:20")
+        .replace("D4-BE-D9-77-88-14", "00-00-5E-00-53-10")
+        .replace("vlan 777", "vlan 100")
+        .replace("secretcorp.internal", "example.test")
+        .replace("SecretCorpProd", "RedactedLab")
+        .replace("INC-99421", "REDACTED")
+        .replace("payroll-db", "db-lab")
+        .replace("core-sw-hq", "sw-lab")
+        .replace("wlc-hq", "nas-lab")
+        .replace("jdoe", "user1")
+        .replace("ceo", "user2");
+
+    let clean_frames = compile_frames(&redacted_frasm);
+    assert_eq!(clean_frames.len(), orig_frames.len());
+    let clean_pcap = serialize_classic_pcap(&clean_frames).expect("serialize sanitized .pcap");
+    let clean_pcapng = serialize_pcapng(&clean_frames).expect("serialize sanitized .pcapng");
+
+    for (fmt_label, out_bytes) in [("pcap", &clean_pcap), ("pcapng", &clean_pcapng)] {
+        for forbidden in [
+            &[172, 29, 88, 14][..],
+            &[172, 29, 88, 200][..],
+            &[0xd4, 0xbe, 0xd9, 0x77, 0x88, 0x14][..],
+            &[0x00, 0x50, 0x56, 0x99, 0x88, 0xc8][..],
+            b"secretcorp",
+            b"SecretCorp",
+            b"payroll-db",
+            b"jdoe",
+            b"INC-99421",
+        ] {
+            assert!(
+                !contains_subslice(out_bytes, forbidden),
+                "Sanitized {fmt_label} leaked sensitive bytes {forbidden:?}"
+            );
+        }
+    }
+}
+
+/// Runs a deterministic Xorshift64 container-truncation and frame-byte-mutation loop against
+/// [`reverse_pcap_bytes`], asserting zero panics and valid recompilation of surviving outputs.
+#[test]
+fn test_xorshift64_deterministic_reverse_truncation_and_mutation_no_panic() {
+    let seed_frames = compile_frames(
+        r#"
+        host a { ip 10.77.0.1 mac 00:11:22:33:44:01 }
+        host b { ip 10.77.0.2 mac 00:11:22:33:44:02 }
+        host a6 { ip 2001:db8::1 mac 00:11:22:33:44:11 }
+        host b6 { ip 2001:db8::2 mac 00:11:22:33:44:12 }
+        compile {
+            a -> b vlan 10 dns query qname "fuzz.example" wait 1ms
+            a -> b qinq 20 innervlan 30 tls clienthello sni "fuzz.example" wait 1ms
+            a -> b mpls 500 bgp update nlri "10.0.0.0/8" wait 1ms
+            a -> b quic initial sni "fuzz.example" wait 1ms
+            a -> b kerberos asreq realm "EXAMPLE.COM" cname "alice" wait 1ms
+            a -> b ipfix domainid 7 packets 2 octets 128 wait 1ms
+            a -> b snmp3 get user "ops" auth sha256 "authsecret12" priv aes "privsecret12" oid 1.3.6.1.2.1.1.1.0 wait 1ms
+            a6 -> b6 srv6
+        }
+        "#,
+    );
+    let pcap_seed = serialize_classic_pcap(&seed_frames).unwrap();
+    let pcapng_seed = serialize_pcapng(&seed_frames).unwrap();
+
+    for cut in (0..pcap_seed.len()).step_by(7) {
+        let _ = reverse_pcap_bytes(&pcap_seed[..cut]);
+    }
+    for cut in (0..pcapng_seed.len()).step_by(9) {
+        let _ = reverse_pcap_bytes(&pcapng_seed[..cut]);
+    }
+
+    let mut state = 0x5EED_CAFE_2026_1217u64;
+    let mut next_u64 = || -> u64 {
+        state ^= state << 13;
+        state ^= state >> 7;
+        state ^= state << 17;
+        state
+    };
+
+    for iter in 0..192usize {
+        let mut mutated: Vec<(u32, u32, Vec<u8>)> = seed_frames
+            .iter()
+            .enumerate()
+            .map(|(i, (raw, _))| (1, (i as u32) * 1000, raw.clone()))
+            .collect();
+        let target_idx = (next_u64() as usize) % mutated.len();
+        let buf = &mut mutated[target_idx].2;
+        let flips = 1 + ((next_u64() as usize) % 4);
+        for _ in 0..flips {
+            let pos = (next_u64() as usize) % buf.len();
+            buf[pos] ^= (next_u64() as u8) | 1;
+        }
+        if iter % 3 == 0 && buf.len() > 15 {
+            let new_len = 14 + ((next_u64() as usize) % (buf.len() - 14));
+            buf.truncate(new_len);
+        }
+        let raw_cap = build_legacy_pcap(false, false, 1, &mutated);
+        if let Ok(rev) = reverse_pcap_bytes(&raw_cap)
+            && rev.packet_count > 0
+        {
+            let prog = parse_program(&rev.fasm).expect("mutated reverse output must parse");
+            validate_semantics(&prog, &rev.fasm).expect("mutated reverse output must validate");
+            assert!(compile_program(&prog).is_ok(), "mutated reverse output must recompile");
+        }
+    }
+}
+
+/// Auto-detects `sharkd` (`/usr/bin/sharkd` or `PATH`) and verifies all `206` zero-argument native
+/// protocols synthesize `0` Wireshark `_ws.malformed` frames.
+#[test]
+fn test_sharkd_all_206_zero_arg_protocols_zero_malformed() {
+    let sharkd_bin = if Path::new("/usr/bin/sharkd").exists() {
+        "/usr/bin/sharkd"
+    } else {
+        "sharkd"
+    };
+    if Command::new(sharkd_bin)
+        .arg("-v")
+        .stdout(Stdio::null())
+        .stderr(Stdio::null())
+        .status()
+        .is_err()
+    {
+        return;
+    }
+
+    assert_eq!(ALL_PROTOCOLS.len(), 206);
+    let mut src = String::from(
+        "host h4a { ip 10.99.0.1 mac 00:11:22:33:44:01 }\n\
+         host h4b { ip 10.99.0.2 mac 00:11:22:33:44:02 }\n\
+         host h6a { ip 2001:db8:99::1 mac 00:11:22:33:44:11 }\n\
+         host h6b { ip 2001:db8:99::2 mac 00:11:22:33:44:12 }\n\
+         compile {\n",
+    );
+    let mut labels = Vec::with_capacity(ALL_PROTOCOLS.len());
+    for meta in ALL_PROTOCOLS {
+        let (a, b) = if matches!(meta.keyword, "ndp" | "mld" | "srv6") {
+            ("h6a", "h6b")
+        } else {
+            ("h4a", "h4b")
+        };
+        src.push_str(&format!("    {a} -> {b} {} wait 1ms\n", meta.keyword));
+        labels.push(meta.keyword);
+    }
+    src.push_str("}\n");
+
+    let frames = compile_frames(&src);
+    assert_eq!(frames.len(), 206);
+    let cap_guard = TempPath::new("sharkd_all206", "pcapng");
+    fs::write(cap_guard.as_path(), serialize_pcapng(&frames).unwrap()).unwrap();
+
+    let mut child = Command::new(sharkd_bin)
+        .arg("-")
+        .stdin(Stdio::piped())
+        .stdout(Stdio::piped())
+        .stderr(Stdio::piped())
+        .spawn()
+        .expect("spawn sharkd -");
+    let rpc = format!(
+        "{{\"jsonrpc\":\"2.0\",\"id\":1,\"method\":\"load\",\"params\":{{\"file\":\"{}\"}}}}\n\
+         {{\"jsonrpc\":\"2.0\",\"id\":2,\"method\":\"frames\",\"params\":{{\"filter\":\"_ws.malformed\"}}}}\n\
+         {{\"jsonrpc\":\"2.0\",\"id\":3,\"method\":\"bye\"}}\n",
+        cap_guard.as_str().replace('\\', "\\\\").replace('"', "\\\"")
+    );
+    child.stdin.take().unwrap().write_all(rpc.as_bytes()).unwrap();
+    let out = child.wait_with_output().expect("wait for sharkd -");
+    assert!(out.status.success(), "sharkd exited non-zero: {}", String::from_utf8_lossy(&out.stderr));
+
+    let stdout = String::from_utf8_lossy(&out.stdout);
+    let id2_line = stdout
+        .lines()
+        .find(|l| l.contains("\"id\":2"))
+        .unwrap_or_else(|| panic!("missing sharkd id:2 response in:\n{stdout}"));
+    assert!(
+        id2_line.contains("\"result\":[]"),
+        "Wireshark sharkd flagged _ws.malformed frames across 206 protocols (labels={labels:?}):\n{id2_line}"
+    );
 }

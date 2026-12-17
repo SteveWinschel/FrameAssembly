@@ -9,13 +9,13 @@
 //! `application/dns-message` DNS answer body. Every field in [`DohSpec`] is optional.
 //!
 //! Canonical `.frasm` syntax:
-//! `a -> b doh [query | response] [get | post | method <str>] [uri <str>] [hosthdr <str>] [useragent <str>] [status <u16>] [reason <str>] [txid <u16>] [qname <str>] [qtype <str>] [rdata <str>]... [rcode <u8>] [ansttl <u32>] [edns0] [udpsize <u16>] [dobit]`
+//! `a -> b doh [query | response] [get | post | method <str>] [uri <str>] [hosthdr <str>] [useragent <str>] [status <u16>] [reason <str>] [txid <u16>] [flags <u16>] [qname <str>] [qtype <str>] [rdata <str>]... [rcode <u8>] [ansttl <u32>] [edns0] [udpsize <u16>] [dobit]`
 
 use alloc::vec::Vec;
 
 /// RFC 8484 DNS over HTTPS specification.
 ///
-/// Syntax mapping: `doh [query | response] [get | post | method <str>] [uri <str>] [hosthdr <str>] [useragent <str>] [status <u16>] [reason <str>] [txid <u16>] [qname <str>] [qtype <str>] [rdata <str>]... [rcode <u8>] [ansttl <u32>] [edns0] [udpsize <u16>] [dobit]`
+/// Syntax mapping: `doh [query | response] [get | post | method <str>] [uri <str>] [hosthdr <str>] [useragent <str>] [status <u16>] [reason <str>] [txid <u16>] [flags <u16>] [qname <str>] [qtype <str>] [rdata <str>]... [rcode <u8>] [ansttl <u32>] [edns0] [udpsize <u16>] [dobit]`
 #[doc(alias = "doh")]
 #[doc(alias = "RFC 8484")]
 #[doc(alias = "RFC8484")]
@@ -28,6 +28,7 @@ use alloc::vec::Vec;
 #[doc(alias = "status")]
 #[doc(alias = "reason")]
 #[doc(alias = "txid")]
+#[doc(alias = "flags")]
 #[doc(alias = "qname")]
 #[doc(alias = "qtype")]
 #[doc(alias = "rdata")]
@@ -56,6 +57,8 @@ pub struct DohSpec<'a> {
     pub reason: Option<&'a str>,
     /// DNS Transaction ID (`txid <u16>`, RFC 8484 default `0`).
     pub txid: Option<u16>,
+    /// Raw 16-bit DNS header flags word override (`flags <u16>`).
+    pub flags: Option<u16>,
     /// DNS question domain name (`qname <str>`, default `"example.com"`).
     pub qname: Option<&'a str>,
     /// DNS question record type (`qtype <str>`, default `"A"`).

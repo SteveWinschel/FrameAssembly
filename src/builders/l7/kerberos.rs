@@ -225,16 +225,16 @@ pub fn build_kerberos_payload(
             req_body.extend_from_slice(&encode_explicit_ctx(2, &encode_general_string(realm)));
             // [3] sname PrincipalName
             req_body.extend_from_slice(&encode_explicit_ctx(3, &encode_principal_name(2, sname)));
-            // [7] till KerberosTime (GeneralizedTime)
+            // [5] till KerberosTime (GeneralizedTime)
             req_body.extend_from_slice(&encode_explicit_ctx(
-                7,
+                5,
                 &encode_generalized_time("20370913024805Z"),
             ));
-            // [8] nonce UInt32
-            req_body.extend_from_slice(&encode_explicit_ctx(8, &encode_der_int(0x1234_5678)));
-            // [9] etype SEQUENCE OF Int32
+            // [7] nonce UInt32
+            req_body.extend_from_slice(&encode_explicit_ctx(7, &encode_der_int(0x1234_5678)));
+            // [8] etype SEQUENCE OF Int32
             let etype_seq = encode_der_tlv(0x30, &encode_der_int(etype));
-            req_body.extend_from_slice(&encode_explicit_ctx(9, &etype_seq));
+            req_body.extend_from_slice(&encode_explicit_ctx(8, &etype_seq));
 
             let req_body_seq = encode_der_tlv(0x30, &req_body);
 

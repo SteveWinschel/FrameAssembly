@@ -198,6 +198,8 @@ pub(crate) struct FrameBuilder<'a> {
     pub(crate) sysname: Option<&'a str>,
     /// LLDP System Description.
     pub(crate) sysdesc: Option<&'a str>,
+    /// LLDP Management Address IP (`addr <ip>`).
+    pub(crate) lldp_addr: Option<IpAddr>,
     /// STP Root Bridge ID.
     pub(crate) root_id: Option<&'a str>,
     /// STP Bridge ID.
@@ -344,6 +346,10 @@ pub(crate) struct FrameBuilder<'a> {
     pub(crate) prefix_str: Option<&'a str>,
     /// BGP / RIP Next Hop IP.
     pub(crate) nexthop_ip: Option<IpAddr>,
+    /// BGP withdrawn CIDR prefix (`withdraw "<cidr>"`).
+    pub(crate) bgp_withdraw: Option<&'a str>,
+    /// BGP community tags and spans (`community "<asn:val>"`).
+    pub(crate) bgp_communities: Vec<(&'a str, (usize, usize))>,
     /// RIP command type.
     pub(crate) rip_cmd: Option<RipCommand>,
     /// RIP route prefix IP.
@@ -760,6 +766,8 @@ pub(crate) struct FrameBuilder<'a> {
     pub(crate) deferred_u64_fields: Vec<(&'static str, u64, (usize, usize))>,
     /// Source span of a bare `nop` modifier if encountered.
     pub(crate) raw_nop_span: Option<(usize, usize)>,
+    /// Source span of an explicit `tsn` modifier if encountered.
+    pub(crate) raw_tsn_span: Option<(usize, usize)>,
     /// Source span of `qinq` modifier if encountered.
     pub(crate) raw_qinq_span: Option<(usize, usize)>,
     /// Source span of `innervlan` modifier if encountered.
@@ -870,6 +878,7 @@ impl<'a> FrameBuilder<'a> {
             port_id_str: None,
             sysname: None,
             sysdesc: None,
+            lldp_addr: None,
             root_id: None,
             bridge_id: None,
             port_id_u16: None,
@@ -943,6 +952,8 @@ impl<'a> FrameBuilder<'a> {
             bgpid_ip: None,
             prefix_str: None,
             nexthop_ip: None,
+            bgp_withdraw: None,
+            bgp_communities: Vec::new(),
             rip_cmd: None,
             rip_prefix: None,
             rip_metric: None,
@@ -1151,6 +1162,7 @@ impl<'a> FrameBuilder<'a> {
             deferred_u32_fields: Vec::new(),
             deferred_u64_fields: Vec::new(),
             raw_nop_span: None,
+            raw_tsn_span: None,
             raw_qinq_span: None,
             raw_inner_vlan_span: None,
             raw_pcp_span: None,
@@ -1289,9 +1301,24 @@ impl<'a> FrameBuilder<'a> {
         if self.srv6_spec.next_header.is_none() {
             self.srv6_spec.next_header = self.next_header_val;
         }
+        if protocol != Protocol::Bgp && self.bgp_communities.len() > 1 {
+            let (_, dup_span) = self.bgp_communities[1];
+            self.duplicate_modifiers
+                .push((alloc::string::String::from("COMMUNITY"), dup_span));
+        }
+
         let deferred = core::mem::take(&mut self.deferred_u32_fields);
         for (key, val, span) in deferred {
             match key {
+                "BFD_STATE" if protocol == Protocol::Bfd => {
+                    self.check_bound("BFD state", val as u64, 0, 3, span);
+                }
+                "PT" if protocol == Protocol::Rtp => {
+                    self.check_bound("RTP pt", val as u64, 0, 127, span);
+                }
+                "PT" if protocol == Protocol::Rtcp => {
+                    self.check_bound("RTCP pt", val as u64, 0, 255, span);
+                }
                 "SEQ" if matches!(protocol, Protocol::Icmp | Protocol::Rtp) => {
                     self.check_bound("seq", val as u64, 0, 65535, span);
                 }
@@ -1355,7 +1382,12 @@ impl<'a> FrameBuilder<'a> {
                 {
                     self.check_bound("flags", val as u64, 0, 255, span);
                 }
-                "FLAGS" if protocol == Protocol::Tns => {
+                "FLAGS"
+                    if matches!(
+                        protocol,
+                        Protocol::Tns | Protocol::Dns | Protocol::Mdns | Protocol::Doh
+                    ) =>
+                {
                     self.check_bound("flags", val as u64, 0, 65535, span);
                 }
                 "VALUE" if protocol == Protocol::Modbus => {
@@ -1514,6 +1546,21 @@ impl<'a> FrameBuilder<'a> {
             None
         };
 
+        let is_dccp =
+            protocol == Protocol::Dccp || self.transport_val == Some(TransportProto::Dccp);
+        let dccp_seq48 = if is_dccp {
+            self.dccp_spec.seq.or_else(|| self.seq.map(u64::from))
+        } else {
+            self.dccp_spec.seq
+        };
+        let dccp_ack48 = if is_dccp {
+            self.dccp_spec
+                .ack_num
+                .or_else(|| self.ack_num.map(u64::from))
+        } else {
+            self.dccp_spec.ack_num
+        };
+
         let l4 = L4Modifiers {
             src_port: self.src_port,
             dst_port: self.dst_port,
@@ -1522,6 +1569,11 @@ impl<'a> FrameBuilder<'a> {
             urgent: self.urgent_val.map(|(v, _)| v),
             tcp_options,
             sctp_params: sctp_params.clone(),
+            coverage: self.udplite_spec.coverage,
+            ccval: self.dccp_spec.ccval,
+            cscov: self.dccp_spec.cscov,
+            dccp_seq48,
+            dccp_ack48,
             bad_checksum: self.bad_checksum,
             no_checksum: self.no_checksum,
         };
@@ -1599,6 +1651,7 @@ impl<'a> FrameBuilder<'a> {
                 ttl: self.ttl_val.map(|(t, _)| t as u16),
                 sysname: self.sysname,
                 sysdesc: self.sysdesc,
+                addr: self.lldp_addr,
             })),
             Protocol::Stp => Some(ProtocolSpec::Stp(StpSpec {
                 root_id: self.root_id,
@@ -1738,6 +1791,8 @@ impl<'a> FrameBuilder<'a> {
                 bgpid: self.bgpid_ip,
                 prefix: self.prefix_str,
                 nexthop: self.nexthop_ip,
+                withdraw: self.bgp_withdraw,
+                communities: self.bgp_communities.iter().map(|(c, _)| *c).collect(),
             })),
             Protocol::Rip => Some(ProtocolSpec::Rip(RipSpec {
                 command: self.rip_cmd,
@@ -2020,6 +2075,7 @@ impl<'a> FrameBuilder<'a> {
             raw_hellotime: self.raw_hellotime,
             raw_bounds: self.raw_bounds,
             raw_nop_span: self.raw_nop_span,
+            raw_tsn_span: self.raw_tsn_span,
             duplicate_modifiers: self.duplicate_modifiers,
             src_port: self.src_port,
             dst_port: self.dst_port,
@@ -2051,6 +2107,29 @@ impl<'a> FrameBuilder<'a> {
     }
 }
 
+/// Scans the upcoming tokens of the current frame statement (stopping at the next statement boundary)
+/// to detect whether `transport dccp` is specified anywhere on this line.
+fn statement_has_transport_dccp(tokens: Stream<'_, '_>) -> bool {
+    let mut i = 0usize;
+    while i < tokens.len() {
+        if matches!(tokens[i].0, Token::RBrace | Token::Repeat)
+            || (i > 0
+                && i + 1 < tokens.len()
+                && matches!(
+                    tokens[i + 1].0,
+                    Token::RightArrow | Token::LeftArrow | Token::LParen
+                ))
+        {
+            break;
+        }
+        if tokens[i].0 == Token::Transport {
+            return tokens.get(i + 1).is_some_and(|(t, _, _)| *t == Token::Dccp);
+        }
+        i += 1;
+    }
+    false
+}
+
 /// Parses a single frame statement within a flow using protocol-scoped field dispatch.
 pub(crate) fn parse_frame_statement<'i, 'a>(
     input: &mut Stream<'i, 'a>,
@@ -2064,6 +2143,7 @@ pub(crate) fn parse_frame_statement<'i, 'a>(
 
     let mut parsed_fields: Vec<ParsedField<'a>> = Vec::new();
     let mut current_protocol: Option<Protocol> = None;
+    let mut transport_dccp = statement_has_transport_dccp(input);
     let mut last_end: usize = callee.span.0 + callee.span.1;
 
     while !input.is_empty() {
@@ -2084,11 +2164,15 @@ pub(crate) fn parse_frame_statement<'i, 'a>(
         };
 
         // 1. Try universal modifiers (wait, payload, hexpayload, comment, L2/L3/L4 header fields)
-        match parse_universal_field(input, current_protocol.as_ref()) {
+        match parse_universal_field(input, current_protocol.as_ref(), transport_dccp) {
             Ok(field) => {
                 advance_end(&saved, input, &mut last_end);
-                if let ParsedField::Protocol(ref p, _) = field {
-                    current_protocol = Some(p.clone());
+                match field {
+                    ParsedField::Protocol(p, _) => current_protocol = Some(p),
+                    ParsedField::Transport(tp, _) => {
+                        transport_dccp = tp == TransportProto::Dccp;
+                    }
+                    _ => {}
                 }
                 parsed_fields.push(field);
                 continue;
@@ -2106,8 +2190,8 @@ pub(crate) fn parse_frame_statement<'i, 'a>(
             match dispatch_protocol_field(proto, input) {
                 Ok(field) => {
                     advance_end(&saved, input, &mut last_end);
-                    if let ParsedField::Protocol(ref p, _) = field {
-                        current_protocol = Some(p.clone());
+                    if let ParsedField::Protocol(p, _) = field {
+                        current_protocol = Some(p);
                     }
                     parsed_fields.push(field);
                     continue;
@@ -2121,8 +2205,8 @@ pub(crate) fn parse_frame_statement<'i, 'a>(
             match parse_protocol_keyword(input) {
                 Ok(field) => {
                     advance_end(&saved, input, &mut last_end);
-                    if let ParsedField::Protocol(ref p, _) = field {
-                        current_protocol = Some(p.clone());
+                    if let ParsedField::Protocol(p, _) = field {
+                        current_protocol = Some(p);
                     }
                     parsed_fields.push(field);
                     continue;
@@ -2140,8 +2224,8 @@ pub(crate) fn parse_frame_statement<'i, 'a>(
         match parse_protocol_keyword(input) {
             Ok(field) => {
                 advance_end(&saved, input, &mut last_end);
-                if let ParsedField::Protocol(ref p, _) = field {
-                    current_protocol = Some(p.clone());
+                if let ParsedField::Protocol(p, _) = field {
+                    current_protocol = Some(p);
                 }
                 parsed_fields.push(field);
                 continue;
@@ -2155,8 +2239,8 @@ pub(crate) fn parse_frame_statement<'i, 'a>(
         match parse_fallback_field(input) {
             Ok(field) => {
                 advance_end(&saved, input, &mut last_end);
-                if let ParsedField::Protocol(ref p, _) = field {
-                    current_protocol = Some(p.clone());
+                if let ParsedField::Protocol(p, _) = field {
+                    current_protocol = Some(p);
                 }
                 parsed_fields.push(field);
                 continue;
@@ -2181,7 +2265,10 @@ pub(crate) fn parse_frame_statement<'i, 'a>(
                 input[1].0,
                 Token::RightArrow | Token::LeftArrow | Token::LParen
             ));
-    if stopped_at_stmt_boundary && !builder.has_explicit_protocol() {
+    if !stopped_at_stmt_boundary {
+        return Err(ErrMode::Cut(winnow::error::ContextError::new()));
+    }
+    if !builder.has_explicit_protocol() {
         *input = stmt_start_input;
         return Err(ErrMode::Cut(winnow::error::ContextError::new()));
     }

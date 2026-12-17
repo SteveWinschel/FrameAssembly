@@ -33,3 +33,14 @@ jobs:
       run: cargo clippy --locked --all-targets -- -D warnings
     - name: Run documentation check
       run: RUSTDOCFLAGS="-D warnings" cargo doc --locked --no-deps --verbose
+    - name: Run WebAssembly crate tests
+      run: cargo test --locked --manifest-path frameassembly-wasm/Cargo.toml
+
+  msrv:
+    name: MSRV Check (Rust 1.89.0)
+    runs-on: ubuntu-latest
+    steps:
+    - uses: actions/checkout@v7
+    - uses: dtolnay/rust-toolchain@1.89.0
+    - name: Verify MSRV 1.89.0 compilation
+      run: cargo check --locked --all-targets

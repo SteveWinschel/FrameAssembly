@@ -3,9 +3,9 @@
 //! This module implements the `winnow` parser combinator for RFC 1035 / RFC 3596 / RFC 6891 Domain
 //! Name System (`dns`) messages in FrameAssembly `.frasm` specifications. It recognizes the `dns`
 //! protocol keyword, `query` and `response` direction flags, transaction identifiers (`txid`),
-//! query domain names (`qname`), record types (`qtype` including `SOA`/`SRV`), single or repeated
-//! answer resource data (`rdata`), response codes (`rcode`), answer TTLs (`ansttl`), and EDNS0
-//! OPT attributes (`edns0`, `udpsize`, `dobit`).
+//! raw header `flags`, query domain names (`qname`), record types (`qtype` including `SOA`/`SRV`),
+//! single or repeated answer resource data (`rdata`), response codes (`rcode`), answer TTLs
+//! (`ansttl`), and EDNS0 OPT attributes (`edns0`, `udpsize`, `dobit`).
 
 use winnow::ModalResult as PResult;
 use winnow::combinator::{alt, cut_err};
@@ -22,6 +22,8 @@ pub(crate) fn parse_dns_field<'i, 'a>(input: &mut Stream<'i, 'a>) -> PResult<Par
             tag(Token::Dns).map(|(_, s)| ParsedField::Protocol(Protocol::Dns, (s.start, s.len()))),
             (tag(Token::Txid), cut_err(parse_u32))
                 .map(|((_, s), v)| ParsedField::L7U32Field("TXID", v, (s.start, s.end - s.start))),
+            (tag(Token::Flags), cut_err(parse_u32))
+                .map(|((_, s), v)| ParsedField::L7U32Field("FLAGS", v, (s.start, s.end - s.start))),
             (tag(Token::Qname), cut_err(parse_any_str)).map(|((_, s), v)| {
                 ParsedField::L7StringField("QNAME", v, (s.start, s.end - s.start))
             }),

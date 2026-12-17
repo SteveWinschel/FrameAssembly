@@ -6,13 +6,13 @@
 //! frames or override specific protocol header fields and attributes.
 //!
 //! Canonical `.frasm` syntax:
-//! `a -> b quic [initial | zerortt | handshake | retry | short] [version <u32>] [dcid <u64|hex>] [scid <u64|hex>] [token <str>] [pktnum <u32>]`
+//! `a -> b quic [initial | zerortt | handshake | retry | short] [version <u32>] [dcid <u64|hex>] [scid <u64|hex>] [token <str>] [pktnum <u32>] [sni <str>] [alpn <str>]`
 
 use alloc::vec::Vec;
 
 /// RFC 9000 QUIC Transport Protocol specification.
 ///
-/// Syntax mapping: `quic [initial | zerortt | handshake | retry | short] [version <u32>] [dcid <u64|hex>] [scid <u64|hex>] [token <str>] [pktnum <u32>]`
+/// Syntax mapping: `quic [initial | zerortt | handshake | retry | short] [version <u32>] [dcid <u64|hex>] [scid <u64|hex>] [token <str>] [pktnum <u32>] [sni <str>] [alpn <str>]`
 #[doc(alias = "quic")]
 #[doc(alias = "HTTP3")]
 #[doc(alias = "RFC 9000")]
@@ -27,6 +27,8 @@ use alloc::vec::Vec;
 #[doc(alias = "scid")]
 #[doc(alias = "token")]
 #[doc(alias = "pktnum")]
+#[doc(alias = "sni")]
+#[doc(alias = "alpn")]
 #[derive(Debug, Clone, PartialEq, Eq, Default)]
 pub struct QuicSpec<'a> {
     /// Initial packet flag.
@@ -53,4 +55,8 @@ pub struct QuicSpec<'a> {
     pub token: Option<&'a str>,
     /// Packet number.
     pub pkt_num: Option<u32>,
+    /// TLS 1.3 ClientHello Server Name Indication hostname (`sni "<host>"`).
+    pub sni: Option<&'a str>,
+    /// TLS 1.3 ClientHello Application-Layer Protocol Negotiation string (`alpn "<proto>"`).
+    pub alpn: Option<&'a str>,
 }

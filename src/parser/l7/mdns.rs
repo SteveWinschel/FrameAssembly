@@ -2,10 +2,10 @@
 //!
 //! This module implements the `winnow` parser combinator for RFC 6762 / RFC 6891 Multicast DNS
 //! (`mdns`) messages in FrameAssembly `.frasm` specifications. It recognizes the `mdns` protocol
-//! keyword, `query` and `response` flags, transaction identifiers (`txid`), multicast service query
-//! names (`qname`), record types (`qtype` including `SOA`/`SRV`), single or repeated resource data
-//! (`rdata`), response status codes (`rcode`), answer time-to-live intervals (`ansttl`), and EDNS0
-//! OPT attributes (`edns0`, `udpsize`, `dobit`).
+//! keyword, `query` and `response` flags, transaction identifiers (`txid`), raw header `flags`,
+//! multicast service query names (`qname`), record types (`qtype` including `SOA`/`SRV`), single
+//! or repeated resource data (`rdata`), response status codes (`rcode`), answer time-to-live
+//! intervals (`ansttl`), and EDNS0 OPT attributes (`edns0`, `udpsize`, `dobit`).
 
 use winnow::ModalResult as PResult;
 use winnow::combinator::{alt, cut_err};
@@ -23,6 +23,8 @@ pub(crate) fn parse_mdns_field<'i, 'a>(input: &mut Stream<'i, 'a>) -> PResult<Pa
                 .map(|(_, s)| ParsedField::Protocol(Protocol::Mdns, (s.start, s.len()))),
             (tag(Token::Txid), cut_err(parse_u32))
                 .map(|((_, s), v)| ParsedField::L7U32Field("TXID", v, (s.start, s.end - s.start))),
+            (tag(Token::Flags), cut_err(parse_u32))
+                .map(|((_, s), v)| ParsedField::L7U32Field("FLAGS", v, (s.start, s.end - s.start))),
             (tag(Token::Qname), cut_err(parse_any_str)).map(|((_, s), v)| {
                 ParsedField::L7StringField("QNAME", v, (s.start, s.end - s.start))
             }),

@@ -2,8 +2,8 @@
 //!
 //! This module implements the winnow parser combinator for `lldp` neighbor discovery frames.
 //! It parses mandatory and optional Type-Length-Value (TLV) attributes including Chassis ID
-//! (`chassisid`), Port ID (`portid`), System Name (`sysname`), and System Description
-//! (`sysdesc`) so the backend builder can serialize standards-compliant LLDP Data Units.
+//! (`chassisid`), Port ID (`portid`), System Name (`sysname`), System Description (`sysdesc`),
+//! and Management Address (`addr`) so the backend builder can serialize standards-compliant LLDP Data Units.
 
 use winnow::ModalResult as PResult;
 use winnow::combinator::{alt, cut_err};
@@ -11,7 +11,7 @@ use winnow::prelude::*;
 
 use crate::ast::*;
 use crate::lexer::Token;
-use crate::parser::{ParsedField, Stream, parse_str_val, parse_u16, tag};
+use crate::parser::{ParsedField, Stream, parse_ip, parse_str_val, parse_u16, tag};
 
 /// Parses an LLDP protocol declaration or TLV field.
 pub(crate) fn parse_lldp_field<'i, 'a>(input: &mut Stream<'i, 'a>) -> PResult<ParsedField<'a>> {
@@ -31,6 +31,8 @@ pub(crate) fn parse_lldp_field<'i, 'a>(input: &mut Stream<'i, 'a>) -> PResult<Pa
             ))),
         )
             .map(|((_, s), (ps, pu))| ParsedField::PortIdVal(ps, pu, (s.start, s.end - s.start))),
+        (tag(Token::Addr), parse_ip)
+            .map(|((_, s), v)| ParsedField::L7IpField("LLDP_ADDR", v, (s.start, s.end - s.start))),
     ))
     .parse_next(input)
 }

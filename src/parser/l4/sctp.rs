@@ -29,7 +29,7 @@ pub(crate) fn parse_sctp_field<'i, 'a>(input: &mut Stream<'i, 'a>) -> PResult<Pa
         (tag(Token::Ppid), cut_err(parse_u32))
             .map(|((_, s), v)| ParsedField::Ppid(v, (s.start, s.end - s.start))),
         (tag(Token::Tsn), cut_err(parse_u32))
-            .map(|((_, s), v)| ParsedField::Seq(v, (s.start, s.end - s.start))),
+            .map(|((_, s), v)| ParsedField::Tsn(v, (s.start, s.end - s.start))),
         (tag(Token::Chunk), cut_err(parse_any_str))
             .map(|((_, s), v)| ParsedField::Chunk(v.to_string(), (s.start, s.end - s.start))),
         alt((

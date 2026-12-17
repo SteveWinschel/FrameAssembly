@@ -25,198 +25,26 @@ fn sem_err<T>(src: &str, span: (usize, usize), message: impl Into<String>) -> Re
     })
 }
 
+/// Maximum permitted nesting depth for recursive `flow` invocations and `repeat` blocks.
+const MAX_NESTING_DEPTH: usize = 64;
+
+/// Maximum permitted number of statically emitted frames across `compile` and invoked `flow` blocks.
+const MAX_EMITTED_FRAMES: u64 = 100_000;
+
 /// Returns `true` if `protocol` requires both endpoints to declare an `ip` address in `host`,
-/// or `false` for all 18 Layer 2 protocols that can operate over MAC-only endpoints (`lldp`,
-/// `stp`, `lacp`, `eapol`, `vlan`, `qinq`, `mpls`, `arp`, `cdp`, `isis`, `macsec`, `pfc`,
-/// `pppoe`, `nsh`, `profinet`, `goose`, `sv`, `ethercat`).
+/// or `false` for all 34 Layer 2 protocols that can operate over MAC-only endpoints.
 pub fn protocol_requires_ip(protocol: &Protocol) -> bool {
-    !matches!(
-        protocol,
-        Protocol::Lldp
-            | Protocol::Stp
-            | Protocol::Lacp
-            | Protocol::Eapol
-            | Protocol::Vlan
-            | Protocol::Qinq
-            | Protocol::Mpls
-            | Protocol::Arp
-            | Protocol::Cdp
-            | Protocol::Isis
-            | Protocol::Macsec
-            | Protocol::Pfc
-            | Protocol::Pppoe
-            | Protocol::Nsh
-            | Protocol::Profinet
-            | Protocol::Goose
-            | Protocol::Sv
-            | Protocol::Ethercat
-            | Protocol::Cfm
-            | Protocol::Hsr
-            | Protocol::Prp
-            | Protocol::Mrp
-            | Protocol::Epl
-            | Protocol::Sercosiii
-            | Protocol::Gptp
-            | Protocol::Rtag
-            | Protocol::Avtp
-            | Protocol::Mka
-            | Protocol::Efmoam
-            | Protocol::Fcoe
-            | Protocol::Fip
-            | Protocol::Udld
-            | Protocol::Vtp
-            | Protocol::Dtp
-    )
+    protocol.meta().requires_ip()
 }
 
-/// Returns `true` if `protocol` supports an explicit `transport tcp|udp|sctp` modifier.
+/// Returns `true` if `protocol` supports an explicit `transport tcp|udp|sctp|dccp|udplite` modifier.
 fn supports_transport_override(protocol: &Protocol, tp: TransportProto) -> bool {
-    let dual_tcp_udp = matches!(
-        protocol,
-        Protocol::Dns
-            | Protocol::Sip
-            | Protocol::Syslog
-            | Protocol::Kerberos
-            | Protocol::Nfs
-            | Protocol::Memcached
-            | Protocol::Modbus
-            | Protocol::Dnp3
-            | Protocol::Ethernetip
-            | Protocol::Ldap
-            | Protocol::Snmp1
-            | Protocol::Snmp2
-            | Protocol::Snmp3
-            | Protocol::Radius
-            | Protocol::Coap
-            | Protocol::Mqtt
-            | Protocol::Rtsp
-            | Protocol::Ntp
-            | Protocol::Ldp
-            | Protocol::Llmnr
-            | Protocol::Twamp
-            | Protocol::Rocplus
-            | Protocol::Bsap
-            | Protocol::Synchrophasor
-            | Protocol::Hartip
-            | Protocol::Fins
-            | Protocol::Melsec
-            | Protocol::Someip
-            | Protocol::Doip
-            | Protocol::C1222
-            | Protocol::Turn
-            | Protocol::H323
-            | Protocol::Mgcp
-            | Protocol::Mssql
-            | Protocol::Kafka
-            | Protocol::Portmap
-            | Protocol::Openvpn
-            | Protocol::Ams
-            | Protocol::Dlms
-            | Protocol::Asterix
-            | Protocol::Agentx
-            | Protocol::Kpasswd
-            | Protocol::Isns
-            | Protocol::Slp
-            | Protocol::Matter
-    );
-    match tp {
-        TransportProto::Tcp => dual_tcp_udp,
-        TransportProto::Udp => {
-            dual_tcp_udp
-                || matches!(
-                    protocol,
-                    Protocol::Profinet | Protocol::Ethercat | Protocol::L2tp
-                )
-        }
-        TransportProto::Sctp | TransportProto::Dccp | TransportProto::Udplite => {
-            is_l7_protocol(protocol)
-        }
-    }
+    protocol.meta().supports_transport(tp)
 }
 
-/// Returns `true` if `protocol` is an L7 application protocol capable of running over `transport sctp`.
+/// Returns `true` if `protocol` is a Layer 7 application protocol capable of universal L4 carriers.
 fn is_l7_protocol(protocol: &Protocol) -> bool {
-    !matches!(
-        protocol,
-        Protocol::Arp
-            | Protocol::Lldp
-            | Protocol::Stp
-            | Protocol::Lacp
-            | Protocol::Eapol
-            | Protocol::Vlan
-            | Protocol::Qinq
-            | Protocol::Mpls
-            | Protocol::Cdp
-            | Protocol::Isis
-            | Protocol::Macsec
-            | Protocol::Pfc
-            | Protocol::Pppoe
-            | Protocol::Nsh
-            | Protocol::Profinet
-            | Protocol::Goose
-            | Protocol::Sv
-            | Protocol::Ethercat
-            | Protocol::Icmp
-            | Protocol::Ndp
-            | Protocol::Igmp
-            | Protocol::Mld
-            | Protocol::Gre
-            | Protocol::Vxlan
-            | Protocol::Geneve
-            | Protocol::Ipsec
-            | Protocol::Esp
-            | Protocol::Ah
-            | Protocol::Ikev2
-            | Protocol::Wireguard
-            | Protocol::Ospf
-            | Protocol::Bgp
-            | Protocol::Rip
-            | Protocol::Vrrp
-            | Protocol::Hsrp
-            | Protocol::Pim
-            | Protocol::Bfd
-            | Protocol::Openflow
-            | Protocol::Ipip
-            | Protocol::Srv6
-            | Protocol::Erspan
-            | Protocol::Rsvp
-            | Protocol::Ldp
-            | Protocol::Bmp
-            | Protocol::Rpkirtr
-            | Protocol::L2tp
-            | Protocol::Lisp
-            | Protocol::Glbp
-            | Protocol::Gtpu
-            | Protocol::Cfm
-            | Protocol::Eigrp
-            | Protocol::Pcep
-            | Protocol::Nhrp
-            | Protocol::Babel
-            | Protocol::Capwap
-            | Protocol::Openvpn
-            | Protocol::Tcp
-            | Protocol::Udp
-            | Protocol::Sctp
-            | Protocol::Dccp
-            | Protocol::Udplite
-            | Protocol::Hsr
-            | Protocol::Prp
-            | Protocol::Mrp
-            | Protocol::Epl
-            | Protocol::Sercosiii
-            | Protocol::Gptp
-            | Protocol::Rtag
-            | Protocol::Avtp
-            | Protocol::Mka
-            | Protocol::Efmoam
-            | Protocol::Fcoe
-            | Protocol::Fip
-            | Protocol::Udld
-            | Protocol::Vtp
-            | Protocol::Dtp
-            | Protocol::Lspping
-            | Protocol::Teredo
-    )
+    protocol.meta().is_l7()
 }
 
 /// Returns `true` if the frame resolves to a UDP header on the wire (explicit `udp`, UDP tunnel, or UDP L7).
@@ -285,7 +113,8 @@ fn format_modifier_key(mod_name: &str) -> String {
         "FCOE_", "FIP_", "UDLD_", "VTP_", "DTP_", "LSPPING_", "TEREDO_", "AMS_", "RTPS_", "DLMS_",
         "RGOOSE_", "PCOM_", "LON_", "ASTERIX_", "NBSS_", "NBDGM_", "SMB1_", "COLLECTD_", "AGENTX_",
         "KPASSWD_", "M3UA_", "SMPP_", "XNAP_", "F1AP_", "E1AP_", "X2AP_", "CQL_", "DRDA_", "P9_",
-        "ISNS_", "SRT_", "PROXYPROTO_", "SLP_", "ZEP_", "MATTER_", "AMQP_",
+        "ISNS_", "SRT_", "PROXYPROTO_", "SLP_", "ZEP_", "MATTER_", "AMQP_", "LLDP_", "BGP_",
+        "RADIUS_",
     ];
     match mod_name {
         "PDUTYPE" => return "PDU type".to_string(),
@@ -405,6 +234,45 @@ fn validate_dns_domain(
         }
     }
     Ok(())
+}
+
+/// Validates ASN.1 BER / SMI dotted Object Identifier syntax and ITU-T X.690 root/second-arc bounds.
+fn validate_snmp_oid(
+    oid_str: &str,
+    src: &str,
+    span: (usize, usize),
+) -> Result<(), CompilerError> {
+    let mut arcs = alloc::vec::Vec::new();
+    for seg in oid_str.trim_start_matches('.').split('.') {
+        let Ok(val) = seg.parse::<u32>() else {
+            return sem_err(
+                src,
+                span,
+                alloc::format!("Invalid OID segment '{seg}' in OID '{oid_str}'"),
+            );
+        };
+        arcs.push(val);
+    }
+    if arcs.len() < 2 {
+        return sem_err(
+            src,
+            span,
+            alloc::format!("Invalid OID '{oid_str}': must contain at least 2 arcs"),
+        );
+    }
+    if arcs[0] > 2 || (arcs[0] < 2 && arcs[1] >= 40) {
+        return sem_err(
+            src,
+            span,
+            alloc::format!("Invalid OID '{oid_str}': invalid root/second arc combination"),
+        );
+    }
+    Ok(())
+}
+
+/// Returns the unescaped wire byte length of an AST string slice.
+fn unescaped_wire_len(raw: &str) -> usize {
+    super::ident::unescape_bytes(raw).map_or(raw.len(), |b| b.len())
 }
 
 /// Validates field bounds, duplicate modifiers, and cross-protocol constraints on a single [`FrameStatement`].
@@ -760,6 +628,121 @@ fn validate_frame_statement(stmt: &FrameStatement, src: &str) -> Result<(), Comp
                 );
             }
         }
+        Some(ProtocolSpec::Lldp(lldp)) => {
+            for (name, val, max_len) in [
+                ("chassisid", lldp.chassis_id, 510usize),
+                ("portid", lldp.port_id, 510usize),
+                ("sysname", lldp.sysname, 511usize),
+                ("sysdesc", lldp.sysdesc, 511usize),
+            ] {
+                if let Some(s) = val {
+                    let len = unescaped_wire_len(s);
+                    if len > max_len {
+                        return sem_err(
+                            src,
+                            stmt.span,
+                            alloc::format!(
+                                "LLDP {name} length ({len} bytes) exceeds 9-bit TLV limit of {max_len} bytes"
+                            ),
+                        );
+                    }
+                }
+            }
+        }
+        Some(ProtocolSpec::Radius(radius)) => {
+            for (name, val) in [
+                ("user", radius.user),
+                ("callingid", radius.calling_id),
+                ("calledid", radius.called_id),
+                ("hostname", radius.hostname),
+            ] {
+                if let Some(s) = val {
+                    let len = unescaped_wire_len(s);
+                    if len > 253 {
+                        return sem_err(
+                            src,
+                            stmt.span,
+                            alloc::format!(
+                                "RADIUS {name} length ({len} bytes) exceeds 8-bit AVP limit of 253 bytes"
+                            ),
+                        );
+                    }
+                }
+            }
+        }
+        Some(ProtocolSpec::Agentx(agentx)) => {
+            if let Some(oid) = agentx.oid {
+                validate_snmp_oid(oid, src, stmt.span)?;
+            }
+        }
+        Some(ProtocolSpec::Ngap(ngap)) => {
+            if let Some(ref pdu) = ngap.nas_pdu
+                && pdu.len() > 0x3FFF
+            {
+                return sem_err(
+                    src,
+                    stmt.span,
+                    alloc::format!(
+                        "NGAP naspdu length ({} bytes) exceeds 16,383-byte ITU-T X.691 APER IE limit",
+                        pdu.len()
+                    ),
+                );
+            }
+            if let Some(name) = ngap.ran_name
+                && unescaped_wire_len(name) > 0x3FFF
+            {
+                return sem_err(
+                    src,
+                    stmt.span,
+                    "NGAP ranname exceeds 16,383-byte ITU-T X.691 APER IE limit",
+                );
+            }
+        }
+        Some(ProtocolSpec::S1ap(s1ap)) => {
+            if let Some(ref pdu) = s1ap.nas_pdu
+                && pdu.len() > 0x3FFF
+            {
+                return sem_err(
+                    src,
+                    stmt.span,
+                    alloc::format!(
+                        "S1AP naspdu length ({} bytes) exceeds 16,383-byte ITU-T X.691 APER IE limit",
+                        pdu.len()
+                    ),
+                );
+            }
+            if let Some(name) = s1ap.enb_name
+                && unescaped_wire_len(name) > 0x3FFF
+            {
+                return sem_err(
+                    src,
+                    stmt.span,
+                    "S1AP enbname exceeds 16,383-byte ITU-T X.691 APER IE limit",
+                );
+            }
+        }
+        Some(ProtocolSpec::F1ap(f1ap)) => {
+            if let Some(name) = f1ap.gnb_du_name
+                && unescaped_wire_len(name) > 0x3FFF
+            {
+                return sem_err(
+                    src,
+                    stmt.span,
+                    "F1AP gnbduname exceeds 16,383-byte ITU-T X.691 APER IE limit",
+                );
+            }
+        }
+        Some(ProtocolSpec::E1ap(e1ap)) => {
+            if let Some(name) = e1ap.gnb_cu_up_name
+                && unescaped_wire_len(name) > 0x3FFF
+            {
+                return sem_err(
+                    src,
+                    stmt.span,
+                    "E1AP gnbcuupname exceeds 16,383-byte ITU-T X.691 APER IE limit",
+                );
+            }
+        }
         _ => {}
     }
 
@@ -835,7 +818,8 @@ fn validate_frame_statement(stmt: &FrameStatement, src: &str) -> Result<(), Comp
                 )
             }
             TransportProto::Tcp | TransportProto::Udp => alloc::format!(
-                "Invalid cross-protocol modifier: 'transport' is only supported on multi-transport protocols (dns, sip, syslog, kerberos, nfs, memcached, modbus, dnp3, ethernetip, ldap, snmp1, snmp2, snmp3, radius, coap, mqtt, rtsp, ntp, ldp, llmnr, twamp, rocplus, bsap, synchrophasor, hartip, fins, melsec, someip, doip, c1222, turn, h323, mgcp, mssql, kafka, portmap, openvpn; and 'transport udp' on profinet, ethercat, l2tp), not '{proto_name}'"
+                "Invalid cross-protocol modifier: 'transport' is only supported on multi-transport protocols ({}; and 'transport udp' on profinet, ethercat, l2tp), not '{proto_name}'",
+                crate::ast::registry::dual_transport_protocol_list()
             ),
         };
         return sem_err(src, stmt.span, msg);
@@ -921,7 +905,7 @@ fn validate_frame_statement(stmt: &FrameStatement, src: &str) -> Result<(), Comp
                 | Protocol::Ipfix
         );
         let allows_ack = stmt.protocol == Protocol::Dccp;
-        if (!allows_ack && stmt.ack_num.is_some())
+        if (!allows_ack && (stmt.ack_num.is_some() || stmt.l4.dccp_ack48.is_some()))
             || stmt.win.is_some()
             || stmt.urgent.is_some()
             || (stmt.seq.is_some() && !allows_seq)
@@ -936,8 +920,72 @@ fn validate_frame_statement(stmt: &FrameStatement, src: &str) -> Result<(), Comp
         }
     }
 
-    if let Some(ProtocolSpec::Dccp(ref spec)) = stmt.protocol_spec {
-        if let Some(v) = spec.ccval
+    let is_sctp_carrier = stmt.protocol == Protocol::Sctp
+        || stmt.l4.transport == Some(TransportProto::Sctp)
+        || (stmt.l4.transport.is_none() && stmt.protocol.meta().is_native_sctp());
+    if !is_sctp_carrier && (stmt.l4.sctp_params.is_some() || stmt.raw_tsn_span.is_some()) {
+        return sem_err(
+            src,
+            stmt.raw_tsn_span.unwrap_or(stmt.span),
+            alloc::format!(
+                "Invalid cross-protocol modifier: SCTP modifiers ('vtag', 'stream', 'ssn', 'ppid', 'tsn', 'chunk') require 'sctp' or 'transport sctp', not '{proto_name}'"
+            ),
+        );
+    }
+    if let Some(ref sctp) = stmt.l4.sctp_params
+        && let Some(ref raw_chunk) = sctp.chunk
+    {
+        if stmt.protocol != Protocol::Sctp {
+            return sem_err(
+                src,
+                stmt.span,
+                alloc::format!(
+                    "Invalid cross-protocol modifier: SCTP 'chunk' is only supported on standalone 'sctp' packets, not '{proto_name}'"
+                ),
+            );
+        }
+        let norm: String = raw_chunk
+            .trim()
+            .chars()
+            .filter(|&c| c != '_' && c != '-')
+            .map(|c| c.to_ascii_uppercase())
+            .collect();
+        if !matches!(
+            norm.as_str(),
+            "DATA"
+                | "INIT"
+                | "INITACK"
+                | "SACK"
+                | "HEARTBEAT"
+                | "HEARTBEATACK"
+                | "ABORT"
+                | "SHUTDOWN"
+                | "SHUTDOWNACK"
+                | "SHUTDOWNCOMPLETE"
+                | "COOKIEECHO"
+                | "COOKIEACK"
+        ) {
+            return sem_err(
+                src,
+                stmt.span,
+                alloc::format!("Unknown SCTP chunk type '{raw_chunk}'"),
+            );
+        }
+    }
+
+    let is_dccp_carrier =
+        stmt.protocol == Protocol::Dccp || stmt.l4.transport == Some(TransportProto::Dccp);
+    if !is_dccp_carrier && (stmt.l4.ccval.is_some() || stmt.l4.cscov.is_some()) {
+        return sem_err(
+            src,
+            stmt.span,
+            alloc::format!(
+                "Invalid cross-protocol modifier: DCCP modifiers ('ccval', 'cscov') require 'dccp' or 'transport dccp', not '{proto_name}'"
+            ),
+        );
+    }
+    if is_dccp_carrier {
+        if let Some(v) = stmt.l4.ccval
             && v > 15
         {
             return sem_err(
@@ -946,7 +994,7 @@ fn validate_frame_statement(stmt: &FrameStatement, src: &str) -> Result<(), Comp
                 alloc::format!("Invalid DCCP modifier: 'ccval {v}' must be 0..=15"),
             );
         }
-        if let Some(v) = spec.cscov
+        if let Some(v) = stmt.l4.cscov
             && v > 15
         {
             return sem_err(
@@ -955,7 +1003,7 @@ fn validate_frame_statement(stmt: &FrameStatement, src: &str) -> Result<(), Comp
                 alloc::format!("Invalid DCCP modifier: 'cscov {v}' must be 0..=15"),
             );
         }
-        if let Some(seq) = spec.seq
+        if let Some(seq) = stmt.l4.dccp_seq48
             && seq > 0xFFFF_FFFF_FFFF
         {
             return sem_err(
@@ -964,7 +1012,7 @@ fn validate_frame_statement(stmt: &FrameStatement, src: &str) -> Result<(), Comp
                 alloc::format!("Invalid DCCP sequence number: {seq} exceeds 48-bit limit"),
             );
         }
-        if let Some(ack) = spec.ack_num
+        if let Some(ack) = stmt.l4.dccp_ack48
             && ack > 0xFFFF_FFFF_FFFF
         {
             return sem_err(
@@ -975,8 +1023,18 @@ fn validate_frame_statement(stmt: &FrameStatement, src: &str) -> Result<(), Comp
         }
     }
 
-    if let Some(ProtocolSpec::Udplite(ref spec)) = stmt.protocol_spec
-        && let Some(cov) = spec.coverage
+    let is_udplite_carrier =
+        stmt.protocol == Protocol::Udplite || stmt.l4.transport == Some(TransportProto::Udplite);
+    if !is_udplite_carrier && stmt.l4.coverage.is_some() {
+        return sem_err(
+            src,
+            stmt.span,
+            alloc::format!(
+                "Invalid cross-protocol modifier: UDP-Lite 'coverage' requires 'udplite' or 'transport udplite', not '{proto_name}'"
+            ),
+        );
+    }
+    if let Some(cov) = stmt.l4.coverage
         && (1..=7).contains(&cov)
     {
         return sem_err(
@@ -1027,6 +1085,29 @@ fn validate_frame_statement(stmt: &FrameStatement, src: &str) -> Result<(), Comp
                     "Invalid cross-protocol modifier: 'getbulk', 'inform', and 'report' are not supported in 'snmp1'",
                 );
             }
+            if stmt
+                .varbinds
+                .iter()
+                .any(|vb| matches!(vb.val, VarBindType::Counter64(_)))
+            {
+                return sem_err(
+                    src,
+                    stmt.span,
+                    "Counter64 is not supported in SNMPv1 (introduced in SNMPv2 SMIv2 RFC 2578)",
+                );
+            }
+            if let Some(ent) = stmt.enterprise {
+                validate_snmp_oid(ent, src, stmt.span)?;
+            }
+            if let Some(oid) = stmt.oid {
+                validate_snmp_oid(oid, src, stmt.span)?;
+            }
+            for vb in &stmt.varbinds {
+                validate_snmp_oid(vb.oid, src, stmt.span)?;
+                if let VarBindType::OidVal(ov) = vb.val {
+                    validate_snmp_oid(ov, src, stmt.span)?;
+                }
+            }
         }
         Protocol::Snmp2 => {
             if stmt.enterprise.is_some()
@@ -1050,6 +1131,15 @@ fn validate_frame_statement(stmt: &FrameStatement, src: &str) -> Result<(), Comp
                     stmt.span,
                     "Invalid cross-protocol modifier: SNMPv3 USM fields cannot be used with 'snmp2'",
                 );
+            }
+            if let Some(oid) = stmt.oid {
+                validate_snmp_oid(oid, src, stmt.span)?;
+            }
+            for vb in &stmt.varbinds {
+                validate_snmp_oid(vb.oid, src, stmt.span)?;
+                if let VarBindType::OidVal(ov) = vb.val {
+                    validate_snmp_oid(ov, src, stmt.span)?;
+                }
             }
         }
         Protocol::Snmp3 => {
@@ -1087,6 +1177,36 @@ fn validate_frame_statement(stmt: &FrameStatement, src: &str) -> Result<(), Comp
                             "Invalid SNMPv3 engineid '{eid}': expected a non-empty even-length hexadecimal string (for example: engineid \"8000000001\")"
                         ),
                     );
+                }
+            }
+            if let Some((_, pass)) = &stmt.auth
+                && pass.is_empty()
+            {
+                return sem_err(
+                    src,
+                    stmt.span,
+                    "SNMPv3 authentication password cannot be empty",
+                );
+            }
+            if let Some((_, pass)) = &stmt.priv_param
+                && pass.is_empty()
+            {
+                return sem_err(src, stmt.span, "SNMPv3 privacy password cannot be empty");
+            }
+            if stmt.auth.is_none() && stmt.priv_param.is_some() {
+                return sem_err(
+                    src,
+                    stmt.span,
+                    "SNMPv3 does not support privacy without authentication (noAuthPriv)",
+                );
+            }
+            if let Some(oid) = stmt.oid {
+                validate_snmp_oid(oid, src, stmt.span)?;
+            }
+            for vb in &stmt.varbinds {
+                validate_snmp_oid(vb.oid, src, stmt.span)?;
+                if let VarBindType::OidVal(ov) = vb.val {
+                    validate_snmp_oid(ov, src, stmt.span)?;
                 }
             }
         }
@@ -1261,6 +1381,7 @@ fn validate_flow_body(
     seen_params: &HashSet<String>,
     host_map: &HashMap<String, &HostDef>,
     flow_map: &HashMap<String, &FlowDef>,
+    depth: usize,
     src: &str,
 ) -> Result<(), CompilerError> {
     for item in items {
@@ -1322,27 +1443,44 @@ fn validate_flow_body(
                     }
                 }
             }
-            FlowStatement::Repeat { body, .. } => {
-                validate_flow_body(body, flow_name, seen_params, host_map, flow_map, src)?;
+            FlowStatement::Repeat { body, span, .. } => {
+                if depth + 1 > MAX_NESTING_DEPTH {
+                    return sem_err(
+                        src,
+                        *span,
+                        "Repeat nesting depth exceeds maximum limit of 64 levels",
+                    );
+                }
+                validate_flow_body(
+                    body,
+                    flow_name,
+                    seen_params,
+                    host_map,
+                    flow_map,
+                    depth + 1,
+                    src,
+                )?;
             }
         }
     }
     Ok(())
 }
 
-/// Recursively checks [`FlowStatement`] slices for DFS cycles in `flow -> flow` invocations.
+/// Recursively checks [`FlowStatement`] slices for DFS cycles and computes acyclic call heights in `O(V + E)`.
 fn detect_flow_cycles_in_body(
     flow_key: &str,
     items: &[FlowStatement],
     flow_map: &HashMap<String, &FlowDef>,
     state: &mut HashMap<String, u8>,
+    heights: &mut HashMap<String, usize>,
     src: &str,
-) -> Result<(), CompilerError> {
+) -> Result<usize, CompilerError> {
+    let mut max_child = 0usize;
     for item in items {
         match item {
             FlowStatement::Invocation(inv) => {
                 let target_key = inv.name.to_ascii_lowercase();
-                match state.get(&target_key).copied().unwrap_or(0) {
+                let child_height = match state.get(&target_key).copied().unwrap_or(0) {
                     1 => {
                         return sem_err(
                             src,
@@ -1357,37 +1495,64 @@ fn detect_flow_cycles_in_body(
                     0 => {
                         if let Some(target_flow) = flow_map.get(&target_key) {
                             state.insert(target_key.clone(), 1);
-                            detect_flow_cycles_in_body(
+                            let h = detect_flow_cycles_in_body(
                                 target_flow.name,
                                 &target_flow.body,
                                 flow_map,
                                 state,
+                                heights,
                                 src,
                             )?;
-                            state.insert(target_key, 2);
+                            state.insert(target_key.clone(), 2);
+                            heights.insert(target_key, h);
+                            h
+                        } else {
+                            0
                         }
                     }
-                    _ => {}
+                    _ => heights.get(&target_key).copied().unwrap_or(0),
+                };
+                if 1 + child_height > MAX_NESTING_DEPTH {
+                    return sem_err(
+                        src,
+                        inv.span,
+                        "Flow call depth exceeds maximum limit of 64 levels",
+                    );
                 }
+                max_child = max_child.max(1 + child_height);
             }
             FlowStatement::Repeat { body, .. } => {
-                detect_flow_cycles_in_body(flow_key, body, flow_map, state, src)?;
+                let h = detect_flow_cycles_in_body(flow_key, body, flow_map, state, heights, src)?;
+                max_child = max_child.max(h);
             }
             FlowStatement::Frame(_) => {}
         }
     }
-    Ok(())
+    Ok(max_child)
 }
 
-/// Validates endpoint host binding rules across nested `flow` calls and `repeat` blocks.
+/// Memoization key `(flow_lowercase_name, ordered_bound_host_names)` for `O(V + E)` DAG endpoint validation.
+type InvocationMemo = HashSet<(String, alloc::vec::Vec<String>)>;
+
+/// Validates endpoint host binding rules across nested `flow` calls and `repeat` blocks in `O(V + E)` time.
 fn validate_invocation_with_env(
     inv: &TemplateInvocation,
     caller_env: &HashMap<String, &HostDef>,
     host_map: &HashMap<String, &HostDef>,
     flow_map: &HashMap<String, &FlowDef>,
+    call_depth: usize,
+    memo: &mut InvocationMemo,
     src: &str,
 ) -> Result<(), CompilerError> {
-    let Some(flow) = flow_map.get(&inv.name.to_ascii_lowercase()) else {
+    if call_depth > MAX_NESTING_DEPTH {
+        return sem_err(
+            src,
+            inv.span,
+            "Flow call depth exceeds maximum limit of 64 levels",
+        );
+    }
+    let flow_key = inv.name.to_ascii_lowercase();
+    let Some(flow) = flow_map.get(&flow_key) else {
         return sem_err(src, inv.span, alloc::format!("Undefined flow: '{}'", inv.name));
     };
 
@@ -1404,7 +1569,8 @@ fn validate_invocation_with_env(
         );
     }
 
-    let mut param_to_host: HashMap<String, &HostDef> = HashMap::new();
+    let mut param_to_host: HashMap<String, &HostDef> = HashMap::with_capacity(flow.params.len());
+    let mut bound_sig: alloc::vec::Vec<String> = alloc::vec::Vec::with_capacity(flow.params.len());
     for (i, param_name) in flow.params.iter().enumerate() {
         let Argument::Variable(var_name) = &inv.args[i];
         let var_key = var_name.to_ascii_lowercase();
@@ -1417,7 +1583,13 @@ fn validate_invocation_with_env(
                 src: src.to_string(),
                 span: inv.span,
             })?;
+        bound_sig.push(host.name.to_ascii_lowercase());
         param_to_host.insert(param_name.to_ascii_lowercase(), host);
+    }
+
+    let memo_key = (flow_key, bound_sig);
+    if memo.contains(&memo_key) {
+        return Ok(());
     }
 
     if flow.body.is_empty() && !flow.statements.is_empty() {
@@ -1444,10 +1616,21 @@ fn validate_invocation_with_env(
                 })?;
             validate_statement_endpoints(stmt, caller_host, callee_host, src)?;
         }
+        memo.insert(memo_key);
         return Ok(());
     }
 
-    validate_flow_body_endpoints(&flow.body, &param_to_host, host_map, flow_map, src)
+    validate_flow_body_endpoints(
+        &flow.body,
+        &param_to_host,
+        host_map,
+        flow_map,
+        call_depth,
+        memo,
+        src,
+    )?;
+    memo.insert(memo_key);
+    Ok(())
 }
 
 /// Validates endpoint host compatibility recursively over [`FlowStatement`] items.
@@ -1456,6 +1639,8 @@ fn validate_flow_body_endpoints(
     param_env: &HashMap<String, &HostDef>,
     host_map: &HashMap<String, &HostDef>,
     flow_map: &HashMap<String, &FlowDef>,
+    call_depth: usize,
+    memo: &mut InvocationMemo,
     src: &str,
 ) -> Result<(), CompilerError> {
     for item in items {
@@ -1484,14 +1669,198 @@ fn validate_flow_body_endpoints(
                 validate_statement_endpoints(stmt, caller_host, callee_host, src)?;
             }
             FlowStatement::Invocation(inv) => {
-                validate_invocation_with_env(inv, param_env, host_map, flow_map, src)?;
+                validate_invocation_with_env(
+                    inv,
+                    param_env,
+                    host_map,
+                    flow_map,
+                    call_depth + 1,
+                    memo,
+                    src,
+                )?;
             }
             FlowStatement::Repeat { body, .. } => {
-                validate_flow_body_endpoints(body, param_env, host_map, flow_map, src)?;
+                validate_flow_body_endpoints(
+                    body,
+                    param_env,
+                    host_map,
+                    flow_map,
+                    call_depth,
+                    memo,
+                    src,
+                )?;
             }
         }
     }
     Ok(())
+}
+
+/// Computes the exact static frame count emitted by a flow body (memoized in `O(V + E)` across acyclic flows).
+fn count_flow_emitted_frames(
+    flow_key: &str,
+    flow_map: &HashMap<String, &FlowDef>,
+    frame_memo: &mut HashMap<String, u64>,
+    src: &str,
+) -> Result<u64, CompilerError> {
+    if let Some(&cached) = frame_memo.get(flow_key) {
+        return Ok(cached);
+    }
+    let Some(flow) = flow_map.get(flow_key) else {
+        return Ok(0);
+    };
+    let count = if flow.body.is_empty() && !flow.statements.is_empty() {
+        flow.statements.len() as u64
+    } else {
+        count_flow_items_frames(&flow.body, flow_map, frame_memo, src)?
+    };
+    frame_memo.insert(flow_key.to_string(), count);
+    Ok(count)
+}
+
+/// Computes the static frame count for a slice of [`FlowStatement`] nodes.
+fn count_flow_items_frames(
+    items: &[FlowStatement],
+    flow_map: &HashMap<String, &FlowDef>,
+    frame_memo: &mut HashMap<String, u64>,
+    src: &str,
+) -> Result<u64, CompilerError> {
+    let mut total = 0u64;
+    for item in items {
+        match item {
+            FlowStatement::Frame(stmt) => {
+                total = total.saturating_add(1);
+                if total > MAX_EMITTED_FRAMES {
+                    return sem_err(
+                        src,
+                        stmt.span,
+                        alloc::format!(
+                            "Program exceeds maximum emitted frame limit of {MAX_EMITTED_FRAMES} frames"
+                        ),
+                    );
+                }
+            }
+            FlowStatement::Invocation(inv) => {
+                let sub = count_flow_emitted_frames(
+                    &inv.name.to_ascii_lowercase(),
+                    flow_map,
+                    frame_memo,
+                    src,
+                )?;
+                total = total.saturating_add(sub);
+                if total > MAX_EMITTED_FRAMES {
+                    return sem_err(
+                        src,
+                        inv.span,
+                        alloc::format!(
+                            "Program exceeds maximum emitted frame limit of {MAX_EMITTED_FRAMES} frames"
+                        ),
+                    );
+                }
+            }
+            FlowStatement::Repeat { count, body, span } => {
+                if *count == 0 || body.is_empty() {
+                    continue;
+                }
+                let sub = count_flow_items_frames(body, flow_map, frame_memo, src)?;
+                if sub == 0 {
+                    continue;
+                }
+                let Some(prod) = count.checked_mul(sub) else {
+                    return sem_err(
+                        src,
+                        *span,
+                        alloc::format!(
+                            "Program exceeds maximum emitted frame limit of {MAX_EMITTED_FRAMES} frames"
+                        ),
+                    );
+                };
+                total = total.saturating_add(prod);
+                if total > MAX_EMITTED_FRAMES {
+                    return sem_err(
+                        src,
+                        *span,
+                        alloc::format!(
+                            "Program exceeds maximum emitted frame limit of {MAX_EMITTED_FRAMES} frames"
+                        ),
+                    );
+                }
+            }
+        }
+    }
+    Ok(total)
+}
+
+/// Computes and enforces the `<= 100000` static frame budget across `compile` [`RunStatement`] entries.
+fn validate_run_frame_budget(
+    items: &[RunStatement],
+    flow_map: &HashMap<String, &FlowDef>,
+    frame_memo: &mut HashMap<String, u64>,
+    src: &str,
+) -> Result<u64, CompilerError> {
+    let mut total = 0u64;
+    for item in items {
+        match item {
+            RunStatement::Frame(stmt) => {
+                total = total.saturating_add(1);
+                if total > MAX_EMITTED_FRAMES {
+                    return sem_err(
+                        src,
+                        stmt.span,
+                        alloc::format!(
+                            "Program exceeds maximum emitted frame limit of {MAX_EMITTED_FRAMES} frames"
+                        ),
+                    );
+                }
+            }
+            RunStatement::Invocation(inv) => {
+                let sub = count_flow_emitted_frames(
+                    &inv.name.to_ascii_lowercase(),
+                    flow_map,
+                    frame_memo,
+                    src,
+                )?;
+                total = total.saturating_add(sub);
+                if total > MAX_EMITTED_FRAMES {
+                    return sem_err(
+                        src,
+                        inv.span,
+                        alloc::format!(
+                            "Program exceeds maximum emitted frame limit of {MAX_EMITTED_FRAMES} frames"
+                        ),
+                    );
+                }
+            }
+            RunStatement::Repeat { count, body, span } => {
+                if *count == 0 || body.is_empty() {
+                    continue;
+                }
+                let sub = validate_run_frame_budget(body, flow_map, frame_memo, src)?;
+                if sub == 0 {
+                    continue;
+                }
+                let Some(prod) = count.checked_mul(sub) else {
+                    return sem_err(
+                        src,
+                        *span,
+                        alloc::format!(
+                            "Program exceeds maximum emitted frame limit of {MAX_EMITTED_FRAMES} frames"
+                        ),
+                    );
+                };
+                total = total.saturating_add(prod);
+                if total > MAX_EMITTED_FRAMES {
+                    return sem_err(
+                        src,
+                        *span,
+                        alloc::format!(
+                            "Program exceeds maximum emitted frame limit of {MAX_EMITTED_FRAMES} frames"
+                        ),
+                    );
+                }
+            }
+        }
+    }
+    Ok(total)
 }
 
 /// Recursively validates `compile` block [`RunStatement`] entries (`Invocation`, `Frame`, and `Repeat`).
@@ -1499,13 +1868,15 @@ fn validate_run_statements(
     items: &[RunStatement],
     host_map: &HashMap<String, &HostDef>,
     flow_map: &HashMap<String, &FlowDef>,
+    repeat_depth: usize,
+    memo: &mut InvocationMemo,
     src: &str,
 ) -> Result<(), CompilerError> {
     let empty_env = HashMap::new();
     for run_stmt in items {
         match run_stmt {
             RunStatement::Invocation(inv) => {
-                validate_invocation_with_env(inv, &empty_env, host_map, flow_map, src)?;
+                validate_invocation_with_env(inv, &empty_env, host_map, flow_map, 1, memo, src)?;
             }
             RunStatement::Frame(stmt) => {
                 validate_frame_statement(stmt, src)?;
@@ -1529,8 +1900,15 @@ fn validate_run_statements(
                 };
                 validate_statement_endpoints(stmt, caller_host, callee_host, src)?;
             }
-            RunStatement::Repeat { body, .. } => {
-                validate_run_statements(body, host_map, flow_map, src)?;
+            RunStatement::Repeat { body, span, .. } => {
+                if repeat_depth + 1 > MAX_NESTING_DEPTH {
+                    return sem_err(
+                        src,
+                        *span,
+                        "Repeat nesting depth exceeds maximum limit of 64 levels",
+                    );
+                }
+                validate_run_statements(body, host_map, flow_map, repeat_depth + 1, memo, src)?;
             }
         }
     }
@@ -1624,23 +2002,44 @@ pub fn validate_semantics(program: &Program, src: &str) -> Result<(), CompilerEr
                 )?;
             }
         } else {
-            validate_flow_body(&flow.body, flow.name, seen_params, &host_map, &flow_map, src)?;
+            validate_flow_body(&flow.body, flow.name, seen_params, &host_map, &flow_map, 0, src)?;
         }
     }
 
-    // 4. Detect cyclic `flow -> flow` calls via DFS
+    // 4. Detect cyclic `flow -> flow` calls and verify `<= 64` call depth via O(V + E) DFS
     let mut dfs_state: HashMap<String, u8> = HashMap::new();
+    let mut flow_heights: HashMap<String, usize> = HashMap::new();
     for flow in &program.flows {
         let key = flow.name.to_ascii_lowercase();
         if dfs_state.get(&key).copied().unwrap_or(0) == 0 {
             dfs_state.insert(key.clone(), 1);
-            detect_flow_cycles_in_body(flow.name, &flow.body, &flow_map, &mut dfs_state, src)?;
-            dfs_state.insert(key, 2);
+            let h = detect_flow_cycles_in_body(
+                flow.name,
+                &flow.body,
+                &flow_map,
+                &mut dfs_state,
+                &mut flow_heights,
+                src,
+            )?;
+            dfs_state.insert(key.clone(), 2);
+            flow_heights.insert(key, h);
         }
     }
 
-    // 5. Check compile block invocations, inline frame statements, `repeat` blocks, and endpoint rules
-    validate_run_statements(&program.compile_block, &host_map, &flow_map, src)?;
+    // 5. Check compile block invocations, inline frame statements, `repeat` blocks, and endpoint rules (memoized O(V + E))
+    let mut inv_memo: InvocationMemo = HashSet::new();
+    validate_run_statements(
+        &program.compile_block,
+        &host_map,
+        &flow_map,
+        0,
+        &mut inv_memo,
+        src,
+    )?;
+
+    // 6. Enforce static `<= 100000` emitted frame budget with exact spans
+    let mut frame_memo: HashMap<String, u64> = HashMap::new();
+    let _ = validate_run_frame_budget(&program.compile_block, &flow_map, &mut frame_memo, src)?;
 
     Ok(())
 }

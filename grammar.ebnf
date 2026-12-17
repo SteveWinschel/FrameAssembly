@@ -1,9 +1,8 @@
 (* ========================================================================= *)
 (* FrameAssembly Formal Grammar Specification (ISO/IEC 14977 EBNF)           *)
-(* Version: 3.5.2 — Strict-lowercase [a-z0-9]+ built-in keywords, optional   *)
-(* flow blocks (2-block host + compile or reusable flow templates), repeat   *)
-(* blocks, and all 206 native Layer 2 through Layer 7 protocols & modifiers. *)
-(* Synchronized 1:1 with src/lexer/mod.rs and src/parser/.                   *)
+(* Strict-lowercase [a-z0-9]+ built-in keywords, optional flow blocks        *)
+(* (2-block host + compile or reusable flow templates), repeat blocks, and   *)
+(* all 206 native Layer 2 through Layer 7 protocols & modifiers.             *)
 (*                                                                           *)
 (* Lexical whitespace & comments (skipped anywhere between tokens):          *)
 (*   whitespace = [ \t\r\n\f\u{FEFF}]+ (tolerates UTF-8 BOM U+FEFF)      *)
@@ -150,7 +149,15 @@ l4_modifier                 = ( "srcport" , unsigned_int )
                             | ( "tcpmd5" , hex_string_literal )
                             | ( "tfo" , hex_string_literal )
                             | ( "tcpao" , hex_string_literal )
-                            | ( "mptcp" , hex_string_literal ) ;
+                            | ( "mptcp" , hex_string_literal )
+                            | ( "vtag" , unsigned_int )
+                            | ( "stream" , unsigned_int )
+                            | ( "ssn" , unsigned_int )
+                            | ( "ppid" , unsigned_int )
+                            | ( "tsn" , unsigned_int )
+                            | ( "coverage" , unsigned_int )
+                            | ( "ccval" , unsigned_int )
+                            | ( "cscov" , unsigned_int ) ;
 
 tcp_flag                    = "syn" | "ack" | "fin" | "rst" | "psh" | "urg" | "ece" | "cwr" ;
 
@@ -229,7 +236,8 @@ lacp_field                  = ( "actorsys" , mac_address ) | ( "actorkey" , unsi
                             | ( "actorstate" , unsigned_int ) | ( "partnerstate" , unsigned_int ) ;
 lldp_field                  = ( "chassisid" , str_or_ident ) | ( "sysname" , str_or_ident )
                             | ( "sysdesc" , str_or_ident )
-                            | ( "portid" , ( unsigned_int | str_or_ident ) ) ;
+                            | ( "portid" , ( unsigned_int | str_or_ident ) )
+                            | ( "addr" , ip_address ) ;
 macsec_field                = ( "tci" , unsigned_int ) | ( "an" , unsigned_int )
                             | ( "sl" , unsigned_int ) | ( "pn" , unsigned_int )
                             | ( "sci" , unsigned_int ) | ( "icv" , hex_bytes ) ;
@@ -347,7 +355,8 @@ bfd_field                   = "sbfd" | ( "flags" , unsigned_int )
                             | ( "mult" , unsigned_int ) ;
 bgp_field                   = "open" | "update" | "notification" | "keepalive" | ( "asn" , unsigned_int )
                             | ( "holdtime" , unsigned_int ) | ( "bgpid" , ip_address )
-                            | ( ( "prefix" | "nlri" ) , any_str ) | ( "nexthop" , ip_address ) ;
+                            | ( ( "prefix" | "nlri" ) , any_str ) | ( "nexthop" , ip_address )
+                            | ( "withdraw" , any_str ) | ( "community" , any_str ) ;
 bmp_field                   = "routemon" | "statsreport" | "peerdown" | "peerup" | "initiation"
                             | "termination" | ( "version" , unsigned_int )
                             | ( "peertype" , unsigned_int ) | ( "flags" , unsigned_int )
@@ -657,11 +666,13 @@ l7_ot_field                 = modbus_field
 tacacs_pkt_type             = "authen" | "author" | "acct" ;
 
 (* 8a. L7 Infrastructure & Management Protocols *)
-dns_field                   = ( "txid" , unsigned_int ) | ( "qname" , any_str ) | ( "qtype" , any_str )
+dns_field                   = ( "txid" , unsigned_int ) | ( "flags" , unsigned_int )
+                            | ( "qname" , any_str ) | ( "qtype" , any_str )
                             | ( "rdata" , any_str ) | ( "rcode" , unsigned_int )
                             | ( "ansttl" , unsigned_int ) | "query" | "response" | "edns0"
                             | ( "udpsize" , unsigned_int ) | "dobit" ;
-mdns_field                  = ( "txid" , unsigned_int ) | ( "qname" , any_str ) | ( "qtype" , any_str )
+mdns_field                  = ( "txid" , unsigned_int ) | ( "flags" , unsigned_int )
+                            | ( "qname" , any_str ) | ( "qtype" , any_str )
                             | ( "rdata" , any_str ) | ( "rcode" , unsigned_int )
                             | ( "ansttl" , unsigned_int ) | "query" | "response" | "edns0"
                             | ( "udpsize" , unsigned_int ) | "dobit" ;
@@ -684,7 +695,8 @@ radius_field                = "accessrequest" | "accessaccept" | "accessreject" 
                             | "coarequest" | "coaack" | "coanak" | ( "code" , str_or_ident )
                             | ( "id" , unsigned_int ) | ( "user" , str_or_ident )
                             | ( "nasip" , ip_address ) | ( "servicetype" , unsigned_int )
-                            | ( "framedip" , ip_address ) ;
+                            | ( "framedip" , ip_address ) | ( "callingid" , any_str )
+                            | ( "calledid" , any_str ) | ( "hostname" , any_str ) ;
 tacacs_field                = ( [ "type" ] , tacacs_pkt_type ) | ( "seq" , unsigned_int )
                             | ( "flags" , unsigned_int ) | ( "sessionid" , unsigned_int )
                             | ( "data" , str_or_ident ) | ( "user" , str_or_ident ) ;
@@ -712,7 +724,8 @@ nbns_field                  = "query" | "register" | "release" | "refresh" | "re
 doh_field                   = "get" | "post" | ( "method" , any_str ) | ( "uri" , str_or_ident )
                             | ( "hosthdr" , str_or_ident ) | ( "useragent" , str_or_ident )
                             | ( "status" , unsigned_int ) | ( "reason" , str_or_ident ) | "query"
-                            | "response" | ( "txid" , unsigned_int ) | ( "qname" , any_str )
+                            | "response" | ( "txid" , unsigned_int ) | ( "flags" , unsigned_int )
+                            | ( "qname" , any_str )
                             | ( "qtype" , any_str ) | ( "rdata" , any_str ) | ( "rcode" , unsigned_int )
                             | ( "ansttl" , unsigned_int ) | "edns0" | ( "udpsize" , unsigned_int )
                             | "dobit" ;
@@ -798,7 +811,8 @@ dtls_field                  = "clienthello" | "helloverifyrequest" | "serverhell
 quic_field                  = "initial" | "zerortt" | "handshake" | "retry" | "short"
                             | ( "version" , unsigned_int ) | ( "dcid" , ( unsigned_int | str_or_ident ) )
                             | ( "scid" , ( unsigned_int | str_or_ident ) ) | ( "token" , str_or_ident )
-                            | ( "pktnum" , unsigned_int ) ;
+                            | ( "pktnum" , unsigned_int ) | ( "sni" , any_str )
+                            | ( "alpn" , any_str ) ;
 stun_field                  = "bindingrequest" | "bindingresponse" | "bindingerror"
                             | ( "txid" , unsigned_int )
                             | ( "xormappedaddr" , ip_address , [ unsigned_int ] )
@@ -817,7 +831,9 @@ sip_field                   = "invite" | "ack" | "bye" | "cancel" | "register" |
                             | ( "from" , str_or_ident ) | ( "to" , str_or_ident )
                             | ( "callid" , str_or_ident ) | ( "cseq" , unsigned_int )
                             | ( "via" , str_or_ident ) | ( "contact" , str_or_ident )
-                            | ( "contenttype" , str_or_ident ) | ( "status" , unsigned_int )
+                            | ( "contenttype" , str_or_ident )
+                            | ( "header" , str_or_ident , str_or_ident )
+                            | ( "status" , unsigned_int )
                             | ( "reason" , str_or_ident ) | ( "body" , str_or_ident ) ;
 rtp_field                   = ( "pt" , unsigned_int ) | ( "timestamp" , unsigned_int )
                             | ( "ssrc" , unsigned_int ) | ( "marker" , unsigned_int ) ;
@@ -1210,7 +1226,7 @@ asterix_field               = ( "cat" , unsigned_int ) | ( "sac" , unsigned_int 
                             | ( "sic" , unsigned_int ) ;
 
 (* ------------------------------------------------------------------------- *)
-(* 9. Identifiers, Literals & Lexical Terminals (src/lexer/mod.rs parity)    *)
+(* 9. Identifiers, Literals & Lexical Terminals                              *)
 (* ------------------------------------------------------------------------- *)
 
 ident_or_kw                 = identifier | protocol_keyword | time_unit
@@ -1248,7 +1264,7 @@ hex_word                    = hex_digit , hex_digit , hex_digit , hex_digit ;
 ip_address                  = ipv4_address | ipv6_address ;
 ipv4_address                = decimal_int , "." , decimal_int , "." , decimal_int , "." , decimal_int ;
 ipv6_address                = ( "::" , { hex_digit | ":" | "." } )
-                            | ( hex_digit , [ hex_digit ] , [ hex_digit ] , [ hex_digit ] , ":" , { hex_digit | ":" | "." } ) ;
+                            | ( hex_digit , [ hex_digit ] , [ hex_digit ] , [ hex_digit ] , ":" , { hex_digit | "." } , ":" , { hex_digit | ":" | "." } ) ;
 
 oid_literal                 = ( [ "." ] , decimal_int , "." , decimal_int , { "." , decimal_int } ) | string_literal ;
 oid_val                     = oid_literal | ip_address ;

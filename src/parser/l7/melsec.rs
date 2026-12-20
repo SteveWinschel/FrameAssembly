@@ -64,8 +64,9 @@ pub(crate) fn parse_melsec_field<'i, 'a>(input: &mut Stream<'i, 'a>) -> PResult<
                 .map(|(_, s)| ParsedField::L7Flag("IS_RESPONSE", (s.start, s.len()))),
             tag(Token::IsResponse)
                 .map(|(_, s)| ParsedField::L7Flag("IS_RESPONSE", (s.start, s.len()))),
-            (tag(Token::Cmd), cut_err(parse_any_str))
-                .map(|((_, s), v)| ParsedField::L7StringField("CMD", v, (s.start, s.end - s.start))),
+            (tag(Token::Cmd), cut_err(parse_any_str)).map(|((_, s), v)| {
+                ParsedField::L7StringField("CMD", v, (s.start, s.end - s.start))
+            }),
             (tag(Token::Subcmd), cut_err(parse_u32)).map(|((_, s), v)| {
                 ParsedField::L7U32Field("MELSEC_SUBCMD", v, (s.start, s.end - s.start))
             }),

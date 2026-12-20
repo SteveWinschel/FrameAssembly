@@ -36,8 +36,7 @@ pub(crate) fn parse_rocev2_field<'i, 'a>(input: &mut Stream<'i, 'a>) -> PResult<
             (tag(Token::DestQp), cut_err(parse_u32)).map(|((_, s), v)| {
                 ParsedField::L7U32Field("DEST_QP", v, (s.start, s.end - s.start))
             }),
-            tag(Token::AckReq)
-                .map(|(_, s)| ParsedField::L7Flag("ACK_REQ", (s.start, s.len()))),
+            tag(Token::AckReq).map(|(_, s)| ParsedField::L7Flag("ACK_REQ", (s.start, s.len()))),
         )),
         alt((
             (tag(Token::SeqNum), cut_err(parse_u32)).map(|((_, s), v)| {

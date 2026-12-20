@@ -17,7 +17,11 @@ use alloc::vec::Vec;
 use core::net::IpAddr;
 
 /// Builds an RFC 2281 Cisco HSRP Hello payload over UDP `1985` (IPv4) or `2029` (IPv6).
-pub fn build_hsrp_payload(ctx: &WireContext, spec: &HsrpSpec, payload: &[u8]) -> (Vec<u8>, IpAddr, u16) {
+pub fn build_hsrp_payload(
+    ctx: &WireContext,
+    spec: &HsrpSpec,
+    payload: &[u8],
+) -> (Vec<u8>, IpAddr, u16) {
     let is_v6 = ctx.src_ip.is_ipv6();
     let mut hsrp = Vec::with_capacity(20 + payload.len());
     hsrp.push(if is_v6 { 2 } else { 0 }); // Version 2 for IPv6, Version 0 for IPv4

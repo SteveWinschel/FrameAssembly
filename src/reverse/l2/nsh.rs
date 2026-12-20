@@ -62,19 +62,13 @@ pub(crate) fn dissect_nsh(b: &[u8]) -> Option<ProtocolDissection> {
     let inner = b.get(hdr_len..)?;
     let is_default_inner = match next_proto {
         0x03 => crate::reverse::l3::is_default_overlay_inner(inner),
-        0x01 => {
-            inner
-                == crate::builders::l3::gre::default_gre_inner_packet(0x0800).as_slice()
-        }
-        0x02 => {
-            inner
-                == crate::builders::l3::gre::default_gre_inner_packet(0x86DD).as_slice()
-        }
-        0x05 => {
-            inner.strip_prefix(&[0x00, 0x01, 0x01, 0x40]).is_some_and(|rest| {
+        0x01 => inner == crate::builders::l3::gre::default_gre_inner_packet(0x0800).as_slice(),
+        0x02 => inner == crate::builders::l3::gre::default_gre_inner_packet(0x86DD).as_slice(),
+        0x05 => inner
+            .strip_prefix(&[0x00, 0x01, 0x01, 0x40])
+            .is_some_and(|rest| {
                 rest == crate::builders::l3::gre::default_gre_inner_packet(0x0800).as_slice()
-            })
-        }
+            }),
         _ => inner == b"FrameAssembly NSH Data",
     };
     let rem = if is_default_inner {

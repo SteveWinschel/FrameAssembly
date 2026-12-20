@@ -72,8 +72,7 @@ fn scan_raw_avp_stream(raw: &[u8]) -> Option<Vec<u32>> {
         }
         let code = u32::from_be_bytes([raw[pos], raw[pos + 1], raw[pos + 2], raw[pos + 3]]);
         let flags = raw[pos + 4];
-        let avp_len =
-            u32::from_be_bytes([0, raw[pos + 5], raw[pos + 6], raw[pos + 7]]) as usize;
+        let avp_len = u32::from_be_bytes([0, raw[pos + 5], raw[pos + 6], raw[pos + 7]]) as usize;
         let has_v = (flags & 0x80) != 0;
         let min_len = if has_v { 12 } else { 8 };
         if (flags & 0x1F) != 0 || avp_len < min_len || pos + avp_len > raw.len() {

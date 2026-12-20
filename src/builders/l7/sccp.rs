@@ -19,11 +19,7 @@ use crate::builders::WireContext;
 /// Syntax mapping: `sccp [register | registerack | keepalive | keepaliveack | offhook | onhook | keypadbutton | callstate | starttone | stoptone | openreceivechannel | openreceivechannelack | msgtype <str>] [version <u32>] [devicename <str>] [line <u32>] [callid <u32>] [state <u32>] [button <u32>] [tone <u32>] [addr <ip>] [mediaport <u16>]`
 #[doc(alias = "SCCP")]
 #[doc(alias = "SKINNY")]
-pub fn build_sccp_payload(
-    _ctx: &WireContext,
-    spec: &SccpSpec,
-    payload_bytes: &[u8],
-) -> Vec<u8> {
+pub fn build_sccp_payload(_ctx: &WireContext, spec: &SccpSpec, payload_bytes: &[u8]) -> Vec<u8> {
     let norm = spec
         .msg_type
         .unwrap_or("REGISTER")
@@ -41,98 +37,99 @@ pub fn build_sccp_payload(
         "KEEPALIVE" => (0x0000, Vec::new()),
         "KEEPALIVEACK" => (0x0100, Vec::new()),
         "REGISTERACK" => {
-            let mut b = Vec::with_capacity(20);
-            b.extend_from_slice(&30u32.to_le_bytes()); // keepAliveInterval
-            b.extend_from_slice(b"M/D/YA\x00\x00"); // dateTemplate[6] + 2B padding
-            b.extend_from_slice(&30u32.to_le_bytes()); // secondaryKeepAliveInterval
-            b.extend_from_slice(&0u32.to_le_bytes()); // maxConferences
-            (0x0081, b)
+            let mut body_bytes = Vec::with_capacity(20);
+            body_bytes.extend_from_slice(&30u32.to_le_bytes()); // keepAliveInterval
+            body_bytes.extend_from_slice(b"M/D/YA\x00\x00"); // dateTemplate[6] + 2B padding
+            body_bytes.extend_from_slice(&30u32.to_le_bytes()); // secondaryKeepAliveInterval
+            body_bytes.extend_from_slice(&0u32.to_le_bytes()); // maxConferences
+            (0x0081, body_bytes)
         }
         "OFFHOOK" => {
-            let mut b = Vec::with_capacity(8);
-            b.extend_from_slice(&line.to_le_bytes());
-            b.extend_from_slice(&call_id.to_le_bytes());
-            (0x0006, b)
+            let mut body_bytes = Vec::with_capacity(8);
+            body_bytes.extend_from_slice(&line.to_le_bytes());
+            body_bytes.extend_from_slice(&call_id.to_le_bytes());
+            (0x0006, body_bytes)
         }
         "ONHOOK" => {
-            let mut b = Vec::with_capacity(8);
-            b.extend_from_slice(&line.to_le_bytes());
-            b.extend_from_slice(&call_id.to_le_bytes());
-            (0x0007, b)
+            let mut body_bytes = Vec::with_capacity(8);
+            body_bytes.extend_from_slice(&line.to_le_bytes());
+            body_bytes.extend_from_slice(&call_id.to_le_bytes());
+            (0x0007, body_bytes)
         }
         "KEYPADBUTTON" => {
-            let mut b = Vec::with_capacity(12);
-            b.extend_from_slice(&spec.button.unwrap_or(1).to_le_bytes());
-            b.extend_from_slice(&line.to_le_bytes());
-            b.extend_from_slice(&call_id.to_le_bytes());
-            (0x0003, b)
+            let mut body_bytes = Vec::with_capacity(12);
+            body_bytes.extend_from_slice(&spec.button.unwrap_or(1).to_le_bytes());
+            body_bytes.extend_from_slice(&line.to_le_bytes());
+            body_bytes.extend_from_slice(&call_id.to_le_bytes());
+            (0x0003, body_bytes)
         }
         "CALLSTATE" => {
-            let mut b = Vec::with_capacity(24);
-            b.extend_from_slice(&spec.call_state.unwrap_or(1).to_le_bytes());
-            b.extend_from_slice(&line.to_le_bytes());
-            b.extend_from_slice(&call_id.to_le_bytes());
-            b.extend_from_slice(&0u32.to_le_bytes()); // privacy
-            b.extend_from_slice(&0u32.to_le_bytes()); // precedenceLevel
-            b.extend_from_slice(&0u32.to_le_bytes()); // precedenceDomain
-            (0x0111, b)
+            let mut body_bytes = Vec::with_capacity(24);
+            body_bytes.extend_from_slice(&spec.call_state.unwrap_or(1).to_le_bytes());
+            body_bytes.extend_from_slice(&line.to_le_bytes());
+            body_bytes.extend_from_slice(&call_id.to_le_bytes());
+            body_bytes.extend_from_slice(&0u32.to_le_bytes()); // privacy
+            body_bytes.extend_from_slice(&0u32.to_le_bytes()); // precedenceLevel
+            body_bytes.extend_from_slice(&0u32.to_le_bytes()); // precedenceDomain
+            (0x0111, body_bytes)
         }
         "STARTTONE" => {
-            let mut b = Vec::with_capacity(16);
-            b.extend_from_slice(&spec.tone.unwrap_or(0x21).to_le_bytes());
-            b.extend_from_slice(&0u32.to_le_bytes()); // toneDirection
-            b.extend_from_slice(&line.to_le_bytes());
-            b.extend_from_slice(&call_id.to_le_bytes());
-            (0x0082, b)
+            let mut body_bytes = Vec::with_capacity(16);
+            body_bytes.extend_from_slice(&spec.tone.unwrap_or(0x21).to_le_bytes());
+            body_bytes.extend_from_slice(&0u32.to_le_bytes()); // toneDirection
+            body_bytes.extend_from_slice(&line.to_le_bytes());
+            body_bytes.extend_from_slice(&call_id.to_le_bytes());
+            (0x0082, body_bytes)
         }
         "STOPTONE" => {
-            let mut b = Vec::with_capacity(8);
-            b.extend_from_slice(&line.to_le_bytes());
-            b.extend_from_slice(&call_id.to_le_bytes());
-            (0x0083, b)
+            let mut body_bytes = Vec::with_capacity(8);
+            body_bytes.extend_from_slice(&line.to_le_bytes());
+            body_bytes.extend_from_slice(&call_id.to_le_bytes());
+            (0x0083, body_bytes)
         }
         "OPENRECEIVECHANNEL" => {
-            let mut b = alloc::vec![0u8; 92];
-            b[0..4].copy_from_slice(&call_id.to_le_bytes()); // conferenceId
-            b[4..8].copy_from_slice(&1u32.to_le_bytes()); // passThruPartyId
-            b[8..12].copy_from_slice(&20u32.to_le_bytes()); // milliSecondPacketSize
-            b[12..16].copy_from_slice(&4u32.to_le_bytes()); // compressionType (G.711u)
-            b[24..28].copy_from_slice(&call_id.to_le_bytes()); // callReference
-            (0x0105, b)
+            let mut body_bytes = alloc::vec![0u8; 92];
+            body_bytes[0..4].copy_from_slice(&call_id.to_le_bytes()); // conferenceId
+            body_bytes[4..8].copy_from_slice(&1u32.to_le_bytes()); // passThruPartyId
+            body_bytes[8..12].copy_from_slice(&20u32.to_le_bytes()); // milliSecondPacketSize
+            body_bytes[12..16].copy_from_slice(&4u32.to_le_bytes()); // compressionType (G.711u)
+            body_bytes[24..28].copy_from_slice(&call_id.to_le_bytes()); // callReference
+            (0x0105, body_bytes)
         }
         "OPENRECEIVECHANNELACK" => {
-            let mut b = Vec::with_capacity(16);
-            b.extend_from_slice(&0u32.to_le_bytes()); // orcStatus = ok
-            b.extend_from_slice(&ip_octets);
-            b.extend_from_slice(&u32::from(spec.media_port.unwrap_or(20000)).to_le_bytes());
-            b.extend_from_slice(&call_id.to_le_bytes());
-            (0x0022, b)
+            let mut body_bytes = Vec::with_capacity(16);
+            body_bytes.extend_from_slice(&0u32.to_le_bytes()); // orcStatus = ok
+            body_bytes.extend_from_slice(&ip_octets);
+            body_bytes
+                .extend_from_slice(&u32::from(spec.media_port.unwrap_or(20000)).to_le_bytes());
+            body_bytes.extend_from_slice(&call_id.to_le_bytes());
+            (0x0022, body_bytes)
         }
         _ => {
             // RegisterMessage (0x0001, 36 bytes body)
-            let dev = spec.device_name.unwrap_or("SEP001122334455").as_bytes();
-            let mut b = Vec::with_capacity(36);
+            let device = spec.device_name.unwrap_or("SEP001122334455").as_bytes();
+            let mut body_bytes = Vec::with_capacity(36);
             let mut name_buf = [0u8; 16];
-            let copy_len = dev.len().min(15);
-            name_buf[..copy_len].copy_from_slice(&dev[..copy_len]);
-            b.extend_from_slice(&name_buf);
-            b.extend_from_slice(&0u32.to_le_bytes()); // stationUserId
-            b.extend_from_slice(&line.to_le_bytes()); // stationInstance
-            b.extend_from_slice(&ip_octets);
-            b.extend_from_slice(&7u32.to_le_bytes()); // deviceType = Cisco 7960
-            b.extend_from_slice(&0u32.to_le_bytes()); // maxStreams
-            (0x0001, b)
+            let copy_len = device.len().min(15);
+            name_buf[..copy_len].copy_from_slice(&device[..copy_len]);
+            body_bytes.extend_from_slice(&name_buf);
+            body_bytes.extend_from_slice(&0u32.to_le_bytes()); // stationUserId
+            body_bytes.extend_from_slice(&line.to_le_bytes()); // stationInstance
+            body_bytes.extend_from_slice(&ip_octets);
+            body_bytes.extend_from_slice(&7u32.to_le_bytes()); // deviceType = Cisco 7960
+            body_bytes.extend_from_slice(&0u32.to_le_bytes()); // maxStreams
+            (0x0001, body_bytes)
         }
     };
 
     let data_len = (4 + body.len()) as u32;
-    let mut pkt = Vec::with_capacity(12 + body.len() + payload_bytes.len());
-    pkt.extend_from_slice(&data_len.to_le_bytes());
-    pkt.extend_from_slice(&header_version.to_le_bytes());
-    pkt.extend_from_slice(&msg_id.to_le_bytes());
-    pkt.extend_from_slice(&body);
+    let mut packet = Vec::with_capacity(12 + body.len() + payload_bytes.len());
+    packet.extend_from_slice(&data_len.to_le_bytes());
+    packet.extend_from_slice(&header_version.to_le_bytes());
+    packet.extend_from_slice(&msg_id.to_le_bytes());
+    packet.extend_from_slice(&body);
     if !payload_bytes.is_empty() {
-        pkt.extend_from_slice(payload_bytes);
+        packet.extend_from_slice(payload_bytes);
     }
-    pkt
+    packet
 }

@@ -16,7 +16,7 @@ use winnow::prelude::*;
 
 use crate::ast::*;
 use crate::lexer::Token;
-use crate::parser::{parse_raw_string_lit, parse_u32, tag, ParsedField, Stream};
+use crate::parser::{ParsedField, Stream, parse_raw_string_lit, parse_u32, tag};
 
 /// Parses a finite single-precision floating-point value for BACnet `real`, supporting
 /// positive/negative integers, decimal floats (including split `-12` + `.5` tokens), and quoted strings.
@@ -54,12 +54,18 @@ fn parse_bacnet_real_bits<'i, 'a>(input: &mut Stream<'i, 'a>) -> PResult<(u32, u
                     return Ok((f.to_bits(), end));
                 }
             }
-            let f = f32::from_str(n).ok().filter(|v| v.is_finite()).ok_or_else(bt)?;
+            let f = f32::from_str(n)
+                .ok()
+                .filter(|v| v.is_finite())
+                .ok_or_else(bt)?;
             *input = &input[1..];
             Ok((f.to_bits(), span.end))
         }
         Token::OidStr(s) => {
-            let f = f32::from_str(s).ok().filter(|v| v.is_finite()).ok_or_else(bt)?;
+            let f = f32::from_str(s)
+                .ok()
+                .filter(|v| v.is_finite())
+                .ok_or_else(bt)?;
             *input = &input[1..];
             Ok((f.to_bits(), span.end))
         }

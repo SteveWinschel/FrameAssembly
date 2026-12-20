@@ -26,11 +26,7 @@ fn push_report_block(buf: &mut Vec<u8>, spec: &RtcpSpec) {
 }
 
 /// Builds an RFC 3550 RTCP media control and quality feedback payload.
-pub fn build_rtcp_payload(
-    _ctx: &WireContext,
-    spec: &RtcpSpec,
-    payload_bytes: &[u8],
-) -> Vec<u8> {
+pub fn build_rtcp_payload(_ctx: &WireContext, spec: &RtcpSpec, payload_bytes: &[u8]) -> Vec<u8> {
     let has_rr_fields = spec.fraction.is_some()
         || spec.lost.is_some()
         || spec.jitter.is_some()

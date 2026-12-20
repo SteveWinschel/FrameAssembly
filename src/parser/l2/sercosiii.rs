@@ -14,7 +14,9 @@ use crate::lexer::Token;
 use crate::parser::{ParsedField, Stream, parse_u32, tag};
 
 /// Parses a SERCOS III protocol declaration or MST header modifier field.
-pub(crate) fn parse_sercosiii_field<'i, 'a>(input: &mut Stream<'i, 'a>) -> PResult<ParsedField<'a>> {
+pub(crate) fn parse_sercosiii_field<'i, 'a>(
+    input: &mut Stream<'i, 'a>,
+) -> PResult<ParsedField<'a>> {
     alt((
         tag(Token::Sercosiii)
             .map(|(_, s)| ParsedField::Protocol(Protocol::Sercosiii, (s.start, s.len()))),

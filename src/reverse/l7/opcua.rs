@@ -34,11 +34,7 @@ const ASYM_SEC_HDR_NONE: &[u8; 59] = b"\x2f\x00\x00\x00http://opcfoundation.org/
 
 /// Checks whether `buf` begins with the 4-byte numeric `Service` `NodeId` and 29-byte `RequestHeader`
 /// matching `req_id`, returning the slice after the 33-byte service header.
-fn strip_service_and_req_header(
-    buf: &[u8],
-    service_id: u16,
-    req_id: u32,
-) -> Option<&[u8]> {
+fn strip_service_and_req_header(buf: &[u8], service_id: u16, req_id: u32) -> Option<&[u8]> {
     if buf.len() < 33 || buf[0] != 0x01 || buf[1] != 0x00 {
         return None;
     }
@@ -56,11 +52,7 @@ fn strip_service_and_req_header(
 }
 
 /// Parses an optional `[0x03, 0x00, len_le(4B), utf8...]` legacy String `NodeId` suffix.
-fn parse_legacy_node_id<'a>(
-    after_hdr: &'a [u8],
-    is_msg: bool,
-    tokens: &mut String,
-) -> &'a [u8] {
+fn parse_legacy_node_id<'a>(after_hdr: &'a [u8], is_msg: bool, tokens: &mut String) -> &'a [u8] {
     if after_hdr.len() >= 6 && &after_hdr[0..2] == b"\x03\x00" {
         let raw_nlen = u32::from_le_bytes([after_hdr[2], after_hdr[3], after_hdr[4], after_hdr[5]]);
         if raw_nlen != 0xFFFF_FFFF
@@ -91,10 +83,7 @@ fn strip_msg_read_request<'a>(after_hdr: &'a [u8], req_id: u32, tokens: &mut Str
             tokens.push_str(" msgtype \"msg\"");
             return after_count;
         }
-        if nodes_count == 1
-            && after_count.len() >= 7
-            && &after_count[0..3] == b"\x03\x00\x00"
-        {
+        if nodes_count == 1 && after_count.len() >= 7 && &after_count[0..3] == b"\x03\x00\x00" {
             let raw_nlen = u32::from_le_bytes([
                 after_count[3],
                 after_count[4],

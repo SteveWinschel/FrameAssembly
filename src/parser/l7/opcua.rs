@@ -13,7 +13,7 @@ use winnow::prelude::*;
 
 use crate::ast::*;
 use crate::lexer::Token;
-use crate::parser::{parse_any_str, parse_str_val, parse_u32, tag, ParsedField, Stream};
+use crate::parser::{ParsedField, Stream, parse_any_str, parse_str_val, parse_u32, tag};
 
 /// Parses an OPC UA protocol declaration or secure channel field.
 pub(crate) fn parse_opcua_field<'i, 'a>(input: &mut Stream<'i, 'a>) -> PResult<ParsedField<'a>> {

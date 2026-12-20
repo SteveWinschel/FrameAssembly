@@ -17,7 +17,11 @@ use crate::error::CompilerError;
 
 /// Constructs a spanned [`CompilerError::SemanticError`].
 #[inline]
-fn sem_err<T>(src: &str, span: (usize, usize), message: impl Into<String>) -> Result<T, CompilerError> {
+fn sem_err<T>(
+    src: &str,
+    span: (usize, usize),
+    message: impl Into<String>,
+) -> Result<T, CompilerError> {
     Err(CompilerError::SemanticError {
         message: message.into(),
         src: src.to_string(),
@@ -102,18 +106,117 @@ fn is_udp_packet(protocol: &Protocol, transport: Option<TransportProto>) -> bool
 /// Formats an internal modifier key (`SACK_PERM`, `CDP_NATIVE_VLAN`, `origin_host`) as a canonical `.frasm` keyword.
 fn format_modifier_key(mod_name: &str) -> String {
     const PROTO_PREFIXES: &[&str] = &[
-        "RPKIRTR_", "SOMEIP_", "DCERPC_", "GESRTP_", "MACSEC_", "LLMNR_", "PPPOE_", "SOCKS_",
-        "ERSPAN_", "S7PLUS_", "MELSEC_", "C1222_", "ISCSI_", "TWAMP_", "L2TP_", "GLBP_",
-        "GTPU_", "IPIP_", "SRV6_", "RSVP_", "NTLM_", "NBNS_", "HART_", "FINS_", "DOIP_",
-        "ROCE_", "IPMI_", "NVME_", "TURN_", "H323_", "ISIS_", "CDP_", "PFC_", "NSH_", "LDP_",
-        "BMP_", "LISP_", "RDP_", "WSD_", "IRC_", "SYN_", "ROC_", "BSAP_", "KNX_", "ECAT_",
-        "VNC_", "PN_", "OCSP_", "PORTMAP_", "BITTORRENT_", "CFM_", "EIGRP_", "PCEP_", "NHRP_",
-        "BABEL_", "CAPWAP_", "OPENVPN_", "BFD_", "DCCP_", "UDPLITE_", "ZABBIX_", "DTLS_", "ICAP_",
-        "HSR_", "PRP_", "MRP_", "EPL_", "SERCOSIII_", "GPTP_", "RTAG_", "AVTP_", "MKA_", "EFMOAM_",
-        "FCOE_", "FIP_", "UDLD_", "VTP_", "DTP_", "LSPPING_", "TEREDO_", "AMS_", "RTPS_", "DLMS_",
-        "RGOOSE_", "PCOM_", "LON_", "ASTERIX_", "NBSS_", "NBDGM_", "SMB1_", "COLLECTD_", "AGENTX_",
-        "KPASSWD_", "M3UA_", "SMPP_", "XNAP_", "F1AP_", "E1AP_", "X2AP_", "CQL_", "DRDA_", "P9_",
-        "ISNS_", "SRT_", "PROXYPROTO_", "SLP_", "ZEP_", "MATTER_", "AMQP_", "LLDP_", "BGP_",
+        "RPKIRTR_",
+        "SOMEIP_",
+        "DCERPC_",
+        "GESRTP_",
+        "MACSEC_",
+        "LLMNR_",
+        "PPPOE_",
+        "SOCKS_",
+        "ERSPAN_",
+        "S7PLUS_",
+        "MELSEC_",
+        "C1222_",
+        "ISCSI_",
+        "TWAMP_",
+        "L2TP_",
+        "GLBP_",
+        "GTPU_",
+        "IPIP_",
+        "SRV6_",
+        "RSVP_",
+        "NTLM_",
+        "NBNS_",
+        "HART_",
+        "FINS_",
+        "DOIP_",
+        "ROCE_",
+        "IPMI_",
+        "NVME_",
+        "TURN_",
+        "H323_",
+        "ISIS_",
+        "CDP_",
+        "PFC_",
+        "NSH_",
+        "LDP_",
+        "BMP_",
+        "LISP_",
+        "RDP_",
+        "WSD_",
+        "IRC_",
+        "SYN_",
+        "ROC_",
+        "BSAP_",
+        "KNX_",
+        "ECAT_",
+        "VNC_",
+        "PN_",
+        "OCSP_",
+        "PORTMAP_",
+        "BITTORRENT_",
+        "CFM_",
+        "EIGRP_",
+        "PCEP_",
+        "NHRP_",
+        "BABEL_",
+        "CAPWAP_",
+        "OPENVPN_",
+        "BFD_",
+        "DCCP_",
+        "UDPLITE_",
+        "ZABBIX_",
+        "DTLS_",
+        "ICAP_",
+        "HSR_",
+        "PRP_",
+        "MRP_",
+        "EPL_",
+        "SERCOSIII_",
+        "GPTP_",
+        "RTAG_",
+        "AVTP_",
+        "MKA_",
+        "EFMOAM_",
+        "FCOE_",
+        "FIP_",
+        "UDLD_",
+        "VTP_",
+        "DTP_",
+        "LSPPING_",
+        "TEREDO_",
+        "AMS_",
+        "RTPS_",
+        "DLMS_",
+        "RGOOSE_",
+        "PCOM_",
+        "LON_",
+        "ASTERIX_",
+        "NBSS_",
+        "NBDGM_",
+        "SMB1_",
+        "COLLECTD_",
+        "AGENTX_",
+        "KPASSWD_",
+        "M3UA_",
+        "SMPP_",
+        "XNAP_",
+        "F1AP_",
+        "E1AP_",
+        "X2AP_",
+        "CQL_",
+        "DRDA_",
+        "P9_",
+        "ISNS_",
+        "SRT_",
+        "PROXYPROTO_",
+        "SLP_",
+        "ZEP_",
+        "MATTER_",
+        "AMQP_",
+        "LLDP_",
+        "BGP_",
         "RADIUS_",
     ];
     match mod_name {
@@ -132,7 +235,7 @@ fn format_modifier_key(mod_name: &str) -> String {
         "GRE_PROTO" => return "proto".to_string(),
         "PN_DIR" => return "direction".to_string(),
         "GESRTP_PTYPE" | "ISIS_PDU_TYPE" | "PPPOE_STAGE" | "DCERPC_PDU" => {
-            return "type".to_string()
+            return "type".to_string();
         }
         "pdu_type" => return "msgtype".to_string(),
         "SOMEIP_SD_FLAGS" => return "flags".to_string(),
@@ -237,11 +340,7 @@ fn validate_dns_domain(
 }
 
 /// Validates ASN.1 BER / SMI dotted Object Identifier syntax and ITU-T X.690 root/second-arc bounds.
-fn validate_snmp_oid(
-    oid_str: &str,
-    src: &str,
-    span: (usize, usize),
-) -> Result<(), CompilerError> {
+fn validate_snmp_oid(oid_str: &str, src: &str, span: (usize, usize)) -> Result<(), CompilerError> {
     let mut arcs = alloc::vec::Vec::new();
     for seg in oid_str.trim_start_matches('.').split('.') {
         let Ok(val) = seg.parse::<u32>() else {
@@ -528,7 +627,11 @@ fn validate_frame_statement(stmt: &FrameStatement, src: &str) -> Result<(), Comp
                 );
             }
         } else if ttl > 255 {
-            return sem_err(src, span, alloc::format!("TTL {ttl} out of range (0..=255)"));
+            return sem_err(
+                src,
+                span,
+                alloc::format!("TTL {ttl} out of range (0..=255)"),
+            );
         }
     }
 
@@ -755,23 +858,26 @@ fn validate_frame_statement(stmt: &FrameStatement, src: &str) -> Result<(), Comp
         src: &str,
         span: (usize, usize),
     ) -> Result<(), CompilerError> {
-        if let Some(qn) = qname {
-            validate_dns_domain(qn, "qname", src, span)?;
+        if let Some(record_qname) = qname {
+            validate_dns_domain(record_qname, "qname", src, span)?;
         }
-        let qt = qtype.unwrap_or("A");
+        let record_qtype = qtype.unwrap_or("A");
         let rdatas: &[&str] = if !rdata_list.is_empty() {
             rdata_list
         } else {
             rdata.as_slice()
         };
-        for &rd in rdatas {
-            if qt.eq_ignore_ascii_case("NS")
-                || qt.eq_ignore_ascii_case("CNAME")
-                || qt.eq_ignore_ascii_case("PTR")
+        for &record_rdata in rdatas {
+            if record_qtype.eq_ignore_ascii_case("NS")
+                || record_qtype.eq_ignore_ascii_case("CNAME")
+                || record_qtype.eq_ignore_ascii_case("PTR")
             {
-                validate_dns_domain(rd, "rdata", src, span)?;
-            } else if qt.eq_ignore_ascii_case("MX") {
-                let target = rd.split_whitespace().last().unwrap_or(rd);
+                validate_dns_domain(record_rdata, "rdata", src, span)?;
+            } else if record_qtype.eq_ignore_ascii_case("MX") {
+                let target = record_rdata
+                    .split_whitespace()
+                    .last()
+                    .unwrap_or(record_rdata);
                 validate_dns_domain(target, "rdata", src, span)?;
             }
         }
@@ -802,12 +908,12 @@ fn validate_frame_statement(stmt: &FrameStatement, src: &str) -> Result<(), Comp
     }
 
     // 4. Cross-protocol transport, TCP-only flags/options, nop, UDP nochecksum, and SNMP checks
-    if let Some(tp) = stmt.l4.transport
-        && !supports_transport_override(&stmt.protocol, tp)
+    if let Some(transport) = stmt.l4.transport
+        && !supports_transport_override(&stmt.protocol, transport)
     {
-        let msg = match tp {
+        let message = match transport {
             TransportProto::Sctp | TransportProto::Dccp | TransportProto::Udplite => {
-                let name = match tp {
+                let name = match transport {
                     TransportProto::Sctp => "sctp",
                     TransportProto::Dccp => "dccp",
                     TransportProto::Udplite => "udplite",
@@ -822,7 +928,7 @@ fn validate_frame_statement(stmt: &FrameStatement, src: &str) -> Result<(), Comp
                 crate::ast::registry::dual_transport_protocol_list()
             ),
         };
-        return sem_err(src, stmt.span, msg);
+        return sem_err(src, stmt.span, message);
     }
 
     if stmt.l4.no_checksum && !is_udp_packet(&stmt.protocol, stmt.l4.transport) {
@@ -841,7 +947,9 @@ fn validate_frame_statement(stmt: &FrameStatement, src: &str) -> Result<(), Comp
         return sem_err(
             src,
             span,
-            alloc::format!("Invalid cross-protocol modifier: 'nop' cannot be used with '{proto_name}'"),
+            alloc::format!(
+                "Invalid cross-protocol modifier: 'nop' cannot be used with '{proto_name}'"
+            ),
         );
     }
 
@@ -1370,7 +1478,10 @@ fn validate_flow_endpoint(
     sem_err(
         src,
         stmt_span,
-        alloc::format!("Unknown {role} endpoint '{}' in flow '{flow_name}'", ep.node),
+        alloc::format!(
+            "Unknown {role} endpoint '{}' in flow '{flow_name}'",
+            ep.node
+        ),
     )
 }
 
@@ -1495,7 +1606,7 @@ fn detect_flow_cycles_in_body(
                     0 => {
                         if let Some(target_flow) = flow_map.get(&target_key) {
                             state.insert(target_key.clone(), 1);
-                            let h = detect_flow_cycles_in_body(
+                            let height = detect_flow_cycles_in_body(
                                 target_flow.name,
                                 &target_flow.body,
                                 flow_map,
@@ -1504,8 +1615,8 @@ fn detect_flow_cycles_in_body(
                                 src,
                             )?;
                             state.insert(target_key.clone(), 2);
-                            heights.insert(target_key, h);
-                            h
+                            heights.insert(target_key, height);
+                            height
                         } else {
                             0
                         }
@@ -1522,8 +1633,9 @@ fn detect_flow_cycles_in_body(
                 max_child = max_child.max(1 + child_height);
             }
             FlowStatement::Repeat { body, .. } => {
-                let h = detect_flow_cycles_in_body(flow_key, body, flow_map, state, heights, src)?;
-                max_child = max_child.max(h);
+                let height =
+                    detect_flow_cycles_in_body(flow_key, body, flow_map, state, heights, src)?;
+                max_child = max_child.max(height);
             }
             FlowStatement::Frame(_) => {}
         }
@@ -1553,7 +1665,11 @@ fn validate_invocation_with_env(
     }
     let flow_key = inv.name.to_ascii_lowercase();
     let Some(flow) = flow_map.get(&flow_key) else {
-        return sem_err(src, inv.span, alloc::format!("Undefined flow: '{}'", inv.name));
+        return sem_err(
+            src,
+            inv.span,
+            alloc::format!("Undefined flow: '{}'", inv.name),
+        );
     };
 
     if flow.params.len() != inv.args.len() {
@@ -1681,13 +1797,7 @@ fn validate_flow_body_endpoints(
             }
             FlowStatement::Repeat { body, .. } => {
                 validate_flow_body_endpoints(
-                    body,
-                    param_env,
-                    host_map,
-                    flow_map,
-                    call_depth,
-                    memo,
-                    src,
+                    body, param_env, host_map, flow_map, call_depth, memo, src,
                 )?;
             }
         }
@@ -1880,8 +1990,9 @@ fn validate_run_statements(
             }
             RunStatement::Frame(stmt) => {
                 validate_frame_statement(stmt, src)?;
-                let Some(caller_host) =
-                    host_map.get(&stmt.caller.node.to_ascii_lowercase()).copied()
+                let Some(caller_host) = host_map
+                    .get(&stmt.caller.node.to_ascii_lowercase())
+                    .copied()
                 else {
                     return sem_err(
                         src,
@@ -1889,8 +2000,9 @@ fn validate_run_statements(
                         alloc::format!("Undefined host: '{}'", stmt.caller.node),
                     );
                 };
-                let Some(callee_host) =
-                    host_map.get(&stmt.callee.node.to_ascii_lowercase()).copied()
+                let Some(callee_host) = host_map
+                    .get(&stmt.callee.node.to_ascii_lowercase())
+                    .copied()
                 else {
                     return sem_err(
                         src,
@@ -2002,7 +2114,15 @@ pub fn validate_semantics(program: &Program, src: &str) -> Result<(), CompilerEr
                 )?;
             }
         } else {
-            validate_flow_body(&flow.body, flow.name, seen_params, &host_map, &flow_map, 0, src)?;
+            validate_flow_body(
+                &flow.body,
+                flow.name,
+                seen_params,
+                &host_map,
+                &flow_map,
+                0,
+                src,
+            )?;
         }
     }
 
@@ -2013,7 +2133,7 @@ pub fn validate_semantics(program: &Program, src: &str) -> Result<(), CompilerEr
         let key = flow.name.to_ascii_lowercase();
         if dfs_state.get(&key).copied().unwrap_or(0) == 0 {
             dfs_state.insert(key.clone(), 1);
-            let h = detect_flow_cycles_in_body(
+            let height = detect_flow_cycles_in_body(
                 flow.name,
                 &flow.body,
                 &flow_map,
@@ -2022,7 +2142,7 @@ pub fn validate_semantics(program: &Program, src: &str) -> Result<(), CompilerEr
                 src,
             )?;
             dfs_state.insert(key.clone(), 2);
-            flow_heights.insert(key, h);
+            flow_heights.insert(key, height);
         }
     }
 

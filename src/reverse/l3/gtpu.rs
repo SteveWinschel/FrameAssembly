@@ -32,84 +32,84 @@ fn is_default_gtpu_errind(body: &[u8], src_ip: Option<IpAddr>) -> bool {
 }
 
 /// Decompiles a 3GPP TS 29.281 `gtpu` UDP payload (port `2152`) into a [`ProtocolDissection`].
-pub(crate) fn dissect_gtpu(b: &[u8], src_ip: Option<IpAddr>) -> Option<ProtocolDissection> {
-    if b.len() < 8 || (b[0] >> 5) != 1 || (b[0] & 0x10) == 0 {
+pub(crate) fn dissect_gtpu(bytes: &[u8], src_ip: Option<IpAddr>) -> Option<ProtocolDissection> {
+    if bytes.len() < 8 || (bytes[0] >> 5) != 1 || (bytes[0] & 0x10) == 0 {
         return None;
     }
-    let flags = b[0];
-    let mtype = b[1];
-    let gtp_len = be_u16(b, 2) as usize;
-    let teid = be_u32(b, 4);
+    let flags = bytes[0];
+    let msg_type = bytes[1];
+    let gtp_len = be_u16(bytes, 2) as usize;
+    let teid = be_u32(bytes, 4);
     let end = 8usize.checked_add(gtp_len)?;
-    if end > b.len() {
+    if end > bytes.len() {
         return None;
     }
 
-    let mut pos = 8usize;
+    let mut offset = 8usize;
     let mut seq_opt: Option<u16> = None;
     let mut npdu_opt: Option<u8> = None;
     let mut qfi_opt: Option<u8> = None;
 
     if (flags & 0x07) != 0 {
-        if pos + 4 > end {
+        if offset + 4 > end {
             return None;
         }
         if (flags & 0x02) != 0 {
-            seq_opt = Some(be_u16(b, pos));
+            seq_opt = Some(be_u16(bytes, offset));
         }
         if (flags & 0x01) != 0 {
-            npdu_opt = Some(b[pos + 2]);
+            npdu_opt = Some(bytes[offset + 2]);
         }
-        let mut next_ext = b[pos + 3];
-        pos += 4;
+        let mut next_ext = bytes[offset + 3];
+        offset += 4;
         let mut ext_count = 0usize;
         while (flags & 0x04) != 0 && next_ext != 0 && ext_count < 16 {
             ext_count += 1;
-            if pos >= end {
+            if offset >= end {
                 return None;
             }
-            let ext_words = usize::from(b[pos]);
+            let ext_words = usize::from(bytes[offset]);
             if ext_words == 0 {
                 return None;
             }
             let ext_bytes = ext_words.saturating_mul(4);
-            let ext_end = pos.checked_add(ext_bytes)?;
+            let ext_end = offset.checked_add(ext_bytes)?;
             if ext_end > end {
                 return None;
             }
             if next_ext == 0x85 && ext_bytes >= 4 && qfi_opt.is_none() {
-                qfi_opt = Some(b[pos + 2] & 0x3F);
+                qfi_opt = Some(bytes[offset + 2] & 0x3F);
             }
-            next_ext = b[ext_end - 1];
-            pos = ext_end;
+            next_ext = bytes[ext_end - 1];
+            offset = ext_end;
         }
     }
 
-    let mut t = String::from("gtpu");
-    let def_teid = match mtype {
+    let mut tokens = String::from("gtpu");
+    let def_teid = match msg_type {
         1 => {
-            t.push_str(" echorequest");
+            tokens.push_str(" echorequest");
             0_u32
         }
         2 => {
-            t.push_str(" echoreply");
+            tokens.push_str(" echoreply");
             0_u32
         }
         26 => {
-            t.push_str(" errorindication");
+            tokens.push_str(" errorindication");
             0_u32
         }
         254 => {
-            t.push_str(" endmarker");
+            tokens.push_str(" endmarker");
             1_u32
         }
         255 => 1_u32,
         _ => return None,
     };
 
-    push_hex(&mut t, "teid", u64::from(teid), u64::from(def_teid), 1);
+    push_hex(&mut tokens, "teid", u64::from(teid), u64::from(def_teid), 1);
 
-    let mut expected_flags = if matches!(mtype, 1 | 2) {
+    let mut expected_flags = if matches!(msg_type, 1 | 2) {
         0x32_u8
     } else {
         0x30_u8
@@ -124,7 +124,7 @@ pub(crate) fn dissect_gtpu(b: &[u8], src_ip: Option<IpAddr>) -> Option<ProtocolD
         expected_flags |= 0x01;
     }
     push_hex(
-        &mut t,
+        &mut tokens,
         "flags",
         u64::from(flags),
         u64::from(expected_flags),
@@ -132,18 +132,22 @@ pub(crate) fn dissect_gtpu(b: &[u8], src_ip: Option<IpAddr>) -> Option<ProtocolD
     );
 
     if let Some(seq) = seq_opt {
-        let def_seq = if matches!(mtype, 1 | 2) { 1_u16 } else { 0_u16 };
-        push_if(&mut t, "seqnum", seq, def_seq);
+        let def_seq = if matches!(msg_type, 1 | 2) {
+            1_u16
+        } else {
+            0_u16
+        };
+        push_if(&mut tokens, "seqnum", seq, def_seq);
     }
     if let Some(npdu) = npdu_opt {
-        let _ = write!(t, " npdu {npdu}");
+        let _ = write!(tokens, " npdu {npdu}");
     }
     if let Some(qfi) = qfi_opt {
-        let _ = write!(t, " qfi {qfi}");
+        let _ = write!(tokens, " qfi {qfi}");
     }
 
-    let body = &b[pos..end];
-    let is_def_body = match mtype {
+    let body = &bytes[offset..end];
+    let is_def_body = match msg_type {
         255 => body == crate::builders::l3::gre::default_gre_inner_packet(0x0800).as_slice(),
         2 => body == [14, 0],
         26 => is_default_gtpu_errind(body, src_ip),
@@ -151,10 +155,10 @@ pub(crate) fn dissect_gtpu(b: &[u8], src_ip: Option<IpAddr>) -> Option<ProtocolD
         _ => false,
     };
 
-    let mut res = Vec::new();
+    let mut residual = Vec::new();
     if !is_def_body {
-        res.extend_from_slice(body);
+        residual.extend_from_slice(body);
     }
-    res.extend_from_slice(&b[end..]);
-    Some(sd(Protocol::Gtpu, t, res))
+    residual.extend_from_slice(&bytes[end..]);
+    Some(sd(Protocol::Gtpu, tokens, residual))
 }

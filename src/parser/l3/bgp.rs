@@ -49,8 +49,9 @@ pub(crate) fn parse_bgp_field<'i, 'a>(input: &mut Stream<'i, 'a>) -> PResult<Par
                 .map(|((_, s), v)| ParsedField::HoldTime(v, (s.start, s.end - s.start))),
             (tag(Token::BgpId), cut_err(parse_ip))
                 .map(|((_, s), v)| ParsedField::BgpId(v, (s.start, s.end - s.start))),
-            (alt((tag(Token::Prefix), tag(Token::Nlri))), parse_any_str)
-                .map(|((_, s), v)| ParsedField::PrefixVal(None, Some(v), (s.start, s.end - s.start))),
+            (alt((tag(Token::Prefix), tag(Token::Nlri))), parse_any_str).map(|((_, s), v)| {
+                ParsedField::PrefixVal(None, Some(v), (s.start, s.end - s.start))
+            }),
             (tag(Token::NextHop), cut_err(parse_ip))
                 .map(|((_, s), v)| ParsedField::NextHop(v, (s.start, s.end - s.start))),
             (tag(Token::Withdraw), parse_bgp_arg).map(|((_, s), v)| {

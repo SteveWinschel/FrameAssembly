@@ -12,7 +12,7 @@ use winnow::prelude::*;
 
 use crate::ast::*;
 use crate::lexer::Token;
-use crate::parser::{parse_i32, parse_str_val, parse_u32, tag, ParsedField, Stream};
+use crate::parser::{ParsedField, Stream, parse_i32, parse_str_val, parse_u32, tag};
 
 /// Parses an LDAP protocol declaration or directory operation field.
 pub(crate) fn parse_ldap_field<'i, 'a>(input: &mut Stream<'i, 'a>) -> PResult<ParsedField<'a>> {

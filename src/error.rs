@@ -46,7 +46,7 @@ fn lex_error_summary(src: &str, span: (usize, usize)) -> String {
         || rest.starts_with("=>")
         || rest.starts_with(['\u{2192}', '\u{2190}'])
     {
-        let sym = if rest.starts_with("-->") {
+        let arrow_symbol = if rest.starts_with("-->") {
             "-->"
         } else if rest.starts_with("<--") {
             "<--"
@@ -57,10 +57,13 @@ fn lex_error_summary(src: &str, span: (usize, usize)) -> String {
         };
         alloc::format!(
             "Failed to parse arrow '{}': use ASCII '->' or '<-' for packet direction arrows",
-            sym
+            arrow_symbol
         )
     } else if rest.starts_with('/')
-        && rest.as_bytes().get(1).is_some_and(|b| b.is_ascii_digit())
+        && rest
+            .as_bytes()
+            .get(1)
+            .is_some_and(|byte| byte.is_ascii_digit())
     {
         alloc::format!(
             "Failed to parse token '{}': subnet masks (CIDR notation) are not used in host or ip declarations",
@@ -85,17 +88,17 @@ fn lex_error_summary(src: &str, span: (usize, usize)) -> String {
             snippet
         )
     } else if rest.starts_with('=') || rest.starts_with(':') {
-        let ch = rest.chars().next().unwrap_or('=');
+        let symbol_char = rest.chars().next().unwrap_or('=');
         alloc::format!(
             "Failed to parse token '{}': assignment symbol '{}' is not used between keywords and values in .frasm",
-            ch,
-            ch
+            symbol_char,
+            symbol_char
         )
     } else if rest.starts_with('[') || rest.starts_with(']') {
-        let ch = rest.chars().next().unwrap_or('[');
+        let symbol_char = rest.chars().next().unwrap_or('[');
         alloc::format!(
             "Failed to parse token '{}': square brackets '[' and ']' are not used in .frasm",
-            ch
+            symbol_char
         )
     } else if rest.starts_with(';') {
         "Failed to parse token ';': semicolons are not needed at the end of lines in .frasm"
@@ -117,16 +120,16 @@ fn lex_error_summary(src: &str, span: (usize, usize)) -> String {
 /// are identified and the input lacks canonical FrameAssembly `flow` and `compile` structure.
 pub fn detect_foreign_fasm(src: &str) -> Option<&'static str> {
     // If the file already contains clear FrameAssembly host/flow and compile constructs, it is not foreign.
-    let has_compile = src.lines().any(|l| {
-        let trimmed = l.trim();
+    let has_compile = src.lines().any(|line| {
+        let trimmed = line.trim();
         trimmed.to_ascii_lowercase().starts_with("compile")
     });
-    let has_flow = src.lines().any(|l| {
-        let trimmed = l.trim();
+    let has_flow = src.lines().any(|line| {
+        let trimmed = line.trim();
         trimmed.to_ascii_lowercase().starts_with("flow")
     });
-    let has_host = src.lines().any(|l| {
-        let trimmed = l.trim();
+    let has_host = src.lines().any(|line| {
+        let trimmed = line.trim();
         trimmed.to_ascii_lowercase().starts_with("host")
     });
     if has_compile && (has_flow || has_host) {
@@ -139,7 +142,9 @@ pub fn detect_foreign_fasm(src: &str) -> Option<&'static str> {
     let mut has_fpga_tile = false;
     let mut has_dot_tile_feature = false;
 
-    let fpga_tiles = ["CLB", "LUT", "IOB", "INT_L", "INT_R", "BRAM", "DSP", "SLICE"];
+    let fpga_tiles = [
+        "CLB", "LUT", "IOB", "INT_L", "INT_R", "BRAM", "DSP", "SLICE",
+    ];
 
     for line in src.lines() {
         let trimmed = line.trim();
@@ -229,7 +234,10 @@ fn lex_error_help(src: &str, span: (usize, usize)) -> String {
     } else if rest.starts_with('\u{2190}') {
         "Use an ASCII packet arrow: replace '\u{2190}' with '<-'.".to_string()
     } else if rest.starts_with('/')
-        && rest.as_bytes().get(1).is_some_and(|b| b.is_ascii_digit())
+        && rest
+            .as_bytes()
+            .get(1)
+            .is_some_and(|byte| byte.is_ascii_digit())
     {
         "Remove the CIDR prefix length and write a plain IP address (for example: ip 10.0.0.1 instead of ip 10.0.0.1/24).".to_string()
     } else if rest.starts_with('/') {
@@ -283,13 +291,13 @@ fn parse_error_help(message: &str, src: &str, span: (usize, usize)) -> String {
     }
     let snippet = raw.to_ascii_lowercase();
     if (!matches!(snippet.as_str(), "vlan_id" | "inner_vlan_id") || message.contains("'fip'"))
-        && let Some(kw) = crate::lexer::suggest_normalized_keyword(raw)
+        && let Some(suggested_keyword) = crate::lexer::suggest_normalized_keyword(raw)
     {
         return alloc::format!(
             "Unknown keyword '{}': replace '{}' with '{}'.",
             raw,
             raw,
-            kw
+            suggested_keyword
         );
     }
     if matches!(snippet.as_str(), "port" | "ports") {
@@ -335,9 +343,7 @@ fn parse_error_help(message: &str, src: &str, span: (usize, usize)) -> String {
             "Use 'acknum <number>' for the TCP acknowledgment number: replace '{}' with 'acknum'.",
             raw
         )
-    } else if message.contains("did you mean 'acknum")
-        || message.contains("Did you mean 'acknum")
-    {
+    } else if message.contains("did you mean 'acknum") || message.contains("Did you mean 'acknum") {
         "Use 'ack' alone as a TCP flag, and use 'acknum <number>' to set the TCP acknowledgment number (for example: tcp ack acknum 100).".to_string()
     } else if message.contains("missing a protocol keyword") {
         "Add one of FrameAssembly's 206 protocol keywords after the endpoints — for example: 'c -> s tcp syn', 'c -> s udp payload \"hello\"', or 'c -> s http get uri \"/\"'.".to_string()
@@ -358,7 +364,8 @@ fn parse_error_help(message: &str, src: &str, span: (usize, usize)) -> String {
     ) {
         "Use 'dscp <0..63>' and optional 'ecn <0..3>' to set IPv4 TOS / IPv6 Traffic Class bits (for example: dscp 46).".to_string()
     } else if matches!(snippet.as_str(), "cos" | "dot1p") {
-        "Use 'vlan <id> pcp <0..7>' to set the Layer 2 802.1p Class of Service priority.".to_string()
+        "Use 'vlan <id> pcp <0..7>' to set the Layer 2 802.1p Class of Service priority."
+            .to_string()
     } else if matches!(
         snippet.as_str(),
         "vlan_id" | "vlanid" | "vid" | "svlan" | "cvlan" | "outer_vlan" | "outervlan"
@@ -393,15 +400,21 @@ fn semantic_error_help(message: &str) -> String {
         )
     } else if message.contains("Multiple protocols") {
         "Write only the highest-layer protocol on each packet line (for example: 'c -> s http get' automatically encapsulates HTTP over TCP port 80; use 'transport tcp' or 'transport udp' on dual-transport protocols like dns or modbus).".to_string()
-    } else if message.contains("requires IPv4 endpoints") || message.contains("requires IPv6 endpoints") {
+    } else if message.contains("requires IPv4 endpoints")
+        || message.contains("requires IPv6 endpoints")
+    {
         "Match the protocol to the host IP version: 'arp' and 'igmp' run over IPv4, while 'ndp' and 'mld' are their IPv6 counterparts.".to_string()
     } else if message.contains("Undefined host") {
         "Declare the host at the top of the file with 'host <name> { ip <address> }' before passing it into a flow call in compile.".to_string()
     } else if message.contains("Undefined flow") {
-        "Declare the flow with 'flow <name>(a, b) { ... }' before calling it inside compile.".to_string()
+        "Declare the flow with 'flow <name>(a, b) { ... }' before calling it inside compile."
+            .to_string()
     } else if message.contains("pass '") && message.contains("as a flow parameter") {
         "Add the host parameter to the flow signature (for example: flow my_flow(c, s) { ... }) and pass the declared host name inside compile { my_flow(host1, host2) }.".to_string()
-    } else if message.contains("Undefined endpoint") || message.contains("Unknown caller") || message.contains("Unknown callee") {
+    } else if message.contains("Undefined endpoint")
+        || message.contains("Unknown caller")
+        || message.contains("Unknown callee")
+    {
         "Make sure the endpoint name on the packet line matches one of the parameter names listed in 'flow name(param1, param2)'.".to_string()
     } else if message.contains("expects") && message.contains("arguments") {
         "Pass the exact number of host names in 'compile { flow_name(host1, host2) }' to match the parameters in 'flow flow_name(a, b)'.".to_string()
@@ -475,59 +488,61 @@ impl Diagnostic for CompilerError {
 
     fn labels(&self) -> Option<Box<dyn Iterator<Item = LabeledSpan> + '_>> {
         match self {
-            Self::LexError { span, .. } => Some(Box::new(core::iter::once(
-                LabeledSpan::new_with_span(
+            Self::LexError { span, .. } => {
+                Some(Box::new(core::iter::once(LabeledSpan::new_with_span(
                     Some("Invalid token".to_string()),
                     SourceSpan::from(*span),
-                ),
-            ))),
+                ))))
+            }
             Self::ParseError { span, .. } => Some(Box::new(core::iter::once(
                 LabeledSpan::new_with_span(Some("Here".to_string()), SourceSpan::from(*span)),
             ))),
-            Self::SemanticError { span, .. } => Some(Box::new(core::iter::once(
-                LabeledSpan::new_with_span(
+            Self::SemanticError { span, .. } => {
+                Some(Box::new(core::iter::once(LabeledSpan::new_with_span(
                     Some("Error occurred here".to_string()),
                     SourceSpan::from(*span),
-                ),
-            ))),
+                ))))
+            }
             Self::BackendError(_) => None,
         }
     }
 }
 
 /// Strips any repeated leading category prefixes so rendered errors never double-print.
-fn strip_error_prefixes<'a>(mut msg: &'a str, prefixes: &[&str]) -> &'a str {
+fn strip_error_prefixes<'a>(mut message: &'a str, prefixes: &[&str]) -> &'a str {
     loop {
         let mut stripped = false;
         for prefix in prefixes {
-            if let Some(rest) = msg.strip_prefix(prefix) {
-                msg = rest;
+            if let Some(rest) = message.strip_prefix(prefix) {
+                message = rest;
                 stripped = true;
                 break;
             }
         }
         if !stripped {
-            return msg;
+            return message;
         }
     }
 }
 
 impl core::fmt::Display for CompilerError {
-    fn fmt(&self, f: &mut core::fmt::Formatter<'_>) -> core::fmt::Result {
+    fn fmt(&self, formatter: &mut core::fmt::Formatter<'_>) -> core::fmt::Result {
         match self {
-            Self::LexError { src, span } => write!(f, "syntax error: {}", lex_error_summary(src, *span)),
+            Self::LexError { src, span } => {
+                write!(formatter, "syntax error: {}", lex_error_summary(src, *span))
+            }
             Self::ParseError { message, .. } => {
                 let clean = strip_error_prefixes(message, &["Syntax error: ", "syntax error: "]);
-                write!(f, "syntax error: {clean}")
+                write!(formatter, "syntax error: {clean}")
             }
             Self::SemanticError { message, .. } => {
                 let clean =
                     strip_error_prefixes(message, &["Semantic error: ", "validation error: "]);
-                write!(f, "validation error: {clean}")
+                write!(formatter, "validation error: {clean}")
             }
-            Self::BackendError(msg) => {
-                let clean = strip_error_prefixes(msg, &["Backend error: ", "compile error: "]);
-                write!(f, "compile error: {clean}")
+            Self::BackendError(message) => {
+                let clean = strip_error_prefixes(message, &["Backend error: ", "compile error: "]);
+                write!(formatter, "compile error: {clean}")
             }
         }
     }
@@ -535,10 +550,12 @@ impl core::fmt::Display for CompilerError {
 
 impl std::error::Error for CompilerError {}
 
+/// Unit tests for foreign `.fasm` detection, keyword typo hints, and diagnostic formatting.
 #[cfg(test)]
 mod tests {
     use super::*;
 
+    /// Verifies detection of x86 Flat Assembler source files.
     #[test]
     fn test_detect_x86_flat_assembler() {
         let sample1 = "format PE GUI 4.0\nentry start\nsection '.text' code readable executable\nstart:\n  ret\n";
@@ -551,6 +568,7 @@ mod tests {
         assert_eq!(detect_foreign_fasm(sample3), Some("an x86 Flat Assembler"));
     }
 
+    /// Verifies detection of FPGA FASM bitstream files.
     #[test]
     fn test_detect_fpga_fasm() {
         let sample1 = "# Generated by Project X-Ray\nCLBLL_L_X12Y34.SLICEL_X0.ALUT.INIT[31:0] = 32'h00000000\nIOB_X0Y1.ENABLE 1\n";
@@ -560,18 +578,22 @@ mod tests {
         assert_eq!(detect_foreign_fasm(sample2), Some("an FPGA FASM"));
     }
 
+    /// Verifies that valid FrameAssembly programs are not misclassified as foreign `.fasm` files.
     #[test]
     fn test_valid_frameassembly_is_not_foreign() {
         let sample = "host client { ip 10.0.0.1 }\nflow ping(c, s) { c -> s icmp }\ncompile { ping(client, client) }\n";
         assert_eq!(detect_foreign_fasm(sample), None);
     }
 
+    /// Verifies foreign `.fasm` remediation hints produced for lex errors.
     #[test]
     fn test_foreign_fasm_lex_error_help_hint() {
         let sample = "; x86 assembly file\nformat PE\n";
         let help = lex_error_help(sample, (0, 1));
         assert!(help.contains("x86 Flat Assembler"));
-        assert!(help.contains("FrameAssembly files declare host { ip ... }, flow(...), and compile { ... } blocks"));
+        assert!(help.contains(
+            "FrameAssembly files declare host { ip ... }, flow(...), and compile { ... } blocks"
+        ));
         assert!(help.contains("https://frameassembly-lang.dev/learn"));
 
         let fpga_sample = "# FPGA bitstream\nCLBLL_L_X0Y0.ENABLE 1\n";
@@ -579,6 +601,7 @@ mod tests {
         assert!(fpga_help.contains("FPGA FASM"));
     }
 
+    /// Verifies foreign `.fasm` remediation hints produced for parse errors.
     #[test]
     fn test_foreign_fasm_parse_error_help_hint() {
         let sample = "format PE GUI 4.0\nentry start\n";
@@ -587,6 +610,7 @@ mod tests {
         assert!(help.contains("https://frameassembly-lang.dev/learn"));
     }
 
+    /// Verifies Quick Fix replacement hints for `loop`, uppercase, and snake_case keyword typos.
     #[test]
     fn test_keyword_typo_parse_error_help() {
         let loop_src = "host a { ip 10.0.0.1 }\ncompile { loop 2 {} }\n";
@@ -611,6 +635,7 @@ mod tests {
         );
     }
 
+    /// Verifies deduplication of repeated error prefixes and paste-recovery lex error hints.
     #[test]
     fn test_double_prefix_dedup_and_paste_recovery_lex_errors() {
         let err = CompilerError::ParseError {
@@ -642,10 +667,9 @@ mod tests {
             ("a \u{2192} b", (2, 3), "replace '\u{2192}' with '->'"),
             ("a \u{2190} b", (2, 3), "replace '\u{2190}' with '<-'"),
         ];
-        for (src, sp, needle) in arrows {
-            assert!(lex_error_help(src, sp).contains(needle));
-            assert!(lex_error_summary(src, sp).contains("arrow"));
+        for (src, span, needle) in arrows {
+            assert!(lex_error_help(src, span).contains(needle));
+            assert!(lex_error_summary(src, span).contains("arrow"));
         }
     }
 }
-

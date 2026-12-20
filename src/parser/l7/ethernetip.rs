@@ -14,7 +14,7 @@ use winnow::prelude::*;
 
 use crate::ast::*;
 use crate::lexer::Token;
-use crate::parser::{parse_any_str, parse_u32, parse_u64, tag, ParsedField, Stream};
+use crate::parser::{ParsedField, Stream, parse_any_str, parse_u32, parse_u64, tag};
 
 /// Parses an EtherNet/IP protocol declaration or CIP session field.
 pub(crate) fn parse_ethernetip_field<'i, 'a>(
@@ -49,8 +49,9 @@ pub(crate) fn parse_ethernetip_field<'i, 'a>(
             tag(Token::SendUnitData).map(|(_, s)| {
                 ParsedField::L7StringField("CMD", "SEND_UNIT_DATA", (s.start, s.len()))
             }),
-            (tag(Token::Cmd), parse_any_str)
-                .map(|((_, s), v)| ParsedField::L7StringField("CMD", v, (s.start, s.end - s.start))),
+            (tag(Token::Cmd), parse_any_str).map(|((_, s), v)| {
+                ParsedField::L7StringField("CMD", v, (s.start, s.end - s.start))
+            }),
         )),
         alt((
             (tag(Token::Status), parse_u32).map(|((_, s), v)| {

@@ -21,8 +21,7 @@ pub(crate) fn parse_llmnr_field<'i, 'a>(input: &mut Stream<'i, 'a>) -> PResult<P
         alt((
             tag(Token::Llmnr)
                 .map(|(_, s)| ParsedField::Protocol(Protocol::Llmnr, (s.start, s.len()))),
-            tag(Token::Query)
-                .map(|(_, s)| ParsedField::L7Flag("LLMNR_QUERY", (s.start, s.len()))),
+            tag(Token::Query).map(|(_, s)| ParsedField::L7Flag("LLMNR_QUERY", (s.start, s.len()))),
             tag(Token::Response)
                 .map(|(_, s)| ParsedField::L7Flag("LLMNR_RESPONSE", (s.start, s.len()))),
             (tag(Token::Txid), cut_err(parse_u16)).map(|((_, s), v)| {

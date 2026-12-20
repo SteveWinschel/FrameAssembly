@@ -11,13 +11,12 @@ use winnow::prelude::*;
 
 use crate::ast::*;
 use crate::lexer::Token;
-use crate::parser::{parse_ip, parse_u32, tag, ParsedField, Stream};
+use crate::parser::{ParsedField, Stream, parse_ip, parse_u32, tag};
 
 /// Parses an sFlow protocol declaration or packet sample field.
 pub(crate) fn parse_sflow_field<'i, 'a>(input: &mut Stream<'i, 'a>) -> PResult<ParsedField<'a>> {
     alt((
-        tag(Token::Sflow)
-            .map(|(_, s)| ParsedField::Protocol(Protocol::Sflow, (s.start, s.len()))),
+        tag(Token::Sflow).map(|(_, s)| ParsedField::Protocol(Protocol::Sflow, (s.start, s.len()))),
         (tag(Token::AgentIp), cut_err(parse_ip))
             .map(|((_, s), v)| ParsedField::L7IpField("AGENT_IP", v, (s.start, s.end - s.start))),
         (tag(Token::SubAgentId), cut_err(parse_u32)).map(|((_, s), v)| {

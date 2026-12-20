@@ -20,7 +20,9 @@ fn parse_gesrtp_area<'i, 'a>(input: &mut Stream<'i, 'a>) -> PResult<u32> {
     parse_any_str
         .verify_map(|raw| {
             let trimmed = raw.trim();
-            if let Some(hex) = trimmed.strip_prefix("0x").or_else(|| trimmed.strip_prefix("0X"))
+            if let Some(hex) = trimmed
+                .strip_prefix("0x")
+                .or_else(|| trimmed.strip_prefix("0X"))
                 && let Ok(v) = u8::from_str_radix(hex, 16)
             {
                 return Some(u32::from(v));
@@ -53,8 +55,9 @@ pub(crate) fn parse_gesrtp_field<'i, 'a>(input: &mut Stream<'i, 'a>) -> PResult<
         alt((
             tag(Token::Gesrtp)
                 .map(|(_, s)| ParsedField::Protocol(Protocol::Gesrtp, (s.start, s.len()))),
-            tag(Token::Init)
-                .map(|(_, s)| ParsedField::L7StringField("GESRTP_PTYPE", "init", (s.start, s.len()))),
+            tag(Token::Init).map(|(_, s)| {
+                ParsedField::L7StringField("GESRTP_PTYPE", "init", (s.start, s.len()))
+            }),
             tag(Token::InitAck).map(|(_, s)| {
                 ParsedField::L7StringField("GESRTP_PTYPE", "initack", (s.start, s.len()))
             }),
@@ -74,8 +77,9 @@ pub(crate) fn parse_gesrtp_field<'i, 'a>(input: &mut Stream<'i, 'a>) -> PResult<
             tag(Token::Write).map(|(_, s)| {
                 ParsedField::L7StringField("FUNC", "writesysmem", (s.start, s.len()))
             }),
-            (tag(Token::Func), cut_err(parse_any_str))
-                .map(|((_, s), v)| ParsedField::L7StringField("FUNC", v, (s.start, s.end - s.start))),
+            (tag(Token::Func), cut_err(parse_any_str)).map(|((_, s), v)| {
+                ParsedField::L7StringField("FUNC", v, (s.start, s.end - s.start))
+            }),
             (tag(Token::SeqNum), cut_err(parse_u32)).map(|((_, s), v)| {
                 ParsedField::L7U32Field("SEQ_NUM", v, (s.start, s.end - s.start))
             }),

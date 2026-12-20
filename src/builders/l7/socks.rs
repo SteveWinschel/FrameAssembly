@@ -18,8 +18,7 @@ use core::net::{Ipv4Addr, Ipv6Addr};
 
 /// Returns `true` when the resolved source port identifies a SOCKS5 proxy server endpoint.
 fn is_socks_server_src(ctx: &WireContext) -> bool {
-    (ctx.src_port == 1080 && ctx.dst_port != 1080)
-        || (ctx.src_port < 1024 && ctx.dst_port >= 1024)
+    (ctx.src_port == 1080 && ctx.dst_port != 1080) || (ctx.src_port < 1024 && ctx.dst_port >= 1024)
 }
 
 /// Parses a single SOCKS5 authentication method name or numeric identifier.
@@ -32,7 +31,10 @@ fn parse_single_method(s: &str) -> u8 {
         "NOACCEPTABLE" => 0xFF,
         _ => {
             let trimmed = s.trim();
-            if let Some(hex) = trimmed.strip_prefix("0x").or_else(|| trimmed.strip_prefix("0X")) {
+            if let Some(hex) = trimmed
+                .strip_prefix("0x")
+                .or_else(|| trimmed.strip_prefix("0X"))
+            {
                 u8::from_str_radix(hex, 16).unwrap_or(0)
             } else {
                 trimmed.parse::<u8>().unwrap_or(0)
@@ -68,7 +70,10 @@ fn parse_socks_cmd(cmd: &str) -> u8 {
         "UDPASSOCIATE" => 0x03,
         _ => {
             let trimmed = cmd.trim();
-            if let Some(hex) = trimmed.strip_prefix("0x").or_else(|| trimmed.strip_prefix("0X")) {
+            if let Some(hex) = trimmed
+                .strip_prefix("0x")
+                .or_else(|| trimmed.strip_prefix("0X"))
+            {
                 u8::from_str_radix(hex, 16).unwrap_or(1)
             } else {
                 trimmed.parse::<u8>().unwrap_or(1)
@@ -103,18 +108,13 @@ fn append_socks_addr(pkt: &mut Vec<u8>, addr: &str) {
 #[doc(alias = "SOCKS5")]
 #[doc(alias = "RFC1928")]
 #[doc(alias = "RFC1929")]
-pub fn build_socks_payload(
-    ctx: &WireContext,
-    spec: &SocksSpec,
-    payload_bytes: &[u8],
-) -> Vec<u8> {
+pub fn build_socks_payload(ctx: &WireContext, spec: &SocksSpec, payload_bytes: &[u8]) -> Vec<u8> {
     let mut pkt = Vec::new();
     let server_src = is_socks_server_src(ctx);
 
     // Check SOCKS4/4a (`version == 4`) before RFC 1929 (`user`/`password`) so `socks version 4 user "alice"` builds SOCKS4.
     if spec.version == Some(4) {
-        let is_rep =
-            spec.is_reply || spec.status.is_some() || (server_src && spec.cmd.is_none());
+        let is_rep = spec.is_reply || spec.status.is_some() || (server_src && spec.cmd.is_none());
         if is_rep {
             pkt.push(0x00);
             pkt.push(spec.status.unwrap_or(90));
@@ -173,8 +173,7 @@ pub fn build_socks_payload(
         || (spec.status.is_some() && !spec.is_greeting)
     {
         let ver = spec.version.unwrap_or(5);
-        let is_rep =
-            spec.is_reply || spec.status.is_some() || (server_src && spec.cmd.is_none());
+        let is_rep = spec.is_reply || spec.status.is_some() || (server_src && spec.cmd.is_none());
         let code = if is_rep {
             spec.status.unwrap_or(0)
         } else {

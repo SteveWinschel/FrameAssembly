@@ -26,7 +26,11 @@ fn parse_smb_command(raw: &str) -> u16 {
     if let Ok(val) = trimmed.parse::<u16>() {
         return val;
     }
-    match trimmed.to_ascii_uppercase().replace(['_', '-'], "").as_str() {
+    match trimmed
+        .to_ascii_uppercase()
+        .replace(['_', '-'], "")
+        .as_str()
+    {
         "NEGOTIATE" => 0x0000,
         "SESSIONSETUP" => 0x0001,
         "LOGOFF" => 0x0002,
@@ -50,11 +54,7 @@ fn parse_smb_command(raw: &str) -> u16 {
 }
 
 /// Builds an MS-SMB2 Server Message Block packet payload.
-pub fn build_smb_payload(
-    _ctx: &WireContext,
-    spec: &SmbSpec,
-    payload_bytes: &[u8],
-) -> Vec<u8> {
+pub fn build_smb_payload(_ctx: &WireContext, spec: &SmbSpec, payload_bytes: &[u8]) -> Vec<u8> {
     let default_cmd = if spec.share.is_some() {
         "treeconnect"
     } else if spec.filename.is_some() {
@@ -215,7 +215,9 @@ pub fn build_smb_payload(
     }
 
     // Direct TCP NetBIOS Transport header (4 bytes: 0x00 + 3-byte length)
-    let length = u32::try_from(body.len()).unwrap_or(0xFF_FFFF).min(0xFF_FFFF);
+    let length = u32::try_from(body.len())
+        .unwrap_or(0xFF_FFFF)
+        .min(0xFF_FFFF);
     let mut pkt = Vec::with_capacity(4 + body.len());
     pkt.push(0);
     pkt.push((length >> 16) as u8);

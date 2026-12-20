@@ -101,7 +101,8 @@ pub(crate) fn parse_tcp_options(opts: &[u8]) -> Option<TcpOptions> {
                 let len = usize::from(opts[i + 1]);
                 let mut off = i + 2;
                 while off + 8 <= i + len {
-                    p.sack_blocks.push((be_u32(opts, off), be_u32(opts, off + 4)));
+                    p.sack_blocks
+                        .push((be_u32(opts, off), be_u32(opts, off + 4)));
                     off += 8;
                 }
                 any = true;
@@ -120,19 +121,28 @@ pub(crate) fn parse_tcp_options(opts: &[u8]) -> Option<TcpOptions> {
                 any = true;
                 i += 18;
             }
-            29 if i + 2 <= opts.len() && opts[i + 1] >= 2 && i + usize::from(opts[i + 1]) <= opts.len() => {
+            29 if i + 2 <= opts.len()
+                && opts[i + 1] >= 2
+                && i + usize::from(opts[i + 1]) <= opts.len() =>
+            {
                 let len = usize::from(opts[i + 1]);
                 p.tcp_ao = Some(opts[i + 2..i + len].to_vec());
                 any = true;
                 i += len;
             }
-            30 if i + 2 <= opts.len() && opts[i + 1] >= 2 && i + usize::from(opts[i + 1]) <= opts.len() => {
+            30 if i + 2 <= opts.len()
+                && opts[i + 1] >= 2
+                && i + usize::from(opts[i + 1]) <= opts.len() =>
+            {
                 let len = usize::from(opts[i + 1]);
                 p.mptcp = Some(opts[i + 2..i + len].to_vec());
                 any = true;
                 i += len;
             }
-            34 if i + 2 <= opts.len() && opts[i + 1] >= 2 && i + usize::from(opts[i + 1]) <= opts.len() => {
+            34 if i + 2 <= opts.len()
+                && opts[i + 1] >= 2
+                && i + usize::from(opts[i + 1]) <= opts.len() =>
+            {
                 let len = usize::from(opts[i + 1]);
                 p.tfo = Some(opts[i + 2..i + len].to_vec());
                 any = true;
@@ -169,18 +179,14 @@ pub(crate) fn append_sack_md5_tfo_tokens(
             parts.push(alloc::format!("sackblock {left} {right}"));
         }
     }
-    if !skip_md5
-        && let Some(md5) = &opts.tcp_md5
-    {
+    if !skip_md5 && let Some(md5) = &opts.tcp_md5 {
         let mut hex = String::with_capacity(md5.len() * 2);
         for b in md5 {
             let _ = write!(hex, "{b:02x}");
         }
         parts.push(alloc::format!("tcpmd5 \"{hex}\""));
     }
-    if !skip_tfo
-        && let Some(tfo) = &opts.tfo
-    {
+    if !skip_tfo && let Some(tfo) = &opts.tfo {
         let mut hex = String::with_capacity(tfo.len() * 2);
         for b in tfo {
             let _ = write!(hex, "{b:02x}");
@@ -201,9 +207,7 @@ pub(crate) fn append_tcp_ao_mptcp_tokens(
         1, 1, 0xaa, 0xaa, 0xaa, 0xaa, 0xaa, 0xaa, 0xaa, 0xaa, 0xaa, 0xaa, 0xaa, 0xaa,
     ];
     const DEFAULT_MPTCP: [u8; 10] = [0x10, 0x81, 0, 0, 0, 0, 0, 0, 0, 1];
-    if !skip_tcp_ao
-        && let Some(ao) = &opts.tcp_ao
-    {
+    if !skip_tcp_ao && let Some(ao) = &opts.tcp_ao {
         if ao.as_slice() == DEFAULT_TCP_AO {
             parts.push(String::from("tcpao \"\""));
         } else {
@@ -214,9 +218,7 @@ pub(crate) fn append_tcp_ao_mptcp_tokens(
             parts.push(format!("tcpao \"{hex}\""));
         }
     }
-    if !skip_mptcp
-        && let Some(mp) = &opts.mptcp
-    {
+    if !skip_mptcp && let Some(mp) = &opts.mptcp {
         if mp.as_slice() == DEFAULT_MPTCP {
             parts.push(String::from("mptcp \"\""));
         } else {

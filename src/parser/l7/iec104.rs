@@ -17,9 +17,7 @@ use winnow::prelude::*;
 
 use crate::ast::*;
 use crate::lexer::Token;
-use crate::parser::{
-    ParsedField, Stream, parse_any_str, parse_raw_string_lit, parse_u32, tag,
-};
+use crate::parser::{ParsedField, Stream, parse_any_str, parse_raw_string_lit, parse_u32, tag};
 
 /// Parses an IEC 60870-5-104 Cause of Transmission (`cot`) from a `0..=63` integer or mnemonic string.
 fn parse_iec104_cot<'i, 'a>(input: &mut Stream<'i, 'a>) -> PResult<u32> {
@@ -88,12 +86,18 @@ fn parse_iec104_real_bits<'i, 'a>(input: &mut Stream<'i, 'a>) -> PResult<(u32, u
                     return Ok((f.to_bits(), end));
                 }
             }
-            let f = f32::from_str(n).ok().filter(|v| v.is_finite()).ok_or_else(bt)?;
+            let f = f32::from_str(n)
+                .ok()
+                .filter(|v| v.is_finite())
+                .ok_or_else(bt)?;
             *input = &input[1..];
             Ok((f.to_bits(), span.end))
         }
         Token::OidStr(s) => {
-            let f = f32::from_str(s).ok().filter(|v| v.is_finite()).ok_or_else(bt)?;
+            let f = f32::from_str(s)
+                .ok()
+                .filter(|v| v.is_finite())
+                .ok_or_else(bt)?;
             *input = &input[1..];
             Ok((f.to_bits(), span.end))
         }

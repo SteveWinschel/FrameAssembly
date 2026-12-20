@@ -45,8 +45,8 @@ pub fn build_s7comm_payload(
         .unwrap_or(default_func)
         .to_ascii_uppercase()
         .replace(['_', '-'], "");
-    let is_userdata_szl = matches!(func_norm.as_str(), "SZL" | "USERDATA")
-        || (rosctr == 0x07 && spec.func.is_none());
+    let is_userdata_szl =
+        matches!(func_norm.as_str(), "SZL" | "USERDATA") || (rosctr == 0x07 && spec.func.is_none());
     let is_userdata_resp = rosctr == 0x02 || rosctr == 0x03;
     if is_userdata_szl {
         rosctr = 0x07;

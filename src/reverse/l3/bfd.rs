@@ -12,23 +12,23 @@ use crate::ast::Protocol;
 use crate::reverse::{ProtocolDissection, be_u32, push_if, sd};
 
 /// Decompiles an RFC 5880 / 7880 `bfd` UDP payload (`3784`/`4784`/`6784`/`7784`) into [`ProtocolDissection`].
-pub(crate) fn dissect_bfd(b: &[u8], is_sbfd: bool) -> Option<ProtocolDissection> {
-    if b.len() < 24 || (b[0] >> 5) != 1 {
+pub(crate) fn dissect_bfd(bytes: &[u8], is_sbfd: bool) -> Option<ProtocolDissection> {
+    if bytes.len() < 24 || (bytes[0] >> 5) != 1 {
         return None;
     }
-    let mut t = String::from("bfd");
+    let mut tokens = String::from("bfd");
     if is_sbfd {
-        t.push_str(" sbfd");
+        tokens.push_str(" sbfd");
     }
-    push_if(&mut t, "state", (b[1] >> 6) & 0x03, 3);
-    push_if(&mut t, "diag", b[0] & 0x1F, 0);
-    push_if(&mut t, "mult", b[2], 3);
-    push_if(&mut t, "mydisc", be_u32(b, 4), 1);
-    push_if(&mut t, "yourdisc", be_u32(b, 8), 0);
-    push_if(&mut t, "mintx", be_u32(b, 12), 1_000_000);
-    push_if(&mut t, "minrx", be_u32(b, 16), 1_000_000);
-    push_if(&mut t, "flags", b[1] & 0x3F, 0);
-    Some(sd(Protocol::Bfd, t, b[24..].to_vec()))
+    push_if(&mut tokens, "state", (bytes[1] >> 6) & 0x03, 3);
+    push_if(&mut tokens, "diag", bytes[0] & 0x1F, 0);
+    push_if(&mut tokens, "mult", bytes[2], 3);
+    push_if(&mut tokens, "mydisc", be_u32(bytes, 4), 1);
+    push_if(&mut tokens, "yourdisc", be_u32(bytes, 8), 0);
+    push_if(&mut tokens, "mintx", be_u32(bytes, 12), 1_000_000);
+    push_if(&mut tokens, "minrx", be_u32(bytes, 16), 1_000_000);
+    push_if(&mut tokens, "flags", bytes[1] & 0x3F, 0);
+    Some(sd(Protocol::Bfd, tokens, bytes[24..].to_vec()))
 }
 
 #[cfg(test)]
@@ -39,28 +39,32 @@ mod tests {
     use crate::reverse::reverse_pcap_bytes;
 
     /// Verifies compile -> PCAPNG -> reverse -> re-compile roundtrip without `// [` fallbacks.
-    fn assert_roundtrip_inner(src: &str, check_exact_bytes: bool) {
-        let prog = parse_program(src).unwrap_or_else(|e| panic!("parse failed: {e:?}\n{src}"));
-        let frames = compile_program(&prog).unwrap_or_else(|e| panic!("compile failed: {e}"));
-        let pcapng = serialize_pcapng(&frames).unwrap_or_else(|e| panic!("pcapng failed: {e}"));
-        let rev = reverse_pcap_bytes(&pcapng).unwrap_or_else(|e| panic!("reverse failed: {e:?}"));
+    fn assert_roundtrip_inner(source: &str, check_exact_bytes: bool) {
+        let program =
+            parse_program(source).unwrap_or_else(|err| panic!("parse failed: {err:?}\n{source}"));
+        let frames =
+            compile_program(&program).unwrap_or_else(|err| panic!("compile failed: {err}"));
+        let pcapng = serialize_pcapng(&frames).unwrap_or_else(|err| panic!("pcapng failed: {err}"));
+        let reversed =
+            reverse_pcap_bytes(&pcapng).unwrap_or_else(|err| panic!("reverse failed: {err:?}"));
         assert!(
-            !rev.fasm.contains("// ["),
+            !reversed.frasm.contains("// ["),
             "unexpected reverse fallback comment:\n{}",
-            rev.fasm
+            reversed.frasm
         );
-        let rev_prog = parse_program(&rev.fasm)
-            .unwrap_or_else(|e| panic!("re-parse failed: {e:?}\n{}", rev.fasm));
-        let rev_frames =
-            compile_program(&rev_prog).unwrap_or_else(|e| panic!("re-compile failed: {e}"));
-        assert_eq!(frames.len(), rev_frames.len(), "frame count mismatch");
+        let reversed_program = parse_program(&reversed.frasm)
+            .unwrap_or_else(|err| panic!("re-parse failed: {err:?}\n{}", reversed.frasm));
+        let reversed_frames = compile_program(&reversed_program)
+            .unwrap_or_else(|err| panic!("re-compile failed: {err}"));
+        assert_eq!(frames.len(), reversed_frames.len(), "frame count mismatch");
         if check_exact_bytes {
-            for (idx, ((orig, _), (rebuilt, _))) in frames.iter().zip(rev_frames.iter()).enumerate()
+            for (idx, ((orig, _), (rebuilt, _))) in
+                frames.iter().zip(reversed_frames.iter()).enumerate()
             {
                 assert_eq!(
                     orig, rebuilt,
-                    "wire mismatch at frame {idx}\nreversed fasm:\n{}",
-                    rev.fasm
+                    "wire mismatch at frame {idx}\nreversed frasm:\n{}",
+                    reversed.frasm
                 );
             }
         }

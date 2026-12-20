@@ -19,7 +19,8 @@ use crate::parser::{
 /// Parses primary NGAP keyword and common setup/NAS procedure shorthands (`<= 8` `alt` arms).
 fn parse_ngap_head<'i, 'a>(input: &mut Stream<'i, 'a>) -> PResult<ParsedField<'a>> {
     alt((
-        tag(Token::Ngap).map(|(_, s)| ParsedField::Protocol(Protocol::Ngap, (s.start, s.end - s.start))),
+        tag(Token::Ngap)
+            .map(|(_, s)| ParsedField::Protocol(Protocol::Ngap, (s.start, s.end - s.start))),
         tag(Token::NgSetupRequest)
             .map(|(_, s)| ParsedField::L7Flag("ngsetuprequest", (s.start, s.end - s.start))),
         tag(Token::NgSetupResponse)
@@ -39,18 +40,23 @@ fn parse_ngap_head<'i, 'a>(input: &mut Stream<'i, 'a>) -> PResult<ParsedField<'a
 /// Parses secondary NGAP procedure shorthands and top-level APER header overrides (`<= 8` `alt` arms).
 fn parse_ngap_procs<'i, 'a>(input: &mut Stream<'i, 'a>) -> PResult<ParsedField<'a>> {
     alt((
-        tag(Token::UeContextReleaseCommand)
-            .map(|(_, s)| ParsedField::L7Flag("uecontextreleasecommand", (s.start, s.end - s.start))),
-        tag(Token::UeContextReleaseComplete)
-            .map(|(_, s)| ParsedField::L7Flag("uecontextreleasecomplete", (s.start, s.end - s.start))),
+        tag(Token::UeContextReleaseCommand).map(|(_, s)| {
+            ParsedField::L7Flag("uecontextreleasecommand", (s.start, s.end - s.start))
+        }),
+        tag(Token::UeContextReleaseComplete).map(|(_, s)| {
+            ParsedField::L7Flag("uecontextreleasecomplete", (s.start, s.end - s.start))
+        }),
         tag(Token::ErrorIndication)
             .map(|(_, s)| ParsedField::L7Flag("errorindication", (s.start, s.end - s.start))),
-        (tag(Token::MsgType), cut_err(parse_any_str))
-            .map(|((_, s), v)| ParsedField::L7StringField("pdu_type", v, (s.start, s.end - s.start))),
-        (tag(Token::ProcCode), cut_err(parse_u8))
-            .map(|((_, s), v)| ParsedField::L7U32Field("proc_code", v as u32, (s.start, s.end - s.start))),
-        (tag(Token::Criticality), cut_err(parse_any_str))
-            .map(|((_, s), v)| ParsedField::L7StringField("criticality", v, (s.start, s.end - s.start))),
+        (tag(Token::MsgType), cut_err(parse_any_str)).map(|((_, s), v)| {
+            ParsedField::L7StringField("pdu_type", v, (s.start, s.end - s.start))
+        }),
+        (tag(Token::ProcCode), cut_err(parse_u8)).map(|((_, s), v)| {
+            ParsedField::L7U32Field("proc_code", v as u32, (s.start, s.end - s.start))
+        }),
+        (tag(Token::Criticality), cut_err(parse_any_str)).map(|((_, s), v)| {
+            ParsedField::L7StringField("criticality", v, (s.start, s.end - s.start))
+        }),
     ))
     .parse_next(input)
 }
@@ -68,8 +74,9 @@ fn parse_ngap_mods<'i, 'a>(input: &mut Stream<'i, 'a>) -> PResult<ParsedField<'a
             .map(|((_, s), v)| ParsedField::L7U32Field("gnb_id", v, (s.start, s.end - s.start))),
         (tag(Token::Tac), cut_err(parse_u32))
             .map(|((_, s), v)| ParsedField::L7U32Field("tac", v, (s.start, s.end - s.start))),
-        (tag(Token::RanName), cut_err(parse_any_str))
-            .map(|((_, s), v)| ParsedField::L7StringField("ran_name", v, (s.start, s.end - s.start))),
+        (tag(Token::RanName), cut_err(parse_any_str)).map(|((_, s), v)| {
+            ParsedField::L7StringField("ran_name", v, (s.start, s.end - s.start))
+        }),
         (tag(Token::NasPdu), cut_err(parse_hex_bytes))
             .map(|((_, s), v)| ParsedField::L7BytesField("nas_pdu", v, (s.start, s.end - s.start))),
     ))

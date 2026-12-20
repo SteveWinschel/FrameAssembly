@@ -24,11 +24,7 @@ fn is_grpc_server_src(ctx: &WireContext) -> bool {
 #[doc(alias = "GRPC")]
 #[doc(alias = "PROTOBUF")]
 #[doc(alias = "GRPC_STATUS")]
-pub fn build_grpc_payload(
-    ctx: &WireContext,
-    spec: &GrpcSpec,
-    payload_bytes: &[u8],
-) -> Vec<u8> {
+pub fn build_grpc_payload(ctx: &WireContext, spec: &GrpcSpec, payload_bytes: &[u8]) -> Vec<u8> {
     let stream_id = 1u32;
     let send_response_headers =
         is_grpc_server_src(ctx) && spec.service.is_none() && spec.method.is_none();
@@ -61,7 +57,11 @@ pub fn build_grpc_payload(
     lpm.extend_from_slice(&msg_len.to_be_bytes());
     lpm.extend_from_slice(payload_bytes);
 
-    let data_flags = if spec.grpc_status.is_some() { 0x00 } else { 0x01 };
+    let data_flags = if spec.grpc_status.is_some() {
+        0x00
+    } else {
+        0x01
+    };
     push_http2_frame(&mut pkt, 0, data_flags, stream_id, &lpm);
 
     if let Some(status) = spec.grpc_status {

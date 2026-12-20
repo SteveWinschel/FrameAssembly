@@ -20,10 +20,12 @@ pub(crate) fn parse_dlms_field<'i, 'a>(input: &mut Stream<'i, 'a>) -> PResult<Pa
         alt((
             tag(Token::Dlms)
                 .map(|(_, s)| ParsedField::Protocol(Protocol::Dlms, (s.start, s.len()))),
-            tag(Token::Aarq)
-                .map(|(_, s)| ParsedField::L7StringField("DLMS_MSG_TYPE", "aarq", (s.start, s.len()))),
-            tag(Token::Aare)
-                .map(|(_, s)| ParsedField::L7StringField("DLMS_MSG_TYPE", "aare", (s.start, s.len()))),
+            tag(Token::Aarq).map(|(_, s)| {
+                ParsedField::L7StringField("DLMS_MSG_TYPE", "aarq", (s.start, s.len()))
+            }),
+            tag(Token::Aare).map(|(_, s)| {
+                ParsedField::L7StringField("DLMS_MSG_TYPE", "aare", (s.start, s.len()))
+            }),
             tag(Token::GetRequest).map(|(_, s)| {
                 ParsedField::L7StringField("DLMS_MSG_TYPE", "getrequest", (s.start, s.len()))
             }),

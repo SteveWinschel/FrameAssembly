@@ -45,7 +45,11 @@ pub(crate) fn dissect_modbus(
     if payload.len() < 8
         || !matches!(
             transport,
-            TransportProto::Tcp | TransportProto::Udp | TransportProto::Sctp | TransportProto::Dccp | TransportProto::Udplite
+            TransportProto::Tcp
+                | TransportProto::Udp
+                | TransportProto::Sctp
+                | TransportProto::Dccp
+                | TransportProto::Udplite
         )
         || !(dst_port == 502 || src_port == 502)
     {
@@ -60,7 +64,8 @@ pub(crate) fn dissect_modbus(
     let base_func = func & 0x7F;
 
     let total_len = 6usize.checked_add(mbap_len)?;
-    if mbap_len < 2 || total_len != payload.len() || (!is_exc && !is_supported_base_func(base_func)) {
+    if mbap_len < 2 || total_len != payload.len() || (!is_exc && !is_supported_base_func(base_func))
+    {
         return None;
     }
     if is_exc && base_func == 0 {

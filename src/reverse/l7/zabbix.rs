@@ -28,7 +28,10 @@ pub(crate) fn is_zabbix_signature(payload: &[u8]) -> bool {
     let Ok(body_len) = usize::try_from(u64::from_le_bytes(len_arr)) else {
         return false;
     };
-    body_len > 0 && 13usize.checked_add(body_len).is_some_and(|end| end <= payload.len())
+    body_len > 0
+        && 13usize
+            .checked_add(body_len)
+            .is_some_and(|end| end <= payload.len())
 }
 
 /// Parses an RFC 8259 JSON string value starting at the opening `"` and returning `(rest, decoded)`.
@@ -122,7 +125,12 @@ pub(crate) fn dissect_zabbix(
         if host != "Zabbix server" {
             push_str_mod(&mut tokens, "hostname", &host);
         }
-        return Some(sd_tp(Protocol::Zabbix, tokens, residual, explicit_transport));
+        return Some(sd_tp(
+            Protocol::Zabbix,
+            tokens,
+            residual,
+            explicit_transport,
+        ));
     }
     if let Some((host, key, value)) = parse_sender_data_json(text) {
         tokens.push_str(" senderdata");
@@ -135,14 +143,24 @@ pub(crate) fn dissect_zabbix(
         if value != "1" {
             push_str_mod(&mut tokens, "value", &value);
         }
-        return Some(sd_tp(Protocol::Zabbix, tokens, residual, explicit_transport));
+        return Some(sd_tp(
+            Protocol::Zabbix,
+            tokens,
+            residual,
+            explicit_transport,
+        ));
     }
 
     if text.starts_with('{') {
         if !text.ends_with('\n') && text.starts_with("{\"response\":") {
             tokens.push_str(" response");
             push_str_mod(&mut tokens, "value", text);
-            return Some(sd_tp(Protocol::Zabbix, tokens, residual, explicit_transport));
+            return Some(sd_tp(
+                Protocol::Zabbix,
+                tokens,
+                residual,
+                explicit_transport,
+            ));
         }
         return None;
     }
@@ -167,5 +185,10 @@ pub(crate) fn dissect_zabbix(
         }
     }
 
-    Some(sd_tp(Protocol::Zabbix, tokens, residual, explicit_transport))
+    Some(sd_tp(
+        Protocol::Zabbix,
+        tokens,
+        residual,
+        explicit_transport,
+    ))
 }

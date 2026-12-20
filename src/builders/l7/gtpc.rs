@@ -70,17 +70,10 @@ fn encode_apn_labels(apn: &str) -> Vec<u8> {
 /// Syntax mapping: `gtpc [echorequest | echoreply | echoresponse | createsessionrequest | createsessionresponse | modifybearerrequest | modifybearerresponse | deletesessionrequest | deletesessionresponse | msgtype <str>] [teid <u32>] [seqnum <u32>] [cause <u8>] [imsi <str>] [apn <str>] [rat <u8>] [recovery <u8>] [addr <ip>]`
 #[doc(alias = "GTPC")]
 #[doc(alias = "GTPv2")]
-pub fn build_gtpc_payload(
-    _ctx: &WireContext,
-    spec: &GtpcSpec,
-    payload_bytes: &[u8],
-) -> Vec<u8> {
+pub fn build_gtpc_payload(_ctx: &WireContext, spec: &GtpcSpec, payload_bytes: &[u8]) -> Vec<u8> {
     let default_msg = if spec.cause.is_some() || spec.addr.is_some() {
         "createsessionresponse"
-    } else if spec.teid.is_some()
-        || spec.imsi.is_some()
-        || spec.apn.is_some()
-        || spec.rat.is_some()
+    } else if spec.teid.is_some() || spec.imsi.is_some() || spec.apn.is_some() || spec.rat.is_some()
     {
         "createsessionrequest"
     } else {

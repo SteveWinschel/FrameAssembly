@@ -22,8 +22,7 @@ pub fn build_teredo_payload(
     payload: &[u8],
 ) -> (Vec<u8>, u16) {
     let payload_len_u16 = payload.len().min(usize::from(u16::MAX)) as u16;
-    let include_origin =
-        spec.has_origin || spec.client_port.is_some() || spec.client_ip.is_some();
+    let include_origin = spec.has_origin || spec.client_port.is_some() || spec.client_ip.is_some();
     let client_port = spec.client_port.unwrap_or(12345);
     let client_ip = match spec.client_ip {
         Some(IpAddr::V4(v4)) => v4,

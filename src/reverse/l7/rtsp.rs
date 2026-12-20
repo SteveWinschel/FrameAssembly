@@ -32,7 +32,10 @@ const fn expected_rtsp_reason(status: u16) -> &'static str {
 }
 
 /// Dissects an RFC 7826 / RFC 2326 RTSP session control frame over TCP, UDP, or universal carriers.
-pub(crate) fn dissect_rtsp(payload: &[u8], transport: TransportProto) -> Option<ProtocolDissection> {
+pub(crate) fn dissect_rtsp(
+    payload: &[u8],
+    transport: TransportProto,
+) -> Option<ProtocolDissection> {
     let (hdr_str, trailing) = split_crlf_headers(payload)?;
     let mut lines = hdr_str.split("\r\n");
     let first_line = lines.next()?;

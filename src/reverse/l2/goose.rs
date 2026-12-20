@@ -119,11 +119,19 @@ pub(crate) fn dissect_goose(b: &[u8]) -> Option<ProtocolDissection> {
         } else if let Some((first_tag, first_val, rest)) = parse_ber_tlv(ad) {
             if first_tag == 0x89
                 && !first_val.is_empty()
-                && rest.as_chunks::<3>().0.iter().all(|&c| c == [0x83, 0x01, 0x00])
+                && rest
+                    .as_chunks::<3>()
+                    .0
+                    .iter()
+                    .all(|&c| c == [0x83, 0x01, 0x00])
                 && rest.len() % 3 == 0
             {
                 residual = first_val.to_vec();
-            } else if !(ad.as_chunks::<3>().0.iter().all(|&c| c == [0x83, 0x01, 0x00])
+            } else if !(ad
+                .as_chunks::<3>()
+                .0
+                .iter()
+                .all(|&c| c == [0x83, 0x01, 0x00])
                 && ad.len() == (entries_val as usize) * 3)
             {
                 residual = ad.to_vec();

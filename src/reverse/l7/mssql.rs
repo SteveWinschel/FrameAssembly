@@ -140,9 +140,9 @@ pub(crate) fn dissect_mssql(
                 && body[5..13] == 0u64.to_le_bytes()
             {
                 tokens.push_str(" ok");
-            } else if body.len() >= 13 && body[body.len() - 13..] == [
-                0xFD, 0x02, 0x00, 0x00, 0x00, 0, 0, 0, 0, 0, 0, 0, 0,
-            ] {
+            } else if body.len() >= 13
+                && body[body.len() - 13..] == [0xFD, 0x02, 0x00, 0x00, 0x00, 0, 0, 0, 0, 0, 0, 0, 0]
+            {
                 let target_end = body.len() - 13;
                 let mut found: Option<(usize, u32, String)> = None;
                 for p in 0..target_end {
@@ -156,8 +156,7 @@ pub(crate) fn dissect_mssql(
                                 && tok_len == 14usize.saturating_add(msg_bytes_len)
                                 && body[p + 7] == 1
                                 && body[p + 8] == 14
-                                && body[p + 11 + msg_bytes_len..target_end]
-                                    == [0, 0, 1, 0, 0, 0]
+                                && body[p + 11 + msg_bytes_len..target_end] == [0, 0, 1, 0, 0, 0]
                                 && let Some(msg) =
                                     decode_utf16le_raw(&body[p + 11..p + 11 + msg_bytes_len])
                             {

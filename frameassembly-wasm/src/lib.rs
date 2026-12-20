@@ -310,13 +310,13 @@ pub struct ReversePcapResult {
 
 impl From<ReverseOutput> for ReversePcapResult {
     /// Converts a core [`ReverseOutput`] into a [`ReversePcapResult`].
-    fn from(out: ReverseOutput) -> Self {
+    fn from(reverse_output: ReverseOutput) -> Self {
         Self {
             success: true,
-            frasm: out.fasm,
-            packet_count: out.packet_count,
-            host_count: out.host_count,
-            warnings: out.warnings,
+            frasm: reverse_output.frasm,
+            packet_count: reverse_output.packet_count,
+            host_count: reverse_output.host_count,
+            warnings: reverse_output.warnings,
         }
     }
 }
@@ -376,16 +376,16 @@ fn format_hex_spaced(bytes: &[u8]) -> String {
     if bytes.is_empty() {
         return String::new();
     }
-    let out_len = bytes.len() * 3 - 1;
-    let mut buf = Vec::with_capacity(out_len);
-    for (i, &b) in bytes.iter().enumerate() {
-        if i > 0 {
-            buf.push(b' ');
+    let output_len = bytes.len() * 3 - 1;
+    let mut hex_bytes = Vec::with_capacity(output_len);
+    for (index, &byte) in bytes.iter().enumerate() {
+        if index > 0 {
+            hex_bytes.push(b' ');
         }
-        buf.push(HEX_LOWER[(b >> 4) as usize]);
-        buf.push(HEX_LOWER[(b & 0x0F) as usize]);
+        hex_bytes.push(HEX_LOWER[(byte >> 4) as usize]);
+        hex_bytes.push(HEX_LOWER[(byte & 0x0F) as usize]);
     }
-    String::from_utf8(buf).unwrap_or_default()
+    String::from_utf8(hex_bytes).unwrap_or_default()
 }
 
 /// Enforces [`MAX_WASM_SOURCE_BYTES`] on incoming `.frasm` source strings.
@@ -469,7 +469,7 @@ fn non_empty_end_byte(source: &str, start_byte: usize, raw_len: usize) -> usize 
     }
     let step = source
         .get(safe_start..)
-        .and_then(|s| s.chars().next())
+        .and_then(|slice| slice.chars().next())
         .map_or(0, char::len_utf8);
     safe_start.saturating_add(step).min(source.len())
 }
@@ -494,32 +494,32 @@ fn make_diagnostic(
 }
 
 /// Extracts span coordinates and remediation hints from a `miette::Diagnostic` and appends an [`IdeDiagnostic`].
-fn push_diagnostic(source: &str, err: &dyn Diagnostic, out: &mut Vec<IdeDiagnostic>) {
+fn push_diagnostic(source: &str, err: &dyn Diagnostic, diagnostics: &mut Vec<IdeDiagnostic>) {
     let message = err.to_string();
-    let help = err.help().map(|h| h.to_string());
+    let help = err.help().map(|help_text| help_text.to_string());
 
     if let Some(mut labels) = err.labels()
         && let Some(span) = labels.next()
     {
         let start_byte = span.offset().min(source.len());
         let end_byte = non_empty_end_byte(source, start_byte, span.len());
-        out.push(make_diagnostic(source, start_byte, end_byte, message, help));
+        diagnostics.push(make_diagnostic(source, start_byte, end_byte, message, help));
     } else {
         let end_byte = non_empty_end_byte(source, 0, 0);
-        out.push(make_diagnostic(source, 0, end_byte, message, help));
+        diagnostics.push(make_diagnostic(source, 0, end_byte, message, help));
     }
 }
 
 /// Validates `.frasm` source via `< 1 ms` lexer, parser, and semantic checks, returning typed
 /// [`IdeDiagnostic`] entries without synthesizing wire packet buffers.
 pub fn validate_frasm_to_diagnostics(source: &str) -> Vec<IdeDiagnostic> {
-    if let Err(err_msg) = check_source_size(source) {
+    if let Err(size_error) = check_source_size(source) {
         let mut preview_end = source.len().min(64);
         while preview_end > 0 && !source.is_char_boundary(preview_end) {
             preview_end -= 1;
         }
-        if let Some(nl) = source[..preview_end].find(['\r', '\n']) {
-            preview_end = nl;
+        if let Some(newline_pos) = source[..preview_end].find(['\r', '\n']) {
+            preview_end = newline_pos;
         }
         let end_col = source[..preview_end].encode_utf16().count() as u32;
         return vec![IdeDiagnostic {
@@ -527,7 +527,7 @@ pub fn validate_frasm_to_diagnostics(source: &str) -> Vec<IdeDiagnostic> {
             start_col: 0,
             end_line: 0,
             end_col,
-            message: err_msg,
+            message: size_error,
             help: Some(
                 "Split large specifications into smaller .frasm files or use the native frameassembly CLI."
                     .to_string(),
@@ -563,7 +563,7 @@ pub fn validate_frasm_js(source: &str) -> Result<JsValue, JsError> {
 
 /// Lightweight lexical token kind used by fault-tolerant IDE symbol extraction.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-enum SymTok<'a> {
+enum SymbolToken<'a> {
     /// Identifier or non-punctuation word (`host`, `flow`, `compile`, IP, MAC, user identifier).
     Word(&'a str),
     /// Left brace `{`.
@@ -578,75 +578,75 @@ enum SymTok<'a> {
     Comma,
 }
 
-/// Tokenizes `source` into `(SymTok, start_byte, end_byte)` outside `//` comments and `"..."` strings
+/// Tokenizes `source` into `(SymbolToken, start_byte, end_byte)` outside `//` comments and `"..."` strings
 /// without failing on incomplete lines or unclosed quotes.
-fn scan_symbol_tokens(source: &str) -> Vec<(SymTok<'_>, usize, usize)> {
+fn scan_symbol_tokens(source: &str) -> Vec<(SymbolToken<'_>, usize, usize)> {
     let bytes = source.as_bytes();
-    let mut out = Vec::new();
-    let mut i = 0usize;
+    let mut tokens = Vec::new();
+    let mut cursor = 0usize;
 
-    while i < bytes.len() {
-        let b = bytes[i];
-        if b.is_ascii_whitespace() {
-            i += 1;
-        } else if b == b'/' && bytes.get(i + 1) == Some(&b'/') {
-            i += 2;
-            while i < bytes.len() && !matches!(bytes[i], b'\n' | b'\r') {
-                i += 1;
+    while cursor < bytes.len() {
+        let byte = bytes[cursor];
+        if byte.is_ascii_whitespace() {
+            cursor += 1;
+        } else if byte == b'/' && bytes.get(cursor + 1) == Some(&b'/') {
+            cursor += 2;
+            while cursor < bytes.len() && !matches!(bytes[cursor], b'\n' | b'\r') {
+                cursor += 1;
             }
-        } else if b == b'"' {
-            i += 1;
-            while i < bytes.len() && !matches!(bytes[i], b'\n' | b'\r') {
-                if bytes[i] == b'\\' {
-                    i = (i + 2).min(bytes.len());
-                } else if bytes[i] == b'"' {
-                    i += 1;
+        } else if byte == b'"' {
+            cursor += 1;
+            while cursor < bytes.len() && !matches!(bytes[cursor], b'\n' | b'\r') {
+                if bytes[cursor] == b'\\' {
+                    cursor = (cursor + 2).min(bytes.len());
+                } else if bytes[cursor] == b'"' {
+                    cursor += 1;
                     break;
                 } else {
-                    i += 1;
+                    cursor += 1;
                 }
             }
         } else {
-            match b {
+            match byte {
                 b'{' => {
-                    out.push((SymTok::LBrace, i, i + 1));
-                    i += 1;
+                    tokens.push((SymbolToken::LBrace, cursor, cursor + 1));
+                    cursor += 1;
                 }
                 b'}' => {
-                    out.push((SymTok::RBrace, i, i + 1));
-                    i += 1;
+                    tokens.push((SymbolToken::RBrace, cursor, cursor + 1));
+                    cursor += 1;
                 }
                 b'(' => {
-                    out.push((SymTok::LParen, i, i + 1));
-                    i += 1;
+                    tokens.push((SymbolToken::LParen, cursor, cursor + 1));
+                    cursor += 1;
                 }
                 b')' => {
-                    out.push((SymTok::RParen, i, i + 1));
-                    i += 1;
+                    tokens.push((SymbolToken::RParen, cursor, cursor + 1));
+                    cursor += 1;
                 }
                 b',' => {
-                    out.push((SymTok::Comma, i, i + 1));
-                    i += 1;
+                    tokens.push((SymbolToken::Comma, cursor, cursor + 1));
+                    cursor += 1;
                 }
                 _ => {
-                    let start = i;
-                    i += 1;
-                    while i < bytes.len()
-                        && !bytes[i].is_ascii_whitespace()
-                        && !matches!(bytes[i], b'{' | b'}' | b'(' | b')' | b',' | b'"')
-                        && !(bytes[i] == b'/' && bytes.get(i + 1) == Some(&b'/'))
+                    let start = cursor;
+                    cursor += 1;
+                    while cursor < bytes.len()
+                        && !bytes[cursor].is_ascii_whitespace()
+                        && !matches!(bytes[cursor], b'{' | b'}' | b'(' | b')' | b',' | b'"')
+                        && !(bytes[cursor] == b'/' && bytes.get(cursor + 1) == Some(&b'/'))
                     {
-                        i += 1;
+                        cursor += 1;
                     }
-                    if let Some(word) = source.get(start..i) {
-                        out.push((SymTok::Word(word), start, i));
+                    if let Some(word) = source.get(start..cursor) {
+                        tokens.push((SymbolToken::Word(word), start, cursor));
                     }
                 }
             }
         }
     }
 
-    out
+    tokens
 }
 
 /// Returns `true` if `word` is a valid `.frasm` identifier (`[A-Za-z_][A-Za-z0-9_]*(-[A-Za-z0-9_]+)*`).
@@ -659,13 +659,13 @@ fn is_valid_symbol_ident(word: &str) -> bool {
         return false;
     }
     let mut prev_hyphen = false;
-    for &b in &bytes[1..] {
-        if b == b'-' {
+    for &byte in &bytes[1..] {
+        if byte == b'-' {
             if prev_hyphen {
                 return false;
             }
             prev_hyphen = true;
-        } else if b.is_ascii_alphanumeric() || b == b'_' {
+        } else if byte.is_ascii_alphanumeric() || byte == b'_' {
             prev_hyphen = false;
         } else {
             return false;
@@ -675,7 +675,11 @@ fn is_valid_symbol_ident(word: &str) -> bool {
 }
 
 /// Computes the effective lowercase colon-hex MAC address for the `host_index`-th host declaration.
-fn compute_derived_host_mac(explicit_mac: Option<&str>, ip_str: Option<&str>, host_index: usize) -> String {
+fn compute_derived_host_mac(
+    explicit_mac: Option<&str>,
+    ip_str: Option<&str>,
+    host_index: usize,
+) -> String {
     if let Some(mac) = explicit_mac {
         return mac.to_ascii_lowercase();
     }
@@ -687,35 +691,46 @@ fn compute_derived_host_mac(explicit_mac: Option<&str>, ip_str: Option<&str>, ho
                 return "ff:ff:ff:ff:ff:ff".to_string();
             }
             IpAddr::V4(v4) if (224..=239).contains(&v4.octets()[0]) => {
-                let o = v4.octets();
-                return format!("01:00:5e:{:02x}:{:02x}:{:02x}", o[1] & 0x7f, o[2], o[3]);
+                let octets = v4.octets();
+                return format!(
+                    "01:00:5e:{:02x}:{:02x}:{:02x}",
+                    octets[1] & 0x7f,
+                    octets[2],
+                    octets[3]
+                );
             }
             IpAddr::V6(v6) if v6.octets()[0] == 0xff => {
-                let o = v6.octets();
-                return format!("33:33:{:02x}:{:02x}:{:02x}:{:02x}", o[12], o[13], o[14], o[15]);
+                let octets = v6.octets();
+                return format!(
+                    "33:33:{:02x}:{:02x}:{:02x}:{:02x}",
+                    octets[12], octets[13], octets[14], octets[15]
+                );
             }
             _ => {}
         }
     }
     let id = (host_index as u32).saturating_add(1).to_be_bytes();
-    format!("00:00:{:02x}:{:02x}:{:02x}:{:02x}", id[0], id[1], id[2], id[3])
+    format!(
+        "00:00:{:02x}:{:02x}:{:02x}:{:02x}",
+        id[0], id[1], id[2], id[3]
+    )
 }
 
 /// Advances `idx` from an opening `{` at `tokens[*idx]` past its matching `}`, returning the
 /// inclusive ending byte offset (or `source_len` if the block is still unclosed mid-edit).
 fn consume_balanced_braces(
-    tokens: &[(SymTok<'_>, usize, usize)],
+    tokens: &[(SymbolToken<'_>, usize, usize)],
     idx: &mut usize,
     source_len: usize,
 ) -> usize {
     let mut depth = 0usize;
     let mut last_end = source_len;
-    while let Some(&(tok, _, end)) = tokens.get(*idx) {
+    while let Some(&(token, _, end)) = tokens.get(*idx) {
         last_end = end;
         *idx += 1;
-        match tok {
-            SymTok::LBrace => depth += 1,
-            SymTok::RBrace => {
+        match token {
+            SymbolToken::LBrace => depth += 1,
+            SymbolToken::RBrace => {
                 depth = depth.saturating_sub(1);
                 if depth == 0 {
                     return end;
@@ -737,49 +752,54 @@ pub fn analyze_frasm_symbols_data(source: &str) -> IdeSymbolAnalysis {
 
     let tokens = scan_symbol_tokens(source);
     let mut analysis = IdeSymbolAnalysis::default();
-    let mut i = 0usize;
+    let mut cursor = 0usize;
 
-    while let Some(&(tok, kw_start, kw_end)) = tokens.get(i) {
-        match tok {
-            SymTok::Word("host") => {
-                i += 1;
-                if let Some(&(SymTok::Word(name), name_start, name_end)) = tokens.get(i)
+    while let Some(&(token, kw_start, kw_end)) = tokens.get(cursor) {
+        match token {
+            SymbolToken::Word("host") => {
+                cursor += 1;
+                if let Some(&(SymbolToken::Word(name), name_start, name_end)) = tokens.get(cursor)
                     && is_valid_symbol_ident(name)
                 {
-                    i += 1;
+                    cursor += 1;
                     let mut ip: Option<String> = None;
                     let mut mac: Option<String> = None;
                     let mut block_end = name_end;
 
-                    if matches!(tokens.get(i), Some((SymTok::LBrace, _, _))) {
-                        let body_start = i + 1;
-                        block_end = consume_balanced_braces(&tokens, &mut i, source.len());
-                        let body_end = i.saturating_sub(1);
-                        let mut j = body_start;
-                        while j < body_end {
-                            match tokens.get(j) {
-                                Some(&(SymTok::Word("ip"), _, _)) => {
-                                    if let Some(&(SymTok::Word(val), _, _)) = tokens.get(j + 1) {
+                    if matches!(tokens.get(cursor), Some((SymbolToken::LBrace, _, _))) {
+                        let body_start = cursor + 1;
+                        block_end = consume_balanced_braces(&tokens, &mut cursor, source.len());
+                        let body_end = cursor.saturating_sub(1);
+                        let mut field_cursor = body_start;
+                        while field_cursor < body_end {
+                            match tokens.get(field_cursor) {
+                                Some(&(SymbolToken::Word("ip"), _, _)) => {
+                                    if let Some(&(SymbolToken::Word(val), _, _)) =
+                                        tokens.get(field_cursor + 1)
+                                    {
                                         ip = Some(val.to_string());
-                                        j += 2;
+                                        field_cursor += 2;
                                         continue;
                                     }
                                 }
-                                Some(&(SymTok::Word("mac"), _, _)) => {
-                                    if let Some(&(SymTok::Word(val), _, _)) = tokens.get(j + 1) {
+                                Some(&(SymbolToken::Word("mac"), _, _)) => {
+                                    if let Some(&(SymbolToken::Word(val), _, _)) =
+                                        tokens.get(field_cursor + 1)
+                                    {
                                         mac = Some(val.to_string());
-                                        j += 2;
+                                        field_cursor += 2;
                                         continue;
                                     }
                                 }
                                 _ => {}
                             }
-                            j += 1;
+                            field_cursor += 1;
                         }
                     }
 
                     let host_index = analysis.hosts.len();
-                    let derived_mac = compute_derived_host_mac(mac.as_deref(), ip.as_deref(), host_index);
+                    let derived_mac =
+                        compute_derived_host_mac(mac.as_deref(), ip.as_deref(), host_index);
                     analysis.hosts.push(IdeHostSymbol {
                         name: name.to_string(),
                         ip,
@@ -790,47 +810,55 @@ pub fn analyze_frasm_symbols_data(source: &str) -> IdeSymbolAnalysis {
                     });
                 }
             }
-            SymTok::Word("flow") => {
-                i += 1;
-                if let Some(&(SymTok::Word(name), name_start, name_end)) = tokens.get(i)
+            SymbolToken::Word("flow") => {
+                cursor += 1;
+                if let Some(&(SymbolToken::Word(name), name_start, name_end)) = tokens.get(cursor)
                     && is_valid_symbol_ident(name)
                 {
-                    i += 1;
+                    cursor += 1;
                     let mut params = Vec::new();
                     let mut block_end = name_end;
 
-                    if let Some(&(_, _, lp_end)) =
-                        tokens.get(i).filter(|t| matches!(t.0, SymTok::LParen))
+                    if let Some(&(_, _, lparen_end)) = tokens
+                        .get(cursor)
+                        .filter(|tok| matches!(tok.0, SymbolToken::LParen))
                     {
-                        block_end = lp_end;
-                        i += 1;
-                        while let Some(&(ptok, p_start, p_end)) = tokens.get(i) {
-                            block_end = p_end;
-                            match ptok {
-                                SymTok::RParen => {
-                                    i += 1;
+                        block_end = lparen_end;
+                        cursor += 1;
+                        while let Some(&(param_token, param_start, param_end)) = tokens.get(cursor)
+                        {
+                            block_end = param_end;
+                            match param_token {
+                                SymbolToken::RParen => {
+                                    cursor += 1;
                                     break;
                                 }
-                                SymTok::Comma => {
-                                    i += 1;
+                                SymbolToken::Comma => {
+                                    cursor += 1;
                                 }
-                                SymTok::Word(pname) if is_valid_symbol_ident(pname) => {
+                                SymbolToken::Word(param_name)
+                                    if is_valid_symbol_ident(param_name) =>
+                                {
                                     params.push(IdeParamSymbol {
-                                        name: pname.to_string(),
-                                        selection_range: make_ide_range(source, p_start, p_end),
+                                        name: param_name.to_string(),
+                                        selection_range: make_ide_range(
+                                            source,
+                                            param_start,
+                                            param_end,
+                                        ),
                                     });
-                                    i += 1;
+                                    cursor += 1;
                                 }
-                                SymTok::LBrace => break,
+                                SymbolToken::LBrace => break,
                                 _ => {
-                                    i += 1;
+                                    cursor += 1;
                                 }
                             }
                         }
                     }
 
-                    if matches!(tokens.get(i), Some((SymTok::LBrace, _, _))) {
-                        block_end = consume_balanced_braces(&tokens, &mut i, source.len());
+                    if matches!(tokens.get(cursor), Some((SymbolToken::LBrace, _, _))) {
+                        block_end = consume_balanced_braces(&tokens, &mut cursor, source.len());
                     }
 
                     analysis.flows.push(IdeFlowSymbol {
@@ -841,22 +869,22 @@ pub fn analyze_frasm_symbols_data(source: &str) -> IdeSymbolAnalysis {
                     });
                 }
             }
-            SymTok::Word("compile") => {
-                i += 1;
+            SymbolToken::Word("compile") => {
+                cursor += 1;
                 let mut block_end = kw_end;
-                if matches!(tokens.get(i), Some((SymTok::LBrace, _, _))) {
-                    block_end = consume_balanced_braces(&tokens, &mut i, source.len());
+                if matches!(tokens.get(cursor), Some((SymbolToken::LBrace, _, _))) {
+                    block_end = consume_balanced_braces(&tokens, &mut cursor, source.len());
                 }
                 analysis.compile = Some(IdeBlockSymbol {
                     range: make_ide_range(source, kw_start, block_end.max(kw_end)),
                     selection_range: make_ide_range(source, kw_start, kw_end),
                 });
             }
-            SymTok::LBrace => {
-                let _ = consume_balanced_braces(&tokens, &mut i, source.len());
+            SymbolToken::LBrace => {
+                let _ = consume_balanced_braces(&tokens, &mut cursor, source.len());
             }
             _ => {
-                i += 1;
+                cursor += 1;
             }
         }
     }
@@ -909,7 +937,9 @@ pub fn get_frasm_language_data_model() -> IdeLanguageData {
             };
             let transports = candidate_transports
                 .into_iter()
-                .filter_map(|(tp, label)| meta.supports_transport(tp).then_some(label))
+                .filter_map(|(transport, label)| {
+                    meta.supports_transport(transport).then_some(label)
+                })
                 .collect();
 
             IdeProtocolInfo {
@@ -965,7 +995,7 @@ pub fn inspect_frasm_to_previews(source: &str) -> Result<Vec<PacketPreview>, Str
             let (source_dest, detected_proto, summary) = summarize_frame(bytes);
             let protocol = ast_protocols
                 .get(idx)
-                .map_or(detected_proto, |p| p.display_label().to_string());
+                .map_or(detected_proto, |proto| proto.display_label().to_string());
             PacketPreview {
                 index: idx + 1,
                 timestamp_ms: ts_ns.saturating_sub(base_ns) as f64 / 1_000_000.0,
@@ -1096,15 +1126,15 @@ pub fn reverse_pcap_to_result(pcap_bytes: &[u8]) -> Result<ReversePcapResult, Re
 #[wasm_bindgen(unchecked_return_type = "ReversePcapResult")]
 pub fn reverse_pcap(pcap_bytes: &[u8]) -> Result<JsValue, JsValue> {
     match reverse_pcap_core(pcap_bytes) {
-        Ok(out) => {
+        Ok(reverse_output) => {
             let payload = ReversePcapJsPayload {
                 success: true,
-                frasm: &out.fasm,
-                packet_count: out.packet_count,
-                host_count: out.host_count,
-                warnings: &out.warnings,
+                frasm: &reverse_output.frasm,
+                packet_count: reverse_output.packet_count,
+                host_count: reverse_output.host_count,
+                warnings: &reverse_output.warnings,
             };
-            serialize_to_js_object(&payload).map_err(|e| JsValue::from_str(&e.to_string()))
+            serialize_to_js_object(&payload).map_err(|err| JsValue::from_str(&err.to_string()))
         }
         Err(err) => {
             let fallback = err.message.clone();
@@ -1161,29 +1191,50 @@ mod tests {
     #[test]
     fn test_utf16_line_col_handles_crlf_bare_cr_and_eof_clamp() {
         let crlf = "host a { ip 10.0.0.1 }\r\n// 🔥\r\ncompile { a -> a icmp }";
-        let cmt = crlf.find("//").unwrap_or(0);
-        assert_eq!(byte_offset_to_utf16_line_col(crlf, cmt - 2), (0, 22));
-        assert_eq!(byte_offset_to_utf16_line_col(crlf, cmt), (1, 0));
-        assert_eq!(byte_offset_to_utf16_line_col(crlf, cmt + 7), (1, 5));
-        assert_eq!(byte_offset_to_utf16_line_col(crlf, cmt + 8), (2, 0));
-        assert_eq!(byte_offset_to_utf16_line_col(crlf, cmt + 9), (2, 0));
-        assert_eq!(byte_offset_to_utf16_line_col(crlf, cmt + 16), (2, 7));
+        let comment_pos = crlf.find("//").unwrap_or(0);
+        assert_eq!(
+            byte_offset_to_utf16_line_col(crlf, comment_pos - 2),
+            (0, 22)
+        );
+        assert_eq!(byte_offset_to_utf16_line_col(crlf, comment_pos), (1, 0));
+        assert_eq!(byte_offset_to_utf16_line_col(crlf, comment_pos + 7), (1, 5));
+        assert_eq!(byte_offset_to_utf16_line_col(crlf, comment_pos + 8), (2, 0));
+        assert_eq!(byte_offset_to_utf16_line_col(crlf, comment_pos + 9), (2, 0));
+        assert_eq!(
+            byte_offset_to_utf16_line_col(crlf, comment_pos + 16),
+            (2, 7)
+        );
 
         let bare_cr = "host a { ip 10.0.0.1 }\r// 🔥\rcompile { a -> a icmp }";
-        let bare_cmt = bare_cr.find("//").unwrap_or(0);
-        assert_eq!(byte_offset_to_utf16_line_col(bare_cr, bare_cmt), (1, 0));
-        assert_eq!(byte_offset_to_utf16_line_col(bare_cr, bare_cmt + 7), (1, 5));
-        assert_eq!(byte_offset_to_utf16_line_col(bare_cr, bare_cmt + 8), (2, 0));
+        let bare_comment_pos = bare_cr.find("//").unwrap_or(0);
+        assert_eq!(
+            byte_offset_to_utf16_line_col(bare_cr, bare_comment_pos),
+            (1, 0)
+        );
+        assert_eq!(
+            byte_offset_to_utf16_line_col(bare_cr, bare_comment_pos + 7),
+            (1, 5)
+        );
+        assert_eq!(
+            byte_offset_to_utf16_line_col(bare_cr, bare_comment_pos + 8),
+            (2, 0)
+        );
 
         let crlf_err = "host a { ip 10.0.0.1 }\r\ncompile {\r\n    a -> a icmp ECHO_REQUEST\r\n}";
-        let diags = validate_frasm_to_diagnostics(crlf_err);
-        assert_eq!(diags.len(), 1);
-        assert_eq!(diags[0].start_line, 2);
-        assert_eq!(diags[0].start_col, 16);
-        assert_eq!(diags[0].end_line, 2);
-        assert_eq!(diags[0].end_col, 28);
+        let diagnostics = validate_frasm_to_diagnostics(crlf_err);
+        assert_eq!(diagnostics.len(), 1);
+        assert_eq!(diagnostics[0].start_line, 2);
+        assert_eq!(diagnostics[0].start_col, 16);
+        assert_eq!(diagnostics[0].end_line, 2);
+        assert_eq!(diagnostics[0].end_col, 28);
 
-        let eof_diag = make_diagnostic("host a {\r\n", usize::MAX, usize::MAX, "eof".to_string(), None);
+        let eof_diag = make_diagnostic(
+            "host a {\r\n",
+            usize::MAX,
+            usize::MAX,
+            "eof".to_string(),
+            None,
+        );
         assert_eq!((eof_diag.start_line, eof_diag.start_col), (1, 0));
         assert_eq!((eof_diag.end_line, eof_diag.end_col), (1, 0));
     }
@@ -1214,14 +1265,14 @@ mod tests {
         let packets = compile_program(&program).expect("compile packets");
         let pcapng_bytes = packets_to_pcapng(&packets);
 
-        let rev = reverse_pcap_to_result(&pcapng_bytes).expect("reverse pcapng bytes");
-        assert!(rev.success);
-        assert_eq!(rev.packet_count, 1);
-        assert_eq!(rev.host_count, 2);
-        assert!(rev.warnings.is_empty());
-        assert!(rev.frasm.contains("host1"));
-        assert!(rev.frasm.contains("host2"));
-        assert!(rev.frasm.contains("dns"));
+        let reversed = reverse_pcap_to_result(&pcapng_bytes).expect("reverse pcapng bytes");
+        assert!(reversed.success);
+        assert_eq!(reversed.packet_count, 1);
+        assert_eq!(reversed.host_count, 2);
+        assert!(reversed.warnings.is_empty());
+        assert!(reversed.frasm.contains("host1"));
+        assert!(reversed.frasm.contains("host2"));
+        assert!(reversed.frasm.contains("dns"));
     }
 
     /// Verifies semantic spans, keyword typo hints in `IdeDiagnostic.help`, fault-tolerant symbol
@@ -1233,9 +1284,9 @@ mod tests {
                        compile {\n\
                            host1 -> host2 icmp echorequest\n\
                        }";
-        let diags = validate_frasm_to_diagnostics(bad_sem);
-        assert_eq!(diags.len(), 1);
-        assert_eq!(diags[0].start_line, 3);
+        let diagnostics = validate_frasm_to_diagnostics(bad_sem);
+        assert_eq!(diagnostics.len(), 1);
+        assert_eq!(diagnostics[0].start_line, 3);
 
         let bad_kw = "host host1 { ip 10.0.0.1 }\n\
                       compile {\n\
@@ -1256,23 +1307,32 @@ mod tests {
                             c -> s tls clienthello sni \"unclosed\n\
                         }\n\
                         compile { web(client, server) }";
-        let syms = analyze_frasm_symbols_data(mid_edit);
-        assert_eq!(syms.hosts.len(), 2);
-        assert_eq!(syms.hosts[0].name, "client");
-        assert_eq!(syms.hosts[0].ip.as_deref(), Some("10.0.0.10"));
-        assert_eq!(syms.hosts[0].derived_mac, "00:00:00:00:00:01");
-        assert_eq!(syms.hosts[1].derived_mac, "aa:bb:cc:dd:ee:ff");
-        assert_eq!(syms.flows.len(), 1);
-        assert_eq!(syms.flows[0].name, "web");
-        assert_eq!(syms.flows[0].params.len(), 2);
-        assert_eq!(syms.flows[0].params[0].name, "c");
-        assert!(syms.compile.is_some());
+        let symbols = analyze_frasm_symbols_data(mid_edit);
+        assert_eq!(symbols.hosts.len(), 2);
+        assert_eq!(symbols.hosts[0].name, "client");
+        assert_eq!(symbols.hosts[0].ip.as_deref(), Some("10.0.0.10"));
+        assert_eq!(symbols.hosts[0].derived_mac, "00:00:00:00:00:01");
+        assert_eq!(symbols.hosts[1].derived_mac, "aa:bb:cc:dd:ee:ff");
+        assert_eq!(symbols.flows.len(), 1);
+        assert_eq!(symbols.flows[0].name, "web");
+        assert_eq!(symbols.flows[0].params.len(), 2);
+        assert_eq!(symbols.flows[0].params[0].name, "c");
+        assert!(symbols.compile.is_some());
 
         let lang = get_frasm_language_data_model();
         assert_eq!(lang.protocols.len(), 206);
         assert!(lang.universal_modifiers.contains(&"wait"));
         assert!(lang.structural_keywords.contains(&"compile"));
         assert!(lang.time_units.contains(&"ms"));
+
+        let mdns = lang
+            .protocols
+            .iter()
+            .find(|proto| proto.keyword == "mdns")
+            .expect("mdns protocol metadata must exist");
+        assert_eq!(mdns.default_transport, "UDP");
+        assert_eq!(mdns.default_port, Some(5353));
+        assert_eq!(mdns.transports, vec!["sctp", "dccp", "udplite"]);
     }
 
     /// Verifies that corrupt or empty capture inputs return a structured [`ReversePcapError`] without panicking.
@@ -1305,8 +1365,8 @@ mod tests {
         assert_eq!(previews.len(), 2);
         assert_eq!(previews[0].protocol, "HTTP2");
         assert_eq!(previews[1].protocol, "WEBSOCKET");
-        let rev = reverse_pcap_to_result(&pcap_bytes).expect("reverse classic .pcap");
-        assert_eq!(rev.packet_count, 2);
+        let reversed = reverse_pcap_to_result(&pcap_bytes).expect("reverse classic .pcap");
+        assert_eq!(reversed.packet_count, 2);
 
         let nsec_src = "host a { ip 10.0.0.1 }\nhost b { ip 10.0.0.2 }\ncompile {\n    a -> b icmp wait 500ns\n    a <- b icmp\n}";
         let nsec_bytes = compile_frasm_to_pcap(nsec_src).expect("compile nanosecond .pcap");
@@ -1351,11 +1411,11 @@ mod tests {
         assert!(pcapng.windows(9).any(|w| w == b"pppoe pdi"));
         assert!(pcapng.windows(7).any(|w| w == b"5g ngap"));
 
-        let rev = reverse_pcap_to_result(&pcapng).expect("reverse pcapng");
-        assert_eq!(rev.packet_count, 5);
-        assert!(rev.frasm.contains("pppoe"));
-        assert!(rev.frasm.contains("ngap"));
-        assert!(rev.frasm.contains("llmnr"));
+        let reversed = reverse_pcap_to_result(&pcapng).expect("reverse pcapng");
+        assert_eq!(reversed.packet_count, 5);
+        assert!(reversed.frasm.contains("pppoe"));
+        assert!(reversed.frasm.contains("ngap"));
+        assert!(reversed.frasm.contains("llmnr"));
 
         let srv6_src = "host v6a { ip 2001:db8::1 mac 00:11:22:33:44:11 }\n\
                         host v6b { ip 2001:db8::2 mac 00:11:22:33:44:22 }\n\
@@ -1372,21 +1432,30 @@ mod tests {
     #[test]
     fn test_wasm_input_size_caps_return_structured_errors() {
         let oversized_source = "a".repeat(MAX_WASM_SOURCE_BYTES + 1);
-        let diags = validate_frasm_to_diagnostics(&oversized_source);
-        assert_eq!(diags.len(), 1);
-        assert_eq!(diags[0].start_line, 0);
-        assert_eq!(diags[0].start_col, 0);
-        assert!(diags[0].message.contains("exceeds maximum supported WebAssembly size"));
-        assert!(diags[0].help.is_some());
+        let diagnostics = validate_frasm_to_diagnostics(&oversized_source);
+        assert_eq!(diagnostics.len(), 1);
+        assert_eq!(diagnostics[0].start_line, 0);
+        assert_eq!(diagnostics[0].start_col, 0);
+        assert!(
+            diagnostics[0]
+                .message
+                .contains("exceeds maximum supported WebAssembly size")
+        );
+        assert!(diagnostics[0].help.is_some());
 
         assert!(inspect_frasm_to_previews(&oversized_source).is_err());
         assert!(compile_frasm_to_pcap(&oversized_source).is_err());
         assert!(compile_frasm_to_pcapng_bytes(&oversized_source).is_err());
 
         let oversized_pcap = vec![0u8; MAX_WASM_PCAP_BYTES + 1];
-        let rev_err = reverse_pcap_to_result(&oversized_pcap).expect_err("reject oversized capture");
+        let rev_err =
+            reverse_pcap_to_result(&oversized_pcap).expect_err("reject oversized capture");
         assert!(!rev_err.success);
-        assert!(rev_err.error.contains("exceeds maximum supported WebAssembly size"));
+        assert!(
+            rev_err
+                .error
+                .contains("exceeds maximum supported WebAssembly size")
+        );
         assert_eq!(rev_err.error, rev_err.message);
     }
 }

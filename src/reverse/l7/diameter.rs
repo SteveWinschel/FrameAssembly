@@ -63,7 +63,8 @@ pub(crate) fn dissect_diameter(
     dst_port: u16,
     payload: &[u8],
 ) -> Option<ProtocolDissection> {
-    if !(transport == TransportProto::Tcp || transport.is_universal_carrier()) || payload.len() < 20 {
+    if !(transport == TransportProto::Tcp || transport.is_universal_carrier()) || payload.len() < 20
+    {
         return None;
     }
     if payload[0] != 1 {
@@ -71,7 +72,8 @@ pub(crate) fn dissect_diameter(
     }
     let msg_len = u32::from_be_bytes([0, payload[1], payload[2], payload[3]]) as usize;
     let flags = payload[4];
-    if msg_len != payload.len() || msg_len < 20 || !msg_len.is_multiple_of(4) || (flags & 0x0F) != 0 {
+    if msg_len != payload.len() || msg_len < 20 || !msg_len.is_multiple_of(4) || (flags & 0x0F) != 0
+    {
         return None;
     }
     let cmd_code = u32::from_be_bytes([0, payload[5], payload[6], payload[7]]);
@@ -169,24 +171,25 @@ pub(crate) fn dissect_diameter(
     }
 
     let mut tokens = String::from("diameter");
-    let (default_app_id, default_proxiable) = if let Some((mnem, d_app, d_prox)) = lookup_diameter_cmd(cmd_code, is_req) {
-        match mnem {
-            "cer" => {}
-            "cea" | "dwr" | "dwa" | "ccr" | "cca" => {
-                let _ = write!(tokens, " {mnem}");
+    let (default_app_id, default_proxiable) =
+        if let Some((mnem, d_app, d_prox)) = lookup_diameter_cmd(cmd_code, is_req) {
+            match mnem {
+                "cer" => {}
+                "cea" | "dwr" | "dwa" | "ccr" | "cca" => {
+                    let _ = write!(tokens, " {mnem}");
+                }
+                other => {
+                    let _ = write!(tokens, " cmd \"{other}\"");
+                }
             }
-            other => {
-                let _ = write!(tokens, " cmd \"{other}\"");
+            (d_app, d_prox)
+        } else {
+            let _ = write!(tokens, " cmd {cmd_code}");
+            if !is_req {
+                tokens.push_str(" response");
             }
-        }
-        (d_app, d_prox)
-    } else {
-        let _ = write!(tokens, " cmd {cmd_code}");
-        if !is_req {
-            tokens.push_str(" response");
-        }
-        (0, !matches!(cmd_code, 257 | 280 | 282))
-    };
+            (0, !matches!(cmd_code, 257 | 280 | 282))
+        };
 
     let expected_flags = {
         let mut f = if is_req { 0x80 } else { 0x00 };
@@ -226,7 +229,8 @@ pub(crate) fn dissect_diameter(
         let _ = write!(tokens, " dstrealm \"{}\"", super::quote_raw_str(dr));
     }
     if let Some(sid) = session_id {
-        let default_sid = (!matches!(cmd_code, 257 | 280 | 282)).then_some("client.example.com;1;1");
+        let default_sid =
+            (!matches!(cmd_code, 257 | 280 | 282)).then_some("client.example.com;1;1");
         if Some(sid) != default_sid {
             let _ = write!(tokens, " sessionid \"{}\"", super::quote_raw_str(sid));
         }

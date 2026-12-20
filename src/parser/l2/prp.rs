@@ -18,8 +18,9 @@ use crate::parser::{ParsedField, Stream, parse_mac, parse_u32, tag};
 pub(crate) fn parse_prp_field<'i, 'a>(input: &mut Stream<'i, 'a>) -> PResult<ParsedField<'a>> {
     alt((
         tag(Token::Prp).map(|(_, s)| ParsedField::Protocol(Protocol::Prp, (s.start, s.len()))),
-        tag(Token::DuplicateAccept)
-            .map(|(_, s)| ParsedField::L7StringField("PRP_TYPE", "duplicateaccept", (s.start, s.len()))),
+        tag(Token::DuplicateAccept).map(|(_, s)| {
+            ParsedField::L7StringField("PRP_TYPE", "duplicateaccept", (s.start, s.len()))
+        }),
         tag(Token::DuplicateDiscard).map(|(_, s)| {
             ParsedField::L7StringField("PRP_TYPE", "duplicatediscard", (s.start, s.len()))
         }),

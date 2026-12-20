@@ -38,9 +38,13 @@ pub(crate) fn parse_ethercat_field<'i, 'a>(input: &mut Stream<'i, 'a>) -> PResul
             (tag(Token::Adp), cut_err(parse_u32)).map(|((_, s), v)| {
                 ParsedField::L7U32Field("ECAT_ADP", v, (s.start, s.end - s.start))
             }),
-            (alt((tag(Token::Ado), tag(Token::Offset))), cut_err(parse_u32)).map(|((_, s), v)| {
-                ParsedField::L7U32Field("ECAT_ADO", v, (s.start, s.end - s.start))
-            }),
+            (
+                alt((tag(Token::Ado), tag(Token::Offset))),
+                cut_err(parse_u32),
+            )
+                .map(|((_, s), v)| {
+                    ParsedField::L7U32Field("ECAT_ADO", v, (s.start, s.end - s.start))
+                }),
             (tag(Token::Addr), cut_err(parse_u32)).map(|((_, s), v)| {
                 ParsedField::L7U32Field("ECAT_ADDR", v, (s.start, s.end - s.start))
             }),

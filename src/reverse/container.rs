@@ -105,18 +105,18 @@ pub(crate) fn read_bounded_capture<R: std::io::Read>(
 ) -> Result<Vec<u8>, String> {
     use std::io::Read as _;
     let limit = max_bytes.saturating_add(1);
-    let mut buf = Vec::new();
+    let mut buffer = Vec::new();
     reader
         .take(limit)
-        .read_to_end(&mut buf)
-        .map_err(|e| alloc::format!("Failed to read capture stream: {}", e))?;
-    if (buf.len() as u64) > max_bytes {
+        .read_to_end(&mut buffer)
+        .map_err(|error| alloc::format!("Failed to read capture stream: {}", error))?;
+    if (buffer.len() as u64) > max_bytes {
         return Err(alloc::format!(
             "Capture stream exceeds maximum supported size of {} bytes",
             max_bytes
         ));
     }
-    Ok(buf)
+    Ok(buffer)
 }
 
 /// Concatenates non-empty PCAPNG comment option values into a single optional string.
@@ -192,7 +192,7 @@ pub(crate) fn read_capture_frames_with_warnings<R: std::io::Read>(
 pub(crate) fn read_capture_frames<R: std::io::Read>(
     reader: R,
 ) -> Result<Vec<NormalizedFrame>, String> {
-    read_capture_frames_with_warnings(reader).map(|r| r.frames)
+    read_capture_frames_with_warnings(reader).map(|capture_result| capture_result.frames)
 }
 
 /// Scales raw 64-bit PCAPNG timestamp ticks to nanoseconds using the interface's `IfTsResol` and `IfTsOffset`.
@@ -240,7 +240,11 @@ fn scale_pcapng_ts_to_ns(raw_ticks: u64, meta: InterfaceMeta) -> u64 {
     if meta.ts_offset_secs >= 0 {
         scaled_ns.saturating_add((meta.ts_offset_secs as u64).saturating_mul(1_000_000_000))
     } else {
-        scaled_ns.saturating_sub(meta.ts_offset_secs.unsigned_abs().saturating_mul(1_000_000_000))
+        scaled_ns.saturating_sub(
+            meta.ts_offset_secs
+                .unsigned_abs()
+                .saturating_mul(1_000_000_000),
+        )
     }
 }
 
@@ -265,20 +269,25 @@ fn sanitize_pcapng_idb_options(buf: &[u8]) -> Result<Cow<'_, [u8]>, String> {
                 is_be = false;
             }
         }
-        let read_u32 = |s: &[u8], o: usize, be: bool| -> u32 {
-            let arr = [s[o], s[o + 1], s[o + 2], s[o + 3]];
-            if be {
-                u32::from_be_bytes(arr)
+        let read_u32 = |bytes: &[u8], offset: usize, big_endian: bool| -> u32 {
+            let quad = [
+                bytes[offset],
+                bytes[offset + 1],
+                bytes[offset + 2],
+                bytes[offset + 3],
+            ];
+            if big_endian {
+                u32::from_be_bytes(quad)
             } else {
-                u32::from_le_bytes(arr)
+                u32::from_le_bytes(quad)
             }
         };
-        let read_u16 = |s: &[u8], o: usize, be: bool| -> u16 {
-            let arr = [s[o], s[o + 1]];
-            if be {
-                u16::from_be_bytes(arr)
+        let read_u16 = |bytes: &[u8], offset: usize, big_endian: bool| -> u16 {
+            let pair = [bytes[offset], bytes[offset + 1]];
+            if big_endian {
+                u16::from_be_bytes(pair)
             } else {
-                u16::from_le_bytes(arr)
+                u16::from_le_bytes(pair)
             }
         };
 
@@ -357,7 +366,7 @@ fn sanitize_pcapng_idb_options(buf: &[u8]) -> Result<Cow<'_, [u8]>, String> {
     }
 
     Ok(match owned {
-        Some(v) => Cow::Owned(v),
+        Some(copied_buffer) => Cow::Owned(copied_buffer),
         None => Cow::Borrowed(buf),
     })
 }
@@ -453,12 +462,11 @@ fn read_pcapng_bytes(buf: &[u8]) -> Result<CaptureReadResult, String> {
                     }
                     continue;
                 }
-                let comment = join_non_empty_comments(epb.options.iter().filter_map(|opt| {
-                    match opt {
+                let comment =
+                    join_non_empty_comments(epb.options.iter().filter_map(|opt| match opt {
                         EnhancedPacketOption::Comment(c) => Some(c.as_ref()),
                         _ => None,
-                    }
-                }));
+                    }));
                 if let Some(mut frame) = normalize_frame(&epb.data, meta.linktype, ts_ns)? {
                     if frames.len() >= MAX_REVERSE_FRAMES {
                         return Err(alloc::format!(
@@ -492,7 +500,8 @@ fn read_pcapng_bytes(buf: &[u8]) -> Result<CaptureReadResult, String> {
                     meta.snaplen
                 };
                 let actual_len = (spb.original_len.min(eff_snaplen) as usize).min(spb.data.len());
-                if let Some(frame) = normalize_frame(&spb.data[..actual_len], meta.linktype, ts_ns)? {
+                if let Some(frame) = normalize_frame(&spb.data[..actual_len], meta.linktype, ts_ns)?
+                {
                     if frames.len() >= MAX_REVERSE_FRAMES {
                         return Err(alloc::format!(
                             "Capture exceeds maximum supported limit of {} frames",
@@ -520,12 +529,11 @@ fn read_pcapng_bytes(buf: &[u8]) -> Result<CaptureReadResult, String> {
                     }
                     continue;
                 }
-                let comment = join_non_empty_comments(pb.options.iter().filter_map(|opt| {
-                    match opt {
+                let comment =
+                    join_non_empty_comments(pb.options.iter().filter_map(|opt| match opt {
                         PacketOption::Comment(c) => Some(c.as_ref()),
                         _ => None,
-                    }
-                }));
+                    }));
                 if let Some(mut frame) = normalize_frame(&pb.data, meta.linktype, ts_ns)? {
                     if frames.len() >= MAX_REVERSE_FRAMES {
                         return Err(alloc::format!(
@@ -541,7 +549,11 @@ fn read_pcapng_bytes(buf: &[u8]) -> Result<CaptureReadResult, String> {
         }
     }
 
-    if !interfaces.is_empty() && !interfaces.iter().any(|m| is_supported_linktype(m.linktype)) {
+    if !interfaces.is_empty()
+        && !interfaces
+            .iter()
+            .any(|interface_meta| is_supported_linktype(interface_meta.linktype))
+    {
         let first_lt = interfaces[0].linktype;
         return Err(alloc::format!(
             "Unsupported capture linktype {:?} (supported: ETHERNET, RAW, IPV4, IPV6, LINUX_SLL, LINUX_SLL2, NULL, LOOP)",
@@ -573,12 +585,17 @@ fn widen_legacy_pcap_snaplen(buf: &[u8]) -> Result<Cow<'_, [u8]>, String> {
         return Ok(Cow::Borrowed(buf));
     }
     let is_be = matches!(buf[0], 0xa1);
-    let read_u32 = |o: usize| -> u32 {
-        let arr = [buf[o], buf[o + 1], buf[o + 2], buf[o + 3]];
+    let read_u32 = |offset: usize| -> u32 {
+        let quad = [
+            buf[offset],
+            buf[offset + 1],
+            buf[offset + 2],
+            buf[offset + 3],
+        ];
         if is_be {
-            u32::from_be_bytes(arr)
+            u32::from_be_bytes(quad)
         } else {
-            u32::from_le_bytes(arr)
+            u32::from_le_bytes(quad)
         }
     };
     let hdr_snaplen = read_u32(16);
@@ -602,7 +619,9 @@ fn widen_legacy_pcap_snaplen(buf: &[u8]) -> Result<Cow<'_, [u8]>, String> {
         }
         let orig_len = read_u32(pos + 12);
         max_needed = max_needed.max(incl_len).max(orig_len.min(MAX_SNAPLEN));
-        let Some(next_pos) = pos.checked_add(16).and_then(|v| v.checked_add(incl_len as usize))
+        let Some(next_pos) = pos
+            .checked_add(16)
+            .and_then(|v| v.checked_add(incl_len as usize))
         else {
             break;
         };
@@ -641,30 +660,30 @@ fn read_legacy_pcap_bytes(buf: &[u8]) -> Result<CaptureReadResult, String> {
     let mut warnings = Vec::new();
 
     while !rem.is_empty() {
-        let (next_rem, pkt) = match pcap_parser.next_packet(rem) {
+        let (next_rem, packet) = match pcap_parser.next_packet(rem) {
             Ok(pair) => pair,
-            Err(e) => {
+            Err(error) => {
                 if !frames.is_empty() {
                     warnings.push(alloc::format!(
                         "Capture ended with a truncated trailing PCAP record ({}); salvaged {} preceding packet(s)",
-                        e,
+                        error,
                         frames.len()
                     ));
                     break;
                 }
-                return Err(alloc::format!("Failed to parse PCAP packet: {}", e));
+                return Err(alloc::format!("Failed to parse PCAP packet: {}", error));
             }
         };
         rem = next_rem;
-        if pkt.data.len() > MAX_SNAPLEN as usize {
+        if packet.data.len() > MAX_SNAPLEN as usize {
             return Err(alloc::format!(
                 "PCAP packet length {} exceeds maximum allowed {} bytes",
-                pkt.data.len(),
+                packet.data.len(),
                 MAX_SNAPLEN
             ));
         }
-        let ts_ns = pkt.timestamp.as_nanos() as u64;
-        if let Some(frame) = normalize_frame(&pkt.data, linktype, ts_ns)? {
+        let timestamp_ns = packet.timestamp.as_nanos() as u64;
+        if let Some(frame) = normalize_frame(&packet.data, linktype, timestamp_ns)? {
             if frames.len() >= MAX_REVERSE_FRAMES {
                 return Err(alloc::format!(
                     "Capture exceeds maximum supported limit of {} frames",
@@ -735,7 +754,8 @@ fn normalize_frame(
             };
             let proto = u16::from_be_bytes([raw[14], raw[15]]);
             let payload_len = raw.len() - 16;
-            let et_bytes = if matches!(proto, 0x0001 | 0x0004) && (1..=1500).contains(&payload_len) {
+            let et_bytes = if matches!(proto, 0x0001 | 0x0004) && (1..=1500).contains(&payload_len)
+            {
                 (payload_len as u16).to_be_bytes()
             } else {
                 [raw[14], raw[15]]
@@ -767,7 +787,8 @@ fn normalize_frame(
             };
             let proto = u16::from_be_bytes([raw[0], raw[1]]);
             let payload_len = raw.len() - 20;
-            let et_bytes = if matches!(proto, 0x0001 | 0x0004) && (1..=1500).contains(&payload_len) {
+            let et_bytes = if matches!(proto, 0x0001 | 0x0004) && (1..=1500).contains(&payload_len)
+            {
                 (payload_len as u16).to_be_bytes()
             } else {
                 [raw[0], raw[1]]
@@ -833,10 +854,12 @@ fn normalize_frame(
 /// Checks whether `trailing` consists of Ethernet zero-padding or zero-padding plus a 4-byte FCS
 /// trailer on a minimum-size (60 or 64 byte) Ethernet frame.
 fn is_zero_padding_or_fcs(trailing: &[u8], total_frame_len: usize) -> bool {
-    let all_zero = trailing.iter().all(|&b| b == 0);
+    let all_zero = trailing.iter().all(|&byte_val| byte_val == 0);
     let zero_plus_fcs = (total_frame_len == 60 || total_frame_len == 64)
         && trailing.len() >= 4
-        && trailing[..trailing.len() - 4].iter().all(|&b| b == 0);
+        && trailing[..trailing.len() - 4]
+            .iter()
+            .all(|&byte_val| byte_val == 0);
     all_zero || zero_plus_fcs
 }
 
@@ -886,7 +909,8 @@ fn strip_padding_and_fcs_with_fcs(
 
     // Advance past up to 16 stacked IEEE 802.1Q / 802.1ad VLAN tags (matching `l2/vlan.rs`).
     let mut vlan_tags = 0usize;
-    while matches!(et, 0x8100 | 0x88A8 | 0x9100) && vlan_tags < 16 && offset + 4 <= eth_bytes.len() {
+    while matches!(et, 0x8100 | 0x88A8 | 0x9100) && vlan_tags < 16 && offset + 4 <= eth_bytes.len()
+    {
         et = u16::from_be_bytes([eth_bytes[offset + 2], eth_bytes[offset + 3]]);
         offset += 4;
         vlan_tags += 1;

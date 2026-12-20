@@ -24,9 +24,8 @@ pub(crate) fn parse_hsr_field<'i, 'a>(input: &mut Stream<'i, 'a>) -> PResult<Par
         (tag(Token::SeqNum), cut_err(parse_u32)).map(|((_, s), v)| {
             ParsedField::L7U32Field("HSR_SEQNUM", v, (s.start, s.end - s.start))
         }),
-        (tag(Token::NetId), cut_err(parse_u32)).map(|((_, s), v)| {
-            ParsedField::L7U32Field("HSR_NETID", v, (s.start, s.end - s.start))
-        }),
+        (tag(Token::NetId), cut_err(parse_u32))
+            .map(|((_, s), v)| ParsedField::L7U32Field("HSR_NETID", v, (s.start, s.end - s.start))),
         (tag(Token::InnerEtherType), cut_err(parse_u32)).map(|((_, s), v)| {
             ParsedField::L7U32Field("HSR_INNERETHERTYPE", v, (s.start, s.end - s.start))
         }),

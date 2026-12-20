@@ -21,11 +21,7 @@ fn is_pop3_server_src(ctx: &WireContext) -> bool {
 /// Syntax mapping: `pop3 [cmd <str>] [arg <str>] [ok] [err] [response <str>]`
 #[doc(alias = "POP3")]
 #[doc(alias = "RFC1939")]
-pub fn build_pop3_payload(
-    ctx: &WireContext,
-    spec: &Pop3Spec,
-    payload_bytes: &[u8],
-) -> Vec<u8> {
+pub fn build_pop3_payload(ctx: &WireContext, spec: &Pop3Spec, payload_bytes: &[u8]) -> Vec<u8> {
     let formatted = if spec.is_ok {
         let resp = spec.response.unwrap_or("OK");
         format!("+OK {resp}\r\n")

@@ -18,12 +18,19 @@ use crate::parser::{ParsedField, Stream, parse_ip, parse_u32, tag};
 pub(crate) fn parse_ipip_field<'i, 'a>(input: &mut Stream<'i, 'a>) -> PResult<ParsedField<'a>> {
     alt((
         alt((
-            tag(Token::Ipip).map(|(_, s)| ParsedField::Protocol(Protocol::Ipip, (s.start, s.len()))),
-            tag(Token::V4).map(|(_, s)| ParsedField::L7U32Field("IPIP_VERSION", 4, (s.start, s.len()))),
-            tag(Token::V6).map(|(_, s)| ParsedField::L7U32Field("IPIP_VERSION", 6, (s.start, s.len()))),
-            (tag(Token::Version), cut_err(parse_u32.verify(|v| *v == 4 || *v == 6))).map(
-                |((_, s), v)| ParsedField::L7U32Field("IPIP_VERSION", v, (s.start, s.end - s.start)),
-            ),
+            tag(Token::Ipip)
+                .map(|(_, s)| ParsedField::Protocol(Protocol::Ipip, (s.start, s.len()))),
+            tag(Token::V4)
+                .map(|(_, s)| ParsedField::L7U32Field("IPIP_VERSION", 4, (s.start, s.len()))),
+            tag(Token::V6)
+                .map(|(_, s)| ParsedField::L7U32Field("IPIP_VERSION", 6, (s.start, s.len()))),
+            (
+                tag(Token::Version),
+                cut_err(parse_u32.verify(|v| *v == 4 || *v == 6)),
+            )
+                .map(|((_, s), v)| {
+                    ParsedField::L7U32Field("IPIP_VERSION", v, (s.start, s.end - s.start))
+                }),
             (tag(Token::SrcIp), cut_err(parse_ip))
                 .map(|((_, s), v)| ParsedField::L7IpField("SRCIP", v, (s.start, s.end - s.start))),
         )),

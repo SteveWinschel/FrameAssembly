@@ -21,7 +21,11 @@ pub(crate) fn dissect_bsap(
 ) -> Option<ProtocolDissection> {
     if !matches!(
         transport,
-        TransportProto::Udp | TransportProto::Tcp | TransportProto::Sctp | TransportProto::Dccp | TransportProto::Udplite
+        TransportProto::Udp
+            | TransportProto::Tcp
+            | TransportProto::Sctp
+            | TransportProto::Dccp
+            | TransportProto::Udplite
     ) || !(src_port == 1234 || dst_port == 1234)
         || payload.len() < 6
         || payload[0] != 0x01
@@ -44,7 +48,14 @@ pub(crate) fn dissect_bsap(
         if d <= 0xFF && s <= 0xFF {
             return None;
         }
-        (d, s, payload[5] == 0xC0, payload[7], payload[8], &payload[9..])
+        (
+            d,
+            s,
+            payload[5] == 0xC0,
+            payload[7],
+            payload[8],
+            &payload[9..],
+        )
     } else {
         return None;
     };

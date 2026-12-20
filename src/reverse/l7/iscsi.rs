@@ -300,7 +300,13 @@ pub(crate) fn dissect_iscsi(
             let statsn = checked_be_u32(payload, 24)?;
             let exp_cmdsn = checked_be_u32(payload, 28)?;
             let cmdsn = exp_cmdsn.saturating_sub(1);
-            push_common_iscsi_tags(&mut tokens, itt, 0xFFFF_FFFF, Some((cmdsn, 1)), Some((statsn, 0)));
+            push_common_iscsi_tags(
+                &mut tokens,
+                itt,
+                0xFFFF_FFFF,
+                Some((cmdsn, 1)),
+                Some((statsn, 0)),
+            );
             data
         }
         _ => return None,

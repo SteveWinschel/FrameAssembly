@@ -11,7 +11,7 @@ use core::fmt::Write as _;
 
 use crate::ast::{Protocol, TransportProto};
 use crate::builders::l7::rgoose::{
-    DEFAULT_DAT_SET, DEFAULT_GOCB_REF, DEFAULT_GO_ID, DEFAULT_SPDU_ID, DEFAULT_SQ_NUM,
+    DEFAULT_DAT_SET, DEFAULT_GO_ID, DEFAULT_GOCB_REF, DEFAULT_SPDU_ID, DEFAULT_SQ_NUM,
     DEFAULT_ST_NUM, DEFAULT_SV_ID,
 };
 use crate::reverse::{ProtocolDissection, sd_tp};
@@ -216,5 +216,10 @@ pub(crate) fn dissect_rgoose(
         }
     }
 
-    Some(sd_tp(Protocol::Rgoose, tokens, residual, explicit_transport))
+    Some(sd_tp(
+        Protocol::Rgoose,
+        tokens,
+        residual,
+        explicit_transport,
+    ))
 }

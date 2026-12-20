@@ -1,6 +1,6 @@
-# FrameAssembly v3.6.0 — Complete LLM Prompt-Injection Reference (`llms-full.txt`)
+# FrameAssembly v3.7.0 — Complete LLM Prompt-Injection Reference (`llms-full.txt`)
 
-> **FrameAssembly** (`frameassembly` v3.6.0, MIT License, website & browser playground:
+> **FrameAssembly** (`frameassembly` v3.7.0, MIT License, website & browser playground:
 > [`https://frameassembly-lang.dev/`](https://frameassembly-lang.dev/), AI index:
 > [`https://frameassembly-lang.dev/llms.txt`](https://frameassembly-lang.dev/llms.txt), full prompt bundle:
 > [`https://frameassembly-lang.dev/llms-full.txt`](https://frameassembly-lang.dev/llms-full.txt), learn:
@@ -12,14 +12,14 @@
 > **206 native Layer 2 through Layer 7 protocols** (`34` L2 / `39` L3 / `5` L4 / `128` L7).
 
 This document is self-contained for prompt injection: every keyword, field bound, transport rule,
-default value, PCAP anonymization rule, CLI option, and `.frasm` example matches `frameassembly 3.6.0`.
+default value, PCAP anonymization rule, CLI option, and `.frasm` example matches `frameassembly 3.7.0`.
 Formal grammars live in [`grammar.ebnf`](https://raw.githubusercontent.com/SteveWinschel/FrameAssembly/main/grammar.ebnf),
 [`frameassembly.gbnf`](https://raw.githubusercontent.com/SteveWinschel/FrameAssembly/main/frameassembly.gbnf), and
 [`frameassembly.lark`](https://raw.githubusercontent.com/SteveWinschel/FrameAssembly/main/frameassembly.lark) (linked in Section 6).
 
 ---
 
-## 1. Core `.frasm` v3.6.0 Language Architecture & Invariants
+## 1. Core `.frasm` v3.7.0 Language Architecture & Invariants
 
 ### 1.1 Program Structure (`host` + optional `flow` + `repeat` + `compile`)
 
@@ -123,17 +123,16 @@ optional, used for parameterized reusable sequences):
   on GitHub Releases, `install.sh` / `install.ps1`, VS Code Marketplace
   (`SteveWinschel.frameassembly-vscode`), or online at
   [`https://frameassembly-lang.dev/`](https://frameassembly-lang.dev/).
-- **CLI Commands (`v3.6.0` — default root compile + 5 subcommands; zero `-o`/`--output` or `compile`)**:
-  - `frameassembly demo.frasm [output.pcap|output.pcapng|-]` — Compile `.frasm` (`<stem>.pcap` libpcap
-    by default, `.pcapng` nanosecond `IfTsResol(9)`, or `-` `stdin`->`stdout` PCAPNG).
+- **CLI Commands (`v3.7.0` — default root compile + 5 subcommands; zero `compile` or `confidential` subcommands)**:
+  - `frameassembly demo.frasm [output.pcap|output.pcapng|-]` (or `-o`/`--output <FILE>`, mutually exclusive with positional `[OUTPUT]`) — Compile `.frasm` (`<stem>.pcap` libpcap by default, `.pcapng` nanosecond `IfTsResol(9)`, or `-` `stdin`->`stdout` PCAPNG).
   - `frameassembly show <demo.frasm|capture.pcap|capture.pcapng|->` — Print relative-timestamp ladder without disk writes.
-  - `frameassembly reverse <capture.pcap|-> [out.frasm|-]` — Decompile PCAP/PCAPNG back into `.frasm` (`host1`/`host2`, inline `compile { ... }` statements).
+  - `frameassembly reverse [-c|--confidential] <capture.pcap|-> [out.frasm|-]` (or `-o`/`--output <FILE>`) — Decompile PCAP/PCAPNG back into `.frasm` (`host1`/`host2`, inline `compile { ... }` statements); `-c`/`--confidential` prompts `[Y/n]` per detected category in an interactive terminal (TTY required) and strictly emits auditable `.frasm`.
   - `frameassembly update` — Self-update via Cargo or SHA-256 verified GitHub Release.
-  - `frameassembly help [subcommand]` | `frameassembly version` (`frameassembly 3.6.0`).
+  - `frameassembly -h|--help` / `frameassembly help [subcommand]` | `frameassembly -V|--version` / `frameassembly version` (`frameassembly 3.7.0`).
 
 ### 1.7 Anti-Hallucination Guardrail Table
 
-| Invalid / Hallucinated Syntax | Valid FrameAssembly `v3.6.0` Syntax |
+| Invalid / Hallucinated Syntax | Valid FrameAssembly `v3.7.0` Syntax |
 | :--- | :--- |
 | `HOST a (ipv4: 10.0.0.1/24)` | `host a { ip 10.0.0.1 }` |
 | `flow handshake { ... }` (no params) | `flow handshake(c, s) { ... }` (or inline directly in `compile { ... }`) |
@@ -143,15 +142,18 @@ optional, used for parameterized reusable sequences):
 | `sport 1234` / `dport 80` / `ack 100` / `flags [SYN]` | `srcport 1234` / `dstport 80` / `acknum 100` / bare `syn` |
 | `hop_limit 64` / `http ... host "x"` / `rtsp ... transport "x"` | `ttl 64` / `http ... hosthdr "x"` / `rtsp ... transporthdr "x"` |
 | `qinq 100 200` / `# comment` / `'text'` / `;` | `qinq 100 innervlan 200` / `// comment` / `"text"` / omit `;` |
-| `frameassembly compile a.frasm -o a.pcap` | `frameassembly a.frasm a.pcap` (or `frameassembly - < a.frasm > a.pcapng`) |
+| `frameassembly compile a.frasm -o a.pcap` | `frameassembly a.frasm -o a.pcap` (or `frameassembly a.frasm a.pcap` / `frameassembly - < a.frasm > a.pcapng`) |
 
 ### 1.8 CLI Input Guards & Compiler Recovery Diagnostics
 
 - **CLI Usage Guards**: FrameAssembly accepts `show`, `reverse`, `update`, `version`, and `help`
-  (never `--show`, `--reverse`, `compile`, or `-o`/`--output`). Passing a `.pcap` / `.pcapng` capture
-  directly to the root command directs users to `frameassembly reverse <in.pcap>`, passing `.frasm`
-  as a compile output or `.pcap`/`.pcapng` as a `reverse` output is rejected to prevent overwriting
-  inputs, and `-` streams `stdin`/`stdout`.
+  (never `--show`, `--reverse`, `compile`, or `confidential`). Standard `-o`/`--output <FILE>` is
+  supported on root compile and `reverse` (mutually exclusive with positional `[OUTPUT]`),
+  `-c`/`--confidential` is supported on `reverse` only (requires an interactive TTY), and `-h`/`--help`
+  and `-V`/`--version` are visible globally. Passing a `.pcap` / `.pcapng` capture directly to the
+  root command directs users to `frameassembly reverse <in.pcap>`, passing `.frasm` as a compile output
+  or `.pcap`/`.pcapng` as a `reverse` output is rejected (for both positional `[OUTPUT]` and
+  `-o`/`--output`) to prevent overwriting inputs, and `-` streams `stdin`/`stdout`.
 - **Foreign `.fasm` Disambiguation**: Files containing x86 Flat Assembler (`;` comments, `use32`,
   `mov`, `org`) or FPGA FASM (`#` comments, bitstream tile features) emit dedicated error guidance
   separating FrameAssembly `.frasm` captures from assembly/bitstream code.
@@ -161,6 +163,14 @@ optional, used for parameterized reusable sequences):
   - Common transport aliases guide users to exact keywords (`sport` -> `srcport`, `dport` ->
     `dstport`, `ack <n>` -> `acknum`, `ttl` for both IPv4 TTL and IPv6 Hop Limit, `mssql`, `vnc`,
     `sccp`, `knxnetip`).
+
+### 1.9 Semantic Validation & Cross-Field Guardrails
+
+- **Single Protocol Per Statement**: Emit exactly one protocol per frame statement (`vlan`, `qinq`, and `mpls` act either as outer L2 wrappers before another protocol or as standalone L2 protocols).
+- **Repeatable vs. Mutually Exclusive Modifiers**: Repeatable modifiers are `mpls`, `sackblock`, distinct TCP flags, `srv6 sid`, `bgp community`, `dns`/`mdns`/`llmnr`/`doh` `rdata`, `http`/`sip` `header`, and `snmp1..3` `varbind`. `payload` and `hexpayload` are mutually exclusive; `vlan` and `qinq` are mutually exclusive.
+- **Wrapper Prerequisites**: `pcp`/`dei` require `vlan` or `qinq`; `innervlan` requires `qinq`; `exp`/`tc`/`bos`/`mplsttl` require `mpls`.
+- **IPv4 vs. IPv6 Rules**: Never mix IPv4 and IPv6 endpoints on one statement. `df` and `badipchecksum` are IPv4-only; `flowlabel` is IPv6-only; `igmp` (and IP-bearing `arp`) are IPv4-only; `ndp`, `mld`, and `srv6` are IPv6-only.
+- **Transport, SNMP & Field Byte Bounds**: `transport sctp|dccp|udplite` is L7-only (`79–206`, never L2/L3 such as `ldp` or `openvpn`); `sctp chunk` applies to standalone `sctp` only; `nochecksum` is UDP-only; TCP flags, TCP options, and `win`/`window` require TCP. `snmp3` rejects `priv` without `auth` (`noAuthPriv`), empty `auth`/`priv` passwords, and `community` (use `user`); `snmp1` rejects `counter64`, `getbulk`, `inform`, and `report`. `rtps guidprefix` requires exact `12` B (`24` hex chars); `quic dcid`/`scid` `<= 20` B (`40` hex chars); `lldp` string TLVs `<= 511` B; `radius` string AVPs `<= 253` B; `ngap`/`s1ap`/`f1ap`/`e1ap` names and `naspdu` `<= 16,383` B; OIDs require `>= 2` arcs (`0.0..39`, `1.0..39`, `2.*`).
 
 ---
 
@@ -364,13 +374,13 @@ valid. Unless noted otherwise, omitted IPv4 TTL / IPv6 Hop Limit defaults to `64
     - Enum `opcode`: `query`, `register`, `registration`, `release`, `wack`, `refresh`; `qtype`: `nb`, `nbstat`; bounds: `rcode` `0..=15`; defaults: `txid 0x1337`, `qname "WORKSTATION"`, `nbtype 0x00`, `ansttl 300`.
 86. **`dhcp`** (UDP `68->67` v4 / `546->547` v6): `dhcp [discover|solicit|offer|advertise|request|ack|reply|release] [xid <u32>] [ciaddr <ip>] [yiaddr <ip>] [siaddr <ip>] [chaddr <mac>] [subnetmask <ipv4>] [router <ipv4>] [dnsserver <ip>] [leasetime <u32>] [hostname <str>]`.
     - Targets & isolation: `discover`/`request` default broadcast `255.255.255.255` (v4) / `ff02::1:2` (v6); defaults: `xid 0x12345678` (v4) / `0x123456` (v6), default `chaddr` uses sender MAC, `leasetime 3600`; client port `68`/`546` does not leak across different UDP protocols.
-87. **`ntp`** (UDP `123`, `transport tcp|sctp` supported): `ntp [li <u8>] [vn <1..4>] [mode <1..7>] [stratum <u8>] [poll <i8>] [precision <-128..127>] [refid <str>] [txtimestamp <u64>] [transport tcp|udp|sctp|dccp|udplite]`.
+87. **`ntp`** (UDP `123`, `transport tcp|udp|sctp|dccp|udplite` supported): `ntp [li <u8>] [vn <1..4>] [mode <1..7>] [stratum <u8>] [poll <i8>] [precision <-128..127>] [refid <str>] [txtimestamp <u64>] [transport tcp|udp|sctp|dccp|udplite]`.
     - Defaults & bounds: `vn 4`, `mode 3`, `stratum 0`, `poll 4`, `precision` `-128..=127` (`-6`).
 88. **`ptp`** (UDP `319` Event / `320` General, dst `224.0.1.129`/`ff0e::181`): `ptp [sync|delayreq|followup|delayresp|announce|msgtype <str>] [domain <u8>] [seqid <u16>] [clockid <str>]`.
     - Enum `msgtype`: `SYNC`, `DELAYREQ` (port `319`), `FOLLOWUP`, `DELAYRESP`, `ANNOUNCE` (port `320`); defaults: `domain 0`, `seqid 1`.
-89. **`radius`** (UDP `1812` Auth / `1813` Acct / `3799` CoA-Disconnect, `transport tcp|sctp` supported): `radius [accessrequest|accessaccept|accessreject|accesschallenge|accountingrequest|accountingresponse|disconnectrequest|disconnectack|disconnectnak|coarequest|coaack|coanak|code <u8|str>] [id <u8>] [user <str>] [nasip <ipv4>] [servicetype <u32>] [framedip <ipv4>] [callingid <str>] [calledid <str>] [hostname <str>] [transport tcp|udp|sctp|dccp|udplite]`.
+89. **`radius`** (UDP `1812` Auth / `1813` Acct / `3799` CoA-Disconnect, `transport tcp|udp|sctp|dccp|udplite` supported): `radius [accessrequest|accessaccept|accessreject|accesschallenge|accountingrequest|accountingresponse|disconnectrequest|disconnectack|disconnectnak|coarequest|coaack|coanak|code <u8|str>] [id <u8>] [user <str>] [nasip <ipv4>] [servicetype <u32>] [framedip <ipv4>] [callingid <str>] [calledid <str>] [hostname <str>] [transport tcp|udp|sctp|dccp|udplite]`.
     - Enum `code`: `ACCESSREQUEST` (1), `ACCESSACCEPT` (2), `ACCESSREJECT` (3), `ACCOUNTINGREQUEST` (4), `ACCOUNTINGRESPONSE` (5), `ACCESSCHALLENGE` (11), `DISCONNECTREQUEST` (40), `DISCONNECTACK` (41), `DISCONNECTNAK` (42), `COAREQUEST` (43), `COAACK` (44), `COANAK` (45); defaults: `id 1`, `user "user"`.
-90. **`tacacs`** (TCP `49`, `transport sctp` supported): `tacacs [authen|author|acct|type <u8|str>] [seq <u8>] [flags <u8>] [sessionid <u32>] [user <str>] [data <str>]`.
+90. **`tacacs`** (TCP `49`, `transport sctp|dccp|udplite` supported): `tacacs [authen|author|acct|type <u8|str>] [seq <u8>] [flags <u8>] [sessionid <u32>] [user <str>] [data <str>]`.
     - Defaults: `seq 1`, `flags 0x01`, `sessionid 0x12345678`, `user "admin"`, `data ""`.
 91. **`syslog`** (UDP/TCP `514`, default UDP): `syslog [facility <0..23>] [severity <0..7>] [pri <0..191>] [hostname <str>] [app <str>] [procid <str>] [msgid <str>] [msg <str>] [transport tcp|udp|sctp|dccp|udplite]`.
     - Defaults & bounds: `facility` `0..=23` (`1`), `severity` `0..=7` (`6`), `app "app"`, `procid "-"`, `msgid "-"`, `msg "System notification"`.
@@ -384,7 +394,7 @@ valid. Unless noted otherwise, omitted IPv4 TTL / IPv6 Hop Limit defaults to `64
     - Enum `msgtype`: `OPENSESSION`, `OPENSESSIONRESP`, `RAKP1`, `RAKP2`, `RAKP3`, `RAKP4` (plus `ping`/`pong`); defaults: `cmd 0x01`, `lun 0`, `sessionid 0`, `seqnum 0`, `status 0`.
 96. **`netconf`** (TCP `830`): `netconf [hello|rpc|rpcreply|reply|notification|msgtype <str>] [msgid <str>] [sessionid <u32>] [operation <str>] [capability <str>] [chunked] [body <str>]`.
     - Enum `operation`: `getconfig`, `get`, `editconfig`, `lock`, `unlock`, `closesession`; defaults: `msgid "101"`, `operation "get-config"`, `body "<ok/>"`.
-97. **`twamp`** (UDP `862` default, `transport tcp|sctp` supported): `twamp [sender|reflector|stamp|greeting|setupresponse|serverstart|requestsession|acceptsession|startsessions|startack|stopsessions|msgtype <str>] [seqnum <u32>] [timestamp <u64>] [errorestimate <u16>] [senderttl <u8>] [ssid <u16>] [tlvtype <u8>] [tlvflags <u8>] [tlvvalue <hex>] [mode <u32>] [count <u32>] [status <u8>] [port <u16>] [padding <u16>] [transport tcp|udp|sctp|dccp|udplite]`.
+97. **`twamp`** (UDP `862` default, `transport tcp|udp|sctp|dccp|udplite` supported): `twamp [sender|reflector|stamp|greeting|setupresponse|serverstart|requestsession|acceptsession|startsessions|startack|stopsessions|msgtype <str>] [seqnum <u32>] [timestamp <u64>] [errorestimate <u16>] [senderttl <u8>] [ssid <u16>] [tlvtype <u8>] [tlvflags <u8>] [tlvvalue <hex>] [mode <u32>] [count <u32>] [status <u8>] [port <u16>] [padding <u16>] [transport tcp|udp|sctp|dccp|udplite]`.
     - Defaults: `mode 1`, `status 0`, `port 862`, `padding 27`, `seqnum 1`; `stamp` emits RFC 8762/8972 STAMP test packets with optional `ssid` and TLV extensions (`tlvtype`, `tlvflags`, `tlvvalue`).
 98. **`portmap`** (UDP/TCP `111`, default UDP): `portmap [null|nullval|set|unset|getport|dump] [reply] [xid <u32>] [prog <u32>] [vers <u32>] [prot <u32>] [port <u32>] [transport tcp|udp|sctp|dccp|udplite]`.
     - Defaults: `getport`, `xid 1`, `prog 100003` (NFS), `vers 3`, `prot 6` (`TCP`), `port 0`.
@@ -437,7 +447,7 @@ valid. Unless noted otherwise, omitted IPv4 TTL / IPv6 Hop Limit defaults to `64
 125. **`rtp`** (UDP `5004`): `rtp [pt <u8>] [seq <u16>] [timestamp <u32>] [ssrc <u32>] [marker <0|1>] [payload <str>]`. Defaults: `marker 0`, `pt 0`, `seq 1`, `timestamp 160`, `ssrc 0x12345678`.
 126. **`rtcp`** (UDP `5005`): `rtcp [sr|rr|sdes|bye|app|pt <200..204>] [ssrc <u32>] [timestamp <u32>] [packets <u32>] [octets <u32>] [fraction <u8>] [lost <0..16777215>] [jitter <u32>] [seqnum <u32>] [cname <str>] [reason <str>]`.
      - Keywords map `sr` (`200`), `rr` (`201`), `sdes` (`202`), `bye` (`203`), `app` (`204`); `lost` `0..=0xFFFFFF` (`0`), `ssrc 0x12345678`, `timestamp 160`, `packets 10`, `seqnum 1`.
-127. **`rtsp`** (TCP `554`, `transport udp|sctp` supported): `rtsp [options|describe|setup|play|teardown|method <str>] [status <u16>] [uri <str>] [cseq <u32>] [session <str>] [transporthdr <str>] [transport tcp|udp|sctp|dccp|udplite]`.
+127. **`rtsp`** (TCP `554`, `transport tcp|udp|sctp|dccp|udplite` supported): `rtsp [options|describe|setup|play|teardown|method <str>] [status <u16>] [uri <str>] [cseq <u32>] [session <str>] [transporthdr <str>] [transport tcp|udp|sctp|dccp|udplite]`.
      - Defaults: `method "OPTIONS"`, `uri "rtsp://localhost/live"`, `cseq 1`. Always use `transporthdr`.
 128. **`stun`** (UDP `3478`): `stun [bindingrequest|bindingresponse|bindingerror] [txid <u32>] [xormappedaddr <ip> [<u16>]] [software <str>]`. Defaults: `txid 0x11223344`, mapped port `12345`.
 129. **`turn`** (UDP/TCP `3478`, default UDP): `turn [allocate|refresh|createpermission|channelbind|channeldata|sendindication|dataindication|msgtype <str>] [request|response|error] [txid <u32>] [channel <u16>] [lifetime <u32>] [requestedtransport <udp|tcp|u8>] [xormappedaddr <ip> [<u16>]] [xorrelayedaddr <ip> [<u16>]] [xorpeeraddr <ip> [<u16>]] [errcode <u16>] [software <str>] [transport tcp|udp|sctp|dccp|udplite]`.
@@ -454,7 +464,7 @@ valid. Unless noted otherwise, omitted IPv4 TTL / IPv6 Hop Limit defaults to `64
      - Defaults: `seqnum 1` (`echorequest` uses TEID-less header, `createsessionrequest` sets `teid`).
 135. **`pfcp`** (UDP `8805`): `pfcp [heartbeatrequest|heartbeatresponse|associationsetuprequest|associationsetupresponse|sessionestablishmentrequest|sessionestablishmentresponse|sessionmodificationrequest|sessionmodificationresponse|sessiondeletionrequest|sessiondeletionresponse|msgtype <str>] [seid <u64>] [seqnum <u32>] [cause <u8>] [nodeid <ip|str>] [recovery <u32>]`.
      - Defaults: `seqnum 1`.
-136. **`diameter`** (TCP/SCTP `3868`, default TCP, SCTP PPID `46`): `diameter [cer|cea|dwr|dwa|ccr|cca] [request|response] [cmd|command <str|u32>] [flags <u8>] [appid <u32>] [hopid <u32>] [endid <u32>] [originhost <str>] [realm <str>] [dsthost <str>] [dstrealm <str>] [sessionid <str>] [resultcode <u32>] [user <str>] [transport sctp]`.
+136. **`diameter`** (TCP/SCTP `3868`, default TCP, SCTP PPID `46`): `diameter [cer|cea|dwr|dwa|ccr|cca] [request|response] [cmd|command <str|u32>] [flags <u8>] [appid <u32>] [hopid <u32>] [endid <u32>] [originhost <str>] [realm <str>] [dsthost <str>] [dstrealm <str>] [sessionid <str>] [resultcode <u32>] [user <str>] [transport sctp|dccp|udplite]`.
      - Defaults: `hopid 1`, `endid 1`, `realm "example.com"`.
 137. **`ngap`** (SCTP-only `38412`, PPID `60`): `ngap [ngsetuprequest|ngsetupresponse|ngsetupfailure|initialuemessage|downlinknastransport|uplinknastransport|uecontextreleasecommand|uecontextreleasecomplete|errorindication] [msgtype <str>] [proccode <u8>] [criticality <reject|ignore|notify>] [amfueid <u64>] [ranueid <u32>] [plmn <str>] [gnbid <u32>] [tac <0..16777215>] [ranname <str>] [naspdu "<hex>"]`.
      - Bounds & defaults: `tac` `0..=0xFFFFFF` (`1`), `gnbid 1`, `amfueid 1`, `ranueid 1`, `ranname "amf"`.
@@ -472,7 +482,7 @@ valid. Unless noted otherwise, omitted IPv4 TTL / IPv6 Hop Limit defaults to `64
      - Defaults: `v2`, `serverport 80`, endpoint IPs from `host` or RFC 5737 test defaults.
 144. **`zep`** (UDP `17754`, ZEPv2 802.15.4): `zep [ack] [channel <u8>] [deviceid <u16>] [lqi <u8>] [seqnum <u32>] [panid <u16>]`.
      - Defaults: ZEPv2 Data + 802.15.4 frame (`ack` emits Type 2 ACK), `channel 11`, `deviceid 1`, `lqi 200`, `seqnum 1`, `panid 0x1234`.
-145. **`matter`** (UDP `5540`, `transport tcp|udp|sctp` supported): `matter [pbkdfparamreq|pbkdfparamresp|pasepake1|mrpack] [exchangeid <u16>] [msgcounter <u32>] [srcnodeid <u64>] [transport tcp|udp|sctp|dccp|udplite]`.
+145. **`matter`** (UDP `5540`, `transport tcp|udp|sctp|dccp|udplite` supported): `matter [pbkdfparamreq|pbkdfparamresp|pasepake1|mrpack] [exchangeid <u16>] [msgcounter <u32>] [srcnodeid <u64>] [transport tcp|udp|sctp|dccp|udplite]`.
      - Defaults: `pbkdfparamreq`, `exchangeid 1`, `msgcounter 1`.
 146. **`m3ua`** (SCTP-only `2905`, PPID `3`): `m3ua [aspup|aspupack|aspactive|aspactiveack|beat|beatack|data] [routingctx <u32>] [opc <u32>] [dpc <u32>]`.
      - Defaults: `aspup`, `opc 1`, `dpc 2`.
@@ -493,7 +503,7 @@ valid. Unless noted otherwise, omitted IPv4 TTL / IPv6 Hop Limit defaults to `64
 153. **`imap`** (TCP `143`): `imap [tag <str>] [cmd <str>] [arg <str>] [status <str>] [response <str>]`. Defaults: `tag "A01"`/`"*"`, `cmd "NOOP"`, `response "Completed"`.
 154. **`pop3`** (TCP `110`): `pop3 [cmd <str>] [arg <str>] [ok|err] [response <str>]`. Defaults: `cmd "USER"`, `response "OK"`/`"Error"`.
 155. **`kerberos`** (UDP/TCP `88`, default UDP): `kerberos [asreq|asrep|tgsreq|tgsrep|krberror] [realm <str>] [cname <str>] [sname <str>] [etype <i32>] [transport tcp|udp|sctp|dccp|udplite]`. Defaults: `realm "CORP.LOCAL"`, `cname "user"`, `sname "krbtgt"`, `etype 18`.
-156. **`ldap`** (TCP `389`, `transport udp|sctp` supported): `ldap [bindreq|bindres|searchreq|searchentry|searchdone|unbindreq] [msgid <i32>] [basedn <str>] [filter <str>] [resultcode <u32>] [transport tcp|udp|sctp|dccp|udplite]`. Defaults: `msgid 1`, `resultcode 0`, `basedn "dc=corp,dc=local"`, `filter "objectClass"`.
+156. **`ldap`** (TCP `389`, `transport tcp|udp|sctp|dccp|udplite` supported): `ldap [bindreq|bindres|searchreq|searchentry|searchdone|unbindreq] [msgid <i32>] [basedn <str>] [filter <str>] [resultcode <u32>] [transport tcp|udp|sctp|dccp|udplite]`. Defaults: `msgid 1`, `resultcode 0`, `basedn "dc=corp,dc=local"`, `filter "objectClass"`.
 157. **`ntlm`** (TCP `80`): `ntlm [negotiate|challenge|authenticate|msgtype <str>] [domain <str>] [user <str>] [workstation <str>] [nonce <str>] [flags <u32>] [method <str>] [uri <str>] [hosthdr <str>] [status <u16>]`. Defaults: `domain "CORP"`, `user "alice"`, `workstation "WS01"`.
 158. **`dcerpc`** (TCP `135`): `dcerpc [bind|bindack|bindnak|altercontext|request|response|fault|msgtype <str>] [uuid <str>] [vers <str>] [opnum <u16>] [callid <u32>] [ctxid <u16>] [flags <u8>] [status <u32>]`. Defaults: `callid 1`, `ctxid 0`, `flags 0x03`, `opnum 0`.
 159. **`smb`** (TCP `445`, SMB2/3): `smb [negotiate|sessionsetup|treeconnect|treedisconnect|create|command <str|u16>] [msgid <u64>] [sessionid <u64>] [treeid <u32>] [status <u32>] [share <str>] [filename <str>]`. Defaults: `status 0`, `msgid 0`, `share "\\\\localhost\\IPC$"`, `filename "file.txt"`.
@@ -506,15 +516,15 @@ valid. Unless noted otherwise, omitted IPv4 TTL / IPv6 Hop Limit defaults to `64
 165. **`memcached`** (UDP/TCP `11211`, default TCP): `memcached [get|set|cmd <str>] [key <str>] [value <str>] [flags <u32>] [exptime <u32>] [opcode <u8>] [opaque <u32>] [cas <u64>] [transport tcp|udp|sctp|dccp|udplite]`. Enum `cmd`: `GET`, `SET`, `ADD`, `REPLACE`, `DELETE`, `INCREMENT`/`INCR`, `DECREMENT`/`DECR`, `QUIT`, `FLUSH`/`FLUSHALL`, `NOOP`, `VERSION`, `APPEND`, `PREPEND`, `STAT`/`STATS`; defaults: `key "key"`, `flags 0`, `exptime 0`.
 166. **`mysql`** (TCP `3306`): `mysql [greeting|login|query|ok|err|eof] [serverversion <str>] [user <str>] [db <str>] [sql <str>] [errcode <u16>]`. Defaults: `serverversion "8.0.35"`, `user "root"`, `errcode 1045`, `sql "SELECT 1"`.
 167. **`postgres`** (TCP `5432`): `postgres [startup|query|authok|readyforquery|commandcomplete|errorresponse] [user <str>] [db <str>] [sql <str>]`. Defaults: `user "postgres"`, `db "postgres"`, `sql "SELECT 1"`.
-168. **`mssql`** (TCP `1433`, `transport udp|sctp` supported): `mssql [prelogin|login|query|ok|err|attention] [response] [pkttype <str|u8>] [user <str>] [db <str>] [sql <str>] [errcode <u32>] [spid <u16>] [pktid <u8>] [transport tcp|udp|sctp|dccp|udplite]`. Enum `pkttype`: `prelogin` (18), `login`/`login7` (16), `reply`/`response`/`ok`/`err` (4), `attention` (6), `batch`/`query` (1); defaults: `spid 0`, `pktid 1`, `user "sa"`, `db "master"`, `errcode 18456`.
+168. **`mssql`** (TCP `1433`, `transport tcp|udp|sctp|dccp|udplite` supported): `mssql [prelogin|login|query|ok|err|attention] [response] [pkttype <str|u8>] [user <str>] [db <str>] [sql <str>] [errcode <u32>] [spid <u16>] [pktid <u8>] [transport tcp|udp|sctp|dccp|udplite]`. Enum `pkttype`: `prelogin` (18), `login`/`login7` (16), `reply`/`response`/`ok`/`err` (4), `attention` (6), `batch`/`query` (1); defaults: `spid 0`, `pktid 1`, `user "sa"`, `db "master"`, `errcode 18456`.
 169. **`mongodb`** (TCP `27017`): `mongodb [ping|query|response|ok|err] [cmd <str>] [collection <str>] [db <str>] [filter <str>] [reqid <u32>] [responseto <u32>] [flags <u32>] [errcode <u16>] [errmsg <str>]`. Defaults: `reqid 1`, `collection "items"`, `db "admin"`, `errcode 1`.
 170. **`tns`** (TCP `1521`): `tns [connect|accept|refuse|redirect|data|marker|msgtype <str>] [version <u16>] [service <str>] [sid <str>] [sql <str>] [flags <u16>] [errcode <u16>]`. Enum `msgtype`: `CONNECT`, `ACCEPT`, `ACK`, `REFUSE`, `REDIRECT`, `DATA`, `NULL`, `ABORT`, `RESEND`, `MARKER`, `ATTENTION`; defaults: `version 314`, `flags 0x0C41`, `errcode 12514`.
-171. **`mqtt`** (TCP `1883`, `transport udp|sctp` supported): `mqtt [connect|connack|publish|puback|subscribe|suback|pingreq|pingresp|disconnect|pkttype <str>] [clientid <str>] [topic <str>] [payload <str>] [qos <0..2>] [retain] [pktid <u16>] [keepalive <u16>] [returncode <u8>] [transport tcp|udp|sctp|dccp|udplite]`. Bounds & defaults: `qos` `0..=2`, `topic "test/topic"`, `pktid 1`, `returncode 0`.
-172. **`coap`** (UDP `5683`, `transport tcp|sctp` supported): `coap [con|non|ack|rst|msgtype <str>] [get|post|put|delete|created|changed|notfound|code <str>] [msgid <0..65535>] [token <u64|hex>] [uripath <str>] [contentformat <u16>] [payload <str>] [transport tcp|udp|sctp|dccp|udplite]`.
+171. **`mqtt`** (TCP `1883`, `transport tcp|udp|sctp|dccp|udplite` supported): `mqtt [connect|connack|publish|puback|subscribe|suback|pingreq|pingresp|disconnect|pkttype <str>] [clientid <str>] [topic <str>] [payload <str>] [qos <0..2>] [retain] [pktid <u16>] [keepalive <u16>] [returncode <u8>] [transport tcp|udp|sctp|dccp|udplite]`. Bounds & defaults: `qos` `0..=2`, `topic "test/topic"`, `pktid 1`, `returncode 0`.
+172. **`coap`** (UDP `5683`, `transport tcp|udp|sctp|dccp|udplite` supported): `coap [con|non|ack|rst|msgtype <str>] [get|post|put|delete|created|changed|notfound|code <str>] [msgid <0..65535>] [token <u64|hex>] [uripath <str>] [contentformat <u16>] [payload <str>] [transport tcp|udp|sctp|dccp|udplite]`.
      - Enums & bounds: `msgtype`: `CON` (`0`), `NON` (`1`), `ACK` (`2`), `RST` (`3`); `code`: `EMPTY` (`0.00`), `GET` (`0.01`), `POST` (`0.02`), `PUT` (`0.03`), `DELETE` (`0.04`), `CREATED` (`2.01`), `DELETED` (`2.02`), `VALID` (`2.03`), `CHANGED` (`2.04`), `CONTENT` (`2.05`), `NOTFOUND` (`4.04`), or `"c.dd"` / numeric; `token` `0..=8` bytes; `msgid` `0..=65535` (default `0x1234`).
 173. **`amqp`** (TCP `5672`, AMQP 0-9-1 & 1.0): `amqp [version <0|1>] [protocolheader|connectionstart|channelopen|basicpublish|basicdeliver|heartbeat] [channel <u16>] [exchange <str>] [routingkey <str>] [payload <str>]`.
      - Defaults: AMQP 0-9-1 (`channel 0`, `exchange ""`, `routingkey ""`); `version 1` emits AMQP 1.0 protocol header (`AMQP\x00\x01\x00\x00`) or 8-byte AMQP 1.0 `heartbeat` frame.
-174. **`kafka`** (TCP `9092`, `transport udp|sctp` supported): `kafka [apiversions|metadata|produce|fetch|heartbeat] [response] [apikey <str|u16>] [version <u16>] [correlationid <i32>] [clientid <str>] [topic <str>] [partition <i32>] [offset <u64>] [key <str>] [value <str>] [group <str>] [errcode <-32768..32767>] [acks <-32768..32767>] [transport tcp|udp|sctp|dccp|udplite]`.
+174. **`kafka`** (TCP `9092`, `transport tcp|udp|sctp|dccp|udplite` supported): `kafka [apiversions|metadata|produce|fetch|heartbeat] [response] [apikey <str|u16>] [version <u16>] [correlationid <i32>] [clientid <str>] [topic <str>] [partition <i32>] [offset <u64>] [key <str>] [value <str>] [group <str>] [errcode <-32768..32767>] [acks <-32768..32767>] [transport tcp|udp|sctp|dccp|udplite]`.
      - Enum `apikey`: `produce` (`0`), `fetch` (`1`), `metadata` (`3`), `heartbeat` (`12`), `apiversions` (`18`), or numeric; bounds: `errcode`/`acks` `-32768..=32767`; defaults: `version 0`, `correlationid 1`, `clientid "frameassembly"`, `topic "test-topic"`, `partition 0`, `acks 1`.
 175. **`bittorrent`** (TCP `6881`): `bittorrent [handshake|keepalive|choke|unchoke|interested|have|request|piece] [infohash <hex>] [peerid <hex>] [pieceindex <u32>]`.
      - Defaults: `handshake`, 20-byte `infohash`/`peerid`, `pieceindex 0`.
@@ -526,7 +536,7 @@ valid. Unless noted otherwise, omitted IPv4 TTL / IPv6 Hop Limit defaults to `64
      - Defaults: `options`, `streamid 0`, `query "SELECT * FROM system.local"`.
 179. **`drda`** (TCP `446`, IBM Db2 DDM/EBCDIC): `drda [excsat|excsatrd|accsec|secchk|accrdb] [correlid <u16>] [srvnam <str>] [rdbnam <str>]`.
      - Defaults: `excsat`, `correlid 1`, `rdbnam "SAMPLE"`.
-180. **`isns`** (TCP `3205`, `transport tcp|udp|sctp` supported): `isns [devattrreg|devattrqry|devgetnext|scn] [response] [txid <u16>] [iscsiname <str>] [transport tcp|udp|sctp|dccp|udplite]`.
+180. **`isns`** (TCP `3205`, `transport tcp|udp|sctp|dccp|udplite` supported): `isns [devattrreg|devattrqry|devgetnext|scn] [response] [txid <u16>] [iscsiname <str>] [transport tcp|udp|sctp|dccp|udplite]`.
      - Defaults: `devattrreg`, `txid 1`, `iscsiname "iqn.2026-01.org.example:target1"`.
 
 ## 2.8 Layer 7 Industrial OT, Substation, Utility, Building & Aviation (`181–206`)
@@ -569,9 +579,9 @@ valid. Unless noted otherwise, omitted IPv4 TTL / IPv6 Hop Limit defaults to `64
      - Enum `func`: `READ`/`RDB`/`READDATABLOCK`, `WRITE`/`WDB`/`WRITEDATABLOCK`, `READLIST`/`RDLIST`, `WRITELIST`/`WRLIST`, `POLL`, `IDENT`, `STATUS`; defaults: `dst 1`, `src 2`, `func "read"`, `seqnum 1`, `count 1`.
 200. **`knxnetip`** (UDP `3671`, broadcast supported): `knxnetip [connect|connack|disconnect|service <str|u16>] [channel <u8>] [seqnum <u8>] [status <u8>] [src <u16>] [dst <u16>] [read|write] [value <u32>]`.
      - Enum `service`: `SEARCHREQ`/`SEARCHREQUEST`/`SEARCH`, `SEARCHRESP`/`SEARCHRESPONSE`, `DESCREQ`/`DESCRIPTIONREQUEST`, `DESCRESP`/`DESCRIPTIONRESPONSE`, `CONNECT`/`CONNECTREQ`/`CONNECTREQUEST`, `CONNACK`/`CONNECTRESP`/`CONNECTRESPONSE`, `CONNSTATEREQ`/`CONNECTIONSTATEREQUEST`, `CONNSTATERESP`/`CONNECTIONSTATERESPONSE`, `DISCONNECT`/`DISCONNECTREQ`/`DISCONNECTREQUEST`, `DISCONNECTRESP`/`DISCONNECTRESPONSE`; defaults: `channel 1`, `seqnum 0`, `src 0x1101`, `dst 0x0801`, `value 1`.
-201. **`ams`** (TCP `48898`, TwinCAT ADS/AMS, `transport tcp|udp|sctp` supported): `ams [readdeviceinfo|read|write|readstate|writectrl|readwrite] [response] [targetnetid <str>] [srcnetid <str>] [dstamsport <u16>] [srcamsport <u16>] [indexgroup <u32>] [indexoffset <u32>] [invokeid <u32>] [transport tcp|udp|sctp|dccp|udplite]`.
+201. **`ams`** (TCP `48898`, TwinCAT ADS/AMS, `transport tcp|udp|sctp|dccp|udplite` supported): `ams [readdeviceinfo|read|write|readstate|writectrl|readwrite] [response] [targetnetid <str>] [srcnetid <str>] [dstamsport <u16>] [srcamsport <u16>] [indexgroup <u32>] [indexoffset <u32>] [invokeid <u32>] [transport tcp|udp|sctp|dccp|udplite]`.
      - Defaults: `read`, `targetnetid "10.0.0.2.1.1"`, `srcnetid "10.0.0.1.1.1"`, `dstamsport 851`, `srcamsport 32905`, `indexgroup 0x4020`, `indexoffset 0`, `invokeid 1`.
-202. **`dlms`** (TCP `4059`, DLMS/COSEM IEC 62056-47, `transport tcp|udp|sctp` supported): `dlms [aarq|aare|getrequest|getresponse|setrequest|actionrequest] [clientwport <u16>] [serverwport <u16>] [invokeid <u8>] [obis <str>] [transport tcp|udp|sctp|dccp|udplite]`.
+202. **`dlms`** (TCP `4059`, DLMS/COSEM IEC 62056-47, `transport tcp|udp|sctp|dccp|udplite` supported): `dlms [aarq|aare|getrequest|getresponse|setrequest|actionrequest] [clientwport <u16>] [serverwport <u16>] [invokeid <u8>] [obis <str>] [transport tcp|udp|sctp|dccp|udplite]`.
      - Defaults: `getrequest`, `clientwport 1`, `serverwport 1`, `invokeid 0xC1`, `obis "1.0.1.8.0.255"`.
 203. **`rgoose`** (UDP `102`, IEC 61850-90-5 R-GOOSE/R-SV): `rgoose [sv] [spduid <u32>] [gocbref <str>] [datset <str>] [goid <str>] [stnum <u32>] [sqnum <u32>]`.
      - Defaults: R-GOOSE (`sv` switches to R-SV), `spduid 1`, `gocbref "IED1/LLN0$GO$gcb01"`, `datset "IED1/LLN0$ds01"`, `goid "gcb01"`, `stnum 1`, `sqnum 0`.
@@ -579,14 +589,14 @@ valid. Unless noted otherwise, omitted IPv4 TTL / IPv6 Hop Limit defaults to `64
      - Defaults: ASCII `"ID"`, `transid 1`, `unitid 0`.
 205. **`lon`** (UDP `1628`, CEA-852 LonTalk/CNIP): `lon [data|config|statusreq|statusresp] [sessionid <u32>] [subnet <u8>] [node <u8>]`.
      - Defaults: `data`, `sessionid 1`, `subnet 1`, `node 2`.
-206. **`asterix`** (UDP `8600`, EUROCONTROL ASTERIX, `transport tcp|udp|sctp` supported): `asterix [cat <u8>] [sac <u8>] [sic <u8>] [transport tcp|udp|sctp|dccp|udplite]`.
+206. **`asterix`** (UDP `8600`, EUROCONTROL ASTERIX, `transport tcp|udp|sctp|dccp|udplite` supported): `asterix [cat <u8>] [sac <u8>] [sic <u8>] [transport tcp|udp|sctp|dccp|udplite]`.
      - Defaults: `cat 48`, `sac 1`, `sic 2`.
 
 ---
 
 ## 3. Multi-Protocol `.frasm` Practitioner Recipes
 
-Every fenced `frameassembly` program below is standalone-compilable under `frameassembly 3.6.0`.
+Every fenced `frameassembly` program below is standalone-compilable under `frameassembly 3.7.0`.
 
 ### 3.1 Campus & Industrial Layer 2 (MAC-Only Hosts, VLAN/QinQ, MPLS Stack, TSN & FCS)
 
@@ -742,8 +752,9 @@ compile {
 `.frasm` code (`host1`, `host2`, ... plus chronological inline statements in `compile { ... }`):
 
 ```bash
+frameassembly reverse -c customer.pcap -o sanitized.frasm
 frameassembly reverse customer.pcap sanitized.frasm
-frameassembly sanitized.frasm sanitized.pcap && frameassembly show sanitized.pcap
+frameassembly sanitized.frasm -o sanitized.pcap && frameassembly show sanitized.pcap
 frameassembly reverse - < capture.pcapng > trace.frasm
 ```
 
@@ -761,19 +772,32 @@ frameassembly reverse - < capture.pcapng > trace.frasm
 
 ### 4.2 Practitioner & LLM PCAP Confidentiality Redaction Workflow
 
-When using `frameassembly reverse` (manually or with an LLM) to sanitize a capture before sharing it
-with vendor TAC, bug trackers, or external analysts:
+When using `frameassembly reverse` (interactively with `-c` / `--confidential`, manually, or with an
+LLM) to sanitize a capture before sharing it with vendor TAC, bug trackers, or external analysts:
 
-1. **Metadata Stripped Automatically**: Reversing and recompiling discards original PCAPNG host OS,
+1. **Interactive Category-by-Category Redaction (`-c` / `--confidential`)**: In an interactive terminal
+   (TTY required; non-TTY invocations fail fast), `frameassembly reverse -c customer.pcap -o sanitized.frasm`
+   inventories detected occurrences across 5 categories and prompts `[Y/n]` one category at a time
+   before emitting auditable `.frasm`: (1) IP addresses & subnets (Crypto-PAn prefix-preserving IPv4/IPv6
+   obfuscation preserving special/multicast ranges and `dhcp subnetmask`), (2) unicast MAC OUIs & L2
+   discovery strings (`lldp`, `cdp`, `udld`, `vtp`, `dtp`, `eapol`, `isis`, `pppoe`, `cfm`, `goose`/`sv`),
+   (3) L7 hostnames, domains, SNIs, URIs, and subscriber IDs (preserving MX preferences, `/path` layout,
+   17-char `doip vin`, and 15-digit `gtpc imsi`), (4) L7 credentials, auth headers, and hex keys/IDs
+   (`snmp3` `engineid` and `auth`/`priv` passwords, `http`/`sip` auth/cookie headers, AAA/DB/SQL fields),
+   and (5) full removal of free-text `comment`, `body`, `msg`, `message`, `sql`, `query`, `errmsg`,
+   `snmp1..3` string `varbind`s, `payload`, and `hexpayload`. Always visually audit the emitted `.frasm`
+   file before compiling it back to `.pcap`—static protocol rules cannot catch arbitrary business logic
+   or custom binary encodings.
+2. **Metadata Stripped Automatically**: Reversing and recompiling discards original PCAPNG host OS,
    CPU, and capture-app fingerprints (`shb_hardware`, `shb_os`, `shb_userappl`), interface names/IPs
    (`if_name`, `if_ipv4addr`, `if_macaddr`), original `NameResolutionBlock` DNS caches, and absolute
    wall-clock dates (normalizing packet 1 to `0.000 ms` with relative `wait` deltas).
-2. **Choose `.pcap` Over `.pcapng` for Maximum Privacy**: Classic `.pcap` writes raw frames only,
+3. **Choose `.pcap` Over `.pcapng` for Maximum Privacy**: Classic `.pcap` writes raw frames only,
    omitting all `NameResolutionBlock` host labels and `opt_comment` strings. Compiling to `.pcapng`
    omits synthetic `host1`/`host2` names from NRB, but writes custom renamed `host <id>` identifiers
    into NRB and preserves `comment "..."` options extracted from input PCAPNG packets—so delete or
    scrub `comment "..."` tokens and keep `host` identifiers generic (`host1`, `client`, `fw`).
-3. **Redact Embedded L2–L7 Fields Beyond `host` Blocks**: Changing `ip` and `mac` in `host1..hostN`
+4. **Redact Embedded L2–L7 Fields Beyond `host` Blocks**: Changing `ip` and `mac` in `host1..hostN`
    automatically updates outer L2/L3 headers, L3/L4 checksums, TCP `seq`/`acknum`, and elided endpoint
    defaults (`arp`, `ndp` `target`, `snmp1` `agentip`, `dhcp` `chaddr`, default `sip` `via` / `http`
    `hosthdr`), **but explicit inner protocol fields must also be redacted**:
@@ -788,7 +812,7 @@ with vendor TAC, bug trackers, or external analysts:
      `kerberos`/`ldap`/`socks`/`smb`/`nfs`/`iscsi`/SQL credentials & paths, `sip`/`mgcp`/`h323`
      (`uri`/`from`/`to`/`callid`/`via`/`contact`/`header`/`body`), and `gtpc`/`pfcp`/`ngap`/`s1ap`/`smpp`
      (`imsi`/`apn`/`nodeid`/`ranname`/`plmn`/`message`).
-4. **Inspect `payload` & `hexpayload` Step-Downs**: Frames carrying unmodeled extensions, tunnel inner
+5. **Inspect `payload` & `hexpayload` Step-Downs**: Frames carrying unmodeled extensions, tunnel inner
    frames, or opaque TCP/UDP streams decompile to `payload "..."` or `hexpayload "..."` (and `reverse`
    warns when cleartext SNI/DNS/HTTP/SNMP markers appear inside `hexpayload`). Decode, replace, or
    drop `hexpayload` lines so confidential strings or internal IPs never hide in hex, then verify with
@@ -831,4 +855,63 @@ Before emitting `.frasm` code or CLI commands, verify all 6 invariants:
 3. **Parameterized `flow` & `repeat` Loops**: Every `flow <id>(<p1>, <p2>) { ... }` has parentheses and parameters; repetitions use `repeat <count> { ... }` (`<= 100,000` frames, never `loop`), and `wait <dur>` sits at the end of a frame statement.
 4. **Protocol-Valid Modifiers**: Only emit modifiers listed for that protocol in Section 2 (plus valid cross-layer modifiers in Section 1.5; `http` uses `hosthdr`, `rtsp` uses `transporthdr`, TCP acknowledgment number uses `acknum`).
 5. **Endpoint Address Family**: L3/L4/L7 statements pair two IPv4 hosts or two IPv6 hosts (never mixed; `ndp`/`mld`/`srv6` require IPv6; MAC-only hosts are valid only on L2 protocols `1–34`).
-6. **CLI & Confidentiality Hygiene**: Use `frameassembly in.frasm [out.pcap|out.pcapng|-]`, `show`, `reverse`, or `update` (never `compile` or `-o`/`--output`), and when anonymizing reversed captures, scrub L7 hostnames/SNIs/headers/credentials, `comment` strings, and `hexpayload` bytes before compiling to `.pcap`.
+6. **CLI & Confidentiality Hygiene**: Use `frameassembly in.frasm [out.pcap|out.pcapng|-]` (or `-o`/`--output <FILE>`), `show`, `reverse [-c|--confidential] [-o|--output <FILE>]`, `update`, `-h`/`--help`, or `-V`/`--version` (never `compile` or `confidential` subcommands). When anonymizing reversed captures, run `frameassembly reverse -c` interactively and/or manually audit L7 hostnames/SNIs/headers/credentials, `comment` strings, and `hexpayload` bytes before compiling to `.pcap`.
+
+---
+
+## 7. Programmatic Embedding API (`frameassembly-wasm` & Rust Crate)
+
+### 7.1 WebAssembly (`frameassembly-wasm` `v3.7.0`, `--target web` ES Module)
+
+- **Limits**: `4 MiB` max `.frasm` input (`validate`/`inspect`/`compile`); `64 MiB` max capture input (`reverse_pcap`).
+- **Exports**: `validate_frasm`/`validateFrasm` (`IdeDiagnostic[]`), `inspect_frasm`/`inspectFrasm` (`PacketPreview[]`), `compile_frasm_to_pcap`/`compileFrasmToPcap` (`Uint8Array`), `compile_frasm_to_pcapng`/`compileFrasm` (`Uint8Array`), `reverse_pcap`/`reversePcap` (`ReversePcapResult`), `analyzeFrasmSymbols`, and `getFrasmLanguageData`.
+
+```ts
+import init, {
+  validate_frasm,
+  inspect_frasm,
+  compile_frasm_to_pcap,
+  compile_frasm_to_pcapng,
+  reverse_pcap,
+  analyzeFrasmSymbols,
+  getFrasmLanguageData,
+} from "./pkg/frameassembly_wasm.js";
+import wasmUrl from "./pkg/frameassembly_wasm_bg.wasm?url";
+
+await init({ module_or_path: wasmUrl });
+const diagnostics = validate_frasm(source);
+const symbols = analyzeFrasmSymbols(source);
+const lang = getFrasmLanguageData();
+const previews = inspect_frasm(source);
+const pcapBytes = compile_frasm_to_pcap(source);
+const pcapngBytes = compile_frasm_to_pcapng(source);
+const reversed = reverse_pcap(pcapngBytes);
+```
+
+### 7.2 Public Rust Crate API (`frameassembly = "3.7.0"`)
+
+```rust
+use frameassembly::backend::{compile_program, compile_program_with_metadata};
+use frameassembly::inspect::{format_packet_ladder, summarize_frame};
+use frameassembly::parser::{parse_program, validate_semantics};
+use frameassembly::pcap::{serialize_classic_pcap, serialize_pcapng, serialize_pcapng_with_metadata};
+use frameassembly::reverse::confidential::{
+    ConfidentialInventory, ConfidentialOptions, apply_confidential_redaction,
+    scan_confidential_inventory,
+};
+use frameassembly::reverse::{ReverseOutput, reverse_pcap_bytes};
+
+let program = parse_program(frasm_source)?;
+validate_semantics(&program, frasm_source)?;
+let packets: Vec<(Vec<u8>, u64)> = compile_program(&program)?;
+let (frames, hosts) = compile_program_with_metadata(&program)?;
+let pcap: Vec<u8> = serialize_classic_pcap(&packets)?;
+let pcapng: Vec<u8> = serialize_pcapng(&packets)?;
+let meta_frames: Vec<_> = frames.into_iter().map(|f| (f.data, f.timestamp_ns, f.comment)).collect();
+let meta_pcapng: Vec<u8> = serialize_pcapng_with_metadata(&meta_frames, &hosts)?;
+let ladder: String = format_packet_ladder(&packets, &program.emitted_protocols());
+let (endpoints, proto, summary) = summarize_frame(&packets[0].0);
+let reversed: ReverseOutput = reverse_pcap_bytes(&meta_pcapng)?;
+let inventory: ConfidentialInventory = scan_confidential_inventory(&reversed.frasm)?;
+let redacted: String = apply_confidential_redaction(&reversed.frasm, &options)?;
+```

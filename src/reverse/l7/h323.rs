@@ -153,7 +153,10 @@ impl<'a> PerReader<'a> {
         }
         let ip_b = self.read_bytes(4)?;
         let port = self.read_constrained_int(0, 65535)? as u16;
-        Some((IpAddr::V4(Ipv4Addr::new(ip_b[0], ip_b[1], ip_b[2], ip_b[3])), port))
+        Some((
+            IpAddr::V4(Ipv4Addr::new(ip_b[0], ip_b[1], ip_b[2], ip_b[3])),
+            port,
+        ))
     }
 
     /// Returns the total number of bytes consumed (aligning partial trailing bits).
@@ -242,10 +245,7 @@ fn dissect_h225_cs_uuie(uuie: &[u8], expected_choice: u32) -> Option<Vec<u8>> {
 type H225RasSummary = (&'static str, u16, Option<(IpAddr, u16)>, Option<u16>, u16);
 
 /// Dissects an H.225.0 RAS PER message on UDP `1719` (or explicit RAS transport).
-fn dissect_h225_ras(
-    transport: TransportProto,
-    payload: &[u8],
-) -> Option<ProtocolDissection> {
+fn dissect_h225_ras(transport: TransportProto, payload: &[u8]) -> Option<ProtocolDissection> {
     let mut r = PerReader::new(payload);
     if r.read_bit()? != 0 {
         return None;
@@ -385,8 +385,7 @@ pub(crate) fn dissect_h323(
             let call_ref = u16::from_be_bytes([payload[6], payload[7]]);
             let q931_ies = payload.get(9..tpkt_len)?;
             let mut pos = 0usize;
-            let (mut calling, mut called, mut cause, mut user_data_opt) =
-                (None, None, None, None);
+            let (mut calling, mut called, mut cause, mut user_data_opt) = (None, None, None, None);
 
             while pos < q931_ies.len() {
                 let ie_id = *q931_ies.get(pos)?;
@@ -395,7 +394,10 @@ pub(crate) fn dissect_h323(
                         *q931_ies.get(pos + 1)?,
                         *q931_ies.get(pos + 2)?,
                     ]));
-                    if pos + 3 + uu_len != q931_ies.len() || uu_len < 1 || *q931_ies.get(pos + 3)? != 0x05 {
+                    if pos + 3 + uu_len != q931_ies.len()
+                        || uu_len < 1
+                        || *q931_ies.get(pos + 3)? != 0x05
+                    {
                         return None;
                     }
                     let uuie = q931_ies.get(pos + 4..pos + 3 + uu_len)?;

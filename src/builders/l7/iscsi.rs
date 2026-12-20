@@ -60,11 +60,7 @@ fn set_lun(bhs: &mut [u8; 48], lun: u16) {
 }
 
 /// Builds an RFC 7143 iSCSI Basic Header Segment (BHS) and padded DataSegment payload.
-pub fn build_iscsi_payload(
-    _ctx: &WireContext,
-    spec: &IscsiSpec,
-    payload_bytes: &[u8],
-) -> Vec<u8> {
+pub fn build_iscsi_payload(_ctx: &WireContext, spec: &IscsiSpec, payload_bytes: &[u8]) -> Vec<u8> {
     let cmd_norm = resolve_iscsi_cmd_norm(spec);
     let mut bhs = [0u8; 48];
     let mut data = Vec::new();

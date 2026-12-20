@@ -18,7 +18,8 @@ use crate::parser::{ParsedField, Stream, parse_str_val, parse_u32, tag};
 pub(crate) fn parse_smb1_field<'i, 'a>(input: &mut Stream<'i, 'a>) -> PResult<ParsedField<'a>> {
     alt((
         alt((
-            tag(Token::Smb1).map(|(_, s)| ParsedField::Protocol(Protocol::Smb1, (s.start, s.len()))),
+            tag(Token::Smb1)
+                .map(|(_, s)| ParsedField::Protocol(Protocol::Smb1, (s.start, s.len()))),
             tag(Token::Negotiate).map(|(_, s)| {
                 ParsedField::L7StringField("SMB1_CMD", "negotiate", (s.start, s.len()))
             }),
@@ -30,9 +31,8 @@ pub(crate) fn parse_smb1_field<'i, 'a>(input: &mut Stream<'i, 'a>) -> PResult<Pa
             }),
             tag(Token::Echo)
                 .map(|(_, s)| ParsedField::L7StringField("SMB1_CMD", "echo", (s.start, s.len()))),
-            tag(Token::Trans2).map(|(_, s)| {
-                ParsedField::L7StringField("SMB1_CMD", "trans2", (s.start, s.len()))
-            }),
+            tag(Token::Trans2)
+                .map(|(_, s)| ParsedField::L7StringField("SMB1_CMD", "trans2", (s.start, s.len()))),
         )),
         alt((
             tag(Token::Response)
@@ -40,12 +40,15 @@ pub(crate) fn parse_smb1_field<'i, 'a>(input: &mut Stream<'i, 'a>) -> PResult<Pa
             (tag(Token::NtStatus), cut_err(parse_u32)).map(|((_, s), v)| {
                 ParsedField::L7U32Field("SMB1_NTSTATUS", v, (s.start, s.end - s.start))
             }),
-            (tag(Token::Tid), cut_err(parse_u32))
-                .map(|((_, s), v)| ParsedField::L7U32Field("SMB1_TID", v, (s.start, s.end - s.start))),
-            (tag(Token::Uid), cut_err(parse_u32))
-                .map(|((_, s), v)| ParsedField::L7U32Field("SMB1_UID", v, (s.start, s.end - s.start))),
-            (tag(Token::Mid), cut_err(parse_u32))
-                .map(|((_, s), v)| ParsedField::L7U32Field("SMB1_MID", v, (s.start, s.end - s.start))),
+            (tag(Token::Tid), cut_err(parse_u32)).map(|((_, s), v)| {
+                ParsedField::L7U32Field("SMB1_TID", v, (s.start, s.end - s.start))
+            }),
+            (tag(Token::Uid), cut_err(parse_u32)).map(|((_, s), v)| {
+                ParsedField::L7U32Field("SMB1_UID", v, (s.start, s.end - s.start))
+            }),
+            (tag(Token::Mid), cut_err(parse_u32)).map(|((_, s), v)| {
+                ParsedField::L7U32Field("SMB1_MID", v, (s.start, s.end - s.start))
+            }),
             (tag(Token::Dialect), cut_err(parse_str_val)).map(|((_, s), v)| {
                 ParsedField::L7StringField("SMB1_DIALECT", v, (s.start, s.end - s.start))
             }),

@@ -125,12 +125,7 @@ fn decode_txt_rdata(rdata_bytes: &[u8]) -> Option<String> {
 }
 
 /// Decodes one DNS answer RR RDATA slice (`qtype`) into canonical `.frasm` `rdata` string form.
-fn decode_rr_rdata(
-    msg: &[u8],
-    qtype: u16,
-    rdata_start: usize,
-    rdata_end: usize,
-) -> Option<String> {
+fn decode_rr_rdata(msg: &[u8], qtype: u16, rdata_start: usize, rdata_end: usize) -> Option<String> {
     let rdata_bytes = msg.get(rdata_start..rdata_end)?;
     let rdlen = rdata_bytes.len();
     match qtype {

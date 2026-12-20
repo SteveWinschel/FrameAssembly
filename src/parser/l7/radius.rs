@@ -58,16 +58,15 @@ pub(crate) fn parse_radius_field<'i, 'a>(input: &mut Stream<'i, 'a>) -> PResult<
             tag(Token::CoaRequest).map(|(_, s)| {
                 ParsedField::L7StringField("CODE", "COA_REQUEST", (s.start, s.len()))
             }),
-            tag(Token::CoaAck).map(|(_, s)| {
-                ParsedField::L7StringField("CODE", "COA_ACK", (s.start, s.len()))
-            }),
-            tag(Token::CoaNak).map(|(_, s)| {
-                ParsedField::L7StringField("CODE", "COA_NAK", (s.start, s.len()))
-            }),
+            tag(Token::CoaAck)
+                .map(|(_, s)| ParsedField::L7StringField("CODE", "COA_ACK", (s.start, s.len()))),
+            tag(Token::CoaNak)
+                .map(|(_, s)| ParsedField::L7StringField("CODE", "COA_NAK", (s.start, s.len()))),
         )),
         alt((
-            (tag(Token::Code), parse_str_val)
-                .map(|((_, s), v)| ParsedField::L7StringField("CODE", v, (s.start, s.end - s.start))),
+            (tag(Token::Code), parse_str_val).map(|((_, s), v)| {
+                ParsedField::L7StringField("CODE", v, (s.start, s.end - s.start))
+            }),
             (tag(Token::Id), parse_u16)
                 .map(|((_, s), v)| ParsedField::IcmpId(v, (s.start, s.end - s.start))),
             (tag(Token::User), parse_str_val)

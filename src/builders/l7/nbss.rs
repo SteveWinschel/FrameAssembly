@@ -43,11 +43,7 @@ fn push_nbss_hdr(out: &mut Vec<u8>, msg_type: u8, len: usize) {
 }
 
 /// Builds an RFC 1001 / RFC 1002 NetBIOS Session Service (`nbss`) Layer 7 payload.
-pub fn build_nbss_payload(
-    _ctx: &WireContext,
-    spec: &NbssSpec,
-    payload_bytes: &[u8],
-) -> Vec<u8> {
+pub fn build_nbss_payload(_ctx: &WireContext, spec: &NbssSpec, payload_bytes: &[u8]) -> Vec<u8> {
     let mode = spec.msg_type.unwrap_or("sessionreq");
     let called = spec.called_name.unwrap_or("SERVER");
     let calling = spec.calling_name.unwrap_or("CLIENT");

@@ -76,8 +76,7 @@ pub(crate) fn dissect_smb1(
         }
     }
 
-    let server_src =
-        matches!(src_port, 445 | 139) && !matches!(dst_port, 445 | 139);
+    let server_src = matches!(src_port, 445 | 139) && !matches!(dst_port, 445 | 139);
     let mut tokens = String::from("smb1");
     if cmd_kw != "negotiate" {
         tokens.push(' ');

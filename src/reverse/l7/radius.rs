@@ -159,9 +159,10 @@ pub(crate) fn dissect_radius(
 
     let mut residual_payload = Vec::new();
     if malformed_tail.is_none() && !extra_avps.is_empty() {
-        let all_reply_msg = extra_avps.iter().enumerate().all(|(i, &(t, _, val))| {
-            t == 18 && (i + 1 == extra_avps.len() || val.len() == 253)
-        });
+        let all_reply_msg = extra_avps
+            .iter()
+            .enumerate()
+            .all(|(i, &(t, _, val))| t == 18 && (i + 1 == extra_avps.len() || val.len() == 253));
         if all_reply_msg {
             let mut unwrapped = Vec::new();
             for &(_, _, val) in &extra_avps {

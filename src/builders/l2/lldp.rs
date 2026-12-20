@@ -118,6 +118,15 @@ pub fn build_lldp_frame(
     // End of LLDPDU TLV (Type 0, Length 0)
     lldpdu.extend_from_slice(&0_u16.to_be_bytes());
 
-    let dst_mac = ctx.l2.dst_mac.unwrap_or([0x01, 0x80, 0xc2, 0x00, 0x00, 0x0e]);
-    Ok(build_ethernet_and_l2(ctx.src_mac, dst_mac, ctx.l2, 0x88CC, &lldpdu))
+    let dst_mac = ctx
+        .l2
+        .dst_mac
+        .unwrap_or([0x01, 0x80, 0xc2, 0x00, 0x00, 0x0e]);
+    Ok(build_ethernet_and_l2(
+        ctx.src_mac,
+        dst_mac,
+        ctx.l2,
+        0x88CC,
+        &lldpdu,
+    ))
 }

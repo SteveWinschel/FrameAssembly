@@ -30,4 +30,3 @@ pub fn encode_tcp_flags(flags: &[TcpFlag]) -> u8 {
     }
     byte
 }
-

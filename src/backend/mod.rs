@@ -77,12 +77,13 @@ pub fn resolve_endpoint<'a>(
 ) -> Result<HostDef<'a>, String> {
     match arg {
         Argument::Variable(var_name) => {
-            if let Some(val) = env.get(var_name) {
-                Ok(val.clone())
-            } else if let Some((_, val)) =
-                env.iter().find(|(k, _)| k.eq_ignore_ascii_case(var_name))
+            if let Some(host_def) = env.get(var_name) {
+                Ok(host_def.clone())
+            } else if let Some((_, host_def)) = env
+                .iter()
+                .find(|(key, _)| key.eq_ignore_ascii_case(var_name))
             {
-                Ok(val.clone())
+                Ok(host_def.clone())
             } else {
                 Err(alloc::format!("Undefined variable: '{}'", var_name))
             }
@@ -150,11 +151,7 @@ pub(crate) fn is_native_sctp(protocol: &Protocol) -> bool {
 pub(crate) fn is_tcp_protocol(protocol: &Protocol, transport: Option<TransportProto>) -> bool {
     if matches!(
         protocol,
-        Protocol::Udp
-        | Protocol::Sctp
-        | Protocol::Dccp
-        | Protocol::Udplite
-        | Protocol::Mdns
+        Protocol::Udp | Protocol::Sctp | Protocol::Dccp | Protocol::Udplite | Protocol::Mdns
     ) || is_native_sctp(protocol)
     {
         return false;
@@ -162,8 +159,8 @@ pub(crate) fn is_tcp_protocol(protocol: &Protocol, transport: Option<TransportPr
     if *protocol == Protocol::Tcp {
         return true;
     }
-    if let Some(tr) = transport {
-        return match tr {
+    if let Some(transport) = transport {
+        return match transport {
             TransportProto::Tcp => true,
             TransportProto::Udp
             | TransportProto::Sctp
@@ -254,8 +251,8 @@ pub(crate) fn is_tcp_protocol(protocol: &Protocol, transport: Option<TransportPr
 /// Determines whether a parsed statement uses TCP transport, accounting for H.323 RAS vs H.225 signaling.
 pub(crate) fn statement_uses_tcp(stmt: &FrameStatement<'_>) -> bool {
     if stmt.protocol == Protocol::H323 {
-        if let Some(tr) = stmt.l4.transport {
-            return tr == TransportProto::Tcp;
+        if let Some(transport) = stmt.l4.transport {
+            return transport == TransportProto::Tcp;
         }
         if let Some(ProtocolSpec::H323(spec)) = &stmt.protocol_spec {
             return !crate::builders::l7::is_h323_ras(spec, stmt.l4.transport);
@@ -275,49 +272,43 @@ fn resolve_and_record_ports(
     let default_srv_port = match (&stmt.protocol, stmt.l4.transport) {
         (Protocol::Profinet, Some(TransportProto::Udp)) => 34964,
         (Protocol::Ethercat, Some(TransportProto::Udp)) => 34980,
-        (Protocol::L2tp, tr)
-            if tr != Some(TransportProto::Udp)
+        (Protocol::L2tp, transport)
+            if transport != Some(TransportProto::Udp)
                 && matches!(
                     &stmt.protocol_spec,
-                    Some(ProtocolSpec::L2tp(s)) if s.version == Some(3)
+                    Some(ProtocolSpec::L2tp(spec)) if spec.version == Some(3)
                 ) =>
         {
             0
         }
-        (Protocol::H323, tr)
+        (Protocol::H323, transport)
             if matches!(
                 &stmt.protocol_spec,
-                Some(ProtocolSpec::H323(s)) if crate::builders::l7::is_h323_ras(s, tr)
+                Some(ProtocolSpec::H323(spec))
+                    if crate::builders::l7::is_h323_ras(spec, transport)
             ) =>
         {
             1719
         }
         (Protocol::H323, Some(TransportProto::Udp)) => 1719,
-        (Protocol::Bfd, _)
-            if matches!(&stmt.protocol_spec, Some(ProtocolSpec::Bfd(s)) if s.sbfd) =>
-        {
+        (Protocol::Bfd, _) if matches!(&stmt.protocol_spec, Some(ProtocolSpec::Bfd(spec)) if spec.sbfd) => {
             7784
         }
-        (Protocol::Capwap, _)
-            if matches!(&stmt.protocol_spec, Some(ProtocolSpec::Capwap(s)) if s.is_data) =>
-        {
+        (Protocol::Capwap, _) if matches!(&stmt.protocol_spec, Some(ProtocolSpec::Capwap(spec)) if spec.is_data) => {
             5247
         }
         _ => default_dst_port(&stmt.protocol, stmt.pdu_type.as_ref()),
     };
     if default_srv_port == 0 {
-        let sp = stmt.src_port.unwrap_or(DEFAULT_SRC_PORT);
-        let dp = stmt.dst_port.unwrap_or(0);
-        return (sp, dp, None);
+        let src_port = stmt.src_port.unwrap_or(DEFAULT_SRC_PORT);
+        let dst_port = stmt.dst_port.unwrap_or(0);
+        return (src_port, dst_port, None);
     }
 
-    let transport_class = classify_port_transport(
-        &stmt.protocol,
-        stmt.l4.transport,
-        statement_uses_tcp(stmt),
-    );
-    let (ep_a, ep_b, src_is_b) = canonical_host_pair_idx(src_idx, dst_idx, stmt.dir);
-    let pair_key = (ep_a, ep_b, transport_class);
+    let transport_class =
+        classify_port_transport(&stmt.protocol, stmt.l4.transport, statement_uses_tcp(stmt));
+    let (first_idx, second_idx, src_is_b) = canonical_host_pair_idx(src_idx, dst_idx, stmt.dir);
+    let pair_key = (first_idx, second_idx, transport_class);
     let pair_ports = endpoint_ports.entry(pair_key).or_default();
     let query = PortQuery {
         protocol: &stmt.protocol,
@@ -326,10 +317,14 @@ fn resolve_and_record_ports(
         src_is_b,
         default_srv_port,
     };
-    let (s_port, d_port, src_is_server) =
+    let (resolved_src_port, resolved_dst_port, src_is_server) =
         resolve_and_update_pair_ports(pair_ports, &query, stmt.src_port, stmt.dst_port);
 
-    (s_port, d_port, Some((pair_key, src_is_b, src_is_server)))
+    (
+        resolved_src_port,
+        resolved_dst_port,
+        Some((pair_key, src_is_b, src_is_server)),
+    )
 }
 
 /// Looks up a host's 0-based declaration index without allocating on exact case matches.
@@ -398,8 +393,10 @@ fn execute_statement<'a>(
 
     let mut effective_l3 = stmt.l3.clone();
     if effective_l3.ttl.is_none() {
-        if matches!(stmt.protocol, Protocol::Ndp | Protocol::Vrrp | Protocol::Bfd)
-            || (stmt.protocol == Protocol::Arp && src_ip.is_ipv6())
+        if matches!(
+            stmt.protocol,
+            Protocol::Ndp | Protocol::Vrrp | Protocol::Bfd
+        ) || (stmt.protocol == Protocol::Arp && src_ip.is_ipv6())
             || (stmt.protocol == Protocol::Rip && src_ip.is_ipv6())
         {
             effective_l3.ttl = Some(255);
@@ -436,19 +433,26 @@ fn execute_statement<'a>(
         l4: &stmt.l4,
     };
 
-    let src_is_server = port_slot.as_ref().is_some_and(|(_, _, sis)| *sis);
-    let l7_res = build_l7_packet_payload(&ctx, stmt, payload_bytes);
-    if let Some(res) = &l7_res {
+    let src_is_server = port_slot
+        .as_ref()
+        .is_some_and(|(_, _, is_server)| *is_server);
+    let l7_dispatch = build_l7_packet_payload(&ctx, stmt, payload_bytes);
+    if let Some(dispatch_result) = &l7_dispatch {
         apply_builder_port_overrides(
             &stmt.protocol,
             src_is_server,
             (stmt.src_port.is_some(), stmt.dst_port.is_some()),
-            (res.src_port, res.dst_port),
+            (dispatch_result.src_port, dispatch_result.dst_port),
             &mut src_port,
             &mut dst_port,
         );
-        writeback_port_slot(&mut state.endpoint_ports, port_slot.as_ref(), src_port, dst_port);
-        if let Some(target_ip) = res.target_ip {
+        writeback_port_slot(
+            &mut state.endpoint_ports,
+            port_slot.as_ref(),
+            src_port,
+            dst_port,
+        );
+        if let Some(target_ip) = dispatch_result.target_ip {
             let apply_target = stmt.protocol == Protocol::Mdns
                 || dst_ip.is_unspecified()
                 || dst_ip.is_multicast()
@@ -460,8 +464,10 @@ fn execute_statement<'a>(
         }
     }
 
-    let snmp_res = match stmt.protocol {
-        Protocol::Snmp1 => Some(crate::builders::l7::snmp::build_snmp1_payload(stmt, src_ip)?),
+    let snmp_payload = match stmt.protocol {
+        Protocol::Snmp1 => Some(crate::builders::l7::snmp::build_snmp1_payload(
+            stmt, src_ip,
+        )?),
         Protocol::Snmp2 => Some(crate::builders::l7::snmp::build_snmp2_payload(stmt)?),
         Protocol::Snmp3 => Some(crate::builders::l7::snmp::build_snmp3_payload_with_cache(
             stmt,
@@ -480,7 +486,12 @@ fn execute_statement<'a>(
         let is_fresh_syn =
             stmt.flags.contains(&TcpFlag::Syn) && !stmt.flags.contains(&TcpFlag::Ack);
         let initial_key = canonical_4tuple((src_ip, src_port), (dst_ip, dst_port)).0;
-        if is_fresh_syn && state.tcp_connections.get(&initial_key).is_some_and(|s| s.closed) {
+        if is_fresh_syn
+            && state
+                .tcp_connections
+                .get(&initial_key)
+                .is_some_and(|stream| stream.closed)
+        {
             if stmt.src_port.is_none() && !src_is_server {
                 src_port = rotate_closed_client_port(
                     src_ip,
@@ -529,9 +540,9 @@ fn execute_statement<'a>(
             final_ack_num = Some(*receiver_seq);
         }
 
-        let payload_len = if let Some(res) = &l7_res {
-            res.payload.len() as u32
-        } else if let Some(snmp_pdu) = &snmp_res {
+        let payload_len = if let Some(dispatch_result) = &l7_dispatch {
+            dispatch_result.payload.len() as u32
+        } else if let Some(snmp_pdu) = &snmp_payload {
             snmp_pdu.len() as u32
         } else if let Some((l3_payload, _)) = build_l3_stream_payload(stmt, &ctx, payload_bytes) {
             l3_payload.len() as u32
@@ -558,7 +569,7 @@ fn execute_statement<'a>(
         }
     }
 
-    let dctx = L2L3DispatchContext {
+    let dispatch_ctx = L2L3DispatchContext {
         src_host,
         dst_host,
         src_ip,
@@ -573,25 +584,25 @@ fn execute_statement<'a>(
         src_is_server,
     };
 
-    let packet_data: Vec<u8> = if let Some(res) = try_build_l2_l3_or_sctp_packet(
+    let packet_data: Vec<u8> = if let Some(frame_result) = try_build_l2_l3_or_sctp_packet(
         stmt,
-        &dctx,
+        &dispatch_ctx,
         &mut src_port,
         &mut dst_port,
         port_slot.as_ref(),
         &mut state.endpoint_ports,
         &mut state.sctp_associations,
     ) {
-        res?
+        frame_result?
     } else {
         let (effective_dst_ip, effective_dst_mac) = (dst_ip, dst_mac);
 
-        let (actual_payload, is_tcp) = if let Some(res) = l7_res {
-            (res.payload, res.is_tcp)
-        } else if let Some(snmp_pdu) = snmp_res {
+        let (actual_payload, is_tcp) = if let Some(dispatch_result) = l7_dispatch {
+            (dispatch_result.payload, dispatch_result.is_tcp)
+        } else if let Some(snmp_pdu) = snmp_payload {
             (snmp_pdu, is_stream_tcp)
-        } else if let Some(l3_res) = build_l3_stream_payload(stmt, &ctx, payload_bytes) {
-            l3_res
+        } else if let Some(l3_stream) = build_l3_stream_payload(stmt, &ctx, payload_bytes) {
+            l3_stream
         } else {
             match stmt.protocol {
                 Protocol::Tcp => (payload_bytes.to_vec(), true),
@@ -618,10 +629,10 @@ fn execute_statement<'a>(
                     sent1: false,
                     sent2: false,
                 });
-            let sctp_p = stmt.l4.sctp_params.as_ref();
-            let vtag = if let Some(v) = sctp_p.and_then(|p| p.vtag) {
-                assoc.vtag = v;
-                v
+            let sctp_params = stmt.l4.sctp_params.as_ref();
+            let vtag = if let Some(vtag_override) = sctp_params.and_then(|params| params.vtag) {
+                assoc.vtag = vtag_override;
+                vtag_override
             } else {
                 assoc.vtag
             };
@@ -630,23 +641,23 @@ fn execute_statement<'a>(
             } else {
                 (&mut assoc.tsn2, &mut assoc.sent2)
             };
-            let tsn = if let Some(t) = stmt.seq {
-                let next_t = t.wrapping_add(1);
+            let tsn = if let Some(explicit_tsn) = stmt.seq {
+                let next_tsn = explicit_tsn.wrapping_add(1);
                 if !*sender_sent {
-                    *sender_tsn = next_t;
+                    *sender_tsn = next_tsn;
                     *sender_sent = true;
                 } else {
-                    *sender_tsn = modular_seq_max(*sender_tsn, next_t);
+                    *sender_tsn = modular_seq_max(*sender_tsn, next_tsn);
                 }
-                t
+                explicit_tsn
             } else {
-                let t = *sender_tsn;
-                *sender_tsn = t.wrapping_add(1);
+                let current_tsn = *sender_tsn;
+                *sender_tsn = current_tsn.wrapping_add(1);
                 *sender_sent = true;
-                t
+                current_tsn
             };
-            let stream = sctp_p.and_then(|p| p.stream).unwrap_or(0);
-            let ssn = sctp_p.and_then(|p| p.ssn).unwrap_or(0);
+            let stream = sctp_params.and_then(|params| params.stream).unwrap_or(0);
+            let ssn = sctp_params.and_then(|params| params.ssn).unwrap_or(0);
             let default_ppid = match stmt.protocol {
                 Protocol::Ngap => 60,
                 Protocol::S1ap => 18,
@@ -658,7 +669,9 @@ fn execute_statement<'a>(
                 Protocol::X2ap => 27,
                 _ => 0,
             };
-            let ppid = sctp_p.and_then(|p| p.ppid).unwrap_or(default_ppid);
+            let ppid = sctp_params
+                .and_then(|params| params.ppid)
+                .unwrap_or(default_ppid);
             let l4_payload = if effective_l3.frag_offset.unwrap_or(0) > 0 {
                 actual_payload
             } else {
@@ -763,9 +776,9 @@ fn resolve_host_or_param<'a>(
     is_caller: bool,
 ) -> Result<HostDef<'a>, String> {
     if let Some(params) = param_map
-        && let Some(ep) = params.get(&name.to_ascii_lowercase())
+        && let Some(endpoint) = params.get(&name.to_ascii_lowercase())
     {
-        return Ok(ep.clone());
+        return Ok(endpoint.clone());
     }
     resolve_endpoint(&Argument::Variable(name), env).map_err(|err| {
         if param_map.is_some() {
@@ -809,8 +822,8 @@ fn execute_flow_invocation<'a>(
     }
 
     let mut param_map = HashMap::new();
-    for (i, param_name) in flow.params.iter().enumerate() {
-        let Argument::Variable(var_name) = &invocation.args[i];
+    for (arg_index, param_name) in flow.params.iter().enumerate() {
+        let Argument::Variable(var_name) = &invocation.args[arg_index];
         let endpoint = resolve_host_or_param(var_name, outer_params, state.env, false)?;
         param_map.insert(param_name.to_ascii_lowercase(), endpoint);
     }
@@ -919,8 +932,8 @@ pub fn compile_program_with_metadata(
     }
 
     let mut flows = HashMap::new();
-    for f in &program.flows {
-        flows.insert(f.name.to_ascii_lowercase(), f);
+    for flow in &program.flows {
+        flows.insert(flow.name.to_ascii_lowercase(), flow);
     }
 
     let mut state = ExecutionState {
@@ -959,7 +972,7 @@ pub fn compile_program(program: &Program) -> Result<Vec<(Vec<u8>, u64)>, String>
     let (frames, _) = compile_program_with_metadata(program)?;
     Ok(frames
         .into_iter()
-        .map(|f| (f.data, f.timestamp_ns))
+        .map(|frame| (frame.data, frame.timestamp_ns))
         .collect())
 }
 
@@ -987,7 +1000,7 @@ pub fn generate_pcap(program: &Program, output_path: &str) -> Result<(), String>
     let (frames, hosts) = compile_program_with_metadata(program)?;
     let raw_meta: Vec<(Vec<u8>, u64, Option<String>)> = frames
         .into_iter()
-        .map(|f| (f.data, f.timestamp_ns, f.comment))
+        .map(|frame| (frame.data, frame.timestamp_ns, frame.comment))
         .collect();
     write_capture_file_with_metadata(&raw_meta, &hosts, output_path)
 }

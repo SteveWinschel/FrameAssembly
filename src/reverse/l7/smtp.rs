@@ -41,14 +41,12 @@ pub(crate) fn dissect_smtp(
 ) -> Option<ProtocolDissection> {
     if payload.is_empty()
         || !(transport == TransportProto::Tcp || transport.is_universal_carrier())
-        || !(matches!(dst_port, 25 | 465 | 587 | 2525)
-            || matches!(src_port, 25 | 465 | 587 | 2525))
+        || !(matches!(dst_port, 25 | 465 | 587 | 2525) || matches!(src_port, 25 | 465 | 587 | 2525))
     {
         return None;
     }
 
-    let explicit_transport =
-        transport.is_universal_carrier().then_some(transport);
+    let explicit_transport = transport.is_universal_carrier().then_some(transport);
 
     let (line, rem) = split_crlf_line(payload)?;
     let has_attached_body = rem.ends_with(b"\r\n.\r\n");
@@ -115,10 +113,7 @@ pub(crate) fn dissect_smtp(
         let addr = parse_envelope_addr(rest)?;
         tokens.push_str(&format!(" rcptto \"{addr}\""));
     } else if let Some((cmd, param)) = line.split_once(' ') {
-        if cmd.is_empty()
-            || !is_valid_raw_string_body(cmd)
-            || !is_valid_raw_string_body(param)
-        {
+        if cmd.is_empty() || !is_valid_raw_string_body(cmd) || !is_valid_raw_string_body(param) {
             return None;
         }
         if cmd != "EHLO" {

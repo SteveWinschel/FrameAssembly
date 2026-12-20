@@ -27,4 +27,3 @@ pub fn build_udp_payload(
     let datagram = build_udp_datagram(ctx.src_ip, ctx.dst_ip, ctx.src_port, ctx.dst_port, payload)?;
     Ok((datagram, 17))
 }
-

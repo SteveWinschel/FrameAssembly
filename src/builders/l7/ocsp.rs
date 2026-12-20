@@ -31,8 +31,8 @@ const OID_OCSP_BASIC: &[u8] = &[
 
 /// Canonical GeneralizedTime `20260101000000Z` DER-encoded TLV.
 const GEN_TIME_2026: &[u8] = &[
-    0x18, 0x0f, b'2', b'0', b'2', b'6', b'0', b'1', b'0', b'1', b'0', b'0', b'0', b'0', b'0',
-    b'0', b'Z',
+    0x18, 0x0f, b'2', b'0', b'2', b'6', b'0', b'1', b'0', b'1', b'0', b'0', b'0', b'0', b'0', b'0',
+    b'Z',
 ];
 
 /// Wraps `body` in an ASN.1 DER TLV with the specified tag byte and definite length encoding.

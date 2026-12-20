@@ -56,11 +56,7 @@ fn format_icap_host(ip: IpAddr) -> String {
 #[doc(alias = "ICAP")]
 #[doc(alias = "RFC3507")]
 #[doc(alias = "1344")]
-pub fn build_icap_payload(
-    ctx: &WireContext,
-    spec: &IcapSpec,
-    payload_bytes: &[u8],
-) -> Vec<u8> {
+pub fn build_icap_payload(ctx: &WireContext, spec: &IcapSpec, payload_bytes: &[u8]) -> Vec<u8> {
     let mode = spec.msg_type.unwrap_or("options");
     if mode == "response" {
         let status = spec.status.unwrap_or(200);

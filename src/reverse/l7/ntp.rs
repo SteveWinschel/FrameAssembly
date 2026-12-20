@@ -50,7 +50,12 @@ pub(crate) fn dissect_ntp(payload: &[u8], transport: TransportProto) -> Option<P
     } else {
         Some(format!(
             "{}",
-            Ipv4Addr::new(refid_slice[0], refid_slice[1], refid_slice[2], refid_slice[3])
+            Ipv4Addr::new(
+                refid_slice[0],
+                refid_slice[1],
+                refid_slice[2],
+                refid_slice[3]
+            )
         ))
     };
 

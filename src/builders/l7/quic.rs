@@ -84,11 +84,7 @@ fn build_initial_crypto_frame(scid: &[u8], sni: Option<&str>, alpn: Option<&str>
 #[doc(alias = "RFC9000")]
 #[doc(alias = "DCID")]
 #[doc(alias = "SCID")]
-pub fn build_quic_payload(
-    _ctx: &WireContext,
-    spec: &QuicSpec,
-    payload_bytes: &[u8],
-) -> Vec<u8> {
+pub fn build_quic_payload(_ctx: &WireContext, spec: &QuicSpec, payload_bytes: &[u8]) -> Vec<u8> {
     let mut pkt = Vec::new();
     let dcid = resolve_cid_bytes(spec.dcid_bytes.as_deref(), spec.dcid, 0x0102_0304);
     let (pn_bytes, pn_len) = encode_pkt_num(spec.pkt_num.unwrap_or(1));

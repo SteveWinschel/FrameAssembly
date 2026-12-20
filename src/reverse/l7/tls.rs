@@ -57,7 +57,9 @@ fn is_valid_tls13_extension(hs_type: u8, ext_type: u16, ext_data: &[u8]) -> bool
                     let Some(klen) = checked_be_u16(ext_data, p + 2) else {
                         return false;
                     };
-                    let Some(next) = p.checked_add(4).and_then(|x| x.checked_add(usize::from(klen)))
+                    let Some(next) = p
+                        .checked_add(4)
+                        .and_then(|x| x.checked_add(usize::from(klen)))
                     else {
                         return false;
                     };
@@ -177,9 +179,8 @@ pub(crate) fn dissect_tls(payload: &[u8]) -> Option<ProtocolDissection> {
                 val
             };
 
-            let is_tls13 = (0x1301..=0x1305).contains(&cs)
-                || rec_version == 0x0304
-                || hs_version == 0x0304;
+            let is_tls13 =
+                (0x1301..=0x1305).contains(&cs) || rec_version == 0x0304 || hs_version == 0x0304;
             let expected_hs_ver = if is_tls13 { 0x0303 } else { rec_version };
             if hs_version != expected_hs_ver {
                 let _ = write!(tokens, " handshakeversion 0x{hs_version:04x}");

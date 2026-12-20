@@ -29,11 +29,7 @@ fn to_ipv6_octets(ip: IpAddr) -> [u8; 16] {
 #[doc(alias = "SFLOWV5")]
 #[doc(alias = "SUB_AGENT_ID")]
 #[doc(alias = "SAMPLES")]
-pub fn build_sflow_payload(
-    ctx: &WireContext,
-    spec: &SflowSpec,
-    payload_bytes: &[u8],
-) -> Vec<u8> {
+pub fn build_sflow_payload(ctx: &WireContext, spec: &SflowSpec, payload_bytes: &[u8]) -> Vec<u8> {
     let mut pkt = Vec::with_capacity(144);
     pkt.extend_from_slice(&5u32.to_be_bytes()); // sFlow version 5
 

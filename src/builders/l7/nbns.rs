@@ -75,11 +75,7 @@ fn parse_nb_ipv4(rdata: Option<&str>) -> [u8; 4] {
 }
 
 /// Builds an RFC 1001 / RFC 1002 NetBIOS Name Service (`nbns`) UDP port 137 payload.
-pub fn build_nbns_payload(
-    _ctx: &WireContext,
-    spec: &NbnsSpec,
-    payload_bytes: &[u8],
-) -> Vec<u8> {
+pub fn build_nbns_payload(_ctx: &WireContext, spec: &NbnsSpec, payload_bytes: &[u8]) -> Vec<u8> {
     let txid = spec.txid.unwrap_or(0x1337);
     let opcode = spec.opcode.map(parse_nbns_opcode).unwrap_or(0);
     let is_resp = spec.is_response || (spec.opcode.is_none() && spec.rdata.is_some());
@@ -93,9 +89,7 @@ pub fn build_nbns_payload(
         (6, true) => 0xB400,  // Release Response
         (8, false) => 0x4010, // Refresh Request (OP=8, B=1)
         (8, true) => 0xC400,  // Refresh Response
-        (op, r) => {
-            (if r { 0x8400 } else { 0x0110 }) | ((u16::from(op) & 0x0F) << 11)
-        }
+        (op, r) => (if r { 0x8400 } else { 0x0110 }) | ((u16::from(op) & 0x0F) << 11),
     };
     let mut flags = spec.flags.unwrap_or(default_flags);
     if let Some(rcode) = spec.rcode {

@@ -17,7 +17,11 @@ use alloc::vec::Vec;
 use core::net::IpAddr;
 
 /// Builds an RFC 5798 VRRPv3 or RFC 3768 VRRPv2 advertisement payload over IP protocol `112`.
-pub fn build_vrrp_payload(ctx: &WireContext, spec: &VrrpSpec, payload: &[u8]) -> (Vec<u8>, IpAddr, u8) {
+pub fn build_vrrp_payload(
+    ctx: &WireContext,
+    spec: &VrrpSpec,
+    payload: &[u8],
+) -> (Vec<u8>, IpAddr, u8) {
     let is_v6 = matches!(ctx.src_ip, IpAddr::V6(_));
     let version = spec.version.unwrap_or(3);
     let vrid = spec.vrid.unwrap_or(1);
@@ -92,4 +96,3 @@ pub fn build_vrrp_payload(ctx: &WireContext, spec: &VrrpSpec, payload: &[u8]) ->
 
     (vrrp, dst_ip, 112)
 }
-

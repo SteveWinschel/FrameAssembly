@@ -23,13 +23,25 @@ pub(crate) fn parse_arp_field<'i, 'a>(input: &mut Stream<'i, 'a>) -> PResult<Par
             .map(|(_, s)| ParsedField::ArpOpcode(ArpOpcode::Reply, (s.start, s.len()))),
         alt((tag(Token::Gratuitous), tag(Token::Garp)))
             .map(|(_, s)| ParsedField::Gratuitous((s.start, s.len()))),
-        (alt((tag(Token::Sha), tag(Token::SenderMac))), cut_err(parse_mac))
+        (
+            alt((tag(Token::Sha), tag(Token::SenderMac))),
+            cut_err(parse_mac),
+        )
             .map(|((_, s), v)| ParsedField::Sha(v, (s.start, s.end - s.start))),
-        (alt((tag(Token::Spa), tag(Token::SenderIp))), cut_err(parse_ip))
+        (
+            alt((tag(Token::Spa), tag(Token::SenderIp))),
+            cut_err(parse_ip),
+        )
             .map(|((_, s), v)| ParsedField::Spa(v, (s.start, s.end - s.start))),
-        (alt((tag(Token::Tha), tag(Token::TargetMac))), cut_err(parse_mac))
+        (
+            alt((tag(Token::Tha), tag(Token::TargetMac))),
+            cut_err(parse_mac),
+        )
             .map(|((_, s), v)| ParsedField::Tha(v, (s.start, s.end - s.start))),
-        (alt((tag(Token::Tpa), tag(Token::TargetIp))), cut_err(parse_ip))
+        (
+            alt((tag(Token::Tpa), tag(Token::TargetIp))),
+            cut_err(parse_ip),
+        )
             .map(|((_, s), v)| ParsedField::Tpa(v, (s.start, s.end - s.start))),
     ))
     .parse_next(input)

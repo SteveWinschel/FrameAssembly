@@ -42,10 +42,7 @@ fn parse_v6_prefix(prefix: Option<&str>) -> ([u8; 16], u8) {
             return (v6.octets(), len_opt.unwrap_or(64).min(128));
         }
     }
-    (
-        Ipv6Addr::new(0x2001, 0x0db8, 0, 0, 0, 0, 0, 0).octets(),
-        32,
-    )
+    (Ipv6Addr::new(0x2001, 0x0db8, 0, 0, 0, 0, 0, 0).octets(), 32)
 }
 
 /// Checks if a prefix string explicitly represents an IPv6 address or CIDR.

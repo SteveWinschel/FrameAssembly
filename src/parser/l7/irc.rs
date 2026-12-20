@@ -12,7 +12,7 @@ use winnow::prelude::*;
 
 use crate::ast::*;
 use crate::lexer::Token;
-use crate::parser::{parse_any_str, parse_raw_string_lit, parse_str_val, tag, ParsedField, Stream};
+use crate::parser::{ParsedField, Stream, parse_any_str, parse_raw_string_lit, parse_str_val, tag};
 
 /// Parses an IRC protocol declaration or chat command/reply field.
 pub(crate) fn parse_irc_field<'i, 'a>(input: &mut Stream<'i, 'a>) -> PResult<ParsedField<'a>> {
@@ -42,8 +42,9 @@ pub(crate) fn parse_irc_field<'i, 'a>(input: &mut Stream<'i, 'a>) -> PResult<Par
                 .map(|(_, s)| ParsedField::L7StringField("CMD", "PONG", (s.start, s.len()))),
             tag(Token::Quit)
                 .map(|(_, s)| ParsedField::L7StringField("CMD", "QUIT", (s.start, s.len()))),
-            (tag(Token::Cmd), cut_err(parse_any_str))
-                .map(|((_, s), v)| ParsedField::L7StringField("CMD", v, (s.start, s.end - s.start))),
+            (tag(Token::Cmd), cut_err(parse_any_str)).map(|((_, s), v)| {
+                ParsedField::L7StringField("CMD", v, (s.start, s.end - s.start))
+            }),
         )),
         alt((
             (tag(Token::Prefix), cut_err(parse_str_val)).map(|((_, s), v)| {
@@ -58,8 +59,9 @@ pub(crate) fn parse_irc_field<'i, 'a>(input: &mut Stream<'i, 'a>) -> PResult<Par
             (tag(Token::Param), cut_err(parse_str_val)).map(|((_, s), v)| {
                 ParsedField::L7StringField("PARAM", v, (s.start, s.end - s.start))
             }),
-            (tag(Token::Msg), cut_err(parse_str_val))
-                .map(|((_, s), v)| ParsedField::L7StringField("MSG", v, (s.start, s.end - s.start))),
+            (tag(Token::Msg), cut_err(parse_str_val)).map(|((_, s), v)| {
+                ParsedField::L7StringField("MSG", v, (s.start, s.end - s.start))
+            }),
         )),
     ))
     .parse_next(input)

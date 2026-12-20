@@ -63,21 +63,33 @@ use crate::reverse::{DissectedPacket, ProtocolDissection};
 
 #[allow(unused_imports)]
 pub(crate) use crate::reverse::{
-    be_u16, be_u32, be_u64, bytes_to_hex_lower, escape_fasm_string, format_mac_lower, ipv4_at,
+    be_u16, be_u32, be_u64, bytes_to_hex_lower, escape_frasm_string, format_mac_lower, ipv4_at,
     ipv6_at, le_u32, mac_at, push_hex, push_if, push_ip_if, push_mac_if, push_str_if, sd, sd_tp,
     src_v4_or,
 };
 
 /// Dissects a normalized Ethernet II / IEEE 802.3 frame across Layers 2, 3, 4, and 7.
 pub(crate) fn dissect_packet(frame: NormalizedFrame) -> DissectedPacket {
-    let b = frame.eth_bytes.as_slice();
+    let bytes = frame.eth_bytes.as_slice();
     let fcs = frame.fcs;
     let bad_fcs = frame.bad_fcs;
 
-    let dst_mac = if b.len() >= 6 { mac_at(b, 0) } else { [0; 6] };
-    let src_mac = if b.len() >= 12 { mac_at(b, 6) } else { [0; 6] };
-    let mut et = if b.len() >= 14 { be_u16(b, 12) } else { 0x88B5 };
-    let mut off = 14usize.min(b.len());
+    let dst_mac = if bytes.len() >= 6 {
+        mac_at(bytes, 0)
+    } else {
+        [0; 6]
+    };
+    let src_mac = if bytes.len() >= 12 {
+        mac_at(bytes, 6)
+    } else {
+        [0; 6]
+    };
+    let mut ethertype = if bytes.len() >= 14 {
+        be_u16(bytes, 12)
+    } else {
+        0x88B5
+    };
+    let mut offset = 14usize.min(bytes.len());
 
     let mut l2 = L2Modifiers {
         fcs,
@@ -86,45 +98,51 @@ pub(crate) fn dissect_packet(frame: NormalizedFrame) -> DissectedPacket {
     };
 
     // 1. Peel stacked IEEE 802.1ad QinQ or 802.1Q VLAN tags.
-    let (mut qp, mut qd) = vlan::peel_vlan_or_qinq(b, &mut et, &mut off, &mut l2);
+    let (mut outer_pcp, mut outer_dei) =
+        vlan::peel_vlan_or_qinq(bytes, &mut ethertype, &mut offset, &mut l2);
 
     // 2. Peel RFC 3032 multi-label MPLS shim stack (`0x8847` / `0x8848`) and optional EoMPLS CW.
-    mpls::peel_mpls(b, dst_mac, &mut et, &mut off, &mut l2);
+    mpls::peel_mpls(bytes, dst_mac, &mut ethertype, &mut offset, &mut l2);
 
     // 3. Handle IEEE 802.3 length framing and RFC 1042 802.2 LLC/SNAP headers.
-    let mut l2_end = b.len();
+    let mut l2_end = bytes.len();
     let mut cisco_pid: Option<u16> = None;
     let mut is_isis = false;
-    if et <= 1500 {
-        let end = off.saturating_add(usize::from(et)).min(b.len());
+    if ethertype <= 1500 {
+        let end = offset
+            .saturating_add(usize::from(ethertype))
+            .min(bytes.len());
         l2_end = end;
-        if end >= off + 8 && b[off..off + 6] == [0xAA, 0xAA, 0x03, 0x00, 0x00, 0x0C] {
-            cisco_pid = Some(be_u16(b, off + 6));
-            off += 8;
-        } else if end >= off + 3 && b[off..off + 3] == [0xFE, 0xFE, 0x03] {
+        if end >= offset + 8 && bytes[offset..offset + 6] == [0xAA, 0xAA, 0x03, 0x00, 0x00, 0x0C] {
+            cisco_pid = Some(be_u16(bytes, offset + 6));
+            offset += 8;
+        } else if end >= offset + 3 && bytes[offset..offset + 3] == [0xFE, 0xFE, 0x03] {
             is_isis = true;
-            off += 3;
-        } else if end >= off + 8 && b[off..off + 6] == [0xAA, 0xAA, 0x03, 0x00, 0x00, 0x00] {
-            et = be_u16(b, off + 6);
-            off += 8;
+            offset += 3;
+        } else if end >= offset + 8
+            && bytes[offset..offset + 6] == [0xAA, 0xAA, 0x03, 0x00, 0x00, 0x00]
+        {
+            ethertype = be_u16(bytes, offset + 6);
+            offset += 8;
             if l2.vlan.is_none()
                 && l2.qinq.is_none()
-                && matches!(et, 0x88A8 | 0x8100 | 0x9100)
+                && matches!(ethertype, 0x88A8 | 0x8100 | 0x9100)
             {
-                let (nqp, nqd) = vlan::peel_vlan_or_qinq(b, &mut et, &mut off, &mut l2);
-                if qp == 0 && qd == 0 {
-                    qp = nqp;
-                    qd = nqd;
+                let (nested_pcp, nested_dei) =
+                    vlan::peel_vlan_or_qinq(bytes, &mut ethertype, &mut offset, &mut l2);
+                if outer_pcp == 0 && outer_dei == 0 {
+                    outer_pcp = nested_pcp;
+                    outer_dei = nested_dei;
                 }
             }
-            if l2.mpls_stack.is_empty() && matches!(et, 0x8847 | 0x8848) {
-                mpls::peel_mpls(b, dst_mac, &mut et, &mut off, &mut l2);
+            if l2.mpls_stack.is_empty() && matches!(ethertype, 0x8847 | 0x8848) {
+                mpls::peel_mpls(bytes, dst_mac, &mut ethertype, &mut offset, &mut l2);
             }
         }
     }
 
-    let inner_ethertype = et;
-    let l2_slice = &b[off.min(l2_end)..l2_end];
+    let inner_ethertype = ethertype;
+    let l2_slice = &bytes[offset.min(l2_end)..l2_end];
     let l2_payload = l2_slice.to_vec();
     let (mut src_ip, mut dst_ip, mut has_ip_header, mut ip_proto) = (None, None, false, None);
     let (mut l3, mut l4) = (L3Modifiers::default(), L4Modifiers::default());
@@ -133,7 +151,7 @@ pub(crate) fn dissect_packet(frame: NormalizedFrame) -> DissectedPacket {
     let mut l3_body: Option<&[u8]> = None;
 
     // 4. Parse IPv4 (0x0800) or IPv6 (0x86DD) L3 header including options and extension chains.
-    if et == 0x0800
+    if ethertype == 0x0800
         && let Some(v4) = crate::reverse::l3::ip::extract_ipv4_l3(l2_slice)
     {
         has_ip_header = true;
@@ -153,7 +171,7 @@ pub(crate) fn dissect_packet(frame: NormalizedFrame) -> DissectedPacket {
             bad_ip_checksum: v4.bad_ip_checksum,
         };
         l3_body = Some(v4.payload);
-    } else if et == 0x86DD
+    } else if ethertype == 0x86DD
         && let Some(v6) = crate::reverse::l3::ipv6::extract_ipv6_l3(l2_slice)
     {
         has_ip_header = true;
@@ -199,7 +217,7 @@ pub(crate) fn dissect_packet(frame: NormalizedFrame) -> DissectedPacket {
         } else {
             match proto {
                 6 => {
-                    if let Some((sp, dp)) = crate::reverse::l4::tcp::dissect_tcp_header(
+                    if let Some((src_port, dst_port)) = crate::reverse::l4::tcp::dissect_tcp_header(
                         ip_body,
                         src_ip,
                         dst_ip,
@@ -212,8 +230,8 @@ pub(crate) fn dissect_packet(frame: NormalizedFrame) -> DissectedPacket {
                         if !l4_payload.is_empty() {
                             crate::reverse::l3::dissect_l3_over_l4(
                                 TransportProto::Tcp,
-                                sp,
-                                dp,
+                                src_port,
+                                dst_port,
                                 &l4_payload,
                                 is_ipv6,
                                 src_ip,
@@ -221,8 +239,8 @@ pub(crate) fn dissect_packet(frame: NormalizedFrame) -> DissectedPacket {
                             .or_else(|| {
                                 crate::reverse::l7::dissect_l7(
                                     TransportProto::Tcp,
-                                    sp,
-                                    dp,
+                                    src_port,
+                                    dst_port,
                                     &l4_payload,
                                     is_ipv6,
                                     ep_ctx,
@@ -237,25 +255,25 @@ pub(crate) fn dissect_packet(frame: NormalizedFrame) -> DissectedPacket {
                     }
                 }
                 17 => {
-                    if let Some((sp, dp)) = crate::reverse::l4::udp::dissect_udp_header(
+                    if let Some((src_port, dst_port)) = crate::reverse::l4::udp::dissect_udp_header(
                         ip_body,
                         src_ip,
                         dst_ip,
                         &mut l4,
                         &mut l4_payload,
                     ) {
-                        if dp == 0
+                        if dst_port == 0
                             && (l2.qinq.is_some()
                                 || l2.mpls.is_some()
                                 || !l2.mpls_stack.is_empty()
                                 || l2.vlan.is_some())
                         {
-                            build_standalone_l2(&l2, qp, qd, l4_payload.clone())
+                            build_standalone_l2(&l2, outer_pcp, outer_dei, l4_payload.clone())
                         } else if !l4_payload.is_empty() {
                             crate::reverse::l3::dissect_l3_over_l4(
                                 TransportProto::Udp,
-                                sp,
-                                dp,
+                                src_port,
+                                dst_port,
                                 &l4_payload,
                                 is_ipv6,
                                 src_ip,
@@ -263,8 +281,8 @@ pub(crate) fn dissect_packet(frame: NormalizedFrame) -> DissectedPacket {
                             .or_else(|| {
                                 crate::reverse::l7::dissect_l7(
                                     TransportProto::Udp,
-                                    sp,
-                                    dp,
+                                    src_port,
+                                    dst_port,
                                     &l4_payload,
                                     is_ipv6,
                                     ep_ctx,
@@ -310,112 +328,112 @@ pub(crate) fn dissect_packet(frame: NormalizedFrame) -> DissectedPacket {
     } else if cisco_pid == Some(0x2000) {
         cdp::dissect_cdp(&l2_payload)
     } else if cisco_pid == Some(0x0111)
-        && let Some(d) = udld::dissect_udld(&l2_payload)
+        && let Some(dissection) = udld::dissect_udld(&l2_payload)
     {
-        d
+        dissection
     } else if cisco_pid == Some(0x2003)
-        && let Some(d) = vtp::dissect_vtp(&l2_payload, &mut src_ip)
+        && let Some(dissection) = vtp::dissect_vtp(&l2_payload, &mut src_ip)
     {
-        d
+        dissection
     } else if cisco_pid == Some(0x2004)
-        && let Some(d) = dtp::dissect_dtp(&l2_payload, src_mac)
+        && let Some(dissection) = dtp::dissect_dtp(&l2_payload, src_mac)
     {
-        d
+        dissection
     } else if is_isis {
         isis::dissect_isis(&l2_payload, src_mac)
-    } else if et == 0x88E5 {
+    } else if ethertype == 0x88E5 {
         macsec::dissect_macsec(&l2_payload, src_mac)
-    } else if et == 0x8808 && l2_payload.len() >= 2 && l2_payload[0..2] == [0x01, 0x01] {
+    } else if ethertype == 0x8808 && l2_payload.len() >= 2 && l2_payload[0..2] == [0x01, 0x01] {
         pfc::dissect_pfc(&l2_payload)
-    } else if matches!(et, 0x8863 | 0x8864) {
-        pppoe::dissect_pppoe(&l2_payload, et)
-    } else if et == 0x894F
-        && let Some(d) = nsh::dissect_nsh(&l2_payload)
+    } else if matches!(ethertype, 0x8863 | 0x8864) {
+        pppoe::dissect_pppoe(&l2_payload, ethertype)
+    } else if ethertype == 0x894F
+        && let Some(dissection) = nsh::dissect_nsh(&l2_payload)
     {
-        d
-    } else if et == 0x8892
-        && let Some(d) = profinet::dissect_profinet_l2(&l2_payload)
+        dissection
+    } else if ethertype == 0x8892
+        && let Some(dissection) = profinet::dissect_profinet_l2(&l2_payload)
     {
-        d
-    } else if et == 0x88B8
-        && let Some(d) = goose::dissect_goose(&l2_payload)
+        dissection
+    } else if ethertype == 0x88B8
+        && let Some(dissection) = goose::dissect_goose(&l2_payload)
     {
-        d
-    } else if et == 0x88BA
-        && let Some(d) = sv::dissect_sv(&l2_payload)
+        dissection
+    } else if ethertype == 0x88BA
+        && let Some(dissection) = sv::dissect_sv(&l2_payload)
     {
-        d
-    } else if et == 0x88A4
-        && let Some(d) = ethercat::dissect_ethercat(&l2_payload, false)
+        dissection
+    } else if ethertype == 0x88A4
+        && let Some(dissection) = ethercat::dissect_ethercat(&l2_payload, false)
     {
-        d
-    } else if et == 0x8902
-        && let Some(d) = cfm::dissect_cfm(&l2_payload)
+        dissection
+    } else if ethertype == 0x8902
+        && let Some(dissection) = cfm::dissect_cfm(&l2_payload)
     {
-        d
-    } else if et == 0x892F
-        && let Some(d) = hsr::dissect_hsr(&l2_payload)
+        dissection
+    } else if ethertype == 0x892F
+        && let Some(dissection) = hsr::dissect_hsr(&l2_payload)
     {
-        d
-    } else if et == 0x88FB
-        && let Some(d) = prp::dissect_prp(&l2_payload)
+        dissection
+    } else if ethertype == 0x88FB
+        && let Some(dissection) = prp::dissect_prp(&l2_payload)
     {
-        d
-    } else if et == 0x88E3
-        && let Some(d) = mrp::dissect_mrp(&l2_payload)
+        dissection
+    } else if ethertype == 0x88E3
+        && let Some(dissection) = mrp::dissect_mrp(&l2_payload)
     {
-        d
-    } else if et == 0x88AB
-        && let Some(d) = epl::dissect_epl(&l2_payload)
+        dissection
+    } else if ethertype == 0x88AB
+        && let Some(dissection) = epl::dissect_epl(&l2_payload)
     {
-        d
-    } else if et == 0x88CD
-        && let Some(d) = sercosiii::dissect_sercosiii(&l2_payload)
+        dissection
+    } else if ethertype == 0x88CD
+        && let Some(dissection) = sercosiii::dissect_sercosiii(&l2_payload)
     {
-        d
-    } else if et == 0x88F7
-        && let Some(d) = gptp::dissect_gptp(&l2_payload)
+        dissection
+    } else if ethertype == 0x88F7
+        && let Some(dissection) = gptp::dissect_gptp(&l2_payload)
     {
-        d
-    } else if et == 0xF1C1
-        && let Some(d) = rtag::dissect_rtag(&l2_payload)
+        dissection
+    } else if ethertype == 0xF1C1
+        && let Some(dissection) = rtag::dissect_rtag(&l2_payload)
     {
-        d
-    } else if et == 0x22F0
-        && let Some(d) = avtp::dissect_avtp(&l2_payload)
+        dissection
+    } else if ethertype == 0x22F0
+        && let Some(dissection) = avtp::dissect_avtp(&l2_payload)
     {
-        d
-    } else if et == 0x8906
-        && let Some(d) = fcoe::dissect_fcoe(&l2_payload)
+        dissection
+    } else if ethertype == 0x8906
+        && let Some(dissection) = fcoe::dissect_fcoe(&l2_payload)
     {
-        d
-    } else if et == 0x8914
-        && let Some(d) = fip::dissect_fip(&l2_payload, src_mac)
+        dissection
+    } else if ethertype == 0x8914
+        && let Some(dissection) = fip::dissect_fip(&l2_payload, src_mac)
     {
-        d
-    } else if et == 0x0806 && l2_payload.len() >= 28 {
+        dissection
+    } else if ethertype == 0x0806 && l2_payload.len() >= 28 {
         arp::dissect_arp(&l2_payload, src_mac, dst_mac, &mut src_ip, &mut dst_ip)
-    } else if et == 0x88CC {
+    } else if ethertype == 0x88CC {
         lldp::dissect_lldp(&l2_payload, src_mac)
-    } else if et <= 1500 && l2_payload.len() >= 7 && l2_payload[0..3] == [0x42, 0x42, 0x03] {
+    } else if ethertype <= 1500 && l2_payload.len() >= 7 && l2_payload[0..3] == [0x42, 0x42, 0x03] {
         stp::dissect_stp(&l2_payload[3..], src_mac)
-    } else if et == 0x8809
+    } else if ethertype == 0x8809
         && l2_payload.first() == Some(&0x03)
-        && let Some(d) = efmoam::dissect_efmoam(&l2_payload)
+        && let Some(dissection) = efmoam::dissect_efmoam(&l2_payload)
     {
-        d
-    } else if et == 0x8809 && l2_payload.len() >= 110 && l2_payload[0..2] == [0x01, 0x01] {
+        dissection
+    } else if ethertype == 0x8809 && l2_payload.len() >= 110 && l2_payload[0..2] == [0x01, 0x01] {
         lacp::dissect_lacp(&l2_payload, src_mac, dst_mac)
-    } else if et == 0x888E
+    } else if ethertype == 0x888E
         && l2_payload.len() >= 4
         && l2_payload[1] == 5
-        && let Some(d) = mka::dissect_mka(&l2_payload)
+        && let Some(dissection) = mka::dissect_mka(&l2_payload)
     {
-        d
-    } else if et == 0x888E && l2_payload.len() >= 4 {
+        dissection
+    } else if ethertype == 0x888E && l2_payload.len() >= 4 {
         eapol::dissect_eapol(&l2_payload)
     } else {
-        build_standalone_l2(&l2, qp, qd, l2_payload.clone())
+        build_standalone_l2(&l2, outer_pcp, outer_dei, l2_payload.clone())
     };
 
     DissectedPacket {
@@ -445,18 +463,18 @@ pub(crate) fn dissect_packet(frame: NormalizedFrame) -> DissectedPacket {
 /// Formats a standalone `qinq`, `mpls`, or `vlan` [`ProtocolDissection`] from `l2`.
 pub(crate) fn build_standalone_l2(
     l2: &L2Modifiers,
-    qp: u8,
-    qd: u8,
-    res: Vec<u8>,
+    outer_pcp: u8,
+    outer_dei: u8,
+    residual: Vec<u8>,
 ) -> ProtocolDissection {
-    if let Some(q) = &l2.qinq {
-        return qinq::dissect_qinq(q, qp, qd, res);
+    if let Some(qinq_spec) = &l2.qinq {
+        return qinq::dissect_qinq(qinq_spec, outer_pcp, outer_dei, residual);
     }
     if !l2.mpls_stack.is_empty() {
-        return mpls::dissect_mpls_stack(&l2.mpls_stack, res);
+        return mpls::dissect_mpls_stack(&l2.mpls_stack, residual);
     }
-    if let Some(m) = &l2.mpls {
-        return mpls::dissect_mpls(m, res);
+    if let Some(mpls_spec) = &l2.mpls {
+        return mpls::dissect_mpls(mpls_spec, residual);
     }
-    vlan::dissect_vlan(l2.vlan.as_ref(), res)
+    vlan::dissect_vlan(l2.vlan.as_ref(), residual)
 }

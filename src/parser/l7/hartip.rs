@@ -49,7 +49,18 @@ fn parse_hartip_msgtype<'i, 'a>(input: &mut Stream<'i, 'a>) -> PResult<&'a str> 
     let norm = raw.trim().to_ascii_lowercase().replace(['_', '-'], "");
     let valid = matches!(
         norm.as_str(),
-        "0" | "1" | "2" | "3" | "req" | "request" | "resp" | "response" | "pub" | "publish" | "burst" | "nak" | "error"
+        "0" | "1"
+            | "2"
+            | "3"
+            | "req"
+            | "request"
+            | "resp"
+            | "response"
+            | "pub"
+            | "publish"
+            | "burst"
+            | "nak"
+            | "error"
     );
     if !valid {
         *input = saved;

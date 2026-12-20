@@ -56,7 +56,12 @@ fn dissect_twamp_control(payload: &[u8]) -> Option<ProtocolDissection> {
             if count != 1024 {
                 let _ = write!(tokens, " count {count}");
             }
-            Some(sd_tp(Protocol::Twamp, tokens, Vec::new(), TransportProto::Tcp))
+            Some(sd_tp(
+                Protocol::Twamp,
+                tokens,
+                Vec::new(),
+                TransportProto::Tcp,
+            ))
         }
         164 if payload.get(4..164) == Some(&[0u8; 160]) => {
             let mode = be_u32(payload, 0);
@@ -67,7 +72,12 @@ fn dissect_twamp_control(payload: &[u8]) -> Option<ProtocolDissection> {
             if mode != 1 {
                 let _ = write!(tokens, " mode {mode}");
             }
-            Some(sd_tp(Protocol::Twamp, tokens, Vec::new(), TransportProto::Tcp))
+            Some(sd_tp(
+                Protocol::Twamp,
+                tokens,
+                Vec::new(),
+                TransportProto::Tcp,
+            ))
         }
         48 if payload.get(0..15) == Some(&[0u8; 15])
             && payload.get(16..32) == Some(&[0u8; 16])
@@ -82,7 +92,12 @@ fn dissect_twamp_control(payload: &[u8]) -> Option<ProtocolDissection> {
             if ts != 0 {
                 let _ = write!(tokens, " timestamp 0x{ts:016x}");
             }
-            Some(sd_tp(Protocol::Twamp, tokens, Vec::new(), TransportProto::Tcp))
+            Some(sd_tp(
+                Protocol::Twamp,
+                tokens,
+                Vec::new(),
+                TransportProto::Tcp,
+            ))
         }
         48 if payload[1] == 0 && payload.get(4..48) == Some(&[0u8; 44]) => {
             let status = payload[0];
@@ -97,7 +112,12 @@ fn dissect_twamp_control(payload: &[u8]) -> Option<ProtocolDissection> {
             if port != 862 {
                 let _ = write!(tokens, " port {port}");
             }
-            Some(sd_tp(Protocol::Twamp, tokens, Vec::new(), TransportProto::Tcp))
+            Some(sd_tp(
+                Protocol::Twamp,
+                tokens,
+                Vec::new(),
+                TransportProto::Tcp,
+            ))
         }
         112 if payload[0] == 5
             && matches!(payload[1], 0x40 | 0x60)
@@ -118,7 +138,12 @@ fn dissect_twamp_control(payload: &[u8]) -> Option<ProtocolDissection> {
             if ts != 0 {
                 let _ = write!(tokens, " timestamp 0x{ts:016x}");
             }
-            Some(sd_tp(Protocol::Twamp, tokens, Vec::new(), TransportProto::Tcp))
+            Some(sd_tp(
+                Protocol::Twamp,
+                tokens,
+                Vec::new(),
+                TransportProto::Tcp,
+            ))
         }
         32 if payload[0] == 2 && payload.get(1..32) == Some(&[0u8; 31]) => Some(sd_tp(
             Protocol::Twamp,
@@ -139,7 +164,12 @@ fn dissect_twamp_control(payload: &[u8]) -> Option<ProtocolDissection> {
             if count != 1 {
                 let _ = write!(tokens, " count {count}");
             }
-            Some(sd_tp(Protocol::Twamp, tokens, Vec::new(), TransportProto::Tcp))
+            Some(sd_tp(
+                Protocol::Twamp,
+                tokens,
+                Vec::new(),
+                TransportProto::Tcp,
+            ))
         }
         32 if payload.get(1..32) == Some(&[0u8; 31]) => {
             let status = payload[0];
@@ -147,7 +177,12 @@ fn dissect_twamp_control(payload: &[u8]) -> Option<ProtocolDissection> {
             if status != 0 {
                 let _ = write!(tokens, " status {status}");
             }
-            Some(sd_tp(Protocol::Twamp, tokens, Vec::new(), TransportProto::Tcp))
+            Some(sd_tp(
+                Protocol::Twamp,
+                tokens,
+                Vec::new(),
+                TransportProto::Tcp,
+            ))
         }
         _ => None,
     }
@@ -164,11 +199,7 @@ fn encode_hex_lower(bytes: &[u8]) -> String {
 
 /// Parses an optional RFC 8972 STAMP TLV starting at the start of `tlv_tail`, returning the
 /// trailing padding/residual slice when valid.
-fn try_parse_stamp_tlv<'a>(
-    tokens: &mut String,
-    ssid: u16,
-    tlv_tail: &'a [u8],
-) -> Option<&'a [u8]> {
+fn try_parse_stamp_tlv<'a>(tokens: &mut String, ssid: u16, tlv_tail: &'a [u8]) -> Option<&'a [u8]> {
     if tlv_tail.len() < 4 {
         return None;
     }
@@ -200,10 +231,7 @@ const fn tlv_flags_nonzero(flags: u8) -> bool {
 
 /// Splits a trailing slice after a STAMP header/TLV into optional `padding <u16>` and residual bytes.
 fn encode_twamp_tail(tokens: &mut String, tail: &[u8]) -> Vec<u8> {
-    if !tail.is_empty()
-        && tail.len() <= usize::from(u16::MAX)
-        && tail.iter().all(|&b| b == 0)
-    {
+    if !tail.is_empty() && tail.len() <= usize::from(u16::MAX) && tail.iter().all(|&b| b == 0) {
         let _ = write!(tokens, " padding {}", tail.len());
         Vec::new()
     } else {

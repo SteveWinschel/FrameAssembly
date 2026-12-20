@@ -17,7 +17,8 @@ use crate::parser::{ParsedField, Stream, parse_ip, parse_u8, tag};
 pub(crate) fn parse_igmp_field<'i, 'a>(input: &mut Stream<'i, 'a>) -> PResult<ParsedField<'a>> {
     alt((
         alt((
-            tag(Token::Igmp).map(|(_, s)| ParsedField::Protocol(Protocol::Igmp, (s.start, s.len()))),
+            tag(Token::Igmp)
+                .map(|(_, s)| ParsedField::Protocol(Protocol::Igmp, (s.start, s.len()))),
             tag(Token::Query)
                 .map(|(_, s)| ParsedField::IgmpType(IgmpType::Query, (s.start, s.len()))),
             tag(Token::Report)

@@ -65,6 +65,15 @@ pub fn build_lacp_frame(
     lacpdu.extend_from_slice(&[0u8; 50]);
     lacpdu.extend_from_slice(payload);
 
-    let dst_mac = ctx.l2.dst_mac.unwrap_or([0x01, 0x80, 0xc2, 0x00, 0x00, 0x02]);
-    Ok(build_ethernet_and_l2(ctx.src_mac, dst_mac, ctx.l2, 0x8809, &lacpdu))
+    let dst_mac = ctx
+        .l2
+        .dst_mac
+        .unwrap_or([0x01, 0x80, 0xc2, 0x00, 0x00, 0x02]);
+    Ok(build_ethernet_and_l2(
+        ctx.src_mac,
+        dst_mac,
+        ctx.l2,
+        0x8809,
+        &lacpdu,
+    ))
 }

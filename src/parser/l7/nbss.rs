@@ -17,7 +17,8 @@ use crate::parser::{ParsedField, Stream, parse_str_val, tag};
 pub(crate) fn parse_nbss_field<'i, 'a>(input: &mut Stream<'i, 'a>) -> PResult<ParsedField<'a>> {
     alt((
         alt((
-            tag(Token::Nbss).map(|(_, s)| ParsedField::Protocol(Protocol::Nbss, (s.start, s.len()))),
+            tag(Token::Nbss)
+                .map(|(_, s)| ParsedField::Protocol(Protocol::Nbss, (s.start, s.len()))),
             tag(Token::SessionReq).map(|(_, s)| {
                 ParsedField::L7StringField("NBSS_MSG_TYPE", "sessionreq", (s.start, s.len()))
             }),

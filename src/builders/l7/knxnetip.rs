@@ -14,7 +14,9 @@ use core::net::IpAddr;
 /// Parses a KNXnet/IP service name or 16-bit numeric code into a Service Type Identifier.
 fn parse_knx_service(raw: &str) -> u16 {
     let trimmed = raw.trim();
-    if let Some(hex) = trimmed.strip_prefix("0x").or_else(|| trimmed.strip_prefix("0X"))
+    if let Some(hex) = trimmed
+        .strip_prefix("0x")
+        .or_else(|| trimmed.strip_prefix("0X"))
         && let Ok(val) = u16::from_str_radix(hex, 16)
     {
         return val;
@@ -22,7 +24,11 @@ fn parse_knx_service(raw: &str) -> u16 {
     if let Ok(val) = trimmed.parse::<u16>() {
         return val;
     }
-    match trimmed.to_ascii_uppercase().replace(['_', '-'], "").as_str() {
+    match trimmed
+        .to_ascii_uppercase()
+        .replace(['_', '-'], "")
+        .as_str()
+    {
         "SEARCHREQ" | "SEARCHREQUEST" | "SEARCH" => 0x0201,
         "SEARCHRESP" | "SEARCHRESPONSE" => 0x0202,
         "DESCREQ" | "DESCRIPTIONREQUEST" => 0x0203,

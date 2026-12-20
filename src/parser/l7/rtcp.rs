@@ -14,7 +14,7 @@ use winnow::prelude::*;
 
 use crate::ast::*;
 use crate::lexer::Token;
-use crate::parser::{parse_str_val, parse_u32, tag, ParsedField, Stream};
+use crate::parser::{ParsedField, Stream, parse_str_val, parse_u32, tag};
 
 /// Parses bare `app` for RTCP `PT=204` while backtracking when followed by a Syslog `app "<str>"`.
 fn parse_rtcp_app_flag<'i, 'a>(input: &mut Stream<'i, 'a>) -> PResult<ParsedField<'a>> {

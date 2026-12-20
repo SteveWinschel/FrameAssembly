@@ -61,11 +61,8 @@ pub(crate) fn dissect_mqtt(
     let b0 = payload[0];
     let body = &payload[hdr_len..pkt_end];
     let has_connect_sig = b0 == 0x10
-        && (body.starts_with(b"\x00\x04MQTT\x04\x02")
-            || body.starts_with(b"\x00\x04MQTT\x05\x02"));
-    if !has_connect_sig
-        && !(matches!(dst_port, 1883 | 8883) || matches!(src_port, 1883 | 8883))
-    {
+        && (body.starts_with(b"\x00\x04MQTT\x04\x02") || body.starts_with(b"\x00\x04MQTT\x05\x02"));
+    if !has_connect_sig && !(matches!(dst_port, 1883 | 8883) || matches!(src_port, 1883 | 8883)) {
         return None;
     }
 
@@ -74,10 +71,7 @@ pub(crate) fn dissect_mqtt(
 
     match b0 {
         0x10 => {
-            if body.len() >= 13
-                && &body[0..8] == b"\x00\x04MQTT\x05\x02"
-                && body[10] == 0x00
-            {
+            if body.len() >= 13 && &body[0..8] == b"\x00\x04MQTT\x05\x02" && body[10] == 0x00 {
                 let keepalive = u16::from_be_bytes([body[8], body[9]]);
                 let cid_len = u16::from_be_bytes([body[11], body[12]]) as usize;
                 let cid_end = 13usize.checked_add(cid_len)?;

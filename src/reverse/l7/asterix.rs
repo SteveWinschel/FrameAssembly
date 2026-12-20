@@ -11,9 +11,7 @@ use alloc::vec::Vec;
 use core::fmt::Write as _;
 
 use crate::ast::{Protocol, TransportProto};
-use crate::builders::l7::asterix::{
-    ASTERIX_FSPEC_SAC_SIC, DEFAULT_CAT, DEFAULT_SAC, DEFAULT_SIC,
-};
+use crate::builders::l7::asterix::{ASTERIX_FSPEC_SAC_SIC, DEFAULT_CAT, DEFAULT_SAC, DEFAULT_SIC};
 use crate::reverse::{ProtocolDissection, sd_tp};
 
 /// Dissects a EUROCONTROL ASTERIX Data Block payload into canonical `.frasm` tokens.
@@ -65,5 +63,10 @@ pub(crate) fn dissect_asterix(
         let _ = write!(tokens, " sic {}", sic);
     }
 
-    Some(sd_tp(Protocol::Asterix, tokens, Vec::new(), explicit_transport))
+    Some(sd_tp(
+        Protocol::Asterix,
+        tokens,
+        Vec::new(),
+        explicit_transport,
+    ))
 }

@@ -18,17 +18,15 @@ use alloc::vec::Vec;
 #[doc(alias = "RFC4253")]
 #[doc(alias = "KEXINIT")]
 #[doc(alias = "NEWKEYS")]
-pub fn build_ssh_payload(
-    _ctx: &WireContext,
-    spec: &SshSpec,
-    payload_bytes: &[u8],
-) -> Vec<u8> {
+pub fn build_ssh_payload(_ctx: &WireContext, spec: &SshSpec, payload_bytes: &[u8]) -> Vec<u8> {
     if spec.is_kexinit || spec.is_newkeys || spec.msg_code.is_some() || spec.cookie.is_some() {
-        let code = spec.msg_code.unwrap_or(if spec.is_newkeys && !spec.is_kexinit {
-            21 // SSH_MSG_NEWKEYS
-        } else {
-            20 // SSH_MSG_KEXINIT
-        });
+        let code = spec
+            .msg_code
+            .unwrap_or(if spec.is_newkeys && !spec.is_kexinit {
+                21 // SSH_MSG_NEWKEYS
+            } else {
+                20 // SSH_MSG_KEXINIT
+            });
 
         let mut body = Vec::new();
         body.push(code);

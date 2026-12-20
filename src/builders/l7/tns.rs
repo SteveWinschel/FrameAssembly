@@ -26,7 +26,11 @@ fn parse_tns_type(raw: &str) -> u8 {
     if let Ok(val) = trimmed.parse::<u8>() {
         return val;
     }
-    match trimmed.to_ascii_uppercase().replace(['_', '-'], "").as_str() {
+    match trimmed
+        .to_ascii_uppercase()
+        .replace(['_', '-'], "")
+        .as_str()
+    {
         "CONNECT" => 1,
         "ACCEPT" => 2,
         "ACK" => 3,
@@ -43,11 +47,7 @@ fn parse_tns_type(raw: &str) -> u8 {
 }
 
 /// Builds an Oracle Transparent Network Substrate (TNS) wire packet payload.
-pub fn build_tns_payload(
-    _ctx: &WireContext,
-    spec: &TnsSpec,
-    payload_bytes: &[u8],
-) -> Vec<u8> {
+pub fn build_tns_payload(_ctx: &WireContext, spec: &TnsSpec, payload_bytes: &[u8]) -> Vec<u8> {
     let raw_type = spec.msg_type.unwrap_or(if spec.sql.is_some() {
         "data"
     } else if spec.errcode.is_some() {

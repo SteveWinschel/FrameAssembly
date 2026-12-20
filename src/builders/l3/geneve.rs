@@ -55,4 +55,3 @@ pub fn build_geneve_payload(spec: &GeneveSpec, payload: &[u8]) -> (Vec<u8>, u16)
 
     (geneve, 6081)
 }
-

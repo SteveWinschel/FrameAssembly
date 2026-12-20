@@ -12,14 +12,13 @@ use winnow::prelude::*;
 
 use crate::ast::*;
 use crate::lexer::Token;
-use crate::parser::{
-    ParsedField, Stream, parse_hex_bytes, parse_u8, parse_u32, parse_u64, tag,
-};
+use crate::parser::{ParsedField, Stream, parse_hex_bytes, parse_u8, parse_u32, parse_u64, tag};
 
 /// Parses a MACsec protocol declaration or SecTAG/ICV field.
 pub(crate) fn parse_macsec_field<'i, 'a>(input: &mut Stream<'i, 'a>) -> PResult<ParsedField<'a>> {
     alt((
-        tag(Token::Macsec).map(|(_, s)| ParsedField::Protocol(Protocol::Macsec, (s.start, s.len()))),
+        tag(Token::Macsec)
+            .map(|(_, s)| ParsedField::Protocol(Protocol::Macsec, (s.start, s.len()))),
         (tag(Token::Tci), cut_err(parse_u8)).map(|((_, s), v)| {
             ParsedField::L7U32Field("MACSEC_TCI", u32::from(v), (s.start, s.end - s.start))
         }),

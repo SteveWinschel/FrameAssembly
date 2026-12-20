@@ -55,13 +55,7 @@ fn decode_cip_epath(cip: &[u8]) -> Option<(u8, u16, u16, Option<u16>)> {
 }
 
 /// Appends decoded non-default CIP EPATH modifiers to `tokens`.
-fn push_cip_tokens(
-    tokens: &mut String,
-    svc: u8,
-    cls: u16,
-    inst: u16,
-    attr: Option<u16>,
-) {
+fn push_cip_tokens(tokens: &mut String, svc: u8, cls: u16, inst: u16, attr: Option<u16>) {
     if svc != 0x0E {
         tokens.push_str(&format!(" cipservice 0x{svc:02x}"));
     }
@@ -86,14 +80,17 @@ pub(crate) fn dissect_ethernetip(
     if payload.len() < 24
         || !matches!(
             transport,
-            TransportProto::Tcp | TransportProto::Udp | TransportProto::Sctp | TransportProto::Dccp | TransportProto::Udplite
+            TransportProto::Tcp
+                | TransportProto::Udp
+                | TransportProto::Sctp
+                | TransportProto::Dccp
+                | TransportProto::Udplite
         )
     {
         return None;
     }
     let cmd_code = u16::from_le_bytes([payload[0], payload[1]]);
-    let on_known_port =
-        matches!(dst_port, 44818 | 2222) || matches!(src_port, 44818 | 2222);
+    let on_known_port = matches!(dst_port, 44818 | 2222) || matches!(src_port, 44818 | 2222);
     if !on_known_port && !matches!(cmd_code, 0x0063 | 0x0065 | 0x0066 | 0x006F | 0x0070) {
         return None;
     }

@@ -1,0 +1,48 @@
+{
+  "title": "FrameAssembly AI Dataset",
+  "subtitle": "Compiler-verified .frasm, PCAPNG redaction, DPO repair, and eval data",
+  "id": "stevewinschel/frameassembly-ai-dataset",
+  "licenses": [
+    {
+      "name": "MIT"
+    }
+  ],
+  "keywords": [
+    "networking",
+    "cybersecurity",
+    "pcap",
+    "wireshark",
+    "code generation",
+    "nlp"
+  ],
+  "resources": [
+    {
+      "path": "data/text_to_frasm/train.jsonl",
+      "description": "Training split of unique prompt-to-.frasm examples covering all 206 native L2-L7 protocols."
+    },
+    {
+      "path": "data/text_to_frasm/test.jsonl",
+      "description": "Test split of unique prompt-to-.frasm examples covering all 206 native L2-L7 protocols."
+    },
+    {
+      "path": "data/pcap_decompile_and_redact/train.jsonl",
+      "description": "Training split of synthetic PCAPNG captures decompiled and redacted across 5 confidentiality categories."
+    },
+    {
+      "path": "data/pcap_decompile_and_redact/test.jsonl",
+      "description": "Test split of synthetic PCAPNG captures decompiled and redacted across 5 confidentiality categories."
+    },
+    {
+      "path": "data/compiler_dpo_repair/train.jsonl",
+      "description": "Training split of valid chosen vs failing rejected .frasm compiler repair preference pairs."
+    },
+    {
+      "path": "data/compiler_dpo_repair/test.jsonl",
+      "description": "Test split of valid chosen vs failing rejected .frasm compiler repair preference pairs."
+    },
+    {
+      "path": "data/eval_benchmark/test.jsonl",
+      "description": "Held-out FrameAssembly-Eval test tasks covering all 206 protocols and multi-protocol flows."
+    }
+  ]
+}

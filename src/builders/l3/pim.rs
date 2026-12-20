@@ -37,13 +37,18 @@ fn ipv6_octets_or(ip: Option<IpAddr>, fallback: [u8; 16]) -> [u8; 16] {
 }
 
 /// Builds an RFC 7761 PIMv2 control payload over IP protocol `103`.
-pub fn build_pim_payload(ctx: &WireContext, spec: &PimSpec, payload: &[u8]) -> (Vec<u8>, IpAddr, u8) {
+pub fn build_pim_payload(
+    ctx: &WireContext,
+    spec: &PimSpec,
+    payload: &[u8],
+) -> (Vec<u8>, IpAddr, u8) {
     let is_v6 = ctx.src_ip.is_ipv6();
     let mut pim = Vec::with_capacity(72 + payload.len());
 
-    let is_register = spec.is_register || (spec.rp.is_some() && !spec.is_join_prune && !spec.is_hello);
-    let is_join_prune =
-        spec.is_join_prune || ((spec.group.is_some() || spec.source.is_some()) && !spec.is_hello && !is_register);
+    let is_register =
+        spec.is_register || (spec.rp.is_some() && !spec.is_join_prune && !spec.is_hello);
+    let is_join_prune = spec.is_join_prune
+        || ((spec.group.is_some() || spec.source.is_some()) && !spec.is_hello && !is_register);
 
     if is_register {
         // PIMv2 Type 1: Register (RFC 7761 §4.9.3)
@@ -129,7 +134,8 @@ pub fn build_pim_payload(ctx: &WireContext, spec: &PimSpec, payload: &[u8]) -> (
             pim.extend_from_slice(&0_u16.to_be_bytes()); // Number of Pruned Sources = 0
 
             // Encoded-Source Address (Family 1, Encoding 0, Flags 0x04 Sparse, Mask Len 32)
-            let source = ipv4_octets_or(spec.source.or(spec.rp).or(Some(ctx.src_ip)), [10, 0, 0, 1]);
+            let source =
+                ipv4_octets_or(spec.source.or(spec.rp).or(Some(ctx.src_ip)), [10, 0, 0, 1]);
             pim.extend_from_slice(&[1, 0, 0x04, 32]);
             pim.extend_from_slice(&source);
         }
@@ -187,4 +193,3 @@ pub fn build_pim_payload(ctx: &WireContext, spec: &PimSpec, payload: &[u8]) -> (
 
     (pim, dst_ip, 103)
 }
-

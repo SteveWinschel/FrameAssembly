@@ -39,7 +39,11 @@ pub(crate) fn dissect_synchrophasor(
 ) -> Option<ProtocolDissection> {
     if !matches!(
         transport,
-        TransportProto::Tcp | TransportProto::Udp | TransportProto::Sctp | TransportProto::Dccp | TransportProto::Udplite
+        TransportProto::Tcp
+            | TransportProto::Udp
+            | TransportProto::Sctp
+            | TransportProto::Dccp
+            | TransportProto::Udplite
     ) || payload.len() < 16
         || payload[0] != 0xAA
     {
@@ -80,11 +84,7 @@ pub(crate) fn dissect_synchrophasor(
         }
         1 => {
             tokens.push_str(" msgtype \"header\"");
-            if body == b"PMU_1 Header\n" {
-                &[]
-            } else {
-                body
-            }
+            if body == b"PMU_1 Header\n" { &[] } else { body }
         }
         2 | 3 => {
             if body.len() < 58

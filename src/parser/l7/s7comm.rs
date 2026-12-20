@@ -14,7 +14,7 @@ use winnow::prelude::*;
 
 use crate::ast::*;
 use crate::lexer::Token;
-use crate::parser::{parse_any_str, parse_u32, tag, ParsedField, Stream};
+use crate::parser::{ParsedField, Stream, parse_any_str, parse_u32, tag};
 
 /// Validates an S7comm memory area code or mnemonic (`PE`/`I`, `PA`/`Q`, `MK`/`M`, `DB`, `CT`/`C`, `TM`/`T`, or `u8`).
 fn is_valid_s7_area(val: &str) -> bool {
@@ -63,21 +63,26 @@ pub(crate) fn parse_s7comm_field<'i, 'a>(input: &mut Stream<'i, 'a>) -> PResult<
             (tag(Token::PduRef), cut_err(parse_u32)).map(|((_, s), v)| {
                 ParsedField::L7U32Field("PDU_REF", v, (s.start, s.end - s.start))
             }),
-            (tag(Token::Func), parse_any_str)
-                .map(|((_, s), v)| ParsedField::L7StringField("FUNC", v, (s.start, s.end - s.start))),
+            (tag(Token::Func), parse_any_str).map(|((_, s), v)| {
+                ParsedField::L7StringField("FUNC", v, (s.start, s.end - s.start))
+            }),
             (tag(Token::Area), parse_u32)
                 .map(|((_, s), v)| ParsedField::L7U32Field("AREA", v, (s.start, s.end - s.start))),
-            (tag(Token::Area), cut_err(parse_any_str.verify(is_valid_s7_area)))
-                .map(|((_, s), v)| ParsedField::L7StringField("AREA", v, (s.start, s.end - s.start))),
+            (
+                tag(Token::Area),
+                cut_err(parse_any_str.verify(is_valid_s7_area)),
+            )
+                .map(|((_, s), v)| {
+                    ParsedField::L7StringField("AREA", v, (s.start, s.end - s.start))
+                }),
             (tag(Token::DbNum), cut_err(parse_u32)).map(|((_, s), v)| {
                 ParsedField::L7U32Field("DB_NUM", v, (s.start, s.end - s.start))
             }),
             (tag(Token::Offset), cut_err(parse_u32)).map(|((_, s), v)| {
                 ParsedField::L7U32Field("OFFSET", v, (s.start, s.end - s.start))
             }),
-            (tag(Token::Count), cut_err(parse_u32)).map(|((_, s), v)| {
-                ParsedField::L7U32Field("COUNT", v, (s.start, s.end - s.start))
-            }),
+            (tag(Token::Count), cut_err(parse_u32))
+                .map(|((_, s), v)| ParsedField::L7U32Field("COUNT", v, (s.start, s.end - s.start))),
         )),
     ))
     .parse_next(input)

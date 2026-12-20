@@ -42,10 +42,7 @@ pub fn build_mpls_frame(
             bos: spec.bos,
             ttl: spec.ttl,
         });
-    } else if l2.mpls_stack.len() == 1
-        && l2.mpls_stack[0].label == 0
-        && default_label == 2
-    {
+    } else if l2.mpls_stack.len() == 1 && l2.mpls_stack[0].label == 0 && default_label == 2 {
         l2.mpls_stack[0].label = 2;
     }
 
@@ -81,4 +78,3 @@ pub fn build_mpls_frame(
         ))
     }
 }
-

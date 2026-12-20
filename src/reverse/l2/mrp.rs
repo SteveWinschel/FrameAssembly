@@ -74,9 +74,7 @@ pub(crate) fn dissect_mrp(b: &[u8]) -> Option<ProtocolDissection> {
         pos = next;
     }
 
-    if !end_reached
-        && let Some(rest) = b.get(pos..)
-    {
+    if !end_reached && let Some(rest) = b.get(pos..) {
         ext.extend_from_slice(rest);
     }
 

@@ -17,7 +17,11 @@ use alloc::vec::Vec;
 use core::net::{IpAddr, Ipv4Addr, Ipv6Addr};
 
 /// Builds an RFC 2453 RIPv2 / RFC 2080 RIPng payload over UDP port `520` (IPv4) or `521` (IPv6).
-pub fn build_rip_payload(ctx: &WireContext, spec: &RipSpec, payload: &[u8]) -> (Vec<u8>, IpAddr, u16) {
+pub fn build_rip_payload(
+    ctx: &WireContext,
+    spec: &RipSpec,
+    payload: &[u8],
+) -> (Vec<u8>, IpAddr, u16) {
     let is_v6 = ctx.src_ip.is_ipv6() || ctx.dst_ip.is_ipv6();
     let cmd = match spec.command.unwrap_or(RipCommand::Response) {
         RipCommand::Request => 1_u8,
@@ -45,7 +49,11 @@ pub fn build_rip_payload(ctx: &WireContext, spec: &RipSpec, payload: &[u8]) -> (
             Some(IpAddr::V6(p)) => p.octets(),
             _ => [0x20, 0x01, 0x0d, 0xb8, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0],
         };
-        let prefix_len = if prefix_octets == [0u8; 16] { 0_u8 } else { 64_u8 };
+        let prefix_len = if prefix_octets == [0u8; 16] {
+            0_u8
+        } else {
+            64_u8
+        };
         let metric = spec.metric.unwrap_or(1).min(255) as u8;
         rip.extend_from_slice(&prefix_octets);
         rip.extend_from_slice(&spec.tag.unwrap_or(0).to_be_bytes());

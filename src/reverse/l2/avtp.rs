@@ -17,13 +17,13 @@ use crate::builders::l2::avtp::{
 use crate::reverse::{ProtocolDissection, be_u16, be_u32, be_u64, push_hex, push_if, sd};
 
 /// Decompiles an IEEE 1722 `avtp` Ethernet payload (`EtherType = 0x22F0`) into `.frasm`.
-pub(crate) fn dissect_avtp(b: &[u8]) -> Option<ProtocolDissection> {
-    if b.len() < 12 {
+pub(crate) fn dissect_avtp(bytes: &[u8]) -> Option<ProtocolDissection> {
+    if bytes.len() < 12 {
         return None;
     }
-    let subtype = *b.first()?;
+    let subtype = *bytes.first()?;
 
-    let (kw, stream_id, seq_num, avtp_time, has_seq, has_time, rem): (
+    let (kw, stream_id, seq_num, avtp_time, has_seq, has_time, residual): (
         &str,
         u64,
         u8,
@@ -33,94 +33,118 @@ pub(crate) fn dissect_avtp(b: &[u8]) -> Option<ProtocolDissection> {
         Vec<u8>,
     ) = match subtype {
         0x02 => {
-            if b.len() < 24 {
+            if bytes.len() < 24 {
                 return None;
             }
-            let seq = *b.get(2)?;
-            let sid = be_u64(b, 4);
-            let ts = be_u32(b, 12);
-            let dlen = usize::from(be_u16(b, 20));
-            let body = b.get(24..)?;
-            let res = if dlen == 4 && body == DEFAULT_AVTP_AAF_STUB {
+            let seq = *bytes.get(2)?;
+            let stream_id = be_u64(bytes, 4);
+            let timestamp = be_u32(bytes, 12);
+            let data_len = usize::from(be_u16(bytes, 20));
+            let body = bytes.get(24..)?;
+            let payload = if data_len == 4 && body == DEFAULT_AVTP_AAF_STUB {
                 Vec::new()
             } else {
                 body.to_vec()
             };
-            ("", sid, seq, ts, true, true, res)
+            ("", stream_id, seq, timestamp, true, true, payload)
         }
         0x00 => {
-            if b.len() < 24 {
+            if bytes.len() < 24 {
                 return None;
             }
-            let seq = *b.get(2)?;
-            let sid = be_u64(b, 4);
-            let ts = be_u32(b, 12);
-            let res = if b.get(24..32) == Some(DEFAULT_AVTP_CIP_HDR.as_slice()) {
-                let tail = b.get(32..)?;
+            let seq = *bytes.get(2)?;
+            let stream_id = be_u64(bytes, 4);
+            let timestamp = be_u32(bytes, 12);
+            let payload = if bytes.get(24..32) == Some(DEFAULT_AVTP_CIP_HDR.as_slice()) {
+                let tail = bytes.get(32..)?;
                 if tail == DEFAULT_AVTP_IEC_STUB {
                     Vec::new()
                 } else {
                     tail.to_vec()
                 }
             } else {
-                b.get(24..)?.to_vec()
+                bytes.get(24..)?.to_vec()
             };
-            (" iec61883", sid, seq, ts, true, true, res)
+            (" iec61883", stream_id, seq, timestamp, true, true, payload)
         }
         0x03 => {
-            if b.len() < 24 {
+            if bytes.len() < 24 {
                 return None;
             }
-            let seq = *b.get(2)?;
-            let sid = be_u64(b, 4);
-            let ts = be_u32(b, 12);
-            let res = if b.get(24..32) == Some(DEFAULT_AVTP_JPEG_HDR.as_slice()) {
-                let tail = b.get(32..)?;
+            let seq = *bytes.get(2)?;
+            let stream_id = be_u64(bytes, 4);
+            let timestamp = be_u32(bytes, 12);
+            let payload = if bytes.get(24..32) == Some(DEFAULT_AVTP_JPEG_HDR.as_slice()) {
+                let tail = bytes.get(32..)?;
                 if tail == DEFAULT_AVTP_JPEG_STUB {
                     Vec::new()
                 } else {
                     tail.to_vec()
                 }
             } else {
-                b.get(24..)?.to_vec()
+                bytes.get(24..)?.to_vec()
             };
-            (" cvf", sid, seq, ts, true, true, res)
+            (" cvf", stream_id, seq, timestamp, true, true, payload)
         }
         0x82 => {
-            let seq = *b.get(3)?;
-            let sid = be_u64(b, 4);
-            (" ntcf", sid, seq, 0, true, false, b.get(12..)?.to_vec())
+            let seq = *bytes.get(3)?;
+            let stream_id = be_u64(bytes, 4);
+            (
+                " ntcf",
+                stream_id,
+                seq,
+                0,
+                true,
+                false,
+                bytes.get(12..)?.to_vec(),
+            )
         }
         0x05 => {
-            if b.len() < 24 {
+            if bytes.len() < 24 {
                 return None;
             }
-            let seq = *b.get(2)?;
-            let sid = be_u64(b, 4);
-            let ts = be_u32(b, 12);
-            (" tscfa", sid, seq, ts, true, true, b.get(24..)?.to_vec())
+            let seq = *bytes.get(2)?;
+            let stream_id = be_u64(bytes, 4);
+            let timestamp = be_u32(bytes, 12);
+            (
+                " tscfa",
+                stream_id,
+                seq,
+                timestamp,
+                true,
+                true,
+                bytes.get(24..)?.to_vec(),
+            )
         }
         0xFE => {
-            if b.len() < 28 {
+            if bytes.len() < 28 {
                 return None;
             }
-            let sid = be_u64(b, 4);
-            (" maap", sid, 1, 0, false, false, b.get(28..)?.to_vec())
+            let stream_id = be_u64(bytes, 4);
+            (
+                " maap",
+                stream_id,
+                1,
+                0,
+                false,
+                false,
+                bytes.get(28..)?.to_vec(),
+            )
         }
         _ => return None,
     };
 
-    let mut t = String::from("avtp");
-    t.push_str(kw);
+    let mut tokens = String::from("avtp");
+    tokens.push_str(kw);
     if stream_id != 1 {
-        push_hex(&mut t, "streamid", stream_id, 1, 16);
+        push_hex(&mut tokens, "streamid", stream_id, 1, 16);
     }
     if has_seq {
-        push_if(&mut t, "seqnum", seq_num, 1);
+        push_if(&mut tokens, "seqnum", seq_num, 1);
     }
     if has_time {
-        push_if(&mut t, "avtptime", avtp_time, 0);
+        push_if(&mut tokens, "avtptime", avtp_time, 0);
     }
 
-    Some(sd(Protocol::Avtp, t, rem))
+    Some(sd(Protocol::Avtp, tokens, residual))
 }

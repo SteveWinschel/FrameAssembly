@@ -105,9 +105,7 @@ pub(crate) fn dissect_s7comm(
         tokens.push_str(" plccontrol");
         residual = data.to_vec();
     } else if rosctr == 3 && param == [0x04, 0x01] {
-        if data.len() < 5
-            || data[0] != 0xFF
-            || !matches!(data[1], 0x03 | 0x04 | 0x05 | 0x07 | 0x09)
+        if data.len() < 5 || data[0] != 0xFF || !matches!(data[1], 0x03 | 0x04 | 0x05 | 0x07 | 0x09)
         {
             return None;
         }

@@ -21,8 +21,9 @@ pub(crate) fn parse_pim_field<'i, 'a>(input: &mut Stream<'i, 'a>) -> PResult<Par
             tag(Token::Hello).map(|(_, s)| ParsedField::HelloWord((s.start, s.len()))),
             tag(Token::JoinPrune).map(|(_, s)| ParsedField::PimJoinPrune((s.start, s.len()))),
             tag(Token::Register).map(|(_, s)| ParsedField::PimRegister((s.start, s.len()))),
-            (tag(Token::Group), parse_ip)
-                .map(|((_, s), v)| ParsedField::GroupVal(Some(v), None, (s.start, s.end - s.start))),
+            (tag(Token::Group), parse_ip).map(|((_, s), v)| {
+                ParsedField::GroupVal(Some(v), None, (s.start, s.end - s.start))
+            }),
         )),
         alt((
             (tag(Token::Source), cut_err(parse_ip))

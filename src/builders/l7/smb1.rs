@@ -15,11 +15,7 @@ use crate::ast::Smb1Spec;
 use crate::builders::WireContext;
 
 /// Builds an MS-CIFS SMBv1 Layer 7 payload (4-byte NetBIOS session framing + `\xFFSMB` PDU).
-pub fn build_smb1_payload(
-    ctx: &WireContext,
-    spec: &Smb1Spec,
-    payload_bytes: &[u8],
-) -> Vec<u8> {
+pub fn build_smb1_payload(ctx: &WireContext, spec: &Smb1Spec, payload_bytes: &[u8]) -> Vec<u8> {
     let cmd_str = spec.cmd.unwrap_or("negotiate");
     let cmd_byte: u8 = match cmd_str {
         "sessionsetup" => 0x73,
@@ -29,8 +25,8 @@ pub fn build_smb1_payload(
         _ => 0x72,
     };
 
-    let server_src =
-        (ctx.src_port == 445 || ctx.src_port == 139) && !(ctx.dst_port == 445 || ctx.dst_port == 139);
+    let server_src = (ctx.src_port == 445 || ctx.src_port == 139)
+        && !(ctx.dst_port == 445 || ctx.dst_port == 139);
     let is_resp = spec.is_response || server_src;
     let nt_status = spec.nt_status.unwrap_or(0);
     let tid = spec.tid.unwrap_or(0);

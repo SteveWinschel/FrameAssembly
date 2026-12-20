@@ -116,10 +116,16 @@ fn sign_hmac_truncated<M: Mac + KeyInit>(
     alg_name: &str,
 ) -> Result<Vec<u8>, String> {
     if key.is_empty() {
-        return Err(alloc::format!("{alg_name} authentication key cannot be empty"));
+        return Err(alloc::format!(
+            "{alg_name} authentication key cannot be empty"
+        ));
     }
-    let mut mac = M::new_from_slice(key)
-        .map_err(|_| alloc::format!("Invalid {alg_name} authentication key length: {}", key.len()))?;
+    let mut mac = M::new_from_slice(key).map_err(|_| {
+        alloc::format!(
+            "Invalid {alg_name} authentication key length: {}",
+            key.len()
+        )
+    })?;
     mac.update(data);
     Ok(mac
         .finalize()

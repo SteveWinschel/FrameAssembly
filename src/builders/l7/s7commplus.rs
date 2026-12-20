@@ -25,7 +25,11 @@ fn parse_s7plus_func(raw: &str) -> u16 {
     if let Ok(v) = trimmed.parse::<u16>() {
         return v;
     }
-    match trimmed.to_ascii_uppercase().replace(['_', '-'], "").as_str() {
+    match trimmed
+        .to_ascii_uppercase()
+        .replace(['_', '-'], "")
+        .as_str()
+    {
         "EXPLORE" => 0x04BB,
         "CREATEOBJECT" => 0x04CA,
         "DELETEOBJECT" => 0x04D4,

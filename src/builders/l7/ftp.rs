@@ -22,11 +22,7 @@ fn is_ftp_server_src(ctx: &WireContext) -> bool {
 #[doc(alias = "FTP")]
 #[doc(alias = "RFC959")]
 #[doc(alias = "RFC2428")]
-pub fn build_ftp_payload(
-    ctx: &WireContext,
-    spec: &FtpSpec,
-    payload_bytes: &[u8],
-) -> Vec<u8> {
+pub fn build_ftp_payload(ctx: &WireContext, spec: &FtpSpec, payload_bytes: &[u8]) -> Vec<u8> {
     let formatted = if spec.code.is_some() || spec.reply.is_some() {
         let code = spec.code.unwrap_or(220);
         let reply = spec.reply.unwrap_or("Service ready");

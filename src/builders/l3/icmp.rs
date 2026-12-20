@@ -22,9 +22,34 @@ use core::net::IpAddr;
 /// zero-payload ICMPv4 error messages (`destunreach`, `timeexceeded`, `redirect`).
 pub(crate) fn default_icmpv4_invoking_stub(outer_src: [u8; 4], outer_dst: [u8; 4]) -> [u8; 28] {
     let mut stub = [
-        0x45, 0x00, 0x00, 28, 0x00, 0x00, 0x00, 0x00, 64, 17, 0x00, 0x00, outer_dst[0],
-        outer_dst[1], outer_dst[2], outer_dst[3], outer_src[0], outer_src[1], outer_src[2],
-        outer_src[3], 0x30, 0x39, 0x82, 0x9a, 0x00, 0x08, 0x00, 0x00,
+        0x45,
+        0x00,
+        0x00,
+        28,
+        0x00,
+        0x00,
+        0x00,
+        0x00,
+        64,
+        17,
+        0x00,
+        0x00,
+        outer_dst[0],
+        outer_dst[1],
+        outer_dst[2],
+        outer_dst[3],
+        outer_src[0],
+        outer_src[1],
+        outer_src[2],
+        outer_src[3],
+        0x30,
+        0x39,
+        0x82,
+        0x9a,
+        0x00,
+        0x08,
+        0x00,
+        0x00,
     ];
     let csum = internet_checksum(&[&stub[0..20]]);
     stub[10..12].copy_from_slice(&csum.to_be_bytes());

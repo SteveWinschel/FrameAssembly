@@ -14,7 +14,7 @@ use winnow::prelude::*;
 
 use crate::ast::*;
 use crate::lexer::Token;
-use crate::parser::{parse_any_str, parse_u32, tag, ParsedField, Stream};
+use crate::parser::{ParsedField, Stream, parse_any_str, parse_u32, tag};
 
 /// Parses a Modbus protocol declaration or register field.
 pub(crate) fn parse_modbus_field<'i, 'a>(input: &mut Stream<'i, 'a>) -> PResult<ParsedField<'a>> {
@@ -52,8 +52,9 @@ pub(crate) fn parse_modbus_field<'i, 'a>(input: &mut Stream<'i, 'a>) -> PResult<
             (tag(Token::UnitId), cut_err(parse_u32)).map(|((_, s), v)| {
                 ParsedField::L7U32Field("UNITID", v, (s.start, s.end - s.start))
             }),
-            (tag(Token::Func), parse_any_str)
-                .map(|((_, s), v)| ParsedField::L7StringField("FUNC", v, (s.start, s.end - s.start))),
+            (tag(Token::Func), parse_any_str).map(|((_, s), v)| {
+                ParsedField::L7StringField("FUNC", v, (s.start, s.end - s.start))
+            }),
         )),
         alt((
             (tag(Token::Addr), cut_err(parse_u32))

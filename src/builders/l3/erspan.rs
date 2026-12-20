@@ -14,7 +14,11 @@ use crate::builders::WireContext;
 use alloc::vec::Vec;
 
 /// Builds a Cisco ERSPAN Type II (`0x88BE`) or Type III (`0x22EB`) GRE tunnel payload over IP protocol `47`.
-pub fn build_erspan_payload(_ctx: &WireContext, spec: &ErspanSpec, payload: &[u8]) -> (Vec<u8>, u8) {
+pub fn build_erspan_payload(
+    _ctx: &WireContext,
+    spec: &ErspanSpec,
+    payload: &[u8],
+) -> (Vec<u8>, u8) {
     let ver = spec.version.unwrap_or(2);
     let is_v3 = ver == 3;
     let gre_proto: u16 = if is_v3 { 0x22EB } else { 0x88BE };

@@ -13,7 +13,7 @@ use winnow::prelude::*;
 
 use crate::ast::*;
 use crate::lexer::Token;
-use crate::parser::{parse_any_str, parse_str_val, parse_u32, tag, ParsedField, Stream};
+use crate::parser::{ParsedField, Stream, parse_any_str, parse_str_val, parse_u32, tag};
 
 /// Parses an iSCSI protocol declaration or Basic Header Segment (BHS) field.
 pub(crate) fn parse_iscsi_field<'i, 'a>(input: &mut Stream<'i, 'a>) -> PResult<ParsedField<'a>> {
@@ -39,8 +39,9 @@ pub(crate) fn parse_iscsi_field<'i, 'a>(input: &mut Stream<'i, 'a>) -> PResult<P
                 .map(|(_, s)| ParsedField::L7StringField("CMD", "DATA", (s.start, s.len()))),
             tag(Token::Text)
                 .map(|(_, s)| ParsedField::L7StringField("CMD", "TEXT", (s.start, s.len()))),
-            (tag(Token::Cmd), parse_any_str)
-                .map(|((_, s), v)| ParsedField::L7StringField("CMD", v, (s.start, s.end - s.start))),
+            (tag(Token::Cmd), parse_any_str).map(|((_, s), v)| {
+                ParsedField::L7StringField("CMD", v, (s.start, s.end - s.start))
+            }),
             (tag(Token::Opcode), parse_u32).map(|((_, s), v)| {
                 ParsedField::L7U32Field("OPCODE", v, (s.start, s.end - s.start))
             }),

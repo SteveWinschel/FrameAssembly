@@ -21,9 +21,8 @@ pub(crate) fn parse_rocplus_field<'i, 'a>(input: &mut Stream<'i, 'a>) -> PResult
         alt((
             tag(Token::Rocplus)
                 .map(|(_, s)| ParsedField::Protocol(Protocol::Rocplus, (s.start, s.len()))),
-            tag(Token::Read).map(|(_, s)| {
-                ParsedField::L7StringField("ROC_OPCODE", "read", (s.start, s.len()))
-            }),
+            tag(Token::Read)
+                .map(|(_, s)| ParsedField::L7StringField("ROC_OPCODE", "read", (s.start, s.len()))),
             tag(Token::Write).map(|(_, s)| {
                 ParsedField::L7StringField("ROC_OPCODE", "write", (s.start, s.len()))
             }),

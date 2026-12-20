@@ -21,10 +21,10 @@ use super::{Stream, parse_raw_string_lit};
 
 /// Helper to parse an identifier or contextual keyword, returning its zero-copy spanned slice.
 pub(crate) fn parse_spanned_ident<'i, 'a>(input: &mut Stream<'i, 'a>) -> PResult<Spanned<&'a str>> {
-    let (_t, span, slice) = any
-        .verify(|(t, _, _)| {
+    let (_token, span, slice) = any
+        .verify(|(token, _, _)| {
             !matches!(
-                t,
+                token,
                 Token::RightArrow
                     | Token::LeftArrow
                     | Token::LBrace
@@ -46,7 +46,9 @@ pub(crate) fn parse_spanned_ident<'i, 'a>(input: &mut Stream<'i, 'a>) -> PResult
 
 /// Helper to parse an identifier token and extract its string value.
 pub(crate) fn parse_ident<'i, 'a>(input: &mut Stream<'i, 'a>) -> PResult<&'a str> {
-    parse_spanned_ident.map(|s| s.node).parse_next(input)
+    parse_spanned_ident
+        .map(|spanned| spanned.node)
+        .parse_next(input)
 }
 
 /// Helper to parse any string-like token (quoted string, identifier, keyword, number, IP, MAC, or OID).
@@ -54,11 +56,11 @@ pub(crate) fn parse_any_str<'i, 'a>(input: &mut Stream<'i, 'a>) -> PResult<&'a s
     alt((
         parse_raw_string_lit,
         parse_ident,
-        any.verify_map(|(t, _, _)| match t {
-            Token::Number(s)
-            | Token::IpAddress(s)
-            | Token::MacAddress(s)
-            | Token::OidStr(s) => Some(s),
+        any.verify_map(|(token, _, _)| match token {
+            Token::Number(slice)
+            | Token::IpAddress(slice)
+            | Token::MacAddress(slice)
+            | Token::OidStr(slice) => Some(slice),
             _ => None,
         }),
     ))
@@ -112,29 +114,27 @@ fn parse_unicode_escape(chars: &mut core::str::Chars<'_>) -> Result<char, String
         }
         let code = u32::from_str_radix(&hex, 16)
             .map_err(|_| alloc::format!("Invalid unicode hex in \\u{{{}}}", hex))?;
-        char::from_u32(code)
-            .ok_or_else(|| alloc::format!("Invalid unicode codepoint: {:x}", code))
+        char::from_u32(code).ok_or_else(|| alloc::format!("Invalid unicode codepoint: {:x}", code))
     } else {
         let mut hex_buf = [0u8; 4];
         if !first.is_ascii_hexdigit() {
             return Err("Invalid ASCII hex digit in \\u".to_string());
         }
         hex_buf[0] = first as u8;
-        for b in &mut hex_buf[1..] {
+        for byte in &mut hex_buf[1..] {
             let ch = chars
                 .next()
                 .ok_or_else(|| "Incomplete \\u escape sequence".to_string())?;
             if !ch.is_ascii_hexdigit() {
                 return Err("Invalid ASCII hex digit in \\u".to_string());
             }
-            *b = ch as u8;
+            *byte = ch as u8;
         }
         let hex_str = core::str::from_utf8(&hex_buf)
             .map_err(|_| "Invalid ASCII hex digit in \\u".to_string())?;
         let code = u32::from_str_radix(hex_str, 16)
             .map_err(|_| alloc::format!("Invalid unicode hex in \\u: {}", hex_str))?;
-        char::from_u32(code)
-            .ok_or_else(|| alloc::format!("Invalid unicode codepoint: {:x}", code))
+        char::from_u32(code).ok_or_else(|| alloc::format!("Invalid unicode codepoint: {:x}", code))
     }
 }
 
@@ -142,16 +142,16 @@ fn parse_unicode_escape(chars: &mut core::str::Chars<'_>) -> Result<char, String
 ///
 /// # Errors
 /// Returns an error message if an unknown, invalid, or incomplete escape sequence is encountered.
-pub(crate) fn unescape_string_and_bytes(s: &str) -> Result<(String, Vec<u8>), String> {
-    if !s.as_bytes().contains(&b'\\') {
-        return Ok((s.to_string(), s.as_bytes().to_vec()));
+pub(crate) fn unescape_string_and_bytes(raw: &str) -> Result<(String, Vec<u8>), String> {
+    if !raw.as_bytes().contains(&b'\\') {
+        return Ok((raw.to_string(), raw.as_bytes().to_vec()));
     }
-    let mut out_str = String::with_capacity(s.len());
-    let mut out_bytes = Vec::with_capacity(s.len());
-    let mut chars = s.chars();
+    let mut out_str = String::with_capacity(raw.len());
+    let mut out_bytes = Vec::with_capacity(raw.len());
+    let mut chars = raw.chars();
     let mut utf8_buf = [0u8; 4];
-    while let Some(c) = chars.next() {
-        if c == '\\' {
+    while let Some(ch) = chars.next() {
+        if ch == '\\' {
             match chars.next() {
                 Some('r') => {
                     out_str.push('\r');
@@ -187,16 +187,16 @@ pub(crate) fn unescape_string_and_bytes(s: &str) -> Result<(String, Vec<u8>), St
                     out_bytes.push(byte);
                 }
                 Some('u') => {
-                    let ch = parse_unicode_escape(&mut chars)?;
-                    out_str.push(ch);
-                    out_bytes.extend_from_slice(ch.encode_utf8(&mut utf8_buf).as_bytes());
+                    let scalar = parse_unicode_escape(&mut chars)?;
+                    out_str.push(scalar);
+                    out_bytes.extend_from_slice(scalar.encode_utf8(&mut utf8_buf).as_bytes());
                 }
                 Some(other) => return Err(alloc::format!("Unknown escape sequence '\\{other}'")),
                 None => return Err("Dangling backslash at end of string".to_string()),
             }
         } else {
-            out_str.push(c);
-            out_bytes.extend_from_slice(c.encode_utf8(&mut utf8_buf).as_bytes());
+            out_str.push(ch);
+            out_bytes.extend_from_slice(ch.encode_utf8(&mut utf8_buf).as_bytes());
         }
     }
     Ok((out_str, out_bytes))
@@ -206,32 +206,32 @@ pub(crate) fn unescape_string_and_bytes(s: &str) -> Result<(String, Vec<u8>), St
 ///
 /// # Errors
 /// Returns an error message if an unknown, invalid, or incomplete escape sequence is encountered.
-pub fn unescape_string(s: &str) -> Result<String, String> {
-    if !s.as_bytes().contains(&b'\\') {
-        return Ok(s.to_string());
+pub fn unescape_string(raw: &str) -> Result<String, String> {
+    if !raw.as_bytes().contains(&b'\\') {
+        return Ok(raw.to_string());
     }
-    let mut out = String::with_capacity(s.len());
-    let mut chars = s.chars();
-    while let Some(c) = chars.next() {
-        if c == '\\' {
+    let mut unescaped = String::with_capacity(raw.len());
+    let mut chars = raw.chars();
+    while let Some(ch) = chars.next() {
+        if ch == '\\' {
             match chars.next() {
-                Some('r') => out.push('\r'),
-                Some('n') => out.push('\n'),
-                Some('t') => out.push('\t'),
-                Some('0') => out.push('\0'),
-                Some('\\') => out.push('\\'),
-                Some('"') => out.push('"'),
-                Some('\'') => out.push('\''),
-                Some('x') => out.push(parse_hex_byte_escape(&mut chars)? as char),
-                Some('u') => out.push(parse_unicode_escape(&mut chars)?),
+                Some('r') => unescaped.push('\r'),
+                Some('n') => unescaped.push('\n'),
+                Some('t') => unescaped.push('\t'),
+                Some('0') => unescaped.push('\0'),
+                Some('\\') => unescaped.push('\\'),
+                Some('"') => unescaped.push('"'),
+                Some('\'') => unescaped.push('\''),
+                Some('x') => unescaped.push(parse_hex_byte_escape(&mut chars)? as char),
+                Some('u') => unescaped.push(parse_unicode_escape(&mut chars)?),
                 Some(other) => return Err(alloc::format!("Unknown escape sequence '\\{other}'")),
                 None => return Err("Dangling backslash at end of string".to_string()),
             }
         } else {
-            out.push(c);
+            unescaped.push(ch);
         }
     }
-    Ok(out)
+    Ok(unescaped)
 }
 
 /// Decodes string escape sequences into raw wire bytes, emitting `\xHH` (`0x00..=0xFF`) as exact
@@ -239,31 +239,31 @@ pub fn unescape_string(s: &str) -> Result<String, String> {
 ///
 /// # Errors
 /// Returns an error message if an unknown, invalid, or incomplete escape sequence is encountered.
-pub fn unescape_bytes(s: &str) -> Result<Vec<u8>, String> {
-    let mut out = Vec::with_capacity(s.len());
-    let mut chars = s.chars();
+pub fn unescape_bytes(raw: &str) -> Result<Vec<u8>, String> {
+    let mut unescaped = Vec::with_capacity(raw.len());
+    let mut chars = raw.chars();
     let mut utf8_buf = [0u8; 4];
-    while let Some(c) = chars.next() {
-        if c == '\\' {
+    while let Some(ch) = chars.next() {
+        if ch == '\\' {
             match chars.next() {
-                Some('r') => out.push(b'\r'),
-                Some('n') => out.push(b'\n'),
-                Some('t') => out.push(b'\t'),
-                Some('0') => out.push(0),
-                Some('\\') => out.push(b'\\'),
-                Some('"') => out.push(b'"'),
-                Some('\'') => out.push(b'\''),
-                Some('x') => out.push(parse_hex_byte_escape(&mut chars)?),
+                Some('r') => unescaped.push(b'\r'),
+                Some('n') => unescaped.push(b'\n'),
+                Some('t') => unescaped.push(b'\t'),
+                Some('0') => unescaped.push(0),
+                Some('\\') => unescaped.push(b'\\'),
+                Some('"') => unescaped.push(b'"'),
+                Some('\'') => unescaped.push(b'\''),
+                Some('x') => unescaped.push(parse_hex_byte_escape(&mut chars)?),
                 Some('u') => {
-                    let ch = parse_unicode_escape(&mut chars)?;
-                    out.extend_from_slice(ch.encode_utf8(&mut utf8_buf).as_bytes());
+                    let scalar = parse_unicode_escape(&mut chars)?;
+                    unescaped.extend_from_slice(scalar.encode_utf8(&mut utf8_buf).as_bytes());
                 }
                 Some(other) => return Err(alloc::format!("Unknown escape sequence '\\{other}'")),
                 None => return Err("Dangling backslash at end of string".to_string()),
             }
         } else {
-            out.extend_from_slice(c.encode_utf8(&mut utf8_buf).as_bytes());
+            unescaped.extend_from_slice(ch.encode_utf8(&mut utf8_buf).as_bytes());
         }
     }
-    Ok(out)
+    Ok(unescaped)
 }

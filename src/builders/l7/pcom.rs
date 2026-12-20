@@ -51,7 +51,9 @@ fn push_hex_u8_upper(out: &mut Vec<u8>, byte: u8) {
 
 /// Computes PCOM two's-complement 16-bit header/footer checksum across `bytes`.
 pub(crate) fn pcom_twos_complement_csum(bytes: &[u8]) -> u16 {
-    let sum = bytes.iter().fold(0u16, |acc, &b| acc.wrapping_add(u16::from(b)));
+    let sum = bytes
+        .iter()
+        .fold(0u16, |acc, &b| acc.wrapping_add(u16::from(b)));
     0u16.wrapping_sub(sum)
 }
 
@@ -115,9 +117,7 @@ pub fn build_pcom_payload(ctx: &WireContext<'_>, spec: &PcomSpec<'_>, payload: &
         body.push(b'/');
         push_hex_u8_upper(&mut body, unit_id);
         body.extend_from_slice(cmd.as_bytes());
-        let csum: u8 = body[1..]
-            .iter()
-            .fold(0u8, |acc, &b| acc.wrapping_add(b));
+        let csum: u8 = body[1..].iter().fold(0u8, |acc, &b| acc.wrapping_add(b));
         push_hex_u8_upper(&mut body, csum);
         body.push(b'\r');
     }
@@ -129,9 +129,8 @@ pub fn build_pcom_payload(ctx: &WireContext<'_>, spec: &PcomSpec<'_>, payload: &
         PCOM_MODE_ASCII
     };
 
-    let mut out = Vec::with_capacity(
-        6 + usize::from(body_len) + if is_binary { 0 } else { payload.len() },
-    );
+    let mut out =
+        Vec::with_capacity(6 + usize::from(body_len) + if is_binary { 0 } else { payload.len() });
     out.extend_from_slice(&trans_id.to_le_bytes());
     out.push(mode_byte);
     out.push(0x00);

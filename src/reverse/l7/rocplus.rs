@@ -35,7 +35,11 @@ pub(crate) fn dissect_rocplus(
 ) -> Option<ProtocolDissection> {
     if !matches!(
         transport,
-        TransportProto::Tcp | TransportProto::Udp | TransportProto::Sctp | TransportProto::Dccp | TransportProto::Udplite
+        TransportProto::Tcp
+            | TransportProto::Udp
+            | TransportProto::Sctp
+            | TransportProto::Dccp
+            | TransportProto::Udplite
     ) || payload.len() < 8
         || payload[3] != 0x00
     {
@@ -52,8 +56,7 @@ pub(crate) fn dissect_rocplus(
     let on_known_port = src_port == 4000 || dst_port == 4000;
     let op = payload[4];
     if !on_known_port
-        && (crc_wire != crc_calc
-            || !matches!(op, 7 | 8 | 17 | 18 | 166 | 167 | 180 | 181 | 255))
+        && (crc_wire != crc_calc || !matches!(op, 7 | 8 | 17 | 18 | 166 | 167 | 180 | 181 | 255))
     {
         return None;
     }

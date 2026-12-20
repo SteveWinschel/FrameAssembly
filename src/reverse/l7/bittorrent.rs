@@ -32,9 +32,7 @@ pub(crate) fn dissect_bittorrent(
         return None;
     };
 
-    if payload.len() == 68
-        && payload.starts_with(BT_PSTR)
-        && payload.get(20..28) == Some(&[0u8; 8])
+    if payload.len() == 68 && payload.starts_with(BT_PSTR) && payload.get(20..28) == Some(&[0u8; 8])
     {
         let info_hash = payload.get(28..48)?;
         let peer_id = payload.get(48..68)?;

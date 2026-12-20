@@ -39,11 +39,7 @@ fn push_mqtt_utf8(buf: &mut Vec<u8>, s: &str) {
 }
 
 /// Builds an MQTT v3.1.1 / v5.0 control packet payload.
-pub fn build_mqtt_payload(
-    _ctx: &WireContext,
-    spec: &MqttSpec,
-    payload_bytes: &[u8],
-) -> Vec<u8> {
+pub fn build_mqtt_payload(_ctx: &WireContext, spec: &MqttSpec, payload_bytes: &[u8]) -> Vec<u8> {
     let pkt_norm = spec
         .pkt_type
         .unwrap_or("connect")

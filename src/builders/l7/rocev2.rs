@@ -17,7 +17,9 @@ use core::net::IpAddr;
 /// Parses a RoCEv2 BTH opcode name or numeric code into an 8-bit InfiniBand transport opcode.
 fn parse_rocev2_opcode(raw: &str) -> u8 {
     let trimmed = raw.trim();
-    if let Some(hex) = trimmed.strip_prefix("0x").or_else(|| trimmed.strip_prefix("0X"))
+    if let Some(hex) = trimmed
+        .strip_prefix("0x")
+        .or_else(|| trimmed.strip_prefix("0X"))
         && let Ok(val) = u8::from_str_radix(hex, 16)
     {
         return val;
@@ -25,7 +27,11 @@ fn parse_rocev2_opcode(raw: &str) -> u8 {
     if let Ok(val) = trimmed.parse::<u8>() {
         return val;
     }
-    match trimmed.to_ascii_uppercase().replace(['_', '-'], "").as_str() {
+    match trimmed
+        .to_ascii_uppercase()
+        .replace(['_', '-'], "")
+        .as_str()
+    {
         "SENDFIRST" => 0x00,
         "SENDMIDDLE" => 0x01,
         "SENDLAST" => 0x02,
@@ -108,11 +114,7 @@ pub fn compute_rocev2_icrc(ctx: &WireContext, bth_and_body: &[u8]) -> u32 {
 }
 
 /// Builds an IBTA Annex A17 RoCEv2 UDP datagram payload (`BTH + ExtHdr + Payload + Pad + ICRC`).
-pub fn build_rocev2_payload(
-    ctx: &WireContext,
-    spec: &Rocev2Spec,
-    payload_bytes: &[u8],
-) -> Vec<u8> {
+pub fn build_rocev2_payload(ctx: &WireContext, spec: &Rocev2Spec, payload_bytes: &[u8]) -> Vec<u8> {
     let opcode = parse_rocev2_opcode(spec.opcode.unwrap_or("rdmawrite"));
     let pkey = spec.pkey.unwrap_or(0xFFFF);
     let dest_qp = spec.dest_qp.unwrap_or(2) & 0x00FF_FFFF;

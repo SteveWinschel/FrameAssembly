@@ -68,12 +68,12 @@ pub fn build_dccp_payload(
     payload: &[u8],
 ) -> Result<Vec<u8>, CompilerError> {
     let pkt_type = resolve_dccp_type(spec);
-    let ccval = spec.and_then(|s| s.ccval).unwrap_or(0) & 0x0F;
-    let cscov = spec.and_then(|s| s.cscov).unwrap_or(0) & 0x0F;
-    let seq = spec.and_then(|s| s.seq).unwrap_or(DEFAULT_DCCP_SEQ) & 0x0000_FFFF_FFFF_FFFF;
-    let ack_num = spec.and_then(|s| s.ack_num).unwrap_or(0);
-    let service_code = spec.and_then(|s| s.service_code).unwrap_or(0);
-    let reset_code = spec.and_then(|s| s.reset_code).unwrap_or(0);
+    let ccval = spec.and_then(|dccp| dccp.ccval).unwrap_or(0) & 0x0F;
+    let cscov = spec.and_then(|dccp| dccp.cscov).unwrap_or(0) & 0x0F;
+    let seq = spec.and_then(|dccp| dccp.seq).unwrap_or(DEFAULT_DCCP_SEQ) & 0x0000_FFFF_FFFF_FFFF;
+    let ack_num = spec.and_then(|dccp| dccp.ack_num).unwrap_or(0);
+    let service_code = spec.and_then(|dccp| dccp.service_code).unwrap_or(0);
+    let reset_code = spec.and_then(|dccp| dccp.reset_code).unwrap_or(0);
 
     let mut extra = Vec::with_capacity(12);
     match pkt_type {
@@ -112,35 +112,42 @@ pub fn build_dccp_payload(
         )));
     }
 
-    let mut pkt = Vec::with_capacity(total_len);
-    pkt.extend_from_slice(&src_port.to_be_bytes());
-    pkt.extend_from_slice(&dst_port.to_be_bytes());
-    pkt.push(data_off_words);
-    pkt.push((ccval << 4) | cscov);
-    pkt.extend_from_slice(&[0, 0]);
-    pkt.push(((pkt_type.code() & 0x0F) << 1) | 0x01);
-    pkt.push(0);
-    pkt.extend_from_slice(&((seq >> 32) as u16).to_be_bytes());
-    pkt.extend_from_slice(&(seq as u32).to_be_bytes());
-    pkt.extend_from_slice(&extra);
-    pkt.extend_from_slice(payload);
+    let mut packet = Vec::with_capacity(total_len);
+    packet.extend_from_slice(&src_port.to_be_bytes());
+    packet.extend_from_slice(&dst_port.to_be_bytes());
+    packet.push(data_off_words);
+    packet.push((ccval << 4) | cscov);
+    packet.extend_from_slice(&[0, 0]);
+    packet.push(((pkt_type.code() & 0x0F) << 1) | 0x01);
+    packet.push(0);
+    packet.extend_from_slice(&((seq >> 32) as u16).to_be_bytes());
+    packet.extend_from_slice(&(seq as u32).to_be_bytes());
+    packet.extend_from_slice(&extra);
+    packet.extend_from_slice(payload);
 
     // RFC 4340 Section 9.2: CsCov == 0 covers the entire DCCP packet; otherwise
     // (Data Offset + CsCov - 1) 32-bit words, clamped to packet length.
     let cov_len = if cscov == 0 {
-        pkt.len()
+        packet.len()
     } else {
-        pkt.len()
+        packet
+            .len()
             .min((usize::from(data_off_words) + usize::from(cscov) - 1) * 4)
     };
-    let raw_sum = l4_pseudo_checksum(src_ip, dst_ip, DCCP_IP_PROTO, pkt.len(), &[&pkt[..cov_len]]);
-    let csum = if bad_checksum {
+    let raw_sum = l4_pseudo_checksum(
+        src_ip,
+        dst_ip,
+        DCCP_IP_PROTO,
+        packet.len(),
+        &[&packet[..cov_len]],
+    );
+    let checksum = if bad_checksum {
         raw_sum ^ 0xFFFF
     } else {
         raw_sum
     };
-    pkt[6..8].copy_from_slice(&csum.to_be_bytes());
-    Ok(pkt)
+    packet[6..8].copy_from_slice(&checksum.to_be_bytes());
+    Ok(packet)
 }
 
 /// Builds a stateless `DCCP-Data` L7 carrier packet (`Type=2`, `X=1`, `DataOffset=4`, `CCVal=0`, `CsCov=0`).
@@ -251,8 +258,12 @@ mod tests {
                 cscov: Some(1),
                 reset_code: Some(9),
             };
-            let pkt = build_dccp_payload(src, dst, 12345, 80, false, Some(&spec), b"hello").unwrap();
-            assert_eq!(usize::from(pkt[4]) * 4, expected_hdr_bytes[usize::from(code)]);
+            let pkt =
+                build_dccp_payload(src, dst, 12345, 80, false, Some(&spec), b"hello").unwrap();
+            assert_eq!(
+                usize::from(pkt[4]) * 4,
+                expected_hdr_bytes[usize::from(code)]
+            );
             assert_eq!(pkt[5], (5 << 4) | 1);
             assert_eq!((pkt[8] >> 1) & 0x0F, code);
             assert_eq!(pkt[8] & 0x01, 1);
@@ -287,16 +298,48 @@ compile {
 }";
         assert!(parse_program(src).is_ok());
         let pcap = compile_to_pcap(src);
-        let rev = reverse_pcap_bytes(&pcap).expect("reverse dccp");
-        assert!(rev.fasm.contains("dns"), "expected dns in:\n{}", rev.fasm);
-        assert!(rev.fasm.contains("transport dccp"), "expected transport dccp in:\n{}", rev.fasm);
-        assert!(rev.fasm.contains("seq 42"), "expected seq 42 in:\n{}", rev.fasm);
-        assert!(rev.fasm.contains("seq 5000000000"), "expected 48-bit seq in:\n{}", rev.fasm);
-        assert!(rev.fasm.contains("servicecode 4242"), "expected servicecode in:\n{}", rev.fasm);
-        assert!(rev.fasm.contains("resetcode 3"), "expected resetcode in:\n{}", rev.fasm);
-        assert!(rev.fasm.contains("ccval 3"), "expected ccval in:\n{}", rev.fasm);
-        assert!(rev.fasm.contains("cscov 1"), "expected cscov in:\n{}", rev.fasm);
-        let _ = compile_to_pcap(&rev.fasm);
+        let reversed = reverse_pcap_bytes(&pcap).expect("reverse dccp");
+        assert!(
+            reversed.frasm.contains("dns"),
+            "expected dns in:\n{}",
+            reversed.frasm
+        );
+        assert!(
+            reversed.frasm.contains("transport dccp"),
+            "expected transport dccp in:\n{}",
+            reversed.frasm
+        );
+        assert!(
+            reversed.frasm.contains("seq 42"),
+            "expected seq 42 in:\n{}",
+            reversed.frasm
+        );
+        assert!(
+            reversed.frasm.contains("seq 5000000000"),
+            "expected 48-bit seq in:\n{}",
+            reversed.frasm
+        );
+        assert!(
+            reversed.frasm.contains("servicecode 4242"),
+            "expected servicecode in:\n{}",
+            reversed.frasm
+        );
+        assert!(
+            reversed.frasm.contains("resetcode 3"),
+            "expected resetcode in:\n{}",
+            reversed.frasm
+        );
+        assert!(
+            reversed.frasm.contains("ccval 3"),
+            "expected ccval in:\n{}",
+            reversed.frasm
+        );
+        assert!(
+            reversed.frasm.contains("cscov 1"),
+            "expected cscov in:\n{}",
+            reversed.frasm
+        );
+        let _ = compile_to_pcap(&reversed.frasm);
 
         // Validation negative checks
         for bad in [
@@ -306,7 +349,10 @@ compile {
             "host a { ip 10.0.0.1 }\nhost b { ip 10.0.0.2 }\ncompile { a -> b dns transport dccp nochecksum }",
             "host a { ip 10.0.0.1 }\nhost b { ip 10.0.0.2 }\ncompile { a -> b dns transport dccp acknum 5 }",
         ] {
-            assert!(parse_program(bad).is_err(), "expected validation failure for:\n{bad}");
+            assert!(
+                parse_program(bad).is_err(),
+                "expected validation failure for:\n{bad}"
+            );
         }
     }
 }

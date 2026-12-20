@@ -17,17 +17,23 @@ use crate::parser::{ParsedField, Stream, parse_ip, parse_u16, parse_u32, tag};
 pub(crate) fn parse_icmp_field<'i, 'a>(input: &mut Stream<'i, 'a>) -> PResult<ParsedField<'a>> {
     alt((
         alt((
-            tag(Token::Icmp).map(|(_, s)| ParsedField::Protocol(Protocol::Icmp, (s.start, s.len()))),
-            tag(Token::EchoRequest)
-                .map(|(_, s)| ParsedField::IcmpTypeChoice(IcmpTypeChoice::EchoRequest, (s.start, s.len()))),
-            tag(Token::EchoReply)
-                .map(|(_, s)| ParsedField::IcmpTypeChoice(IcmpTypeChoice::EchoReply, (s.start, s.len()))),
-            tag(Token::DestUnreach)
-                .map(|(_, s)| ParsedField::IcmpTypeChoice(IcmpTypeChoice::DestUnreach, (s.start, s.len()))),
-            tag(Token::TimeExceeded)
-                .map(|(_, s)| ParsedField::IcmpTypeChoice(IcmpTypeChoice::TimeExceeded, (s.start, s.len()))),
-            tag(Token::Redirect)
-                .map(|(_, s)| ParsedField::IcmpTypeChoice(IcmpTypeChoice::Redirect, (s.start, s.len()))),
+            tag(Token::Icmp)
+                .map(|(_, s)| ParsedField::Protocol(Protocol::Icmp, (s.start, s.len()))),
+            tag(Token::EchoRequest).map(|(_, s)| {
+                ParsedField::IcmpTypeChoice(IcmpTypeChoice::EchoRequest, (s.start, s.len()))
+            }),
+            tag(Token::EchoReply).map(|(_, s)| {
+                ParsedField::IcmpTypeChoice(IcmpTypeChoice::EchoReply, (s.start, s.len()))
+            }),
+            tag(Token::DestUnreach).map(|(_, s)| {
+                ParsedField::IcmpTypeChoice(IcmpTypeChoice::DestUnreach, (s.start, s.len()))
+            }),
+            tag(Token::TimeExceeded).map(|(_, s)| {
+                ParsedField::IcmpTypeChoice(IcmpTypeChoice::TimeExceeded, (s.start, s.len()))
+            }),
+            tag(Token::Redirect).map(|(_, s)| {
+                ParsedField::IcmpTypeChoice(IcmpTypeChoice::Redirect, (s.start, s.len()))
+            }),
         )),
         alt((
             (tag(Token::Gateway), cut_err(parse_ip))

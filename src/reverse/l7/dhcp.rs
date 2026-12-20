@@ -33,10 +33,7 @@ pub(crate) fn dissect_dhcp(
 }
 
 /// Dissects an RFC 2131 BOOTP / DHCPv4 payload (236B header + 4B magic cookie + TLV options).
-pub(crate) fn dissect_dhcpv4(
-    payload: &[u8],
-    ep_ctx: L7EndpointCtx,
-) -> Option<ProtocolDissection> {
+pub(crate) fn dissect_dhcpv4(payload: &[u8], ep_ctx: L7EndpointCtx) -> Option<ProtocolDissection> {
     if payload.len() < 241 || payload[236..240] != [99, 130, 83, 99] {
         return None;
     }
@@ -195,10 +192,7 @@ pub(crate) fn dissect_dhcpv4(
 }
 
 /// Dissects an RFC 8415 DHCPv6 payload (1B msg-type + 3B transaction-id + TLV options).
-pub(crate) fn dissect_dhcpv6(
-    payload: &[u8],
-    ep_ctx: L7EndpointCtx,
-) -> Option<ProtocolDissection> {
+pub(crate) fn dissect_dhcpv6(payload: &[u8], ep_ctx: L7EndpointCtx) -> Option<ProtocolDissection> {
     if payload.len() < 4 {
         return None;
     }

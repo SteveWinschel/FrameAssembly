@@ -138,7 +138,10 @@ fn parse_text_hpack_headers(bytes: &[u8]) -> Option<Vec<u8>> {
         let search_start = usize::from(trimmed.starts_with(':'));
         let (name, val) = if let Some(rel) = trimmed[search_start..].find(':') {
             let split_at = search_start + rel;
-            (trimmed[..split_at].trim_end(), trimmed[split_at + 1..].trim())
+            (
+                trimmed[..split_at].trim_end(),
+                trimmed[split_at + 1..].trim(),
+            )
         } else if trimmed.starts_with(':') {
             let (n, v) = trimmed.split_once(|c: char| c.is_ascii_whitespace())?;
             (n, v.trim())
@@ -180,11 +183,7 @@ fn is_http2_server_src(ctx: &WireContext) -> bool {
 #[doc(alias = "RFC9113")]
 #[doc(alias = "RFC7540")]
 #[doc(alias = "STREAM_ID")]
-pub fn build_http2_payload(
-    ctx: &WireContext,
-    spec: &Http2Spec,
-    payload_bytes: &[u8],
-) -> Vec<u8> {
+pub fn build_http2_payload(ctx: &WireContext, spec: &Http2Spec, payload_bytes: &[u8]) -> Vec<u8> {
     if spec.is_preface {
         let mut pkt = b"PRI * HTTP/2.0\r\n\r\nSM\r\n\r\n".to_vec();
         if !payload_bytes.is_empty() {
@@ -242,7 +241,11 @@ pub fn build_http2_payload(
         &[]
     };
 
-    let default_stream = if spec.is_headers || spec.is_data { 1 } else { 0 };
+    let default_stream = if spec.is_headers || spec.is_data {
+        1
+    } else {
+        0
+    };
     let stream_id = spec.stream_id.unwrap_or(default_stream);
 
     let mut pkt = Vec::new();

@@ -33,25 +33,25 @@ fn push_twamp_addr(out: &mut Vec<u8>, ip: IpAddr) {
 fn build_twamp_control_payload(ctx: &WireContext, spec: &TwampSpec, mtype: &str) -> Vec<u8> {
     let mode = spec.mode.unwrap_or(1);
     let status = spec.status.unwrap_or(0);
-    let ts = spec.timestamp.unwrap_or(0);
+    let timestamp = spec.timestamp.unwrap_or(0);
     let port = spec.port.unwrap_or(862);
     let padding = u32::from(spec.padding.unwrap_or(27));
 
     match mtype {
         "SETUPRESPONSE" => {
-            let mut pkt = Vec::with_capacity(164);
-            pkt.extend_from_slice(&mode.to_be_bytes());
-            pkt.resize(164, 0);
-            pkt
+            let mut packet = Vec::with_capacity(164);
+            packet.extend_from_slice(&mode.to_be_bytes());
+            packet.resize(164, 0);
+            packet
         }
         "SERVERSTART" => {
-            let mut pkt = Vec::with_capacity(48);
-            pkt.extend_from_slice(&[0u8; 15]);
-            pkt.push(status);
-            pkt.extend_from_slice(&[0u8; 16]); // Server-IV
-            pkt.extend_from_slice(&ts.to_be_bytes());
-            pkt.extend_from_slice(&[0u8; 8]); // MBZ
-            pkt
+            let mut packet = Vec::with_capacity(48);
+            packet.extend_from_slice(&[0u8; 15]);
+            packet.push(status);
+            packet.extend_from_slice(&[0u8; 16]); // Server-IV
+            packet.extend_from_slice(&timestamp.to_be_bytes());
+            packet.extend_from_slice(&[0u8; 8]); // MBZ
+            packet
         }
         "REQUESTSESSION" => {
             let ipvn = if ctx.src_ip.is_ipv6() || ctx.dst_ip.is_ipv6() {
@@ -59,68 +59,68 @@ fn build_twamp_control_payload(ctx: &WireContext, spec: &TwampSpec, mtype: &str)
             } else {
                 0x40u8
             };
-            let mut pkt = Vec::with_capacity(112);
-            pkt.push(5); // Command: Request-TW-Session (5)
-            pkt.push(ipvn);
-            pkt.extend_from_slice(&[0u8; 2]); // Conf-Sender, Conf-Receiver
-            pkt.extend_from_slice(&0u32.to_be_bytes()); // Number of Schedule Slots
-            pkt.extend_from_slice(&0u32.to_be_bytes()); // Number of Packets
-            pkt.extend_from_slice(&ctx.src_port.to_be_bytes()); // Sender Port
-            pkt.extend_from_slice(&port.to_be_bytes()); // Receiver Port
-            push_twamp_addr(&mut pkt, ctx.src_ip);
-            push_twamp_addr(&mut pkt, ctx.dst_ip);
-            pkt.extend_from_slice(&[0u8; 16]); // SID
-            pkt.extend_from_slice(&padding.to_be_bytes());
-            pkt.extend_from_slice(&ts.to_be_bytes()); // Start Time
-            pkt.extend_from_slice(&0u64.to_be_bytes()); // Timeout
-            pkt.extend_from_slice(&0u32.to_be_bytes()); // Type-P Descriptor
-            pkt.extend_from_slice(&[0u8; 8]); // MBZ
-            pkt.extend_from_slice(&[0u8; 16]); // HMAC
-            pkt
+            let mut packet = Vec::with_capacity(112);
+            packet.push(5); // Command: Request-TW-Session (5)
+            packet.push(ipvn);
+            packet.extend_from_slice(&[0u8; 2]); // Conf-Sender, Conf-Receiver
+            packet.extend_from_slice(&0u32.to_be_bytes()); // Number of Schedule Slots
+            packet.extend_from_slice(&0u32.to_be_bytes()); // Number of Packets
+            packet.extend_from_slice(&ctx.src_port.to_be_bytes()); // Sender Port
+            packet.extend_from_slice(&port.to_be_bytes()); // Receiver Port
+            push_twamp_addr(&mut packet, ctx.src_ip);
+            push_twamp_addr(&mut packet, ctx.dst_ip);
+            packet.extend_from_slice(&[0u8; 16]); // SID
+            packet.extend_from_slice(&padding.to_be_bytes());
+            packet.extend_from_slice(&timestamp.to_be_bytes()); // Start Time
+            packet.extend_from_slice(&0u64.to_be_bytes()); // Timeout
+            packet.extend_from_slice(&0u32.to_be_bytes()); // Type-P Descriptor
+            packet.extend_from_slice(&[0u8; 8]); // MBZ
+            packet.extend_from_slice(&[0u8; 16]); // HMAC
+            packet
         }
         "ACCEPTSESSION" => {
-            let mut pkt = Vec::with_capacity(48);
-            pkt.push(status);
-            pkt.push(0); // MBZ
-            pkt.extend_from_slice(&port.to_be_bytes());
-            pkt.extend_from_slice(&[0u8; 16]); // SID
-            pkt.extend_from_slice(&[0u8; 12]); // MBZ
-            pkt.extend_from_slice(&[0u8; 16]); // HMAC
-            pkt
+            let mut packet = Vec::with_capacity(48);
+            packet.push(status);
+            packet.push(0); // MBZ
+            packet.extend_from_slice(&port.to_be_bytes());
+            packet.extend_from_slice(&[0u8; 16]); // SID
+            packet.extend_from_slice(&[0u8; 12]); // MBZ
+            packet.extend_from_slice(&[0u8; 16]); // HMAC
+            packet
         }
         "STARTSESSIONS" => {
-            let mut pkt = Vec::with_capacity(32);
-            pkt.push(2); // Command: Start-Sessions (2)
-            pkt.resize(32, 0);
-            pkt
+            let mut packet = Vec::with_capacity(32);
+            packet.push(2); // Command: Start-Sessions (2)
+            packet.resize(32, 0);
+            packet
         }
         "STARTACK" => {
-            let mut pkt = Vec::with_capacity(32);
-            pkt.push(status);
-            pkt.resize(32, 0);
-            pkt
+            let mut packet = Vec::with_capacity(32);
+            packet.push(status);
+            packet.resize(32, 0);
+            packet
         }
         "STOPSESSIONS" => {
             let count = spec.count.unwrap_or(1);
-            let mut pkt = Vec::with_capacity(32);
-            pkt.push(3); // Command: Stop-Sessions (3)
-            pkt.push(status);
-            pkt.extend_from_slice(&[0u8; 2]); // MBZ
-            pkt.extend_from_slice(&count.to_be_bytes());
-            pkt.resize(32, 0);
-            pkt
+            let mut packet = Vec::with_capacity(32);
+            packet.push(3); // Command: Stop-Sessions (3)
+            packet.push(status);
+            packet.extend_from_slice(&[0u8; 2]); // MBZ
+            packet.extend_from_slice(&count.to_be_bytes());
+            packet.resize(32, 0);
+            packet
         }
         _ => {
             // Server-Greeting (64 bytes, default on TCP)
             let count = spec.count.unwrap_or(1024);
-            let mut pkt = Vec::with_capacity(64);
-            pkt.extend_from_slice(&[0u8; 12]); // Unused
-            pkt.extend_from_slice(&mode.to_be_bytes());
-            pkt.extend_from_slice(&[0u8; 16]); // Challenge
-            pkt.extend_from_slice(&[0u8; 16]); // Salt
-            pkt.extend_from_slice(&count.to_be_bytes());
-            pkt.extend_from_slice(&[0u8; 12]); // MBZ
-            pkt
+            let mut packet = Vec::with_capacity(64);
+            packet.extend_from_slice(&[0u8; 12]); // Unused
+            packet.extend_from_slice(&mode.to_be_bytes());
+            packet.extend_from_slice(&[0u8; 16]); // Challenge
+            packet.extend_from_slice(&[0u8; 16]); // Salt
+            packet.extend_from_slice(&count.to_be_bytes());
+            packet.extend_from_slice(&[0u8; 12]); // MBZ
+            packet
         }
     }
 }
@@ -133,11 +133,7 @@ fn build_twamp_control_payload(ctx: &WireContext, spec: &TwampSpec, mtype: &str)
 #[doc(alias = "RFC5357")]
 #[doc(alias = "RFC8762")]
 #[doc(alias = "RFC8972")]
-pub fn build_twamp_payload(
-    ctx: &WireContext,
-    spec: &TwampSpec,
-    payload_bytes: &[u8],
-) -> Vec<u8> {
+pub fn build_twamp_payload(ctx: &WireContext, spec: &TwampSpec, payload_bytes: &[u8]) -> Vec<u8> {
     let is_tcp = ctx.transport == Some(TransportProto::Tcp);
     let default_type = if is_tcp { "greeting" } else { "sender" };
     let mtype = spec
@@ -147,15 +143,15 @@ pub fn build_twamp_payload(
         .replace(['_', '-'], "");
 
     if is_tcp {
-        let mut pkt = build_twamp_control_payload(ctx, spec, mtype.as_str());
+        let mut packet = build_twamp_control_payload(ctx, spec, mtype.as_str());
         if !payload_bytes.is_empty() {
-            pkt.extend_from_slice(payload_bytes);
+            packet.extend_from_slice(payload_bytes);
         }
-        return pkt;
+        return packet;
     }
 
     let seq = spec.seq_num.unwrap_or(1);
-    let ts = spec.timestamp.unwrap_or(0);
+    let timestamp = spec.timestamp.unwrap_or(0);
     let err_est = spec.error_estimate.unwrap_or(0x8001);
     let is_stamp = spec.stamp
         || mtype == "STAMP"
@@ -166,83 +162,83 @@ pub fn build_twamp_payload(
 
     if mtype == "REFLECTOR" {
         let sender_ttl = spec.sender_ttl.unwrap_or(255);
-        let mut pkt = Vec::with_capacity(44 + payload_bytes.len());
-        pkt.extend_from_slice(&seq.to_be_bytes());
-        pkt.extend_from_slice(&ts.to_be_bytes());
-        pkt.extend_from_slice(&err_est.to_be_bytes());
+        let mut packet = Vec::with_capacity(44 + payload_bytes.len());
+        packet.extend_from_slice(&seq.to_be_bytes());
+        packet.extend_from_slice(&timestamp.to_be_bytes());
+        packet.extend_from_slice(&err_est.to_be_bytes());
         if is_stamp {
-            pkt.extend_from_slice(&spec.ssid.unwrap_or(0).to_be_bytes());
+            packet.extend_from_slice(&spec.ssid.unwrap_or(0).to_be_bytes());
         } else {
-            pkt.extend_from_slice(&[0u8; 2]); // MBZ
+            packet.extend_from_slice(&[0u8; 2]); // MBZ
         }
-        pkt.extend_from_slice(&ts.to_be_bytes()); // Receive Timestamp
-        pkt.extend_from_slice(&seq.to_be_bytes()); // Sender Sequence Number
-        pkt.extend_from_slice(&ts.to_be_bytes()); // Sender Timestamp
-        pkt.extend_from_slice(&err_est.to_be_bytes()); // Sender Error Estimate
-        pkt.extend_from_slice(&[0u8; 2]); // MBZ
-        pkt.push(sender_ttl);
+        packet.extend_from_slice(&timestamp.to_be_bytes()); // Receive Timestamp
+        packet.extend_from_slice(&seq.to_be_bytes()); // Sender Sequence Number
+        packet.extend_from_slice(&timestamp.to_be_bytes()); // Sender Timestamp
+        packet.extend_from_slice(&err_est.to_be_bytes()); // Sender Error Estimate
+        packet.extend_from_slice(&[0u8; 2]); // MBZ
+        packet.push(sender_ttl);
         if is_stamp {
-            pkt.extend_from_slice(&[0u8; 3]); // MBZ to reach STAMP TLV offset 44
-            append_stamp_tlv_tail(&mut pkt, spec, payload_bytes);
+            packet.extend_from_slice(&[0u8; 3]); // MBZ to reach STAMP TLV offset 44
+            append_stamp_tlv_tail(&mut packet, spec, payload_bytes);
         } else if !payload_bytes.is_empty() {
-            pkt.extend_from_slice(payload_bytes);
+            packet.extend_from_slice(payload_bytes);
         } else if let Some(pad) = spec.padding
             && pad > 0
         {
-            pkt.resize(pkt.len() + usize::from(pad), 0);
+            packet.resize(packet.len() + usize::from(pad), 0);
         }
-        return pkt;
+        return packet;
     }
 
     if is_stamp {
         // RFC 8762 STAMP Session-Sender 44-byte base header + optional RFC 8972 TLV at offset 44.
-        let mut pkt = Vec::with_capacity(44 + payload_bytes.len());
-        pkt.extend_from_slice(&seq.to_be_bytes());
-        pkt.extend_from_slice(&ts.to_be_bytes());
-        pkt.extend_from_slice(&err_est.to_be_bytes());
-        pkt.extend_from_slice(&spec.ssid.unwrap_or(0).to_be_bytes());
-        pkt.extend_from_slice(&[0u8; 28]); // MBZ (bytes 16..44)
-        append_stamp_tlv_tail(&mut pkt, spec, payload_bytes);
-        return pkt;
+        let mut packet = Vec::with_capacity(44 + payload_bytes.len());
+        packet.extend_from_slice(&seq.to_be_bytes());
+        packet.extend_from_slice(&timestamp.to_be_bytes());
+        packet.extend_from_slice(&err_est.to_be_bytes());
+        packet.extend_from_slice(&spec.ssid.unwrap_or(0).to_be_bytes());
+        packet.extend_from_slice(&[0u8; 28]); // MBZ (bytes 16..44)
+        append_stamp_tlv_tail(&mut packet, spec, payload_bytes);
+        return packet;
     }
 
     // TWAMP-Test Session-Sender (14-byte header + padding or payload)
-    let mut pkt = Vec::with_capacity(14 + payload_bytes.len().max(27));
-    pkt.extend_from_slice(&seq.to_be_bytes());
-    pkt.extend_from_slice(&ts.to_be_bytes());
-    pkt.extend_from_slice(&err_est.to_be_bytes());
+    let mut packet = Vec::with_capacity(14 + payload_bytes.len().max(27));
+    packet.extend_from_slice(&seq.to_be_bytes());
+    packet.extend_from_slice(&timestamp.to_be_bytes());
+    packet.extend_from_slice(&err_est.to_be_bytes());
     if !payload_bytes.is_empty() {
-        pkt.extend_from_slice(payload_bytes);
+        packet.extend_from_slice(payload_bytes);
         if let Some(pad) = spec.padding
             && pad > 0
         {
-            pkt.resize(pkt.len() + usize::from(pad), 0);
+            packet.resize(packet.len() + usize::from(pad), 0);
         }
     } else {
         let pad_len = usize::from(spec.padding.unwrap_or(27));
-        pkt.resize(pkt.len() + pad_len, 0);
+        packet.resize(packet.len() + pad_len, 0);
     }
-    pkt
+    packet
 }
 
 /// Appends an optional RFC 8972 STAMP TLV at offset 44 followed by residual payload or padding.
-fn append_stamp_tlv_tail(pkt: &mut Vec<u8>, spec: &TwampSpec, payload_bytes: &[u8]) {
+fn append_stamp_tlv_tail(packet: &mut Vec<u8>, spec: &TwampSpec, payload_bytes: &[u8]) {
     if spec.tlv_type.is_some() || spec.tlv_flags.is_some() || spec.tlv_value.is_some() {
         let flags = spec.tlv_flags.unwrap_or(0);
         let tlv_type = spec.tlv_type.unwrap_or(1);
-        let val = spec.tlv_value.as_deref().unwrap_or(&[]);
-        let tlv_len = val.len().min(usize::from(u16::MAX));
-        pkt.push(flags);
-        pkt.push(tlv_type);
-        pkt.extend_from_slice(&(tlv_len as u16).to_be_bytes());
-        pkt.extend_from_slice(&val[..tlv_len]);
+        let value = spec.tlv_value.as_deref().unwrap_or(&[]);
+        let tlv_len = value.len().min(usize::from(u16::MAX));
+        packet.push(flags);
+        packet.push(tlv_type);
+        packet.extend_from_slice(&(tlv_len as u16).to_be_bytes());
+        packet.extend_from_slice(&value[..tlv_len]);
     }
     if !payload_bytes.is_empty() {
-        pkt.extend_from_slice(payload_bytes);
+        packet.extend_from_slice(payload_bytes);
     }
     if let Some(pad) = spec.padding
         && pad > 0
     {
-        pkt.resize(pkt.len() + usize::from(pad), 0);
+        packet.resize(packet.len() + usize::from(pad), 0);
     }
 }

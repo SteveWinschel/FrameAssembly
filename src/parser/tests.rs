@@ -248,7 +248,10 @@ fn test_v2_whois_hellotime_and_promoted_subkeywords() {
         CompilerError::SemanticError { message, .. } => {
             assert!(message.contains("HSRP hellotime 300 out of range (0..=255)"));
         }
-        other => panic!("Expected SemanticError for HSRP hellotime > 255, got {:?}", other),
+        other => panic!(
+            "Expected SemanticError for HSRP hellotime > 255, got {:?}",
+            other
+        ),
     }
 }
 
@@ -399,7 +402,7 @@ fn test_case_insensitive_duplicate_symbol_errors() {
 /// Verifies that colon-separated, hyphen-separated, and Cisco dotted-quad MAC addresses compile to identical wire bytes.
 #[test]
 fn test_multi_format_mac_wire_equivalence() {
-    let colon_fasm = r#"
+    let colon_frasm = r#"
         host sw1 { ip 10.0.0.1 mac 00:1a:2b:3c:4d:5e }
         host sw2 { ip 10.0.0.2 mac aabb.ccdd.eeff }
         flow check(a, b) {
@@ -409,7 +412,7 @@ fn test_multi_format_mac_wire_equivalence() {
         compile { check(sw1, sw2) }
     "#;
 
-    let hyphen_fasm = r#"
+    let hyphen_frasm = r#"
         host sw1 { ip 10.0.0.1 mac 00-1A-2B-3C-4D-5E }
         host sw2 { ip 10.0.0.2 mac AA-BB-CC-DD-EE-FF }
         flow check(a, b) {
@@ -419,7 +422,7 @@ fn test_multi_format_mac_wire_equivalence() {
         compile { check(sw1, sw2) }
     "#;
 
-    let cisco_fasm = r#"
+    let cisco_frasm = r#"
         host sw1 { ip 10.0.0.1 mac 001a.2b3c.4d5e }
         host sw2 { ip 10.0.0.2 mac aabb.ccdd.eeff }
         flow check(a, b) {
@@ -430,11 +433,11 @@ fn test_multi_format_mac_wire_equivalence() {
     "#;
 
     let frames_colon =
-        crate::backend::compile_program(&parse_program(colon_fasm).unwrap()).unwrap();
+        crate::backend::compile_program(&parse_program(colon_frasm).unwrap()).unwrap();
     let frames_hyphen =
-        crate::backend::compile_program(&parse_program(hyphen_fasm).unwrap()).unwrap();
+        crate::backend::compile_program(&parse_program(hyphen_frasm).unwrap()).unwrap();
     let frames_cisco =
-        crate::backend::compile_program(&parse_program(cisco_fasm).unwrap()).unwrap();
+        crate::backend::compile_program(&parse_program(cisco_frasm).unwrap()).unwrap();
 
     assert_eq!(frames_colon, frames_hyphen);
     assert_eq!(frames_colon, frames_cisco);
@@ -534,7 +537,10 @@ fn test_mac_only_hosts_and_inline_compile_statements() {
     "#;
     let prog = parse_program(input).unwrap();
     assert_eq!(prog.hosts[0].ip, None);
-    assert_eq!(prog.hosts[0].mac, Some([0x00, 0x11, 0x22, 0x33, 0x44, 0x01]));
+    assert_eq!(
+        prog.hosts[0].mac,
+        Some([0x00, 0x11, 0x22, 0x33, 0x44, 0x01])
+    );
     assert_eq!(prog.compile_block.len(), 2);
     let packets = crate::backend::compile_program(&prog).unwrap();
     assert_eq!(packets.len(), 2);
@@ -547,7 +553,8 @@ fn test_bom_missing_protocol_wait_overflow_and_bounds() {
     use miette::Diagnostic;
 
     // 1. UTF-8 BOM compiles cleanly without shifting byte spans
-    let bom_src = "\u{feff}host a { ip 10.0.0.1 }\nhost b { ip 10.0.0.2 }\ncompile { a -> b icmp }\n";
+    let bom_src =
+        "\u{feff}host a { ip 10.0.0.1 }\nhost b { ip 10.0.0.2 }\ncompile { a -> b icmp }\n";
     assert!(parse_program(bom_src).is_ok());
 
     // 2. Standalone vlan / qinq / mpls remain valid, while bare lines without protocol fail cleanly
@@ -557,7 +564,10 @@ fn test_bom_missing_protocol_wait_overflow_and_bounds() {
         "host a { ip 10.0.0.1 }\nhost b { ip 10.0.0.2 }\ncompile { a -> b mpls 1000 }",
         "host sw1 { mac 00:11:22:33:44:01 }\nhost sw2 { mac 00:11:22:33:44:02 }\ncompile { sw1 -> sw2 lldp ttl 300 }",
     ] {
-        assert!(parse_program(ok_l2).is_ok(), "Expected valid program: {ok_l2}");
+        assert!(
+            parse_program(ok_l2).is_ok(),
+            "Expected valid program: {ok_l2}"
+        );
     }
 
     for missing_proto in [
@@ -602,11 +612,13 @@ fn test_bom_missing_protocol_wait_overflow_and_bounds() {
             .contains("acknum <number>")
     );
 
-    let raw_ip_err = parse_program(
-        "host a { ip 10.0.0.1 }\ncompile { 10.0.0.1 -> a icmp }",
-    )
-    .unwrap_err();
-    assert!(raw_ip_err.to_string().contains("Declare a host block first"));
+    let raw_ip_err =
+        parse_program("host a { ip 10.0.0.1 }\ncompile { 10.0.0.1 -> a icmp }").unwrap_err();
+    assert!(
+        raw_ip_err
+            .to_string()
+            .contains("Declare a host block first")
+    );
 
     let multi_proto_err = parse_program(
         "host a { ip 10.0.0.1 }\nhost b { ip 10.0.0.2 }\ncompile { a -> b tcp http get }",
@@ -686,9 +698,19 @@ fn test_wave1_string_escapes_and_malformed_escape_errors() {
 
     let decoded = unescape_string(r#"a\0b\n\t\"c\"\\\u{1F600}"#).unwrap();
     assert_eq!(decoded, "a\0b\n\t\"c\"\\\u{1F600}");
-    assert_eq!(unescape_bytes(r"\xff\x80\0").unwrap(), vec![0xff, 0x80, 0x00]);
+    assert_eq!(
+        unescape_bytes(r"\xff\x80\0").unwrap(),
+        vec![0xff, 0x80, 0x00]
+    );
 
-    for bad in [r"bad\z", r"bad\x4", r"bad\u12", r"bad\u{}", r"bad\u{D800}", r"bad\"] {
+    for bad in [
+        r"bad\z",
+        r"bad\x4",
+        r"bad\u12",
+        r"bad\u{}",
+        r"bad\u{D800}",
+        r"bad\",
+    ] {
         assert!(unescape_string(bad).is_err(), "expected error for `{bad}`");
         assert!(unescape_bytes(bad).is_err(), "expected error for `{bad}`");
     }
@@ -711,7 +733,10 @@ fn test_wave1_string_escapes_and_malformed_escape_errors() {
     let RunStatement::Frame(stmt1) = &ok_prog.compile_block[1] else {
         panic!("expected frame");
     };
-    assert_eq!(stmt1.payload_bytes.as_deref(), Some(&[0xff, 0xfe, 0x00][..]));
+    assert_eq!(
+        stmt1.payload_bytes.as_deref(),
+        Some(&[0xff, 0xfe, 0x00][..])
+    );
 
     for bad_src in [
         "host c { ip 10.0.0.1 }\nhost s { ip 10.0.0.2 }\ncompile { c -> s http get body \"bad\\z\" }",
@@ -759,8 +784,14 @@ fn test_wave1_repeat_flow_composition_global_hosts_and_host_dups() {
     .unwrap();
     // Each session emits 2*2 + 1 = 5 protocols; repeated 3 times = 15.
     assert_eq!(prog.emitted_protocols().len(), 15);
-    assert!(matches!(prog.flows[1].body[0], FlowStatement::Repeat { count: 2, .. }));
-    assert!(matches!(prog.compile_block[0], RunStatement::Repeat { count: 0, .. }));
+    assert!(matches!(
+        prog.flows[1].body[0],
+        FlowStatement::Repeat { count: 2, .. }
+    ));
+    assert!(matches!(
+        prog.compile_block[0],
+        RunStatement::Repeat { count: 0, .. }
+    ));
 
     let cycle = r#"
         host a { ip 10.0.0.1 }
@@ -782,7 +813,10 @@ fn test_wave1_repeat_flow_composition_global_hosts_and_host_dups() {
         compile { f(c) }
     "#;
     let ip_err = parse_program(shadow_bad).unwrap_err();
-    assert!(ip_err.to_string().contains("requires an 'ip <address>'"), "got: {ip_err}");
+    assert!(
+        ip_err.to_string().contains("requires an 'ip <address>'"),
+        "got: {ip_err}"
+    );
 
     for dup_host in [
         "host h { ip 10.0.0.1 ip 10.0.0.2 }\ncompile {}",
@@ -842,26 +876,71 @@ fn test_wave1_fail_closed_modifiers_mpls_stack_and_quick_fixes() {
     assert_eq!(opts.tfo.as_deref(), Some(&[1, 2, 3, 4, 5, 6, 7, 8][..]));
 
     for (bad_sem, needle) in [
-        ("host a { ip 10.0.0.1 }\nhost b { ip 10.0.0.2 }\ncompile { a -> b qinq 100 vlan 200 }", "qinq"),
-        ("host a { ip 10.0.0.1 }\nhost b { ip 10.0.0.2 }\ncompile { a -> b innervlan 200 icmp }", "innervlan"),
-        ("host a { ip 10.0.0.1 }\nhost b { ip 10.0.0.2 }\ncompile { a -> b pcp 5 icmp }", "pcp"),
-        ("host a { ip 10.0.0.1 }\nhost b { ip 10.0.0.2 }\ncompile { a -> b dei 1 icmp }", "dei"),
-        ("host a { ip 10.0.0.1 }\nhost b { ip 10.0.0.2 }\ncompile { a -> b exp 3 icmp }", "mpls"),
-        ("host a { ip 2001:db8::1 }\nhost b { ip 2001:db8::2 }\ncompile { a -> b df icmp }", "IPv4"),
-        ("host a { ip 10.0.0.1 }\nhost b { ip 10.0.0.2 }\ncompile { a -> b flowlabel 1 icmp }", "IPv6"),
-        ("host a { ip 10.0.0.1 }\nhost b { ip 10.0.0.2 }\ncompile { a -> b fragoffset 9000 icmp }", "fragoffset 9000 out of range"),
-        ("host a { ip 10.0.0.1 }\nhost b { ip 10.0.0.2 }\ncompile { a -> b tcp nochecksum }", "nochecksum"),
-        ("host a { ip 2001:db8::1 }\nhost b { ip 2001:db8::2 }\ncompile { a -> b badipchecksum udp }", "badipchecksum"),
+        (
+            "host a { ip 10.0.0.1 }\nhost b { ip 10.0.0.2 }\ncompile { a -> b qinq 100 vlan 200 }",
+            "qinq",
+        ),
+        (
+            "host a { ip 10.0.0.1 }\nhost b { ip 10.0.0.2 }\ncompile { a -> b innervlan 200 icmp }",
+            "innervlan",
+        ),
+        (
+            "host a { ip 10.0.0.1 }\nhost b { ip 10.0.0.2 }\ncompile { a -> b pcp 5 icmp }",
+            "pcp",
+        ),
+        (
+            "host a { ip 10.0.0.1 }\nhost b { ip 10.0.0.2 }\ncompile { a -> b dei 1 icmp }",
+            "dei",
+        ),
+        (
+            "host a { ip 10.0.0.1 }\nhost b { ip 10.0.0.2 }\ncompile { a -> b exp 3 icmp }",
+            "mpls",
+        ),
+        (
+            "host a { ip 2001:db8::1 }\nhost b { ip 2001:db8::2 }\ncompile { a -> b df icmp }",
+            "IPv4",
+        ),
+        (
+            "host a { ip 10.0.0.1 }\nhost b { ip 10.0.0.2 }\ncompile { a -> b flowlabel 1 icmp }",
+            "IPv6",
+        ),
+        (
+            "host a { ip 10.0.0.1 }\nhost b { ip 10.0.0.2 }\ncompile { a -> b fragoffset 9000 icmp }",
+            "fragoffset 9000 out of range",
+        ),
+        (
+            "host a { ip 10.0.0.1 }\nhost b { ip 10.0.0.2 }\ncompile { a -> b tcp nochecksum }",
+            "nochecksum",
+        ),
+        (
+            "host a { ip 2001:db8::1 }\nhost b { ip 2001:db8::2 }\ncompile { a -> b badipchecksum udp }",
+            "badipchecksum",
+        ),
     ] {
         let err = parse_program(bad_sem).unwrap_err();
-        assert!(err.to_string().contains(needle), "For `{bad_sem}`, got: {err}");
+        assert!(
+            err.to_string().contains(needle),
+            "For `{bad_sem}`, got: {err}"
+        );
     }
 
     for (alias_src, expected_fix) in [
-        ("host a { ip 10.0.0.1 }\ncompile { a -> a tds }", "replace 'tds' with 'mssql'"),
-        ("host a { ip 10.0.0.1 }\ncompile { a -> a rfb }", "replace 'rfb' with 'vnc'"),
-        ("host a { ip 10.0.0.1 }\ncompile { a -> a skinny }", "replace 'skinny' with 'sccp'"),
-        ("host a { ip 10.0.0.1 }\ncompile { a -> a knx }", "replace 'knx' with 'knxnetip'"),
+        (
+            "host a { ip 10.0.0.1 }\ncompile { a -> a tds }",
+            "replace 'tds' with 'mssql'",
+        ),
+        (
+            "host a { ip 10.0.0.1 }\ncompile { a -> a rfb }",
+            "replace 'rfb' with 'vnc'",
+        ),
+        (
+            "host a { ip 10.0.0.1 }\ncompile { a -> a skinny }",
+            "replace 'skinny' with 'sccp'",
+        ),
+        (
+            "host a { ip 10.0.0.1 }\ncompile { a -> a knx }",
+            "replace 'knx' with 'knxnetip'",
+        ),
     ] {
         let err = parse_program(alias_src).unwrap_err();
         assert!(err.to_string().contains(expected_fix), "got: {err}");
@@ -950,21 +1029,30 @@ fn test_wave2_rip_command_smtp_data_stun_port_and_empty_payload() {
     };
     assert!(matches!(
         &f0.protocol_spec,
-        Some(ProtocolSpec::Rip(RipSpec { command: Some(RipCommand::Request), .. }))
+        Some(ProtocolSpec::Rip(RipSpec {
+            command: Some(RipCommand::Request),
+            ..
+        }))
     ));
     let RunStatement::Frame(f1) = &prog.compile_block[1] else {
         panic!("expected frame 1");
     };
     assert!(matches!(
         &f1.protocol_spec,
-        Some(ProtocolSpec::Rip(RipSpec { command: Some(RipCommand::Response), .. }))
+        Some(ProtocolSpec::Rip(RipSpec {
+            command: Some(RipCommand::Response),
+            ..
+        }))
     ));
     let RunStatement::Frame(f2) = &prog.compile_block[2] else {
         panic!("expected frame 2");
     };
     assert!(matches!(
         &f2.protocol_spec,
-        Some(ProtocolSpec::Smtp(SmtpSpec { cmd: Some("DATA"), .. }))
+        Some(ProtocolSpec::Smtp(SmtpSpec {
+            cmd: Some("DATA"),
+            ..
+        }))
     ));
     let RunStatement::Frame(f3) = &prog.compile_block[3] else {
         panic!("expected frame 3");
@@ -985,14 +1073,20 @@ fn test_wave2_rip_command_smtp_data_stun_port_and_empty_payload() {
     };
     assert!(matches!(
         &f5.protocol_spec,
-        Some(ProtocolSpec::Mqtt(MqttSpec { payload: Some(""), .. }))
+        Some(ProtocolSpec::Mqtt(MqttSpec {
+            payload: Some(""),
+            ..
+        }))
     ));
     let RunStatement::Frame(f6) = &prog.compile_block[6] else {
         panic!("expected frame 6");
     };
     assert!(matches!(
         &f6.protocol_spec,
-        Some(ProtocolSpec::Websocket(WebsocketSpec { payload: Some(""), .. }))
+        Some(ProtocolSpec::Websocket(WebsocketSpec {
+            payload: Some(""),
+            ..
+        }))
     ));
 
     let bad_rip = parse_program(
@@ -1031,35 +1125,50 @@ fn test_wave2_signed_kerberos_ldap_ntp_bounds() {
     };
     assert!(matches!(
         &f0.protocol_spec,
-        Some(ProtocolSpec::Kerberos(KerberosSpec { etype: Some(-17), .. }))
+        Some(ProtocolSpec::Kerberos(KerberosSpec {
+            etype: Some(-17),
+            ..
+        }))
     ));
     let RunStatement::Frame(f1) = &prog.compile_block[1] else {
         panic!("expected frame 1");
     };
     assert!(matches!(
         &f1.protocol_spec,
-        Some(ProtocolSpec::Ldap(LdapSpec { msgid: Some(-1), .. }))
+        Some(ProtocolSpec::Ldap(LdapSpec {
+            msgid: Some(-1),
+            ..
+        }))
     ));
     let RunStatement::Frame(f2) = &prog.compile_block[2] else {
         panic!("expected frame 2");
     };
     assert!(matches!(
         &f2.protocol_spec,
-        Some(ProtocolSpec::Ntp(NtpSpec { precision: Some(-20), .. }))
+        Some(ProtocolSpec::Ntp(NtpSpec {
+            precision: Some(-20),
+            ..
+        }))
     ));
     let RunStatement::Frame(f3) = &prog.compile_block[3] else {
         panic!("expected frame 3");
     };
     assert!(matches!(
         &f3.protocol_spec,
-        Some(ProtocolSpec::Ntp(NtpSpec { precision: Some(-128), .. }))
+        Some(ProtocolSpec::Ntp(NtpSpec {
+            precision: Some(-128),
+            ..
+        }))
     ));
     let RunStatement::Frame(f4) = &prog.compile_block[4] else {
         panic!("expected frame 4");
     };
     assert!(matches!(
         &f4.protocol_spec,
-        Some(ProtocolSpec::Ntp(NtpSpec { precision: Some(127), .. }))
+        Some(ProtocolSpec::Ntp(NtpSpec {
+            precision: Some(127),
+            ..
+        }))
     ));
 
     for bad_ntp in [
@@ -1130,14 +1239,20 @@ fn test_wave2_coap_token_quic_cid_and_s7comm_area_szl() {
     };
     assert!(matches!(
         &f4.protocol_spec,
-        Some(ProtocolSpec::S7comm(S7commSpec { func: Some("SZL"), .. }))
+        Some(ProtocolSpec::S7comm(S7commSpec {
+            func: Some("SZL"),
+            ..
+        }))
     ));
     let RunStatement::Frame(f5) = &prog.compile_block[5] else {
         panic!("expected frame 5");
     };
     assert!(matches!(
         &f5.protocol_spec,
-        Some(ProtocolSpec::S7comm(S7commSpec { area: Some(0x83), .. }))
+        Some(ProtocolSpec::S7comm(S7commSpec {
+            area: Some(0x83),
+            ..
+        }))
     ));
 
     for bad in [
@@ -1186,7 +1301,10 @@ fn test_wave2_ot_modbus_bacnet_opcua_ethernetip() {
     };
     assert!(matches!(
         &f0.protocol_spec,
-        Some(ProtocolSpec::Modbus(ModbusSpec { func: Some("43"), .. }))
+        Some(ProtocolSpec::Modbus(ModbusSpec {
+            func: Some("43"),
+            ..
+        }))
     ));
     let RunStatement::Frame(f1) = &prog.compile_block[1] else {
         panic!("expected frame 1");
@@ -1247,14 +1365,20 @@ fn test_wave2_ot_modbus_bacnet_opcua_ethernetip() {
     };
     assert!(matches!(
         &f6.protocol_spec,
-        Some(ProtocolSpec::Opcua(OpcuaSpec { node_id: Some("631"), .. }))
+        Some(ProtocolSpec::Opcua(OpcuaSpec {
+            node_id: Some("631"),
+            ..
+        }))
     ));
 
     let bad_modbus_exc = parse_program(
         "host a { ip 10.0.0.1 }\nhost b { ip 10.0.0.2 }\ncompile { a -> b modbus errcode 300 }",
     )
     .unwrap_err();
-    assert!(matches!(bad_modbus_exc, CompilerError::SemanticError { .. }));
+    assert!(matches!(
+        bad_modbus_exc,
+        CompilerError::SemanticError { .. }
+    ));
 
     let bad_bacnet_real = parse_program(
         "host a { ip 10.0.0.1 }\nhost b { ip 10.0.0.2 }\ncompile { a -> b bacnet real \"nan\" }",

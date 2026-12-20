@@ -32,7 +32,11 @@ pub fn build_cfm_payload(ctx: &WireContext, spec: &CfmSpec, payload: &[u8]) -> V
             out.extend_from_slice(&seq.to_be_bytes());
             out.push(64); // Linktrace TTL
             out.extend_from_slice(&ctx.src_mac);
-            out.extend_from_slice(&ctx.l2.dst_mac.unwrap_or([0x01, 0x80, 0xC2, 0x00, 0x00, 0x30]));
+            out.extend_from_slice(
+                &ctx.l2
+                    .dst_mac
+                    .unwrap_or([0x01, 0x80, 0xC2, 0x00, 0x00, 0x30]),
+            );
         }
         "ltr" => {
             out.extend_from_slice(&[md_level, 4, 0x00, 6]);

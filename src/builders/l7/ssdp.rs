@@ -17,11 +17,7 @@ use alloc::vec::Vec;
 #[doc(alias = "UPNP")]
 #[doc(alias = "MSEARCH")]
 #[doc(alias = "DLNA")]
-pub fn build_ssdp_payload(
-    ctx: &WireContext,
-    spec: &SsdpSpec,
-    payload_bytes: &[u8],
-) -> Vec<u8> {
+pub fn build_ssdp_payload(ctx: &WireContext, spec: &SsdpSpec, payload_bytes: &[u8]) -> Vec<u8> {
     let method = if spec.is_notify && !spec.is_msearch {
         "NOTIFY"
     } else {

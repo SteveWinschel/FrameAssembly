@@ -101,11 +101,14 @@ pub fn build_ethercat_frame(
     if ctx.transport == Some(TransportProto::Udp) {
         if ctx.src_ip.is_unspecified() || ctx.dst_ip.is_unspecified() {
             return Err(CompilerError::BackendError(
-                "EtherCAT with 'transport udp' requires IP addresses on both endpoints"
-                    .to_string(),
+                "EtherCAT with 'transport udp' requires IP addresses on both endpoints".to_string(),
             ));
         }
-        let dport = if ctx.dst_port == 0 { 34980 } else { ctx.dst_port };
+        let dport = if ctx.dst_port == 0 {
+            34980
+        } else {
+            ctx.dst_port
+        };
         let udp = build_udp_datagram_with_opts(
             ctx.src_ip,
             ctx.dst_ip,

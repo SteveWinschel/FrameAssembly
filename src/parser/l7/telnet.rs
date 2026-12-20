@@ -12,20 +12,36 @@ use winnow::prelude::*;
 
 use crate::ast::*;
 use crate::lexer::Token;
-use crate::parser::{parse_str_val, parse_u32, tag, ParsedField, Stream};
+use crate::parser::{ParsedField, Stream, parse_str_val, parse_u32, tag};
 
 /// Parses a Telnet protocol declaration or IAC option field.
 pub(crate) fn parse_telnet_field<'i, 'a>(input: &mut Stream<'i, 'a>) -> PResult<ParsedField<'a>> {
     alt((
         tag(Token::Telnet)
             .map(|(_, s)| ParsedField::Protocol(Protocol::Telnet, (s.start, s.len()))),
-        (tag(Token::Will), opt(tag(Token::Option)), cut_err(parse_u32))
+        (
+            tag(Token::Will),
+            opt(tag(Token::Option)),
+            cut_err(parse_u32),
+        )
             .map(|((_, s), _, v)| ParsedField::L7U32Field("WILL", v, (s.start, s.end - s.start))),
-        (tag(Token::Wont), opt(tag(Token::Option)), cut_err(parse_u32))
+        (
+            tag(Token::Wont),
+            opt(tag(Token::Option)),
+            cut_err(parse_u32),
+        )
             .map(|((_, s), _, v)| ParsedField::L7U32Field("WONT", v, (s.start, s.end - s.start))),
-        (tag(Token::DoCmd), opt(tag(Token::Option)), cut_err(parse_u32))
+        (
+            tag(Token::DoCmd),
+            opt(tag(Token::Option)),
+            cut_err(parse_u32),
+        )
             .map(|((_, s), _, v)| ParsedField::L7U32Field("DO", v, (s.start, s.end - s.start))),
-        (tag(Token::Dont), opt(tag(Token::Option)), cut_err(parse_u32))
+        (
+            tag(Token::Dont),
+            opt(tag(Token::Option)),
+            cut_err(parse_u32),
+        )
             .map(|((_, s), _, v)| ParsedField::L7U32Field("DONT", v, (s.start, s.end - s.start))),
         (tag(Token::Option), cut_err(parse_u32))
             .map(|((_, s), v)| ParsedField::L7U32Field("OPTION", v, (s.start, s.end - s.start))),

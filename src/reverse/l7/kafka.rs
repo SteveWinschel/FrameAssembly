@@ -134,7 +134,13 @@ fn try_dissect_request(frame: &[u8]) -> Option<ProtocolDissection> {
 
     match api_key {
         18 => {
-            append_common_mods(&mut tokens, Some(api_version), corr_id, Some(client_id), None);
+            append_common_mods(
+                &mut tokens,
+                Some(api_version),
+                corr_id,
+                Some(client_id),
+                None,
+            );
             residual.extend_from_slice(frame.get(pos..)?);
         }
         3 => {
@@ -143,7 +149,13 @@ fn try_dissect_request(frame: &[u8]) -> Option<ProtocolDissection> {
             }
             let topic = read_kafka_str(frame, &mut pos)?;
             tokens.push_str(" metadata");
-            append_common_mods(&mut tokens, Some(api_version), corr_id, Some(client_id), None);
+            append_common_mods(
+                &mut tokens,
+                Some(api_version),
+                corr_id,
+                Some(client_id),
+                None,
+            );
             push_str_if(&mut tokens, "topic", topic, "test-topic");
             residual.extend_from_slice(frame.get(pos..)?);
         }
@@ -165,7 +177,13 @@ fn try_dissect_request(frame: &[u8]) -> Option<ProtocolDissection> {
             }
             let (offset, key, val) = read_message_set_v0(frame.get(pos..)?)?;
             tokens.push_str(" produce");
-            append_common_mods(&mut tokens, Some(api_version), corr_id, Some(client_id), None);
+            append_common_mods(
+                &mut tokens,
+                Some(api_version),
+                corr_id,
+                Some(client_id),
+                None,
+            );
             push_str_if(&mut tokens, "topic", topic, "test-topic");
             if partition != 0 {
                 let _ = write!(tokens, " partition {partition}");
@@ -179,7 +197,10 @@ fn try_dissect_request(frame: &[u8]) -> Option<ProtocolDissection> {
             if let Some(k) = key {
                 let _ = write!(tokens, " key \"{}\"", quote_raw_str(k));
             }
-            if let Some(vs) = core::str::from_utf8(val).ok().filter(|s| is_valid_raw_string_body(s)) {
+            if let Some(vs) = core::str::from_utf8(val)
+                .ok()
+                .filter(|s| is_valid_raw_string_body(s))
+            {
                 push_str_if(&mut tokens, "value", vs, "hello");
             } else {
                 residual.extend_from_slice(val);
@@ -203,7 +224,13 @@ fn try_dissect_request(frame: &[u8]) -> Option<ProtocolDissection> {
                 return None;
             }
             tokens.push_str(" fetch");
-            append_common_mods(&mut tokens, Some(api_version), corr_id, Some(client_id), None);
+            append_common_mods(
+                &mut tokens,
+                Some(api_version),
+                corr_id,
+                Some(client_id),
+                None,
+            );
             push_str_if(&mut tokens, "topic", topic, "test-topic");
             if partition != 0 {
                 let _ = write!(tokens, " partition {partition}");
@@ -219,7 +246,13 @@ fn try_dissect_request(frame: &[u8]) -> Option<ProtocolDissection> {
                 return None;
             }
             tokens.push_str(" heartbeat");
-            append_common_mods(&mut tokens, Some(api_version), corr_id, Some(client_id), None);
+            append_common_mods(
+                &mut tokens,
+                Some(api_version),
+                corr_id,
+                Some(client_id),
+                None,
+            );
             push_str_if(&mut tokens, "group", group, "group1");
             residual.extend_from_slice(frame.get(pos..)?);
         }
@@ -268,7 +301,12 @@ fn try_dissect_response(frame: &[u8]) -> Option<ProtocolDissection> {
     }
 
     // MetadataResponse: brokers=[1, "broker", 9092] + topics=[err, topic, parts=[0, part, 1, [1], [1]]]
-    if rest.len() >= 20 && rest[0..16] == [0, 0, 0, 1, 0, 0, 0, 1, 0, 6, b'b', b'r', b'o', b'k', b'e', b'r'] {
+    if rest.len() >= 20
+        && rest[0..16]
+            == [
+                0, 0, 0, 1, 0, 0, 0, 1, 0, 6, b'b', b'r', b'o', b'k', b'e', b'r',
+            ]
+    {
         let mut mpos = 16usize;
         if read_i32(rest, &mut mpos)? != 9092 || read_i32(rest, &mut mpos)? != 1 {
             return None;
@@ -333,8 +371,9 @@ fn try_dissect_response(frame: &[u8]) -> Option<ProtocolDissection> {
                         if let Some(k) = key {
                             let _ = write!(tokens, " key \"{}\"", quote_raw_str(k));
                         }
-                        if let Some(vs) =
-                            core::str::from_utf8(val).ok().filter(|s| is_valid_raw_string_body(s))
+                        if let Some(vs) = core::str::from_utf8(val)
+                            .ok()
+                            .filter(|s| is_valid_raw_string_body(s))
                         {
                             let _ = write!(tokens, " value \"{}\"", quote_raw_str(vs));
                         } else {

@@ -72,7 +72,10 @@ pub(crate) fn dissect_sccp(
                 return None;
             }
             let raw_name = &body[0..16];
-            let nul_pos = raw_name.iter().position(|&b| b == 0).unwrap_or(raw_name.len());
+            let nul_pos = raw_name
+                .iter()
+                .position(|&b| b == 0)
+                .unwrap_or(raw_name.len());
             if !raw_name[nul_pos..].iter().all(|&b| b == 0) {
                 return None;
             }

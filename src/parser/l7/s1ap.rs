@@ -19,7 +19,8 @@ use crate::parser::{
 /// Parses primary S1AP keyword and common setup/NAS procedure shorthands (`<= 8` `alt` arms).
 fn parse_s1ap_head<'i, 'a>(input: &mut Stream<'i, 'a>) -> PResult<ParsedField<'a>> {
     alt((
-        tag(Token::S1ap).map(|(_, s)| ParsedField::Protocol(Protocol::S1ap, (s.start, s.end - s.start))),
+        tag(Token::S1ap)
+            .map(|(_, s)| ParsedField::Protocol(Protocol::S1ap, (s.start, s.end - s.start))),
         tag(Token::S1SetupRequest)
             .map(|(_, s)| ParsedField::L7Flag("s1setuprequest", (s.start, s.end - s.start))),
         tag(Token::S1SetupResponse)
@@ -39,18 +40,23 @@ fn parse_s1ap_head<'i, 'a>(input: &mut Stream<'i, 'a>) -> PResult<ParsedField<'a
 /// Parses secondary S1AP procedure shorthands and top-level APER header overrides (`<= 8` `alt` arms).
 fn parse_s1ap_procs<'i, 'a>(input: &mut Stream<'i, 'a>) -> PResult<ParsedField<'a>> {
     alt((
-        tag(Token::UeContextReleaseCommand)
-            .map(|(_, s)| ParsedField::L7Flag("uecontextreleasecommand", (s.start, s.end - s.start))),
-        tag(Token::UeContextReleaseComplete)
-            .map(|(_, s)| ParsedField::L7Flag("uecontextreleasecomplete", (s.start, s.end - s.start))),
+        tag(Token::UeContextReleaseCommand).map(|(_, s)| {
+            ParsedField::L7Flag("uecontextreleasecommand", (s.start, s.end - s.start))
+        }),
+        tag(Token::UeContextReleaseComplete).map(|(_, s)| {
+            ParsedField::L7Flag("uecontextreleasecomplete", (s.start, s.end - s.start))
+        }),
         tag(Token::ErrorIndication)
             .map(|(_, s)| ParsedField::L7Flag("errorindication", (s.start, s.end - s.start))),
-        (tag(Token::MsgType), cut_err(parse_any_str))
-            .map(|((_, s), v)| ParsedField::L7StringField("pdu_type", v, (s.start, s.end - s.start))),
-        (tag(Token::ProcCode), cut_err(parse_u8))
-            .map(|((_, s), v)| ParsedField::L7U32Field("proc_code", v as u32, (s.start, s.end - s.start))),
-        (tag(Token::Criticality), cut_err(parse_any_str))
-            .map(|((_, s), v)| ParsedField::L7StringField("criticality", v, (s.start, s.end - s.start))),
+        (tag(Token::MsgType), cut_err(parse_any_str)).map(|((_, s), v)| {
+            ParsedField::L7StringField("pdu_type", v, (s.start, s.end - s.start))
+        }),
+        (tag(Token::ProcCode), cut_err(parse_u8)).map(|((_, s), v)| {
+            ParsedField::L7U32Field("proc_code", v as u32, (s.start, s.end - s.start))
+        }),
+        (tag(Token::Criticality), cut_err(parse_any_str)).map(|((_, s), v)| {
+            ParsedField::L7StringField("criticality", v, (s.start, s.end - s.start))
+        }),
     ))
     .parse_next(input)
 }
@@ -68,8 +74,9 @@ fn parse_s1ap_mods<'i, 'a>(input: &mut Stream<'i, 'a>) -> PResult<ParsedField<'a
             .map(|((_, s), v)| ParsedField::L7U32Field("enb_id", v, (s.start, s.end - s.start))),
         (tag(Token::Tac), cut_err(parse_u32))
             .map(|((_, s), v)| ParsedField::L7U32Field("tac", v, (s.start, s.end - s.start))),
-        (tag(Token::EnbName), cut_err(parse_any_str))
-            .map(|((_, s), v)| ParsedField::L7StringField("enb_name", v, (s.start, s.end - s.start))),
+        (tag(Token::EnbName), cut_err(parse_any_str)).map(|((_, s), v)| {
+            ParsedField::L7StringField("enb_name", v, (s.start, s.end - s.start))
+        }),
         (tag(Token::NasPdu), cut_err(parse_hex_bytes))
             .map(|((_, s), v)| ParsedField::L7BytesField("nas_pdu", v, (s.start, s.end - s.start))),
     ))

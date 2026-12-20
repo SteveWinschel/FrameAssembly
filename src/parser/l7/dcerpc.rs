@@ -13,9 +13,7 @@ use winnow::prelude::*;
 
 use crate::ast::*;
 use crate::lexer::Token;
-use crate::parser::{
-    ParsedField, Stream, parse_any_str, parse_u16, parse_u32, parse_u8, tag,
-};
+use crate::parser::{ParsedField, Stream, parse_any_str, parse_u8, parse_u16, parse_u32, tag};
 
 /// Parses a DCE/RPC v5 protocol declaration or RPC header/presentation modifier field.
 pub(crate) fn parse_dcerpc_field<'i, 'a>(input: &mut Stream<'i, 'a>) -> PResult<ParsedField<'a>> {
@@ -23,9 +21,8 @@ pub(crate) fn parse_dcerpc_field<'i, 'a>(input: &mut Stream<'i, 'a>) -> PResult<
         alt((
             tag(Token::Dcerpc)
                 .map(|(_, s)| ParsedField::Protocol(Protocol::Dcerpc, (s.start, s.len()))),
-            tag(Token::Bind).map(|(_, s)| {
-                ParsedField::L7StringField("DCERPC_PDU", "BIND", (s.start, s.len()))
-            }),
+            tag(Token::Bind)
+                .map(|(_, s)| ParsedField::L7StringField("DCERPC_PDU", "BIND", (s.start, s.len()))),
             tag(Token::BindAck).map(|(_, s)| {
                 ParsedField::L7StringField("DCERPC_PDU", "BINDACK", (s.start, s.len()))
             }),

@@ -18,7 +18,8 @@ use crate::parser::{ParsedField, Stream, parse_ip, parse_u32, tag};
 pub(crate) fn parse_rsvp_field<'i, 'a>(input: &mut Stream<'i, 'a>) -> PResult<ParsedField<'a>> {
     alt((
         alt((
-            tag(Token::Rsvp).map(|(_, s)| ParsedField::Protocol(Protocol::Rsvp, (s.start, s.len()))),
+            tag(Token::Rsvp)
+                .map(|(_, s)| ParsedField::Protocol(Protocol::Rsvp, (s.start, s.len()))),
             tag(Token::Path)
                 .map(|(_, s)| ParsedField::L7StringField("RSVP_MSG", "path", (s.start, s.len()))),
             tag(Token::Resv)

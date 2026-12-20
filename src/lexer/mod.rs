@@ -4554,7 +4554,10 @@ pub enum Token<'a> {
     // Match IPv4 and RFC 4291 IPv6-like strings (requiring `::` or >= 2 colons); parser validates full syntax
     /// IPv4/IPv6 address
     #[regex(r"[0-9]+\.[0-9]+\.[0-9]+\.[0-9]+", priority = 5)]
-    #[regex(r"::[0-9a-fA-F:.]*|[0-9a-fA-F]{1,4}:[0-9a-fA-F.]*:[0-9a-fA-F:.]*", priority = 2)]
+    #[regex(
+        r"::[0-9a-fA-F:.]*|[0-9a-fA-F]{1,4}:[0-9a-fA-F.]*:[0-9a-fA-F:.]*",
+        priority = 2
+    )]
     IpAddress(&'a str),
     // Match MAC addresses in colon (00:1a:2b:3c:4d:5e), hyphen (00-1A-2B-3C-4D-5E), or Cisco dotted-quad (001a.2b3c.4d5e) notation
     /// MAC address
@@ -4588,38 +4591,46 @@ fn expand_lex_error_span(input: &str, span: std::ops::Range<usize>) -> (usize, u
         2
     } else if bytes.first() == Some(&b'"') {
         rest.split(['\r', '\n']).next().unwrap_or(rest).len().max(1)
-    } else if bytes.first() == Some(&b'/') && bytes.get(1).is_some_and(|b| b.is_ascii_digit()) {
-        1 + bytes[1..].iter().take_while(|b| b.is_ascii_digit()).count()
+    } else if bytes.first() == Some(&b'/') && bytes.get(1).is_some_and(|byte| byte.is_ascii_digit())
+    {
+        1 + bytes[1..]
+            .iter()
+            .take_while(|byte| byte.is_ascii_digit())
+            .count()
     } else if bytes.first() == Some(&b'/')
-        && bytes
-            .get(1)
-            .is_some_and(|b| b.is_ascii_graphic() && !matches!(b, b'*' | b'/' | b'}' | b')'))
+        && bytes.get(1).is_some_and(|byte| {
+            byte.is_ascii_graphic() && !matches!(byte, b'*' | b'/' | b'}' | b')')
+        })
     {
         bytes
             .iter()
-            .take_while(|b| b.is_ascii_graphic() && !matches!(b, b'{' | b'}' | b'(' | b')' | b','))
+            .take_while(|byte| {
+                byte.is_ascii_graphic() && !matches!(byte, b'{' | b'}' | b'(' | b')' | b',')
+            })
             .count()
     } else if bytes.first() == Some(&b'\'') {
         let line_rest = rest.split(['\r', '\n']).next().unwrap_or(rest);
-        if let Some(close_idx) = line_rest.get(1..).and_then(|s| s.find('\'')) {
-            close_idx + 2
+        if let Some(close_offset) = line_rest.get(1..).and_then(|slice| slice.find('\'')) {
+            close_offset + 2
         } else {
             span.end.saturating_sub(span.start).max(1)
         }
-    } else if let Some(first_ch) = rest.chars().next() {
+    } else if let Some(first_char) = rest.chars().next() {
         let line_rest = rest.split(['\r', '\n']).next().unwrap_or(rest);
-        let after_first = &line_rest[first_ch.len_utf8()..];
-        let close_quote = match first_ch {
+        let after_first = &line_rest[first_char.len_utf8()..];
+        let close_quote = match first_char {
             '\u{201c}' => Some('\u{201d}'),
             '\u{2018}' => Some('\u{2019}'),
             _ => None,
         };
-        if let Some(cq) = close_quote
-            && let Some(close_idx) = after_first.find(cq)
+        if let Some(closing_quote) = close_quote
+            && let Some(close_offset) = after_first.find(closing_quote)
         {
-            first_ch.len_utf8() + close_idx + cq.len_utf8()
+            first_char.len_utf8() + close_offset + closing_quote.len_utf8()
         } else {
-            span.end.saturating_sub(span.start).max(first_ch.len_utf8())
+            span.end
+                .saturating_sub(span.start)
+                .max(first_char.len_utf8())
         }
     } else {
         span.end.saturating_sub(span.start).max(1)
@@ -4675,11 +4686,11 @@ pub fn lex<'a>(
     let mut base = 0usize;
     let mut lexer = Token::lexer(input);
     let mut tokens = alloc::vec::Vec::with_capacity(input.len() / 6);
-    while let Some(res) = lexer.next() {
+    while let Some(token_result) = lexer.next() {
         let local_span = lexer.span();
         let abs_start = base + local_span.start;
         let abs_end = base + local_span.end;
-        match res {
+        match token_result {
             Ok(token) => {
                 if let Some((rewound, new_end, _)) =
                     rewind_trailing_hyphen(input, token, abs_start, abs_end)
@@ -4712,11 +4723,11 @@ pub(crate) fn lex_with_slices<'a>(
     let mut base = 0usize;
     let mut lexer = Token::lexer(input);
     let mut tokens = alloc::vec::Vec::with_capacity(input.len() / 6);
-    while let Some(res) = lexer.next() {
+    while let Some(token_result) = lexer.next() {
         let local_span = lexer.span();
         let abs_start = base + local_span.start;
         let abs_end = base + local_span.end;
-        match res {
+        match token_result {
             Ok(token) => {
                 if let Some((rewound, new_end, slice)) =
                     rewind_trailing_hyphen(input, token, abs_start, abs_end)
@@ -4747,8 +4758,8 @@ pub(crate) fn suggest_normalized_keyword(raw: &str) -> Option<alloc::string::Str
     }
     let normalized: alloc::string::String = raw
         .chars()
-        .filter(|&c| c != '_' && c != '-')
-        .map(|c| c.to_ascii_lowercase())
+        .filter(|&ch| ch != '_' && ch != '-')
+        .map(|ch| ch.to_ascii_lowercase())
         .collect();
     if normalized.is_empty() || normalized == raw {
         return None;
@@ -4756,13 +4767,13 @@ pub(crate) fn suggest_normalized_keyword(raw: &str) -> Option<alloc::string::Str
     if !normalized.as_bytes()[0].is_ascii_lowercase()
         || !normalized
             .bytes()
-            .all(|b| b.is_ascii_lowercase() || b.is_ascii_digit())
+            .all(|byte| byte.is_ascii_lowercase() || byte.is_ascii_digit())
     {
         return None;
     }
-    let mut lx = Token::lexer(&normalized);
-    match (lx.next(), lx.next()) {
-        (Some(Ok(tok)), None) if !matches!(tok, Token::Ident(_)) => Some(normalized),
+    let mut probe_lexer = Token::lexer(&normalized);
+    match (probe_lexer.next(), probe_lexer.next()) {
+        (Some(Ok(token)), None) if !matches!(token, Token::Ident(_)) => Some(normalized),
         _ => None,
     }
 }

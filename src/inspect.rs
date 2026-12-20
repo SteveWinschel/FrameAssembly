@@ -184,12 +184,7 @@ fn format_mac(bytes: &[u8]) -> String {
 }
 
 /// Peels stacked IEEE 802.1Q / 802.1ad VLAN tags, updating `offset`, `etype`, and `l2_tags`.
-fn peel_vlan_tags(
-    data: &[u8],
-    offset: &mut usize,
-    etype: &mut u16,
-    l2_tags: &mut Vec<String>,
-) {
+fn peel_vlan_tags(data: &[u8], offset: &mut usize, etype: &mut u16, l2_tags: &mut Vec<String>) {
     while matches!(*etype, 0x8100 | 0x88A8 | 0x9100) && *offset + 4 <= data.len() {
         let tci = u16::from_be_bytes([data[*offset], data[*offset + 1]]);
         let vid = tci & 0x0FFF;
@@ -320,8 +315,11 @@ pub fn summarize_frame(data: &[u8]) -> (String, String, String) {
                 0 if offset + 18 <= data.len() && data[offset..offset + 4] == [0, 0, 0, 0] => {
                     let inner_et = u16::from_be_bytes([data[offset + 16], data[offset + 17]]);
                     let inner_llc = data.get(offset + 18..).unwrap_or(&[]);
-                    if is_supported_eompls_inner(&data[offset + 4..offset + 10], inner_et, inner_llc)
-                    {
+                    if is_supported_eompls_inner(
+                        &data[offset + 4..offset + 10],
+                        inner_et,
+                        inner_llc,
+                    ) {
                         dst_mac = format_mac(&data[offset + 4..offset + 10]);
                         src_mac = format_mac(&data[offset + 10..offset + 16]);
                         etype = inner_et;
@@ -516,7 +514,10 @@ pub fn summarize_frame(data: &[u8]) -> (String, String, String) {
         0x88CC => (
             format!("{src_mac} -> {dst_mac}"),
             "LLDP".to_string(),
-            format!("{}Link Layer Discovery Protocol frame", format_tag_prefix(&l2_tags)),
+            format!(
+                "{}Link Layer Discovery Protocol frame",
+                format_tag_prefix(&l2_tags)
+            ),
         ),
         0x8809 => {
             let tag_prefix = format_tag_prefix(&l2_tags);
@@ -560,7 +561,11 @@ pub fn summarize_frame(data: &[u8]) -> (String, String, String) {
             } else {
                 format!("{tag_prefix}IEEE 802.1AE MACsec")
             };
-            (format!("{src_mac} -> {dst_mac}"), "MACSEC".to_string(), detail)
+            (
+                format!("{src_mac} -> {dst_mac}"),
+                "MACSEC".to_string(),
+                detail,
+            )
         }
         0x8808 if frame_data.get(offset..offset + 2) == Some(&[0x01, 0x01]) => {
             let tag_prefix = format_tag_prefix(&l2_tags);
@@ -582,7 +587,11 @@ pub fn summarize_frame(data: &[u8]) -> (String, String, String) {
             } else {
                 format!("{tag_prefix}PPPoE Discovery")
             };
-            (format!("{src_mac} -> {dst_mac}"), "PPPOE".to_string(), detail)
+            (
+                format!("{src_mac} -> {dst_mac}"),
+                "PPPOE".to_string(),
+                detail,
+            )
         }
         0x8864 => {
             let tag_prefix = format_tag_prefix(&l2_tags);
@@ -597,7 +606,11 @@ pub fn summarize_frame(data: &[u8]) -> (String, String, String) {
             } else {
                 format!("{tag_prefix}PPPoE Session")
             };
-            (format!("{src_mac} -> {dst_mac}"), "PPPOE".to_string(), detail)
+            (
+                format!("{src_mac} -> {dst_mac}"),
+                "PPPOE".to_string(),
+                detail,
+            )
         }
         0x894F => {
             let tag_prefix = format_tag_prefix(&l2_tags);
@@ -642,7 +655,11 @@ pub fn summarize_frame(data: &[u8]) -> (String, String, String) {
             } else {
                 format!("{tag_prefix}IEC 61850 GOOSE")
             };
-            (format!("{src_mac} -> {dst_mac}"), "GOOSE".to_string(), detail)
+            (
+                format!("{src_mac} -> {dst_mac}"),
+                "GOOSE".to_string(),
+                detail,
+            )
         }
         0x88BA => {
             let tag_prefix = format_tag_prefix(&l2_tags);
@@ -716,7 +733,10 @@ pub fn summarize_frame(data: &[u8]) -> (String, String, String) {
         0xF1C1 => (
             format!("{src_mac} -> {dst_mac}"),
             "RTAG".to_string(),
-            format!("{}IEEE 802.1CB FRER R-TAG frame", format_tag_prefix(&l2_tags)),
+            format!(
+                "{}IEEE 802.1CB FRER R-TAG frame",
+                format_tag_prefix(&l2_tags)
+            ),
         ),
         0x22F0 => (
             format!("{src_mac} -> {dst_mac}"),
@@ -731,7 +751,10 @@ pub fn summarize_frame(data: &[u8]) -> (String, String, String) {
         0x8914 => (
             format!("{src_mac} -> {dst_mac}"),
             "FIP".to_string(),
-            format!("{}FCoE Initialization Protocol", format_tag_prefix(&l2_tags)),
+            format!(
+                "{}FCoE Initialization Protocol",
+                format_tag_prefix(&l2_tags)
+            ),
         ),
         _ => {
             let tag_prefix = format_tag_prefix(&l2_tags);
@@ -1002,9 +1025,7 @@ fn detect_turn_or_stun(payload: &[u8]) -> Option<&'static str> {
             return Some("TURN");
         }
     }
-    if payload.len() >= 20
-        && (payload[0] & 0xC0) == 0
-        && payload[4..8] == [0x21, 0x12, 0xA4, 0x42]
+    if payload.len() >= 20 && (payload[0] & 0xC0) == 0 && payload[4..8] == [0x21, 0x12, 0xA4, 0x42]
     {
         let msg_type = u16::from_be_bytes([payload[0], payload[1]]);
         let method = (msg_type & 0x000F) | ((msg_type & 0x00E0) >> 1) | ((msg_type & 0x3E00) >> 2);
@@ -1025,8 +1046,12 @@ fn detect_turn_or_stun(payload: &[u8]) -> Option<&'static str> {
 fn is_dtls_record(payload: &[u8]) -> bool {
     payload.len() >= 13
         && matches!(payload[0], 20..=25)
-        && matches!(payload.get(1..3), Some(&[0xfe, 0xfd]) | Some(&[0xfe, 0xff]) | Some(&[0xfe, 0xfc]))
-        && 13usize.saturating_add(usize::from(u16::from_be_bytes([payload[11], payload[12]]))) == payload.len()
+        && matches!(
+            payload.get(1..3),
+            Some(&[0xfe, 0xfd]) | Some(&[0xfe, 0xff]) | Some(&[0xfe, 0xfc])
+        )
+        && 13usize.saturating_add(usize::from(u16::from_be_bytes([payload[11], payload[12]])))
+            == payload.len()
 }
 
 /// Inspects a non-empty stream payload for signature-based L7 protocols and port disambiguation.
@@ -1054,16 +1079,17 @@ fn detect_stream_l7(sport: u16, dport: u16, payload: &[u8]) -> Option<&'static s
         return Some("ZABBIX");
     }
     if payload.starts_with(b"ICAP/1.0 ")
-        || payload
-            .split(|&b| b == b'\n')
-            .next()
-            .is_some_and(|line| line.strip_suffix(b"\r").unwrap_or(line).ends_with(b" ICAP/1.0"))
+        || payload.split(|&b| b == b'\n').next().is_some_and(|line| {
+            line.strip_suffix(b"\r")
+                .unwrap_or(line)
+                .ends_with(b" ICAP/1.0")
+        })
     {
         return Some("ICAP");
     }
 
-    let is_http_port =
-        matches!(sport, 80 | 443 | 8000 | 8080 | 8443) || matches!(dport, 80 | 443 | 8000 | 8080 | 8443);
+    let is_http_port = matches!(sport, 80 | 443 | 8000 | 8080 | 8443)
+        || matches!(dport, 80 | 443 | 8000 | 8080 | 8443);
     if is_http_port || starts_with_http(payload) {
         if is_ntlm_http_payload(payload) {
             return Some("NTLM");
@@ -1080,7 +1106,8 @@ fn detect_stream_l7(sport: u16, dport: u16, payload: &[u8]) -> Option<&'static s
         if is_http_port && is_websocket_frame(payload) {
             return Some("WEBSOCKET");
         }
-        if (matches!(sport, 443 | 8443) || matches!(dport, 443 | 8443)) && starts_with_http(payload) {
+        if (matches!(sport, 443 | 8443) || matches!(dport, 443 | 8443)) && starts_with_http(payload)
+        {
             return Some("HTTP");
         }
     }
@@ -1143,19 +1170,19 @@ fn infer_universal_l7_label(sport: u16, dport: u16, payload: &[u8]) -> Option<&'
 /// Replaces untrusted C0, DEL, and C1 control characters (`\x00`..`\x1F`, `\x7F`, `U+0080`..`U+009F`)
 /// with spaces and caps display length at `max_chars` to prevent terminal ANSI escape injection.
 pub fn sanitize_display_text(input: &str, max_chars: usize) -> String {
-    let mut out = String::with_capacity(input.len().min(max_chars));
+    let mut sanitized = String::with_capacity(input.len().min(max_chars));
     for (count, ch) in input.chars().enumerate() {
         if count >= max_chars {
-            out.push_str("...");
+            sanitized.push_str("...");
             break;
         }
         if ch.is_control() {
-            out.push(' ');
+            sanitized.push(' ');
         } else {
-            out.push(ch);
+            sanitized.push(ch);
         }
     }
-    out
+    sanitized
 }
 
 /// Parses an ASN.1 BER definite length starting at `*pos`, returning the content slice length.
@@ -1282,8 +1309,7 @@ fn extract_tls_detail(payload: &[u8]) -> Option<String> {
                         break;
                     };
                     if ext_type == 0x0000 && ext_body.len() >= 5 && ext_body[2] == 0x00 {
-                        let host_len =
-                            usize::from(u16::from_be_bytes([ext_body[3], ext_body[4]]));
+                        let host_len = usize::from(u16::from_be_bytes([ext_body[3], ext_body[4]]));
                         if let Some(host_bytes) = ext_body.get(5..5 + host_len)
                             && let Ok(host_str) = core::str::from_utf8(host_bytes)
                             && !host_str.is_empty()
@@ -1618,12 +1644,18 @@ pub fn summarize_l4(proto: u8, l4: &[u8], tag_prefix: &str) -> (String, String) 
         }
         43 if l4.len() >= 8 && l4[2] == 4 => (
             "SRV6".to_string(),
-            format!("{tag_prefix}SRv6 Routing Header (sl={} le={})", l4[3], l4[4]),
+            format!(
+                "{tag_prefix}SRv6 Routing Header (sl={} le={})",
+                l4[3], l4[4]
+            ),
         ),
         46 => {
             let detail = if l4.len() >= 8 && (l4[0] >> 4) == 1 {
                 let msg_type = l4[1];
-                format!("{tag_prefix}RSVP {} (type={msg_type})", rsvp_msg_name(msg_type))
+                format!(
+                    "{tag_prefix}RSVP {} (type={msg_type})",
+                    rsvp_msg_name(msg_type)
+                )
             } else {
                 format!("{tag_prefix}RSVP ({} bytes)", l4.len())
             };
@@ -1760,7 +1792,13 @@ pub fn summarize_l4(proto: u8, l4: &[u8], tag_prefix: &str) -> (String, String) 
             let x_bit = l4[8] & 0x01;
             let type_name = crate::ast::DccpType::from_code(pkt_type)
                 .map_or("Unknown", crate::ast::DccpType::keyword);
-            if x_bit == 1 && pkt_type == 2 && doff_words == 4 && ccval == 0 && cscov == 0 && l4.len() > 16 {
+            if x_bit == 1
+                && pkt_type == 2
+                && doff_words == 4
+                && ccval == 0
+                && cscov == 0
+                && l4.len() > 16
+            {
                 let data_payload = &l4[16..];
                 let label = infer_universal_l7_label(sport, dport, data_payload)
                     .unwrap_or("DCCP")
@@ -1776,7 +1814,10 @@ pub fn summarize_l4(proto: u8, l4: &[u8], tag_prefix: &str) -> (String, String) 
             }
             (
                 "DCCP".to_string(),
-                format!("{tag_prefix}{sport} -> {dport} {type_name} (hdr={})", usize::from(doff_words) * 4),
+                format!(
+                    "{tag_prefix}{sport} -> {dport} {type_name} (hdr={})",
+                    usize::from(doff_words) * 4
+                ),
             )
         }
         136 if l4.len() >= 8 => {
@@ -1830,20 +1871,23 @@ pub fn format_show_row(
 
 /// Formats a complete relative-timestamp packet ladder table for `frameassembly show`.
 pub fn format_packet_ladder(frames: &[(Vec<u8>, u64)], ast_protocols: &[Protocol]) -> String {
-    let mut out = String::new();
+    let mut table = String::new();
     let _ = writeln!(
-        out,
+        table,
         "{:<5}  {:<10}  {:<39}  {:<10}  {:<5}  Summary",
         "#", "Time (ms)", "Source -> Destination", "Protocol", "Bytes"
     );
-    let _ = writeln!(out, "{}", "-".repeat(110));
-    let base_ts = frames.first().map(|(_, ts)| *ts).unwrap_or(0);
+    let _ = writeln!(table, "{}", "-".repeat(110));
+    let base_ts = frames
+        .first()
+        .map(|(_, timestamp_ns)| *timestamp_ns)
+        .unwrap_or(0);
     for (idx, (data, timestamp_ns)) in frames.iter().enumerate() {
-        let ast_label = ast_protocols.get(idx).map(|p| p.display_label());
+        let ast_label = ast_protocols.get(idx).map(|proto| proto.display_label());
         let row = format_show_row(idx, *timestamp_ns, base_ts, data, ast_label);
-        let _ = writeln!(out, "{row}");
+        let _ = writeln!(table, "{row}");
     }
-    out
+    table
 }
 
 #[cfg(test)]
@@ -1851,7 +1895,12 @@ mod tests {
     use super::*;
 
     /// Builds a raw Ethernet II / IEEE 802.3 frame for unit tests.
-    fn build_eth_frame(dst: [u8; 6], src: [u8; 6], ethertype_or_len: u16, payload: &[u8]) -> Vec<u8> {
+    fn build_eth_frame(
+        dst: [u8; 6],
+        src: [u8; 6],
+        ethertype_or_len: u16,
+        payload: &[u8],
+    ) -> Vec<u8> {
         let mut frame = Vec::with_capacity(14 + payload.len());
         frame.extend_from_slice(&dst);
         frame.extend_from_slice(&src);
@@ -2003,7 +2052,12 @@ mod tests {
         assert_eq!(p, "PPPOE");
         assert!(s.contains("PADI"));
 
-        let pppoes = build_eth_frame(dst, src, 0x8864, &[0x11, 0x00, 0x00, 0x2A, 0x00, 0x04, 0x00, 0x21]);
+        let pppoes = build_eth_frame(
+            dst,
+            src,
+            0x8864,
+            &[0x11, 0x00, 0x00, 0x2A, 0x00, 0x04, 0x00, 0x21],
+        );
         let (_, p, s) = summarize_frame(&pppoes);
         assert_eq!(p, "PPPOE");
         assert!(s.contains("0x002a"));
@@ -2027,13 +2081,20 @@ mod tests {
         let pfc = build_eth_frame(dst, src, 0x8808, &[0x01, 0x01, 0x00, 0xFF]);
         assert_eq!(summarize_frame(&pfc).1, "PFC");
 
-        let nsh = build_eth_frame(dst, src, 0x894F, &[0x02, 0x06, 0x00, 0x01, 0x00, 0x00, 0x2A, 0xFF]);
+        let nsh = build_eth_frame(
+            dst,
+            src,
+            0x894F,
+            &[0x02, 0x06, 0x00, 0x01, 0x00, 0x00, 0x2A, 0xFF],
+        );
         let (_, p, s) = summarize_frame(&nsh);
         assert_eq!(p, "NSH");
         assert!(s.contains("spi=42 si=255"));
 
         // 802.3 CDP, IS-IS, STP, and padded RFC 1042 SNAP->DNS
-        let cdp_llc = [0xAA, 0xAA, 0x03, 0x00, 0x00, 0x0C, 0x20, 0x00, 0x02, 180, 0, 0];
+        let cdp_llc = [
+            0xAA, 0xAA, 0x03, 0x00, 0x00, 0x0C, 0x20, 0x00, 0x02, 180, 0, 0,
+        ];
         let mut cdp = build_eth_frame(dst, src, cdp_llc.len() as u16, &cdp_llc);
         cdp.resize(60, 0);
         assert_eq!(summarize_frame(&cdp).1, "CDP");
@@ -2103,40 +2164,79 @@ mod tests {
     #[test]
     fn test_summarize_l4_sctp_ppid_and_l7_disambiguation() {
         let make_sctp_data = |sport: u16, dport: u16, ppid: u32| -> Vec<u8> {
-            let mut pkt = vec![0u8; 32];
-            pkt[0..2].copy_from_slice(&sport.to_be_bytes());
-            pkt[2..4].copy_from_slice(&dport.to_be_bytes());
-            pkt[14..16].copy_from_slice(&20u16.to_be_bytes());
-            pkt[24..28].copy_from_slice(&ppid.to_be_bytes());
-            pkt
+            let mut packet = vec![0u8; 32];
+            packet[0..2].copy_from_slice(&sport.to_be_bytes());
+            packet[2..4].copy_from_slice(&dport.to_be_bytes());
+            packet[14..16].copy_from_slice(&20u16.to_be_bytes());
+            packet[24..28].copy_from_slice(&ppid.to_be_bytes());
+            packet
         };
-        assert_eq!(summarize_l4(132, &make_sctp_data(38412, 38412, 60), "").0, "NGAP");
-        assert_eq!(summarize_l4(132, &make_sctp_data(36412, 36412, 18), "").0, "S1AP");
-        assert_eq!(summarize_l4(132, &make_sctp_data(40000, 3868, 46), "").0, "DIAMETER");
+        assert_eq!(
+            summarize_l4(132, &make_sctp_data(38412, 38412, 60), "").0,
+            "NGAP"
+        );
+        assert_eq!(
+            summarize_l4(132, &make_sctp_data(36412, 36412, 18), "").0,
+            "S1AP"
+        );
+        assert_eq!(
+            summarize_l4(132, &make_sctp_data(40000, 3868, 46), "").0,
+            "DIAMETER"
+        );
         let sctp_init = [0x96, 0x0C, 0x96, 0x0C, 0, 0, 0, 0, 0, 0, 0, 0, 1, 0, 0, 20];
         assert_eq!(summarize_l4(132, &sctp_init, "").0, "SCTP");
 
         // 830 NETCONF vs SSH
         assert_eq!(
-            summarize_l4(6, &build_tcp_segment(50000, 830, 0x18, b"SSH-2.0-OpenSSH_9.6\r\n"), "").0,
+            summarize_l4(
+                6,
+                &build_tcp_segment(50000, 830, 0x18, b"SSH-2.0-OpenSSH_9.6\r\n"),
+                ""
+            )
+            .0,
             "SSH"
         );
         assert_eq!(
-            summarize_l4(6, &build_tcp_segment(50000, 830, 0x18, b"<?xml version=\"1.0\"?><hello/>"), "").0,
+            summarize_l4(
+                6,
+                &build_tcp_segment(50000, 830, 0x18, b"<?xml version=\"1.0\"?><hello/>"),
+                ""
+            )
+            .0,
             "NETCONF"
         );
 
         // 102 S7COMM vs S7COMMPLUS vs MMS
         assert_eq!(
-            summarize_l4(6, &build_tcp_segment(50000, 102, 0x18, &[3, 0, 0, 10, 2, 0xF0, 0x80, 0x32]), "").0,
+            summarize_l4(
+                6,
+                &build_tcp_segment(50000, 102, 0x18, &[3, 0, 0, 10, 2, 0xF0, 0x80, 0x32]),
+                ""
+            )
+            .0,
             "S7COMM"
         );
         assert_eq!(
-            summarize_l4(6, &build_tcp_segment(50000, 102, 0x18, &[3, 0, 0, 10, 2, 0xF0, 0x80, 0x72]), "").0,
+            summarize_l4(
+                6,
+                &build_tcp_segment(50000, 102, 0x18, &[3, 0, 0, 10, 2, 0xF0, 0x80, 0x72]),
+                ""
+            )
+            .0,
             "S7COMMPLUS"
         );
         assert_eq!(
-            summarize_l4(6, &build_tcp_segment(50000, 102, 0x18, &[3, 0, 0, 12, 2, 0xF0, 0x80, 0x01, 0, 1, 0]), "").0,
+            summarize_l4(
+                6,
+                &build_tcp_segment(
+                    50000,
+                    102,
+                    0x18,
+                    &[3, 0, 0, 12, 2, 0xF0, 0x80, 0x01, 0, 1, 0]
+                ),
+                ""
+            )
+            .0,
             "MMS"
         );
 
@@ -2144,9 +2244,15 @@ mod tests {
         assert_eq!(
             summarize_l4(
                 6,
-                &build_tcp_segment(50000, 80, 0x18, b"GET / HTTP/1.1\r\nAuthorization: NTLM TlRMTV\r\n\r\n"),
+                &build_tcp_segment(
+                    50000,
+                    80,
+                    0x18,
+                    b"GET / HTTP/1.1\r\nAuthorization: NTLM TlRMTV\r\n\r\n"
+                ),
                 ""
-            ).0,
+            )
+            .0,
             "NTLM"
         );
         assert_eq!(
@@ -2159,7 +2265,8 @@ mod tests {
                     b"POST /dns-query HTTP/1.1\r\nContent-Type: application/dns-message\r\n\r\n"
                 ),
                 ""
-            ).0,
+            )
+            .0,
             "DOH"
         );
         assert_eq!(
@@ -2167,15 +2274,22 @@ mod tests {
                 6,
                 &build_tcp_segment(50000, 80, 0x18, &[0x81, 0x82, 1, 2, 3, 4, b'h', b'i']),
                 ""
-            ).0,
+            )
+            .0,
             "WEBSOCKET"
         );
         assert_eq!(
             summarize_l4(
                 6,
-                &build_tcp_segment(50000, 443, 0x18, &[0x16, 0x03, 0x01, 0x00, 0x05, 1, 0, 0, 1, 0]),
+                &build_tcp_segment(
+                    50000,
+                    443,
+                    0x18,
+                    &[0x16, 0x03, 0x01, 0x00, 0x05, 1, 0, 0, 1, 0]
+                ),
                 ""
-            ).0,
+            )
+            .0,
             "TLS"
         );
 
@@ -2183,30 +2297,55 @@ mod tests {
         let mut stun = vec![0u8; 20];
         stun[0..2].copy_from_slice(&0x0001u16.to_be_bytes());
         stun[4..8].copy_from_slice(&0x2112A442u32.to_be_bytes());
-        assert_eq!(summarize_l4(17, &build_udp_datagram(50000, 3478, &stun), "").0, "STUN");
+        assert_eq!(
+            summarize_l4(17, &build_udp_datagram(50000, 3478, &stun), "").0,
+            "STUN"
+        );
 
         let mut turn = stun.clone();
         turn[0..2].copy_from_slice(&0x0003u16.to_be_bytes());
-        assert_eq!(summarize_l4(17, &build_udp_datagram(50000, 3478, &turn), "").0, "TURN");
+        assert_eq!(
+            summarize_l4(17, &build_udp_datagram(50000, 3478, &turn), "").0,
+            "TURN"
+        );
 
         let turn_cd = [0x40, 0x00, 0x00, 0x02, 0xAA, 0xBB];
-        assert_eq!(summarize_l4(17, &build_udp_datagram(50000, 3478, &turn_cd), "").0, "TURN");
+        assert_eq!(
+            summarize_l4(17, &build_udp_datagram(50000, 3478, &turn_cd), "").0,
+            "TURN"
+        );
 
         // 4000 ROCPLUS vs TELNET
         assert_eq!(
             summarize_l4(
                 6,
-                &build_tcp_segment(50000, 4000, 0x18, &[1, 1, 2, 0, 17, 2, 0xAA, 0xBB, 0x12, 0x34]),
+                &build_tcp_segment(
+                    50000,
+                    4000,
+                    0x18,
+                    &[1, 1, 2, 0, 17, 2, 0xAA, 0xBB, 0x12, 0x34]
+                ),
                 ""
-            ).0,
+            )
+            .0,
             "ROCPLUS"
         );
         assert_eq!(
-            summarize_l4(6, &build_tcp_segment(50000, 4000, 0x18, &[0xFF, 0xFD, 0x18]), "").0,
+            summarize_l4(
+                6,
+                &build_tcp_segment(50000, 4000, 0x18, &[0xFF, 0xFD, 0x18]),
+                ""
+            )
+            .0,
             "TELNET"
         );
         assert_eq!(
-            summarize_l4(6, &build_tcp_segment(50000, 4000, 0x18, b"login: admin\r\n"), "").0,
+            summarize_l4(
+                6,
+                &build_tcp_segment(50000, 4000, 0x18, b"login: admin\r\n"),
+                ""
+            )
+            .0,
             "TELNET"
         );
     }

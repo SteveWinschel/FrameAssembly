@@ -14,7 +14,9 @@ use winnow::prelude::*;
 
 use crate::ast::*;
 use crate::lexer::Token;
-use crate::parser::{ParsedField, Stream, parse_any_str, parse_str_val, parse_u16, parse_u32, parse_u8, tag};
+use crate::parser::{
+    ParsedField, Stream, parse_any_str, parse_str_val, parse_u8, parse_u16, parse_u32, tag,
+};
 
 /// Parses an NBNS protocol declaration or NetBIOS name query/registration field.
 pub(crate) fn parse_nbns_field<'i, 'a>(input: &mut Stream<'i, 'a>) -> PResult<ParsedField<'a>> {
@@ -36,8 +38,7 @@ pub(crate) fn parse_nbns_field<'i, 'a>(input: &mut Stream<'i, 'a>) -> PResult<Pa
             }),
             tag(Token::Response)
                 .map(|(_, s)| ParsedField::L7Flag("NBNS_RESPONSE", (s.start, s.len()))),
-            tag(Token::Group)
-                .map(|(_, s)| ParsedField::L7Flag("NBNS_GROUP", (s.start, s.len()))),
+            tag(Token::Group).map(|(_, s)| ParsedField::L7Flag("NBNS_GROUP", (s.start, s.len()))),
         )),
         alt((
             (tag(Token::Opcode), cut_err(parse_any_str)).map(|((_, s), v)| {

@@ -16,7 +16,12 @@ use crate::reverse::{ProtocolDissection, sd};
 use super::{checked_be_u16, checked_be_u32, is_valid_raw_string_body, push_str_mod};
 
 /// Decodes a 24-byte Reception Report Block starting at `off` in `payload`.
-fn dissect_report_block(payload: &[u8], off: usize, tokens: &mut String, force_seq_if_default: bool) -> Option<()> {
+fn dissect_report_block(
+    payload: &[u8],
+    off: usize,
+    tokens: &mut String,
+    force_seq_if_default: bool,
+) -> Option<()> {
     if checked_be_u32(payload, off)? != 0x8765_4321
         || checked_be_u32(payload, off + 16)? != 0
         || checked_be_u32(payload, off + 20)? != 0

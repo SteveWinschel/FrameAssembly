@@ -41,11 +41,7 @@ fn resolve_fins_area_name(raw: &str) -> Option<u32> {
 
 /// Parses an Omron FINS memory area argument as either a numeric `u32` or a canonical mnemonic.
 fn parse_fins_area_val<'i, 'a>(input: &mut Stream<'i, 'a>) -> PResult<u32> {
-    alt((
-        parse_u32,
-        parse_any_str.verify_map(resolve_fins_area_name),
-    ))
-    .parse_next(input)
+    alt((parse_u32, parse_any_str.verify_map(resolve_fins_area_name))).parse_next(input)
 }
 
 /// Parses an Omron FINS protocol declaration or PLC memory access field.
@@ -62,8 +58,9 @@ pub(crate) fn parse_fins_field<'i, 'a>(input: &mut Stream<'i, 'a>) -> PResult<Pa
                 .map(|(_, s)| ParsedField::L7Flag("IS_RESPONSE", (s.start, s.len()))),
             tag(Token::IsResponse)
                 .map(|(_, s)| ParsedField::L7Flag("IS_RESPONSE", (s.start, s.len()))),
-            (tag(Token::Cmd), cut_err(parse_any_str))
-                .map(|((_, s), v)| ParsedField::L7StringField("CMD", v, (s.start, s.end - s.start))),
+            (tag(Token::Cmd), cut_err(parse_any_str)).map(|((_, s), v)| {
+                ParsedField::L7StringField("CMD", v, (s.start, s.end - s.start))
+            }),
         )),
         alt((
             (tag(Token::Icf), cut_err(parse_u32)).map(|((_, s), v)| {

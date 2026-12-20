@@ -93,24 +93,24 @@ fn is_http2_server_src(src_port: u16, dst_port: u16) -> bool {
 }
 
 /// Decodes an RFC 7541 §5.1 variable-length HPACK integer with overflow bounds checks.
-fn decode_hpack_int(buf: &[u8], pos: &mut usize, prefix_bits: u8) -> Option<usize> {
-    let first = *buf.get(*pos)?;
-    *pos += 1;
+fn decode_hpack_int(buf: &[u8], offset: &mut usize, prefix_bits: u8) -> Option<usize> {
+    let first = *buf.get(*offset)?;
+    *offset += 1;
     let max_prefix = (1usize << prefix_bits) - 1;
-    let val = (first as usize) & max_prefix;
-    if val < max_prefix {
-        return Some(val);
+    let value = (first as usize) & max_prefix;
+    if value < max_prefix {
+        return Some(value);
     }
     let mut result = max_prefix;
     let mut shift = 0u32;
     loop {
-        let b = *buf.get(*pos)?;
-        *pos += 1;
+        let byte = *buf.get(*offset)?;
+        *offset += 1;
         if shift >= 28 {
             return None;
         }
-        result = result.checked_add(((b & 0x7F) as usize) << shift)?;
-        if (b & 0x80) == 0 {
+        result = result.checked_add(((byte & 0x7F) as usize) << shift)?;
+        if (byte & 0x80) == 0 {
             return Some(result);
         }
         shift += 7;
@@ -118,15 +118,15 @@ fn decode_hpack_int(buf: &[u8], pos: &mut usize, prefix_bits: u8) -> Option<usiz
 }
 
 /// Decodes an uncompressed (`H = 0`) RFC 7541 §5.2 HPACK string literal.
-fn decode_hpack_str(buf: &[u8], pos: &mut usize) -> Option<String> {
-    let first = *buf.get(*pos)?;
+fn decode_hpack_str(buf: &[u8], offset: &mut usize) -> Option<String> {
+    let first = *buf.get(*offset)?;
     if (first & 0x80) != 0 {
         return None;
     }
-    let len = decode_hpack_int(buf, pos, 7)?;
-    let end = pos.checked_add(len)?;
-    let raw = buf.get(*pos..end)?;
-    *pos = end;
+    let len = decode_hpack_int(buf, offset, 7)?;
+    let end = offset.checked_add(len)?;
+    let raw = buf.get(*offset..end)?;
+    *offset = end;
     core::str::from_utf8(raw).ok().map(ToString::to_string)
 }
 
@@ -141,35 +141,35 @@ fn lookup_hpack_entry(dynamic: &[(String, String)], idx: usize) -> Option<(&str,
     let dyn_idx = idx - HPACK_STATIC.len() - 1;
     dynamic
         .get(dyn_idx)
-        .map(|(n, v)| (n.as_str(), v.as_str()))
+        .map(|(name, value)| (name.as_str(), value.as_str()))
 }
 
 /// Decodes an RFC 7541 HPACK header block (`H = 0`) into `(name, value)` pairs.
 pub(crate) fn decode_hpack_headers(block: &[u8]) -> Option<Vec<(String, String)>> {
-    let mut pos = 0usize;
+    let mut offset = 0usize;
     let mut dynamic: Vec<(String, String)> = Vec::new();
     let mut headers: Vec<(String, String)> = Vec::new();
 
-    while pos < block.len() {
-        let b = block[pos];
-        if (b & 0x80) != 0 {
-            let idx = decode_hpack_int(block, &mut pos, 7)?;
-            let (name, val) = lookup_hpack_entry(&dynamic, idx)?;
-            headers.push((name.to_string(), val.to_string()));
-        } else if (b & 0xC0) == 0x40 {
-            let idx = decode_hpack_int(block, &mut pos, 6)?;
+    while offset < block.len() {
+        let byte = block[offset];
+        if (byte & 0x80) != 0 {
+            let idx = decode_hpack_int(block, &mut offset, 7)?;
+            let (name, value) = lookup_hpack_entry(&dynamic, idx)?;
+            headers.push((name.to_string(), value.to_string()));
+        } else if (byte & 0xC0) == 0x40 {
+            let idx = decode_hpack_int(block, &mut offset, 6)?;
             let name = if idx == 0 {
-                decode_hpack_str(block, &mut pos)?
+                decode_hpack_str(block, &mut offset)?
             } else {
                 lookup_hpack_entry(&dynamic, idx)?.0.to_string()
             };
-            let val = decode_hpack_str(block, &mut pos)?;
-            headers.push((name.clone(), val.clone()));
+            let value = decode_hpack_str(block, &mut offset)?;
+            headers.push((name.clone(), value.clone()));
             if dynamic.len() < 128 {
-                dynamic.insert(0, (name, val));
+                dynamic.insert(0, (name, value));
             }
-        } else if (b & 0xE0) == 0x20 {
-            let new_max = decode_hpack_int(block, &mut pos, 5)?;
+        } else if (byte & 0xE0) == 0x20 {
+            let new_max = decode_hpack_int(block, &mut offset, 5)?;
             if new_max > 65536 {
                 return None;
             }
@@ -177,19 +177,19 @@ pub(crate) fn decode_hpack_headers(block: &[u8]) -> Option<Vec<(String, String)>
                 dynamic.clear();
             }
         } else {
-            let prefix_bits = if (b & 0xF0) == 0x00 || (b & 0xF0) == 0x10 {
+            let prefix_bits = if (byte & 0xF0) == 0x00 || (byte & 0xF0) == 0x10 {
                 4
             } else {
                 return None;
             };
-            let idx = decode_hpack_int(block, &mut pos, prefix_bits)?;
+            let idx = decode_hpack_int(block, &mut offset, prefix_bits)?;
             let name = if idx == 0 {
-                decode_hpack_str(block, &mut pos)?
+                decode_hpack_str(block, &mut offset)?
             } else {
                 lookup_hpack_entry(&dynamic, idx)?.0.to_string()
             };
-            let val = decode_hpack_str(block, &mut pos)?;
-            headers.push((name, val));
+            let value = decode_hpack_str(block, &mut offset)?;
+            headers.push((name, value));
         }
     }
 
@@ -222,23 +222,26 @@ fn is_default_h2_headers(
 
 /// Converts decoded HPACK header pairs into textual `key: val` lines when lossless re-encoding matches `raw_body`.
 fn hpack_pairs_to_text_lines(pairs: &[(String, String)], raw_body: &[u8]) -> Option<Vec<u8>> {
-    let refs: Vec<(&str, &str)> = pairs.iter().map(|(k, v)| (k.as_str(), v.as_str())).collect();
+    let refs: Vec<(&str, &str)> = pairs
+        .iter()
+        .map(|(name, value)| (name.as_str(), value.as_str()))
+        .collect();
     if crate::builders::l7::http2::encode_hpack_headers(&refs) != raw_body {
         return None;
     }
     let mut lines = Vec::with_capacity(pairs.len());
-    for (k, v) in pairs {
-        let search_start = usize::from(k.starts_with(':'));
-        if k.len() <= search_start
-            || !k[search_start..]
+    for (name, value) in pairs {
+        let search_start = usize::from(name.starts_with(':'));
+        if name.len() <= search_start
+            || !name[search_start..]
                 .bytes()
-                .all(|b| b.is_ascii_alphanumeric() || b == b'-' || b == b'_')
-            || v.trim() != v
-            || v.contains(['\r', '\n'])
+                .all(|byte| byte.is_ascii_alphanumeric() || byte == b'-' || byte == b'_')
+            || value.trim() != value
+            || value.contains(['\r', '\n'])
         {
             return None;
         }
-        lines.push(format!("{k}: {v}"));
+        lines.push(format!("{name}: {value}"));
     }
     Some(lines.join("\n").into_bytes())
 }

@@ -31,15 +31,60 @@ fn resolve_dcerpc_uuid(raw: &str) -> ([u8; 16], &'static str) {
         .collect();
     match norm.as_str() {
         "epm" | "epmapper" => return (EPM_UUID_LE, "3.0"),
-        "drsuapi" => return (parse_uuid_hex("e35142354b0611d1ab0400c04fc2dcd2").unwrap_or(EPM_UUID_LE), "4.0"),
-        "samr" => return (parse_uuid_hex("123457781234abcdef000123456789ac").unwrap_or(EPM_UUID_LE), "1.0"),
-        "lsarpc" => return (parse_uuid_hex("123457781234abcdef000123456789ab").unwrap_or(EPM_UUID_LE), "0.0"),
-        "svcctl" => return (parse_uuid_hex("367abb81984435f1ad3298f038001003").unwrap_or(EPM_UUID_LE), "2.0"),
-        "winreg" => return (parse_uuid_hex("338cd001224431f1aaaa900038001003").unwrap_or(EPM_UUID_LE), "1.0"),
-        "atsvc" => return (parse_uuid_hex("1ff706820a5130e8076d740be8cee98b").unwrap_or(EPM_UUID_LE), "1.0"),
-        "srvsvc" => return (parse_uuid_hex("4b324fc8167001d312785a47bf6ee188").unwrap_or(EPM_UUID_LE), "3.0"),
-        "wkssvc" => return (parse_uuid_hex("6bffd098a1123610983346c3f87e345a").unwrap_or(EPM_UUID_LE), "1.0"),
-        "netlogon" => return (parse_uuid_hex("123456781234abcdef0001234567cffb").unwrap_or(EPM_UUID_LE), "1.0"),
+        "drsuapi" => {
+            return (
+                parse_uuid_hex("e35142354b0611d1ab0400c04fc2dcd2").unwrap_or(EPM_UUID_LE),
+                "4.0",
+            );
+        }
+        "samr" => {
+            return (
+                parse_uuid_hex("123457781234abcdef000123456789ac").unwrap_or(EPM_UUID_LE),
+                "1.0",
+            );
+        }
+        "lsarpc" => {
+            return (
+                parse_uuid_hex("123457781234abcdef000123456789ab").unwrap_or(EPM_UUID_LE),
+                "0.0",
+            );
+        }
+        "svcctl" => {
+            return (
+                parse_uuid_hex("367abb81984435f1ad3298f038001003").unwrap_or(EPM_UUID_LE),
+                "2.0",
+            );
+        }
+        "winreg" => {
+            return (
+                parse_uuid_hex("338cd001224431f1aaaa900038001003").unwrap_or(EPM_UUID_LE),
+                "1.0",
+            );
+        }
+        "atsvc" => {
+            return (
+                parse_uuid_hex("1ff706820a5130e8076d740be8cee98b").unwrap_or(EPM_UUID_LE),
+                "1.0",
+            );
+        }
+        "srvsvc" => {
+            return (
+                parse_uuid_hex("4b324fc8167001d312785a47bf6ee188").unwrap_or(EPM_UUID_LE),
+                "3.0",
+            );
+        }
+        "wkssvc" => {
+            return (
+                parse_uuid_hex("6bffd098a1123610983346c3f87e345a").unwrap_or(EPM_UUID_LE),
+                "1.0",
+            );
+        }
+        "netlogon" => {
+            return (
+                parse_uuid_hex("123456781234abcdef0001234567cffb").unwrap_or(EPM_UUID_LE),
+                "1.0",
+            );
+        }
         _ => {}
     }
     (parse_uuid_hex(&norm).unwrap_or(EPM_UUID_LE), "3.0")

@@ -32,7 +32,7 @@ fn is_synthetic_reverse_host_name(name: &str) -> bool {
     let Some(digits) = name.strip_prefix("host") else {
         return false;
     };
-    !digits.is_empty() && digits.bytes().all(|b| b.is_ascii_digit())
+    !digits.is_empty() && digits.bytes().all(|byte| byte.is_ascii_digit())
 }
 
 /// Validates that `packet_len` fits within the 262,144-byte capture `DEFAULT_SNAPLEN` bound.
@@ -47,11 +47,18 @@ fn checked_snaplen(packet_len: usize, container: &str) -> Result<u32, String> {
 }
 
 /// Serializes `(frame_bytes, timestamp_ns)` items into an in-memory classic libpcap (`.pcap`) buffer.
-fn serialize_classic_pcap_slice<'a, I>(frames: I, count: usize, payload_hint: usize) -> Result<Vec<u8>, String>
+fn serialize_classic_pcap_slice<'a, I>(
+    frames: I,
+    count: usize,
+    payload_hint: usize,
+) -> Result<Vec<u8>, String>
 where
     I: Iterator<Item = (&'a [u8], u64)> + Clone,
 {
-    let ts_resolution = if frames.clone().any(|(_, ts)| ts % 1_000 != 0) {
+    let ts_resolution = if frames
+        .clone()
+        .any(|(_, timestamp_ns)| timestamp_ns % 1_000 != 0)
+    {
         TsResolution::NanoSecond
     } else {
         TsResolution::MicroSecond
@@ -63,22 +70,22 @@ where
         endianness: Endianness::Little,
         ..PcapHeader::default()
     };
-    let mut buf = Vec::with_capacity(24 + count * 16 + payload_hint);
-    let mut writer = ClassicPcapWriter::with_header(&mut buf, header)
-        .map_err(|e| alloc::format!("Failed to initialize classic PCAP writer: {}", e))?;
+    let mut buffer = Vec::with_capacity(24 + count * 16 + payload_hint);
+    let mut writer = ClassicPcapWriter::with_header(&mut buffer, header)
+        .map_err(|error| alloc::format!("Failed to initialize classic PCAP writer: {}", error))?;
 
     for (packet_data, ts_nanos_total) in frames {
         let orig_len = checked_snaplen(packet_data.len(), "PCAP")?;
-        let pkt = PcapPacket {
+        let packet = PcapPacket {
             timestamp: Duration::from_nanos(ts_nanos_total),
             orig_len,
             data: Cow::Borrowed(packet_data),
         };
         writer
-            .write_packet(&pkt)
-            .map_err(|e| alloc::format!("Failed to write classic PCAP packet: {}", e))?;
+            .write_packet(&packet)
+            .map_err(|error| alloc::format!("Failed to write classic PCAP packet: {}", error))?;
     }
-    Ok(buf)
+    Ok(buffer)
 }
 
 /// Serializes `(frame_bytes, timestamp_ns)` tuples into an in-memory classic libpcap (`.pcap`) buffer.
@@ -97,9 +104,14 @@ where
 /// # Errors
 /// Returns a descriptive `String` error if header or packet serialization fails.
 pub fn serialize_classic_pcap(frames: &[(Vec<u8>, u64)]) -> Result<Vec<u8>, String> {
-    let payload_hint: usize = frames.iter().map(|(f, _)| f.len()).sum();
+    let payload_hint: usize = frames
+        .iter()
+        .map(|(frame_bytes, _)| frame_bytes.len())
+        .sum();
     serialize_classic_pcap_slice(
-        frames.iter().map(|(f, ts)| (f.as_slice(), *ts)),
+        frames
+            .iter()
+            .map(|(frame_bytes, timestamp_ns)| (frame_bytes.as_slice(), *timestamp_ns)),
         frames.len(),
         payload_hint,
     )
@@ -115,9 +127,9 @@ fn serialize_pcapng_iter<'a, I>(
 where
     I: Iterator<Item = (&'a [u8], u64, Option<&'a str>)>,
 {
-    let mut buf = Vec::with_capacity(128 + count * 32 + payload_hint);
-    let mut writer = PcapNgWriter::with_endianness(&mut buf, Endianness::Little)
-        .map_err(|e| alloc::format!("Failed to initialize PCAPNG writer: {}", e))?;
+    let mut buffer = Vec::with_capacity(128 + count * 32 + payload_hint);
+    let mut writer = PcapNgWriter::with_endianness(&mut buffer, Endianness::Little)
+        .map_err(|error| alloc::format!("Failed to initialize PCAPNG writer: {}", error))?;
 
     let interface = InterfaceDescriptionBlock {
         linktype: DataLink::ETHERNET,
@@ -126,7 +138,7 @@ where
     };
     writer
         .write_block(&interface.into_block())
-        .map_err(|e| alloc::format!("Failed to write PCAPNG interface block: {}", e))?;
+        .map_err(|error| alloc::format!("Failed to write PCAPNG interface block: {}", error))?;
 
     if !hosts.is_empty() {
         let mut records = Vec::with_capacity(hosts.len());
@@ -135,35 +147,39 @@ where
                 continue;
             }
             let record = match ip {
-                IpAddr::V4(v4) => Record::Ipv4(Ipv4Record {
-                    ip_addr: Cow::Owned(v4.octets().to_vec()),
+                IpAddr::V4(ipv4) => Record::Ipv4(Ipv4Record {
+                    ip_addr: Cow::Owned(ipv4.octets().to_vec()),
                     names: vec![Cow::Borrowed(name.as_str())],
                 }),
-                IpAddr::V6(v6) => Record::Ipv6(Ipv6Record {
-                    ip_addr: Cow::Owned(v6.octets().to_vec()),
+                IpAddr::V6(ipv6) => Record::Ipv6(Ipv6Record {
+                    ip_addr: Cow::Owned(ipv6.octets().to_vec()),
                     names: vec![Cow::Borrowed(name.as_str())],
                 }),
             };
             records.push(record);
         }
         if !records.is_empty() {
-            let nrb = NameResolutionBlock {
+            let name_resolution_block = NameResolutionBlock {
                 records,
                 options: vec![],
             };
             writer
-                .write_block(&nrb.into_block())
-                .map_err(|e| alloc::format!("Failed to write PCAPNG name resolution block: {}", e))?;
+                .write_block(&name_resolution_block.into_block())
+                .map_err(|error| {
+                    alloc::format!("Failed to write PCAPNG name resolution block: {}", error)
+                })?;
         }
     }
 
     for (packet_data, ts_nanos_total, comment) in frames {
         let original_len = checked_snaplen(packet_data.len(), "PCAPNG")?;
         let options = match comment {
-            Some(c) if !c.is_empty() => vec![EnhancedPacketOption::Comment(Cow::Borrowed(c))],
+            Some(text) if !text.is_empty() => {
+                vec![EnhancedPacketOption::Comment(Cow::Borrowed(text))]
+            }
             _ => vec![],
         };
-        let epb = EnhancedPacketBlock {
+        let packet_block = EnhancedPacketBlock {
             interface_id: 0,
             timestamp: Duration::from_nanos(ts_nanos_total),
             original_len,
@@ -171,10 +187,10 @@ where
             options,
         };
         writer
-            .write_block(&epb.into_block())
-            .map_err(|e| alloc::format!("Failed to write PCAPNG packet block: {}", e))?;
+            .write_block(&packet_block.into_block())
+            .map_err(|error| alloc::format!("Failed to write PCAPNG packet block: {}", error))?;
     }
-    Ok(buf)
+    Ok(buffer)
 }
 
 /// Serializes `(frame_bytes, timestamp_ns)` tuples into an in-memory `PCAPNG` (`.pcapng`) buffer.
@@ -193,9 +209,14 @@ where
 /// # Errors
 /// Returns a descriptive `String` error if block serialization fails.
 pub fn serialize_pcapng(frames: &[(Vec<u8>, u64)]) -> Result<Vec<u8>, String> {
-    let payload_hint: usize = frames.iter().map(|(f, _)| f.len()).sum();
+    let payload_hint: usize = frames
+        .iter()
+        .map(|(frame_bytes, _)| frame_bytes.len())
+        .sum();
     serialize_pcapng_iter(
-        frames.iter().map(|(f, ts)| (f.as_slice(), *ts, None)),
+        frames
+            .iter()
+            .map(|(frame_bytes, timestamp_ns)| (frame_bytes.as_slice(), *timestamp_ns, None)),
         frames.len(),
         payload_hint,
         &[],
@@ -211,11 +232,14 @@ pub fn serialize_pcapng_with_metadata(
     frames: &[(Vec<u8>, u64, Option<String>)],
     hosts: &[(String, IpAddr)],
 ) -> Result<Vec<u8>, String> {
-    let payload_hint: usize = frames.iter().map(|(f, _, _)| f.len()).sum();
+    let payload_hint: usize = frames
+        .iter()
+        .map(|(frame_bytes, _, _)| frame_bytes.len())
+        .sum();
     serialize_pcapng_iter(
-        frames
-            .iter()
-            .map(|(f, ts, c)| (f.as_slice(), *ts, c.as_deref())),
+        frames.iter().map(|(frame_bytes, timestamp_ns, comment)| {
+            (frame_bytes.as_slice(), *timestamp_ns, comment.as_deref())
+        }),
         frames.len(),
         payload_hint,
         hosts,
@@ -236,7 +260,7 @@ pub fn write_capture_file(frames: &[(Vec<u8>, u64)], path: &str) -> Result<(), S
         serialize_pcapng(frames)?
     };
     std::fs::write(path, &bytes)
-        .map_err(|e| alloc::format!("Failed to write capture file '{}': {}", path, e))
+        .map_err(|error| alloc::format!("Failed to write capture file '{}': {}", path, error))
 }
 
 /// Writes `(frame_bytes, timestamp_ns, comment)` tuples and host IP mappings to `path`, selecting
@@ -253,9 +277,14 @@ pub fn write_capture_file_with_metadata(
     let is_classic_pcap =
         path.len() >= 5 && path.as_bytes()[path.len() - 5..].eq_ignore_ascii_case(b".pcap");
     let bytes = if is_classic_pcap {
-        let payload_hint: usize = frames.iter().map(|(f, _, _)| f.len()).sum();
+        let payload_hint: usize = frames
+            .iter()
+            .map(|(frame_bytes, _, _)| frame_bytes.len())
+            .sum();
         serialize_classic_pcap_slice(
-            frames.iter().map(|(f, ts, _)| (f.as_slice(), *ts)),
+            frames
+                .iter()
+                .map(|(frame_bytes, timestamp_ns, _)| (frame_bytes.as_slice(), *timestamp_ns)),
             frames.len(),
             payload_hint,
         )?
@@ -263,39 +292,46 @@ pub fn write_capture_file_with_metadata(
         serialize_pcapng_with_metadata(frames, hosts)?
     };
     std::fs::write(path, &bytes)
-        .map_err(|e| alloc::format!("Failed to write capture file '{}': {}", path, e))
+        .map_err(|error| alloc::format!("Failed to write capture file '{}': {}", path, error))
 }
 
+/// Unit tests for classic libpcap and PCAPNG serialization headers and metadata blocks.
 #[cfg(test)]
 mod tests {
     use super::*;
     use core::net::Ipv4Addr;
 
+    /// Verifies microsecond and nanosecond magic bytes in classic libpcap output.
     #[test]
     fn test_serialize_classic_pcap_usec_and_nsec_magic() {
-        let usec = serialize_classic_pcap(&[(vec![0u8; 60], 1_000_000)]).unwrap();
+        let usec_pcap = serialize_classic_pcap(&[(vec![0u8; 60], 1_000_000)]).unwrap();
         assert!(matches!(
-            &usec[0..4],
+            &usec_pcap[0..4],
             [0xd4, 0xc3, 0xb2, 0xa1] | [0xa1, 0xb2, 0xc3, 0xd4]
         ));
 
-        let nsec = serialize_classic_pcap(&[(vec![0u8; 60], 1_500)]).unwrap();
+        let nsec_pcap = serialize_classic_pcap(&[(vec![0u8; 60], 1_500)]).unwrap();
         assert!(matches!(
-            &nsec[0..4],
+            &nsec_pcap[0..4],
             [0x4d, 0x3c, 0xb2, 0xa1] | [0xa1, 0xb2, 0x3c, 0x4d]
         ));
     }
 
+    /// Verifies PCAPNG section header magic bytes plus NRB and per-packet comment blocks.
     #[test]
     fn test_serialize_pcapng_shb_magic_and_metadata_blocks() {
-        let ng = serialize_pcapng(&[(vec![0u8; 60], 0)]).unwrap();
-        assert_eq!(&ng[0..4], &[0x0A, 0x0D, 0x0D, 0x0A]);
+        let pcapng_bytes = serialize_pcapng(&[(vec![0u8; 60], 0)]).unwrap();
+        assert_eq!(&pcapng_bytes[0..4], &[0x0A, 0x0D, 0x0D, 0x0A]);
 
         let frames = vec![(vec![0u8; 60], 1_000, Some("SYN probe".to_string()))];
         let hosts = vec![("cli".to_string(), IpAddr::V4(Ipv4Addr::new(10, 0, 0, 1)))];
-        let meta = serialize_pcapng_with_metadata(&frames, &hosts).unwrap();
-        assert_eq!(&meta[0..4], &[0x0A, 0x0D, 0x0D, 0x0A]);
-        assert!(meta.windows(3).any(|w| w == b"cli"));
-        assert!(meta.windows(9).any(|w| w == b"SYN probe"));
+        let metadata_pcapng = serialize_pcapng_with_metadata(&frames, &hosts).unwrap();
+        assert_eq!(&metadata_pcapng[0..4], &[0x0A, 0x0D, 0x0D, 0x0A]);
+        assert!(metadata_pcapng.windows(3).any(|window| window == b"cli"));
+        assert!(
+            metadata_pcapng
+                .windows(9)
+                .any(|window| window == b"SYN probe")
+        );
     }
 }

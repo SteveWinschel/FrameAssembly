@@ -46,7 +46,9 @@ pub fn build_gtpu_payload(ctx: &WireContext, spec: &GtpuSpec, payload: &[u8]) ->
 
     let mut body = Vec::with_capacity(48 + payload.len());
     if (flags & 0x07) != 0 {
-        let seq = spec.seqnum.unwrap_or(if (flags & 0x02) != 0 { 1 } else { 0 });
+        let seq = spec
+            .seqnum
+            .unwrap_or(if (flags & 0x02) != 0 { 1 } else { 0 });
         let npdu = spec.npdu.unwrap_or(0);
         let has_ext = (flags & 0x04) != 0;
         let next_ext = if has_ext { 0x85_u8 } else { 0x00_u8 };

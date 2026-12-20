@@ -180,7 +180,11 @@ pub(crate) fn dissect_s1ap(
         };
         let _ = write!(tokens, " msgtype \"{msg_str}\" proccode {proc_code}");
         if crit_byte != 0x00 {
-            let crit_str = if crit_byte == 0x40 { "ignore" } else { "notify" };
+            let crit_str = if crit_byte == 0x40 {
+                "ignore"
+            } else {
+                "notify"
+            };
             let _ = write!(tokens, " criticality \"{crit_str}\"");
         }
     }
@@ -206,14 +210,17 @@ pub(crate) fn dissect_s1ap(
                 {
                     if let Some(p) = decode_plmn_bytes(&ie_val[1..4]) {
                         plmn = Some(p);
-                        enb_id = Some(u32::from_be_bytes([0, ie_val[5], ie_val[6], ie_val[7]]) >> 4);
+                        enb_id =
+                            Some(u32::from_be_bytes([0, ie_val[5], ie_val[6], ie_val[7]]) >> 4);
                         true
                     } else {
                         false
                     }
                 }
                 (0x00, 17, 60, 0x40) | (0x20, 17, 61, 0x40) if enb_name.is_none() => {
-                    decode_s1ap_name(ie_val).map(|s| enb_name = Some(s)).is_some()
+                    decode_s1ap_name(ie_val)
+                        .map(|s| enb_name = Some(s))
+                        .is_some()
                 }
                 (0x00, 17, 64, 0x00)
                     if ie_val.len() == 7
@@ -224,7 +231,8 @@ pub(crate) fn dissect_s1ap(
                     if let Some(p) = decode_plmn_bytes(&ie_val[4..7]) {
                         if plmn.as_deref().is_none_or(|cur| cur == p) {
                             plmn = Some(p);
-                            let packed = u32::from_be_bytes([0, ie_val[1], ie_val[2], ie_val[3]]) >> 6;
+                            let packed =
+                                u32::from_be_bytes([0, ie_val[1], ie_val[2], ie_val[3]]) >> 6;
                             tac = Some(packed as u16);
                             true
                         } else {
@@ -327,7 +335,8 @@ pub(crate) fn dissect_s1ap(
                                 }
                                 let mme_canonical = !(mme_len > 1 && mme_slice[0] == 0);
                                 if mme_canonical {
-                                    if let Some(e) = decode_s1ap_ue_id(&ie_val[1 + mme_len..], 6, 3) {
+                                    if let Some(e) = decode_s1ap_ue_id(&ie_val[1 + mme_len..], 6, 3)
+                                    {
                                         mme_ue_id = Some(m);
                                         enb_ue_id = Some(e);
                                         true

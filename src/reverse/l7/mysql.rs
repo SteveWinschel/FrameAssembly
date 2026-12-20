@@ -40,9 +40,9 @@ const HANDSHAKE_V10_TRAILER: &[u8; 66] = &[
     0xFF, 0x00, // Capability flags (upper 2 bytes)
     21,   // Auth plugin data length (21)
     0, 0, 0, 0, 0, 0, 0, 0, 0, 0, // 10 reserved zero bytes
-    b'9', b'0', b'1', b'2', b'3', b'4', b'5', b'6', b'7', b'8', b'9', b'0', 0x00,
-    b'm', b'y', b's', b'q', b'l', b'_', b'n', b'a', b't', b'i', b'v', b'e', b'_',
-    b'p', b'a', b's', b's', b'w', b'o', b'r', b'd', 0x00,
+    b'9', b'0', b'1', b'2', b'3', b'4', b'5', b'6', b'7', b'8', b'9', b'0', 0x00, b'm', b'y', b's',
+    b'q', b'l', b'_', b'n', b'a', b't', b'i', b'v', b'e', b'_', b'p', b'a', b's', b's', b'w', b'o',
+    b'r', b'd', 0x00,
 ];
 
 /// Dissects a `mysql` 4-byte framed wire packet (`greeting`, `login`, `query`, `ok`, `err`, `eof`).

@@ -47,11 +47,7 @@ fn push_coap_option(pkt: &mut Vec<u8>, delta: u16, val: &[u8]) {
 }
 
 /// Builds an RFC 7252 CoAP packet payload.
-pub fn build_coap_payload(
-    _ctx: &WireContext,
-    spec: &CoapSpec,
-    payload_bytes: &[u8],
-) -> Vec<u8> {
+pub fn build_coap_payload(_ctx: &WireContext, spec: &CoapSpec, payload_bytes: &[u8]) -> Vec<u8> {
     let mut pkt = Vec::new();
     let type_norm = spec
         .msg_type

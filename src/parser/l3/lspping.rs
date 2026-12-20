@@ -37,8 +37,9 @@ pub(crate) fn parse_lspping_field<'i, 'a>(input: &mut Stream<'i, 'a>) -> PResult
         (tag(Token::SeqNum), cut_err(parse_u32)).map(|((_, s), v)| {
             ParsedField::L7U32Field("LSPPING_SEQNUM", v, (s.start, s.end - s.start))
         }),
-        (tag(Token::Fec), cut_err(parse_ip))
-            .map(|((_, s), v)| ParsedField::L7IpField("LSPPING_FEC", v, (s.start, s.end - s.start))),
+        (tag(Token::Fec), cut_err(parse_ip)).map(|((_, s), v)| {
+            ParsedField::L7IpField("LSPPING_FEC", v, (s.start, s.end - s.start))
+        }),
     ))
     .parse_next(input)
 }

@@ -83,11 +83,7 @@ fn push_dnp3_link_frame(
 }
 
 /// Builds an IEEE 1815-2012 DNP3 packet payload with Data Link, Transport, and Application layers.
-pub fn build_dnp3_payload(
-    _ctx: &WireContext,
-    spec: &Dnp3Spec,
-    payload_bytes: &[u8],
-) -> Vec<u8> {
+pub fn build_dnp3_payload(_ctx: &WireContext, spec: &Dnp3Spec, payload_bytes: &[u8]) -> Vec<u8> {
     let func_code = parse_dnp3_func_code(spec.func.unwrap_or("read"));
     let is_outstation = matches!(func_code, 129 | 130);
     let ctrl = if is_outstation { 0x44u8 } else { 0xC4u8 };
@@ -122,7 +118,11 @@ pub fn build_dnp3_payload(
 
     for (seg_idx, app_chunk) in app_chunks.into_iter().enumerate() {
         let fir = if seg_idx == 0 { 0x40 } else { 0x00 };
-        let fin = if seg_idx + 1 == total_segs { 0x80 } else { 0x00 };
+        let fin = if seg_idx + 1 == total_segs {
+            0x80
+        } else {
+            0x00
+        };
         let th = fir | fin | ((seg_idx as u8) & 0x3F);
 
         transport_seg.clear();

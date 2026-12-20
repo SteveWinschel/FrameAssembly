@@ -12,7 +12,7 @@ use winnow::prelude::*;
 
 use crate::ast::*;
 use crate::lexer::Token;
-use crate::parser::{parse_any_str, parse_ip, parse_u16, parse_u32, tag, ParsedField, Stream};
+use crate::parser::{ParsedField, Stream, parse_any_str, parse_ip, parse_u16, parse_u32, tag};
 
 /// Parses a RIP protocol declaration or table update field.
 pub(crate) fn parse_rip_field<'i, 'a>(input: &mut Stream<'i, 'a>) -> PResult<ParsedField<'a>> {

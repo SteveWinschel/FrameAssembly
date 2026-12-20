@@ -40,7 +40,8 @@ fn build_ipfix_ipv6(
     data_record.extend_from_slice(&(spec.octets.unwrap_or(64) as u64).to_be_bytes());
 
     let template_set_len = 36u16; // 4B Set Header + 4B Template Header + 7 * 4B IEs
-    let max_extra = usize::from(u16::MAX) - 16 - usize::from(template_set_len) - 4 - data_record.len();
+    let max_extra =
+        usize::from(u16::MAX) - 16 - usize::from(template_set_len) - 4 - data_record.len();
     let extra_slice = &payload_bytes[..payload_bytes.len().min(max_extra)];
     let data_set_len = (4 + data_record.len() + extra_slice.len()) as u16;
     let total_len = 16 + template_set_len + data_set_len;
@@ -88,11 +89,7 @@ fn build_ipfix_ipv6(
 #[doc(alias = "RFC7011")]
 #[doc(alias = "RFC7012")]
 #[doc(alias = "DOMAIN_ID")]
-pub fn build_ipfix_payload(
-    ctx: &WireContext,
-    spec: &IpfixSpec,
-    payload_bytes: &[u8],
-) -> Vec<u8> {
+pub fn build_ipfix_payload(ctx: &WireContext, spec: &IpfixSpec, payload_bytes: &[u8]) -> Vec<u8> {
     let src_ip = spec.srcip.unwrap_or(ctx.src_ip);
     let dst_ip = spec.dstip.unwrap_or(ctx.dst_ip);
     if src_ip.is_ipv6() || dst_ip.is_ipv6() {

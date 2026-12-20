@@ -19,8 +19,7 @@ use crate::parser::{ParsedField, Stream, parse_any_str, parse_u32, tag};
 pub(crate) fn parse_ams_field<'i, 'a>(input: &mut Stream<'i, 'a>) -> PResult<ParsedField<'a>> {
     alt((
         alt((
-            tag(Token::Ams)
-                .map(|(_, s)| ParsedField::Protocol(Protocol::Ams, (s.start, s.len()))),
+            tag(Token::Ams).map(|(_, s)| ParsedField::Protocol(Protocol::Ams, (s.start, s.len()))),
             tag(Token::ReadDeviceInfo).map(|(_, s)| {
                 ParsedField::L7StringField("AMS_CMD", "readdeviceinfo", (s.start, s.len()))
             }),

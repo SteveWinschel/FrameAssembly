@@ -53,7 +53,11 @@ pub(crate) fn dissect_nfs(
     if payload.is_empty()
         || !matches!(
             transport,
-            TransportProto::Tcp | TransportProto::Udp | TransportProto::Sctp | TransportProto::Dccp | TransportProto::Udplite
+            TransportProto::Tcp
+                | TransportProto::Udp
+                | TransportProto::Sctp
+                | TransportProto::Dccp
+                | TransportProto::Udplite
         )
     {
         return None;

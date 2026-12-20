@@ -94,7 +94,10 @@ pub(crate) fn dissect_redis(
                 if !is_printable_redis_str(val) {
                     return None;
                 }
-                tokens.push_str(&format!(" replytype \"bulk\" value \"{}\"", quote_raw_str(val)));
+                tokens.push_str(&format!(
+                    " replytype \"bulk\" value \"{}\"",
+                    quote_raw_str(val)
+                ));
                 residual = &after_len[len + 2..];
             }
         }

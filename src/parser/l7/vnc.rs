@@ -13,7 +13,7 @@ use winnow::prelude::*;
 
 use crate::ast::*;
 use crate::lexer::Token;
-use crate::parser::{parse_any_str, parse_str_val, parse_u32, tag, ParsedField, Stream};
+use crate::parser::{ParsedField, Stream, parse_any_str, parse_str_val, parse_u32, tag};
 
 /// Parses a VNC (RFB) protocol declaration or handshake/input field.
 pub(crate) fn parse_vnc_field<'i, 'a>(input: &mut Stream<'i, 'a>) -> PResult<ParsedField<'a>> {
@@ -29,9 +29,8 @@ pub(crate) fn parse_vnc_field<'i, 'a>(input: &mut Stream<'i, 'a>) -> PResult<Par
             (tag(Token::SecurityType), cut_err(parse_u32)).map(|((_, s), v)| {
                 ParsedField::L7U32Field("SECURITY_TYPE", v, (s.start, s.end - s.start))
             }),
-            (tag(Token::Width), cut_err(parse_u32)).map(|((_, s), v)| {
-                ParsedField::L7U32Field("WIDTH", v, (s.start, s.end - s.start))
-            }),
+            (tag(Token::Width), cut_err(parse_u32))
+                .map(|((_, s), v)| ParsedField::L7U32Field("WIDTH", v, (s.start, s.end - s.start))),
             (tag(Token::Height), cut_err(parse_u32)).map(|((_, s), v)| {
                 ParsedField::L7U32Field("HEIGHT", v, (s.start, s.end - s.start))
             }),
@@ -46,12 +45,10 @@ pub(crate) fn parse_vnc_field<'i, 'a>(input: &mut Stream<'i, 'a>) -> PResult<Par
             (tag(Token::Flags), cut_err(parse_u32)).map(|((_, s), v)| {
                 ParsedField::L7U32Field("VNC_FLAGS", v, (s.start, s.end - s.start))
             }),
-            (tag(Token::Xpos), cut_err(parse_u32)).map(|((_, s), v)| {
-                ParsedField::L7U32Field("XPOS", v, (s.start, s.end - s.start))
-            }),
-            (tag(Token::Ypos), cut_err(parse_u32)).map(|((_, s), v)| {
-                ParsedField::L7U32Field("YPOS", v, (s.start, s.end - s.start))
-            }),
+            (tag(Token::Xpos), cut_err(parse_u32))
+                .map(|((_, s), v)| ParsedField::L7U32Field("XPOS", v, (s.start, s.end - s.start))),
+            (tag(Token::Ypos), cut_err(parse_u32))
+                .map(|((_, s), v)| ParsedField::L7U32Field("YPOS", v, (s.start, s.end - s.start))),
         )),
     ))
     .parse_next(input)

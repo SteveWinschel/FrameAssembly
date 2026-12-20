@@ -35,8 +35,14 @@ pub(crate) fn parse_tcp_field<'i, 'a>(input: &mut Stream<'i, 'a>) -> PResult<Par
             (tag(Token::Wscale), cut_err(parse_u8))
                 .map(|((_, s), v)| ParsedField::Wscale(v, (s.start, s.end - s.start))),
             tag(Token::SackPerm).map(|(_, s)| ParsedField::SackPerm((s.start, s.len()))),
-            (tag(Token::SackBlock), cut_err(parse_u32), cut_err(parse_u32))
-                .map(|((_, s), left, right)| ParsedField::SackBlock(left, right, (s.start, s.len()))),
+            (
+                tag(Token::SackBlock),
+                cut_err(parse_u32),
+                cut_err(parse_u32),
+            )
+                .map(|((_, s), left, right)| {
+                    ParsedField::SackBlock(left, right, (s.start, s.len()))
+                }),
             (tag(Token::Tsval), cut_err(parse_u32))
                 .map(|((_, s), v)| ParsedField::Tsval(v, (s.start, s.end - s.start))),
             (tag(Token::Tsecr), cut_err(parse_u32))

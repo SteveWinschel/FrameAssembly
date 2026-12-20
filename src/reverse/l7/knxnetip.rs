@@ -31,11 +31,7 @@ fn parse_device_dibs(slice: &[u8]) -> Option<u16> {
 }
 
 /// Parses a cEMI `L_Data.req`/`L_Data.ind` GroupValueRead/Write frame and returns trailing payload bytes.
-fn parse_cemi_body<'a>(
-    cemi: &'a [u8],
-    expected_mc: u8,
-    tokens: &mut String,
-) -> Option<&'a [u8]> {
+fn parse_cemi_body<'a>(cemi: &'a [u8], expected_mc: u8, tokens: &mut String) -> Option<&'a [u8]> {
     if cemi.len() < 11
         || cemi[0] != expected_mc
         || cemi[1] != 0x00
@@ -115,7 +111,11 @@ pub(crate) fn dissect_knxnetip(
 ) -> Option<ProtocolDissection> {
     if !matches!(
         transport,
-        TransportProto::Udp | TransportProto::Tcp | TransportProto::Sctp | TransportProto::Dccp | TransportProto::Udplite
+        TransportProto::Udp
+            | TransportProto::Tcp
+            | TransportProto::Sctp
+            | TransportProto::Dccp
+            | TransportProto::Udplite
     ) || payload.len() < 6
         || payload[0] != 0x06
         || payload[1] != 0x10

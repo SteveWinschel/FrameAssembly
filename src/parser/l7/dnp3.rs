@@ -13,7 +13,7 @@ use winnow::prelude::*;
 
 use crate::ast::*;
 use crate::lexer::Token;
-use crate::parser::{parse_any_str, parse_u32, tag, ParsedField, Stream};
+use crate::parser::{ParsedField, Stream, parse_any_str, parse_u32, tag};
 
 /// Parses a DNP3 protocol declaration or supervisory control field.
 pub(crate) fn parse_dnp3_field<'i, 'a>(input: &mut Stream<'i, 'a>) -> PResult<ParsedField<'a>> {
@@ -41,8 +41,9 @@ pub(crate) fn parse_dnp3_field<'i, 'a>(input: &mut Stream<'i, 'a>) -> PResult<Pa
         alt((
             tag(Token::Response)
                 .map(|(_, s)| ParsedField::L7StringField("FUNC", "RESPONSE", (s.start, s.len()))),
-            (tag(Token::Func), parse_any_str)
-                .map(|((_, s), v)| ParsedField::L7StringField("FUNC", v, (s.start, s.end - s.start))),
+            (tag(Token::Func), parse_any_str).map(|((_, s), v)| {
+                ParsedField::L7StringField("FUNC", v, (s.start, s.end - s.start))
+            }),
             (tag(Token::Src), cut_err(parse_u32))
                 .map(|((_, s), v)| ParsedField::L7U32Field("SRC", v, (s.start, s.end - s.start))),
             (tag(Token::Dst), cut_err(parse_u32))

@@ -18,18 +18,27 @@ use crate::parser::{PResult, Stream, parse_u8, parse_u32, parse_u64, tag};
 fn parse_dccp_type_field<'i, 'a>(input: &mut Stream<'i, 'a>) -> PResult<ParsedField<'a>> {
     alt((
         alt((
-            tag(Token::Request).map(|(_, s)| ParsedField::DccpType(DccpType::Request, (s.start, s.len()))),
-            tag(Token::Response).map(|(_, s)| ParsedField::DccpType(DccpType::Response, (s.start, s.len()))),
-            tag(Token::Data).map(|(_, s)| ParsedField::DccpType(DccpType::Data, (s.start, s.len()))),
+            tag(Token::Request)
+                .map(|(_, s)| ParsedField::DccpType(DccpType::Request, (s.start, s.len()))),
+            tag(Token::Response)
+                .map(|(_, s)| ParsedField::DccpType(DccpType::Response, (s.start, s.len()))),
+            tag(Token::Data)
+                .map(|(_, s)| ParsedField::DccpType(DccpType::Data, (s.start, s.len()))),
             tag(Token::Ack).map(|(_, s)| ParsedField::DccpType(DccpType::Ack, (s.start, s.len()))),
-            tag(Token::DataAck).map(|(_, s)| ParsedField::DccpType(DccpType::DataAck, (s.start, s.len()))),
+            tag(Token::DataAck)
+                .map(|(_, s)| ParsedField::DccpType(DccpType::DataAck, (s.start, s.len()))),
         )),
         alt((
-            tag(Token::CloseReq).map(|(_, s)| ParsedField::DccpType(DccpType::CloseReq, (s.start, s.len()))),
-            tag(Token::Close).map(|(_, s)| ParsedField::DccpType(DccpType::Close, (s.start, s.len()))),
-            tag(Token::Reset).map(|(_, s)| ParsedField::DccpType(DccpType::Reset, (s.start, s.len()))),
-            tag(Token::Sync).map(|(_, s)| ParsedField::DccpType(DccpType::Sync, (s.start, s.len()))),
-            tag(Token::SyncAck).map(|(_, s)| ParsedField::DccpType(DccpType::SyncAck, (s.start, s.len()))),
+            tag(Token::CloseReq)
+                .map(|(_, s)| ParsedField::DccpType(DccpType::CloseReq, (s.start, s.len()))),
+            tag(Token::Close)
+                .map(|(_, s)| ParsedField::DccpType(DccpType::Close, (s.start, s.len()))),
+            tag(Token::Reset)
+                .map(|(_, s)| ParsedField::DccpType(DccpType::Reset, (s.start, s.len()))),
+            tag(Token::Sync)
+                .map(|(_, s)| ParsedField::DccpType(DccpType::Sync, (s.start, s.len()))),
+            tag(Token::SyncAck)
+                .map(|(_, s)| ParsedField::DccpType(DccpType::SyncAck, (s.start, s.len()))),
         )),
     ))
     .parse_next(input)

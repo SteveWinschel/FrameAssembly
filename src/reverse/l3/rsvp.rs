@@ -15,25 +15,25 @@ use crate::reverse::{ProtocolDissection, be_u16, be_u32, ipv4_at, ipv6_at, push_
 
 /// Decompiles an RFC 2205 / RFC 3209 `rsvp` packet (`ip_proto == 46`) into a [`ProtocolDissection`].
 pub(crate) fn dissect_rsvp(
-    b: &[u8],
+    bytes: &[u8],
     src_ip: Option<IpAddr>,
     dst_ip: Option<IpAddr>,
 ) -> ProtocolDissection {
-    if b.len() < 8 || (b[0] >> 4) != 1 {
-        return sd(Protocol::Rsvp, String::from("rsvp"), b.to_vec());
+    if bytes.len() < 8 || (bytes[0] >> 4) != 1 {
+        return sd(Protocol::Rsvp, String::from("rsvp"), bytes.to_vec());
     }
-    let msg_len = (be_u16(b, 6) as usize).clamp(8, b.len());
-    let mut t = String::from("rsvp");
-    let msg_type = b[1];
+    let msg_len = (be_u16(bytes, 6) as usize).clamp(8, bytes.len());
+    let mut tokens = String::from("rsvp");
+    let msg_type = bytes[1];
     match msg_type {
         1 => {} // default: path
-        2 => t.push_str(" resv"),
-        3 => t.push_str(" patherr"),
-        4 => t.push_str(" resverr"),
-        5 => t.push_str(" pathtear"),
-        6 => t.push_str(" resvtear"),
-        7 => t.push_str(" resvconf"),
-        20 => t.push_str(" hello"),
+        2 => tokens.push_str(" resv"),
+        3 => tokens.push_str(" patherr"),
+        4 => tokens.push_str(" resverr"),
+        5 => tokens.push_str(" pathtear"),
+        6 => tokens.push_str(" resvtear"),
+        7 => tokens.push_str(" resvconf"),
+        20 => tokens.push_str(" hello"),
         _ => {}
     }
 
@@ -45,15 +45,15 @@ pub(crate) fn dissect_rsvp(
     let mut refresh: Option<u32> = None;
     let mut err_code: Option<u8> = None;
 
-    let mut pos = 8usize;
-    while pos + 4 <= msg_len {
-        let obj_len = be_u16(b, pos) as usize;
-        if obj_len < 4 || pos + obj_len > msg_len {
+    let mut offset = 8usize;
+    while offset + 4 <= msg_len {
+        let obj_len = be_u16(bytes, offset) as usize;
+        if obj_len < 4 || offset + obj_len > msg_len {
             break;
         }
-        let class = b[pos + 2];
-        let ctype = b[pos + 3];
-        let obj = &b[pos..pos + obj_len];
+        let class = bytes[offset + 2];
+        let ctype = bytes[offset + 3];
+        let obj = &bytes[offset..offset + obj_len];
         match (class, ctype) {
             (1, 1) if obj.len() >= 12 => {
                 sess_dst = Some(IpAddr::V4(ipv4_at(obj, 4)));
@@ -99,43 +99,43 @@ pub(crate) fn dissect_rsvp(
             }
             _ => {}
         }
-        pos += obj_len;
+        offset += obj_len;
     }
 
     if let Some(tid) = tunnel_id {
-        let _ = write!(t, " tunnelid {tid}");
+        let _ = write!(tokens, " tunnelid {tid}");
     }
     if let Some(lid) = lsp_id {
-        let _ = write!(t, " lspid {lid}");
+        let _ = write!(tokens, " lspid {lid}");
     }
     if let Some(lbl) = label {
-        let _ = write!(t, " label {lbl}");
+        let _ = write!(tokens, " label {lbl}");
     }
-    if let Some(ref_ms) = refresh {
-        push_if(&mut t, "refresh", ref_ms, 30_000);
+    if let Some(refresh_ms) = refresh {
+        push_if(&mut tokens, "refresh", refresh_ms, 30_000);
     }
-    if let Some(s) = sess_src {
-        let def_s = match (s, src_ip) {
+    if let Some(src_addr) = sess_src {
+        let default_src = match (src_addr, src_ip) {
             (IpAddr::V6(_), Some(IpAddr::V6(v6))) if !v6.is_unspecified() => IpAddr::V6(v6),
             (IpAddr::V6(_), _) => IpAddr::V6(Ipv6Addr::new(0x2001, 0x0db8, 0, 0, 0, 0, 0, 1)),
             (IpAddr::V4(_), Some(IpAddr::V4(v4))) if !v4.is_unspecified() => IpAddr::V4(v4),
             (IpAddr::V4(_), _) => IpAddr::V4(Ipv4Addr::new(10, 0, 0, 1)),
         };
-        push_if(&mut t, "srcip", s, def_s);
+        push_if(&mut tokens, "srcip", src_addr, default_src);
     }
-    if let Some(d) = sess_dst {
-        let def_d = match (d, dst_ip) {
+    if let Some(dst_addr) = sess_dst {
+        let default_dst = match (dst_addr, dst_ip) {
             (IpAddr::V6(_), Some(IpAddr::V6(v6))) if !v6.is_unspecified() => IpAddr::V6(v6),
             (IpAddr::V6(_), _) => IpAddr::V6(Ipv6Addr::new(0x2001, 0x0db8, 0, 0, 0, 0, 0, 2)),
             (IpAddr::V4(_), Some(IpAddr::V4(v4))) if !v4.is_unspecified() => IpAddr::V4(v4),
             (IpAddr::V4(_), _) => IpAddr::V4(Ipv4Addr::new(10, 0, 0, 2)),
         };
-        push_if(&mut t, "dstip", d, def_d);
+        push_if(&mut tokens, "dstip", dst_addr, default_dst);
     }
-    if let Some(ec) = err_code {
-        push_if(&mut t, "errcode", ec, 2);
+    if let Some(code) = err_code {
+        push_if(&mut tokens, "errcode", code, 2);
     }
 
-    let res = b.get(msg_len..).unwrap_or(&[]).to_vec();
-    sd(Protocol::Rsvp, t, res)
+    let residual = bytes.get(msg_len..).unwrap_or(&[]).to_vec();
+    sd(Protocol::Rsvp, tokens, residual)
 }

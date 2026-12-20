@@ -122,11 +122,7 @@ fn parse_c1222_service(raw: &str) -> u8 {
 }
 
 /// Builds an ANSI C12.22 / IEEE 1703 ACSE + EPSEM application payload from [`C1222Spec`].
-pub fn build_c1222_payload(
-    _ctx: &WireContext,
-    spec: &C1222Spec,
-    payload_bytes: &[u8],
-) -> Vec<u8> {
+pub fn build_c1222_payload(_ctx: &WireContext, spec: &C1222Spec, payload_bytes: &[u8]) -> Vec<u8> {
     let called_oid = encode_oid_body(
         spec.called_ap.unwrap_or("2.16.840.1.114416.1"),
         "2.16.840.1.114416.1",

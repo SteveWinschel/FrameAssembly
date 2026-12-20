@@ -34,16 +34,16 @@ fn push_string_node_id(out: &mut Vec<u8>, ns: u16, identifier: &str) {
     let id_bytes = identifier.as_bytes();
     out.push(0x03); // String NodeId encoding mask
     out.extend_from_slice(&ns.to_le_bytes());
-    out.extend_from_slice(&u32::try_from(id_bytes.len()).unwrap_or(u32::MAX).to_le_bytes());
+    out.extend_from_slice(
+        &u32::try_from(id_bytes.len())
+            .unwrap_or(u32::MAX)
+            .to_le_bytes(),
+    );
     out.extend_from_slice(id_bytes);
 }
 
 /// Builds an OPC UA Binary Protocol packet payload.
-pub fn build_opcua_payload(
-    _ctx: &WireContext,
-    spec: &OpcuaSpec,
-    payload_bytes: &[u8],
-) -> Vec<u8> {
+pub fn build_opcua_payload(_ctx: &WireContext, spec: &OpcuaSpec, payload_bytes: &[u8]) -> Vec<u8> {
     let default_msg = if spec.node_id.is_some() && spec.endpoint_url.is_none() {
         "msg"
     } else {
@@ -77,14 +77,22 @@ pub fn build_opcua_payload(
         body.extend_from_slice(&5000u32.to_le_bytes()); // MaxChunkCount
         if let Some(url) = spec.endpoint_url {
             let url_bytes = url.as_bytes();
-            body.extend_from_slice(&u32::try_from(url_bytes.len()).unwrap_or(u32::MAX).to_le_bytes());
+            body.extend_from_slice(
+                &u32::try_from(url_bytes.len())
+                    .unwrap_or(u32::MAX)
+                    .to_le_bytes(),
+            );
             body.extend_from_slice(url_bytes);
         } else {
             body.extend_from_slice(&0u32.to_le_bytes()); // EndpointUrl length 0
         }
         if let Some(node_id) = spec.node_id {
             let nid_bytes = node_id.as_bytes();
-            body.extend_from_slice(&u32::try_from(nid_bytes.len()).unwrap_or(u32::MAX).to_le_bytes());
+            body.extend_from_slice(
+                &u32::try_from(nid_bytes.len())
+                    .unwrap_or(u32::MAX)
+                    .to_le_bytes(),
+            );
             body.extend_from_slice(nid_bytes);
         }
     } else if msg_bytes == *b"ACK" {

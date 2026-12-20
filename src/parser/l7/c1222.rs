@@ -73,8 +73,9 @@ pub(crate) fn parse_c1222_field<'i, 'a>(input: &mut Stream<'i, 'a>) -> PResult<P
             tag(Token::Response).map(|(_, s)| {
                 ParsedField::L7StringField("C1222_SERVICE", "RESPONSE", (s.start, s.len()))
             }),
-            tag(Token::Ok)
-                .map(|(_, s)| ParsedField::L7StringField("C1222_SERVICE", "OK", (s.start, s.len()))),
+            tag(Token::Ok).map(|(_, s)| {
+                ParsedField::L7StringField("C1222_SERVICE", "OK", (s.start, s.len()))
+            }),
             (tag(Token::Service), cut_err(parse_any_str)).map(|((_, s), v)| {
                 ParsedField::L7StringField("C1222_SERVICE", v, (s.start, s.end - s.start))
             }),

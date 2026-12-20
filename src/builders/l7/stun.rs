@@ -20,11 +20,7 @@ use core::net::IpAddr;
 #[doc(alias = "RFC8489")]
 #[doc(alias = "RFC5389")]
 #[doc(alias = "XOR_MAPPED_ADDR")]
-pub fn build_stun_payload(
-    _ctx: &WireContext,
-    spec: &StunSpec,
-    payload_bytes: &[u8],
-) -> Vec<u8> {
+pub fn build_stun_payload(_ctx: &WireContext, spec: &StunSpec, payload_bytes: &[u8]) -> Vec<u8> {
     let msg_type: u16 = if spec.is_binding_request {
         0x0001 // Binding Request
     } else if spec.is_binding_response {

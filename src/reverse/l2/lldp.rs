@@ -12,92 +12,95 @@ use core::fmt::Write as _;
 
 use crate::ast::Protocol;
 use crate::reverse::{
-    ProtocolDissection, be_u16, escape_fasm_string, format_mac_lower, ipv4_at, ipv6_at,
+    ProtocolDissection, be_u16, escape_frasm_string, format_mac_lower, ipv4_at, ipv6_at,
     is_valid_raw_string_body, mac_at, push_if, sd,
 };
 
 /// Formats an L2 string value for `parse_raw_string_lit`, escaping only when required by the lexer.
-fn quote_l2_raw(s: &str) -> String {
-    if is_valid_raw_string_body(s) {
-        s.to_string()
+fn quote_l2_raw(text: &str) -> String {
+    if is_valid_raw_string_body(text) {
+        text.to_string()
     } else {
-        escape_fasm_string(s)
+        escape_frasm_string(text)
     }
 }
 
 /// Decompiles an IEEE 802.1AB `lldp` frame (`0x88CC`) into a [`ProtocolDissection`].
-pub(crate) fn dissect_lldp(b: &[u8], src_mac: [u8; 6]) -> ProtocolDissection {
-    let b = b.strip_suffix(&[0, 0]).unwrap_or(b);
-    let (mut t, mut pos, mut ext) = (String::from("lldp"), 0usize, Vec::new());
-    while pos + 2 <= b.len() {
-        let hdr = be_u16(b, pos);
-        let (tlv_type, tlv_len) = (hdr >> 9, (hdr & 0x01FF) as usize);
-        pos += 2;
+pub(crate) fn dissect_lldp(bytes: &[u8], src_mac: [u8; 6]) -> ProtocolDissection {
+    let bytes = bytes.strip_suffix(&[0, 0]).unwrap_or(bytes);
+    let mut tokens = String::from("lldp");
+    let mut offset = 0usize;
+    let mut residual = Vec::new();
+    while offset + 2 <= bytes.len() {
+        let header = be_u16(bytes, offset);
+        let (tlv_type, tlv_len) = (header >> 9, (header & 0x01FF) as usize);
+        offset += 2;
         if tlv_type == 0 && tlv_len == 0 {
-            ext.extend_from_slice(&[0, 0]);
-            ext.extend_from_slice(&b[pos..]);
+            residual.extend_from_slice(&[0, 0]);
+            residual.extend_from_slice(&bytes[offset..]);
             break;
         }
-        if pos + tlv_len > b.len() {
-            ext.extend_from_slice(&b[pos - 2..]);
+        if offset + tlv_len > bytes.len() {
+            residual.extend_from_slice(&bytes[offset - 2..]);
             break;
         }
-        let val = &b[pos..pos + tlv_len];
-        pos += tlv_len;
+        let value = &bytes[offset..offset + tlv_len];
+        offset += tlv_len;
         match tlv_type {
-            1 if !val.is_empty() => {
-                let is_def_mac = val.len() == 7 && val[0] == 4 && mac_at(&val[1..], 0) == src_mac;
-                if !is_def_mac {
-                    let cid = if val[0] == 4 && val.len() == 7 {
-                        format_mac_lower(mac_at(&val[1..], 0))
+            1 if !value.is_empty() => {
+                let is_default_mac =
+                    value.len() == 7 && value[0] == 4 && mac_at(&value[1..], 0) == src_mac;
+                if !is_default_mac {
+                    let chassis_id = if value[0] == 4 && value.len() == 7 {
+                        format_mac_lower(mac_at(&value[1..], 0))
                     } else {
-                        core::str::from_utf8(&val[1..]).unwrap_or("").to_string()
+                        core::str::from_utf8(&value[1..]).unwrap_or("").to_string()
                     };
-                    if !cid.is_empty() {
-                        let _ = write!(t, " chassisid \"{}\"", quote_l2_raw(&cid));
+                    if !chassis_id.is_empty() {
+                        let _ = write!(tokens, " chassisid \"{}\"", quote_l2_raw(&chassis_id));
                     }
                 }
             }
-            2 if !val.is_empty() => {
-                if let Ok(s) = core::str::from_utf8(&val[1..])
-                    && s != "eth0"
+            2 if !value.is_empty() => {
+                if let Ok(port_id) = core::str::from_utf8(&value[1..])
+                    && port_id != "eth0"
                 {
-                    let _ = write!(t, " portid \"{}\"", quote_l2_raw(s));
+                    let _ = write!(tokens, " portid \"{}\"", quote_l2_raw(port_id));
                 }
             }
-            3 if val.len() == 2 => push_if(&mut t, "ttl", be_u16(val, 0), 120),
+            3 if value.len() == 2 => push_if(&mut tokens, "ttl", be_u16(value, 0), 120),
             5 | 6 => {
-                if let Ok(s) = core::str::from_utf8(val) {
+                if let Ok(text) = core::str::from_utf8(value) {
                     let _ = write!(
-                        t,
+                        tokens,
                         " {} \"{}\"",
                         if tlv_type == 5 { "sysname" } else { "sysdesc" },
-                        quote_l2_raw(s)
+                        quote_l2_raw(text)
                     );
                 }
             }
-            8 if val.len() == 12
-                && val[0] == 5
-                && val[1] == 1
-                && val[6..] == [2, 0, 0, 0, 1, 0] =>
+            8 if value.len() == 12
+                && value[0] == 5
+                && value[1] == 1
+                && value[6..] == [2, 0, 0, 0, 1, 0] =>
             {
-                let _ = write!(t, " addr {}", ipv4_at(val, 2));
+                let _ = write!(tokens, " addr {}", ipv4_at(value, 2));
             }
-            8 if val.len() == 24
-                && val[0] == 17
-                && val[1] == 2
-                && val[18..] == [2, 0, 0, 0, 1, 0] =>
+            8 if value.len() == 24
+                && value[0] == 17
+                && value[1] == 2
+                && value[18..] == [2, 0, 0, 0, 1, 0] =>
             {
-                let _ = write!(t, " addr {}", ipv6_at(val, 2));
+                let _ = write!(tokens, " addr {}", ipv6_at(value, 2));
             }
             _ => {
-                ext.extend_from_slice(&hdr.to_be_bytes());
-                ext.extend_from_slice(val);
+                residual.extend_from_slice(&header.to_be_bytes());
+                residual.extend_from_slice(value);
             }
         }
     }
-    if pos < b.len() && ext.is_empty() {
-        ext.extend_from_slice(&b[pos..]);
+    if offset < bytes.len() && residual.is_empty() {
+        residual.extend_from_slice(&bytes[offset..]);
     }
-    sd(Protocol::Lldp, t, ext)
+    sd(Protocol::Lldp, tokens, residual)
 }

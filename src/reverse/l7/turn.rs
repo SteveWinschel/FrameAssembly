@@ -164,8 +164,16 @@ pub(crate) fn dissect_turn(
     let attrs = payload.get(20..20 + attr_len)?;
     let mut pos = 0usize;
     let mut residual = Vec::new();
-    let (mut seen_rt, mut seen_lt, mut seen_ch, mut seen_rel, mut seen_peer, mut seen_xma, mut seen_err, mut seen_sw) =
-        (false, false, false, false, false, false, false, false);
+    let (
+        mut seen_rt,
+        mut seen_lt,
+        mut seen_ch,
+        mut seen_rel,
+        mut seen_peer,
+        mut seen_xma,
+        mut seen_err,
+        mut seen_sw,
+    ) = (false, false, false, false, false, false, false, false);
 
     while pos + 4 <= attrs.len() {
         let atype = checked_be_u16(attrs, pos)?;
@@ -244,8 +252,8 @@ pub(crate) fn dissect_turn(
             seen_xma = true;
         } else if atype == 0x0009 && !seen_err && alen >= 4 {
             let code = u16::from(aval[2]) * 100 + u16::from(aval[3]);
-            let reason_ok = core::str::from_utf8(aval.get(4..)?)
-                .is_ok_and(|r| r == expected_turn_reason(code));
+            let reason_ok =
+                core::str::from_utf8(aval.get(4..)?).is_ok_and(|r| r == expected_turn_reason(code));
             if reason_ok {
                 let is_def_err =
                     matches!(msg_type, 0x0113 | 0x0114 | 0x0118 | 0x0119) && code == 401;

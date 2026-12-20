@@ -48,10 +48,8 @@ pub(crate) fn parse_knxnetip_field<'i, 'a>(input: &mut Stream<'i, 'a>) -> PResul
                 .map(|((_, s), v)| ParsedField::L7U32Field("SRC", v, (s.start, s.end - s.start))),
             (tag(Token::Dst), cut_err(parse_u32))
                 .map(|((_, s), v)| ParsedField::L7U32Field("DST", v, (s.start, s.end - s.start))),
-            tag(Token::Read)
-                .map(|(_, s)| ParsedField::L7Flag("KNX_READ", (s.start, s.len()))),
-            tag(Token::Write)
-                .map(|(_, s)| ParsedField::L7Flag("KNX_WRITE", (s.start, s.len()))),
+            tag(Token::Read).map(|(_, s)| ParsedField::L7Flag("KNX_READ", (s.start, s.len()))),
+            tag(Token::Write).map(|(_, s)| ParsedField::L7Flag("KNX_WRITE", (s.start, s.len()))),
             (tag(Token::Value), cut_err(parse_u32))
                 .map(|((_, s), v)| ParsedField::L7U32Field("VALUE", v, (s.start, s.end - s.start))),
         )),

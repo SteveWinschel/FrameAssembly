@@ -136,7 +136,11 @@ pub(crate) fn dissect_rtps(
         tokens.push_str(kw);
     }
     if guid_prefix != DEFAULT_GUID_PREFIX {
-        let _ = write!(tokens, " guidprefix \"{}\"", bytes_to_hex_lower(guid_prefix));
+        let _ = write!(
+            tokens,
+            " guidprefix \"{}\"",
+            bytes_to_hex_lower(guid_prefix)
+        );
     }
     if reader_id != DEFAULT_READER_ID {
         let _ = write!(tokens, " readerid 0x{reader_id:08x}");

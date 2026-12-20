@@ -17,7 +17,7 @@ use alloc::vec::Vec;
 
 /// Returns `true` when the resolved source port identifies a VNC server display endpoint.
 fn is_vnc_server_src(ctx: &WireContext) -> bool {
-    let vnc_port = |p: u16| (5900..=5909).contains(&p);
+    let vnc_port = |port: u16| (5900..=5909).contains(&port);
     (vnc_port(ctx.src_port) && !vnc_port(ctx.dst_port))
         || (ctx.src_port < 1024 && ctx.dst_port >= 1024)
 }
@@ -30,26 +30,26 @@ fn format_rfb_version(ver_opt: Option<&str>) -> [u8; 12] {
         .or_else(|| raw.strip_prefix("rfb "))
         .unwrap_or(raw)
         .trim_end_matches('\n');
-    let (maj, min) = if let Some((a, b)) = trimmed.split_once('.') {
+    let (major, minor) = if let Some((maj_str, min_str)) = trimmed.split_once('.') {
         (
-            a.parse::<u16>().unwrap_or(3).min(999),
-            b.parse::<u16>().unwrap_or(8).min(999),
+            maj_str.parse::<u16>().unwrap_or(3).min(999),
+            min_str.parse::<u16>().unwrap_or(8).min(999),
         )
     } else {
         (3, 8)
     };
-    let banner = format!("RFB {maj:03}.{min:03}\n");
+    let banner = format!("RFB {major:03}.{minor:03}\n");
     let mut out = *b"RFB 003.008\n";
-    let b = banner.as_bytes();
-    if b.len() == 12 {
-        out.copy_from_slice(b);
+    let banner_bytes = banner.as_bytes();
+    if banner_bytes.len() == 12 {
+        out.copy_from_slice(banner_bytes);
     }
     out
 }
 
 /// Appends the standard 16-byte RFC 6143 §7.4 32-bpp little-endian TrueColor pixel format.
-fn push_default_pixel_format(pkt: &mut Vec<u8>) {
-    pkt.extend_from_slice(&[
+fn push_default_pixel_format(packet: &mut Vec<u8>) {
+    packet.extend_from_slice(&[
         32, // bits-per-pixel
         24, // depth
         0,  // big-endian-flag (little-endian)
@@ -70,11 +70,7 @@ fn push_default_pixel_format(pkt: &mut Vec<u8>) {
 #[doc(alias = "VNC")]
 #[doc(alias = "RFB")]
 #[doc(alias = "RFC6143")]
-pub fn build_vnc_payload(
-    ctx: &WireContext,
-    spec: &VncSpec,
-    payload_bytes: &[u8],
-) -> Vec<u8> {
+pub fn build_vnc_payload(ctx: &WireContext, spec: &VncSpec, payload_bytes: &[u8]) -> Vec<u8> {
     let inferred = if spec.msg_type.is_some() {
         spec.msg_type.unwrap_or("version")
     } else if spec.desktop.is_some() {
@@ -94,82 +90,82 @@ pub fn build_vnc_payload(
     };
 
     let norm = inferred.trim().to_ascii_uppercase().replace(['_', '-'], "");
-    let mut pkt = Vec::new();
+    let mut packet = Vec::new();
     match norm.as_str() {
         "SECURITY" | "SECURITYTYPES" => {
-            let st = spec.security_type.unwrap_or(1);
+            let security_type = spec.security_type.unwrap_or(1);
             if is_vnc_server_src(ctx) {
-                pkt.push(1);
-                pkt.push(st);
+                packet.push(1);
+                packet.push(security_type);
             } else {
-                pkt.push(st);
+                packet.push(security_type);
             }
         }
         "SECURITYRESULT" => {
-            let res = u32::from(spec.flags.unwrap_or(0));
-            pkt.extend_from_slice(&res.to_be_bytes());
+            let result = u32::from(spec.flags.unwrap_or(0));
+            packet.extend_from_slice(&result.to_be_bytes());
         }
         "CLIENTINIT" => {
-            pkt.push(spec.flags.unwrap_or(1));
+            packet.push(spec.flags.unwrap_or(1));
         }
         "SERVERINIT" => {
-            let w = spec.width.unwrap_or(1024);
-            let h = spec.height.unwrap_or(768);
-            let name = spec.desktop.unwrap_or("FrameAssembly").as_bytes();
-            pkt.extend_from_slice(&w.to_be_bytes());
-            pkt.extend_from_slice(&h.to_be_bytes());
-            push_default_pixel_format(&mut pkt);
-            pkt.extend_from_slice(&(name.len() as u32).to_be_bytes());
-            pkt.extend_from_slice(name);
+            let width = spec.width.unwrap_or(1024);
+            let height = spec.height.unwrap_or(768);
+            let desktop = spec.desktop.unwrap_or("FrameAssembly").as_bytes();
+            packet.extend_from_slice(&width.to_be_bytes());
+            packet.extend_from_slice(&height.to_be_bytes());
+            push_default_pixel_format(&mut packet);
+            packet.extend_from_slice(&(desktop.len() as u32).to_be_bytes());
+            packet.extend_from_slice(desktop);
         }
         "SETENCODINGS" => {
-            pkt.push(2);
-            pkt.push(0);
-            pkt.extend_from_slice(&4u16.to_be_bytes());
+            packet.push(2);
+            packet.push(0);
+            packet.extend_from_slice(&4u16.to_be_bytes());
             for enc in [0i32, 1, 5, 16] {
-                pkt.extend_from_slice(&enc.to_be_bytes());
+                packet.extend_from_slice(&enc.to_be_bytes());
             }
         }
         "FBUPDATEREQ" | "FRAMEBUFFERUPDATEREQUEST" => {
-            let inc = spec.flags.unwrap_or(0);
-            let x = spec.xpos.unwrap_or(0);
-            let y = spec.ypos.unwrap_or(0);
-            let w = spec.width.unwrap_or(1024);
-            let h = spec.height.unwrap_or(768);
-            pkt.push(3);
-            pkt.push(inc);
-            pkt.extend_from_slice(&x.to_be_bytes());
-            pkt.extend_from_slice(&y.to_be_bytes());
-            pkt.extend_from_slice(&w.to_be_bytes());
-            pkt.extend_from_slice(&h.to_be_bytes());
+            let incremental = spec.flags.unwrap_or(0);
+            let xpos = spec.xpos.unwrap_or(0);
+            let ypos = spec.ypos.unwrap_or(0);
+            let width = spec.width.unwrap_or(1024);
+            let height = spec.height.unwrap_or(768);
+            packet.push(3);
+            packet.push(incremental);
+            packet.extend_from_slice(&xpos.to_be_bytes());
+            packet.extend_from_slice(&ypos.to_be_bytes());
+            packet.extend_from_slice(&width.to_be_bytes());
+            packet.extend_from_slice(&height.to_be_bytes());
         }
         "KEYEVENT" => {
             let down = spec.flags.unwrap_or(1);
             let key = spec.key.unwrap_or(0x0061);
-            pkt.push(4);
-            pkt.push(down);
-            pkt.extend_from_slice(&[0, 0]);
-            pkt.extend_from_slice(&key.to_be_bytes());
+            packet.push(4);
+            packet.push(down);
+            packet.extend_from_slice(&[0, 0]);
+            packet.extend_from_slice(&key.to_be_bytes());
         }
         "POINTEREVENT" => {
             let mask = spec.flags.unwrap_or(0);
-            let x = spec.xpos.unwrap_or(0);
-            let y = spec.ypos.unwrap_or(0);
-            pkt.push(5);
-            pkt.push(mask);
-            pkt.extend_from_slice(&x.to_be_bytes());
-            pkt.extend_from_slice(&y.to_be_bytes());
+            let xpos = spec.xpos.unwrap_or(0);
+            let ypos = spec.ypos.unwrap_or(0);
+            packet.push(5);
+            packet.push(mask);
+            packet.extend_from_slice(&xpos.to_be_bytes());
+            packet.extend_from_slice(&ypos.to_be_bytes());
         }
         "BELL" => {
-            pkt.push(2);
+            packet.push(2);
         }
         _ => {
-            pkt.extend_from_slice(&format_rfb_version(spec.version));
+            packet.extend_from_slice(&format_rfb_version(spec.version));
         }
     }
 
     if !payload_bytes.is_empty() {
-        pkt.extend_from_slice(payload_bytes);
+        packet.extend_from_slice(payload_bytes);
     }
-    pkt
+    packet
 }

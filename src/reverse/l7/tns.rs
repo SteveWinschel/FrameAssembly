@@ -16,10 +16,7 @@ use crate::reverse::ProtocolDissection;
 use super::{checked_be_u16, is_valid_raw_string_body, push_str_mod};
 
 /// Dissects a TNS `CONNECT` (`type = 1`) descriptor body starting at byte `8`.
-fn dissect_tns_connect<'a>(
-    payload: &'a [u8],
-    tokens: &mut String,
-) -> Option<&'a [u8]> {
+fn dissect_tns_connect<'a>(payload: &'a [u8], tokens: &mut String) -> Option<&'a [u8]> {
     if payload.len() < 58 {
         return None;
     }
@@ -90,7 +87,8 @@ pub(crate) fn dissect_tns(
     dst_port: u16,
     payload: &[u8],
 ) -> Option<ProtocolDissection> {
-    if !(transport == TransportProto::Tcp || transport.is_universal_carrier()) || payload.len() < 8 {
+    if !(transport == TransportProto::Tcp || transport.is_universal_carrier()) || payload.len() < 8
+    {
         return None;
     }
     let total_len = checked_be_u16(payload, 0)? as usize;
@@ -102,7 +100,8 @@ pub(crate) fn dissect_tns(
         return None;
     }
     let pkt_type = payload[4];
-    let on_tns_port = matches!(src_port, 1521 | 2483 | 2484) || matches!(dst_port, 1521 | 2483 | 2484);
+    let on_tns_port =
+        matches!(src_port, 1521 | 2483 | 2484) || matches!(dst_port, 1521 | 2483 | 2484);
     if !on_tns_port && pkt_type != 1 {
         return None;
     }

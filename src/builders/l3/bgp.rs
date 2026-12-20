@@ -313,4 +313,3 @@ pub fn build_bgp_payload(ctx: &WireContext, spec: &BgpSpec, payload: &[u8]) -> (
 
     (bgp, 179)
 }
-

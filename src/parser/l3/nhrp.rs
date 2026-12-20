@@ -47,9 +47,8 @@ pub(crate) fn parse_nhrp_field<'i, 'a>(input: &mut Stream<'i, 'a>) -> PResult<Pa
             }),
             (tag(Token::Nbma), cut_err(parse_ip))
                 .map(|((_, s), v)| ParsedField::L7IpField("NHRP_NBMA", v, (s.start, s.len()))),
-            (tag(Token::Protoaddr), cut_err(parse_ip)).map(|((_, s), v)| {
-                ParsedField::L7IpField("NHRP_PROTOADDR", v, (s.start, s.len()))
-            }),
+            (tag(Token::Protoaddr), cut_err(parse_ip))
+                .map(|((_, s), v)| ParsedField::L7IpField("NHRP_PROTOADDR", v, (s.start, s.len()))),
         )),
     ))
     .parse_next(input)

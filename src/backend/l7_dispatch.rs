@@ -67,163 +67,165 @@ pub(crate) fn build_l7_packet_payload(
     let payload = match stmt.protocol {
         Protocol::Dns => {
             let spec = match &stmt.protocol_spec {
-                Some(ProtocolSpec::Dns(s)) => s.clone(),
+                Some(ProtocolSpec::Dns(spec)) => spec.clone(),
                 _ => DnsSpec::default(),
             };
             crate::builders::l7::build_dns_payload(ctx, &spec, payload_bytes, is_tcp)
         }
         Protocol::Mdns => {
             let spec = match &stmt.protocol_spec {
-                Some(ProtocolSpec::Mdns(s)) => s.clone(),
+                Some(ProtocolSpec::Mdns(spec)) => spec.clone(),
                 _ => DnsSpec::default(),
             };
-            let (p, target_ip, dport) =
+            let (payload, target_ip, override_dst_port) =
                 crate::builders::l7::build_mdns_payload(ctx, &spec, payload_bytes);
-            dst_port_override = Some(dport);
+            dst_port_override = Some(override_dst_port);
             target_ip_override = Some(target_ip);
-            p
+            payload
         }
         Protocol::Dhcp => {
             let spec = match &stmt.protocol_spec {
-                Some(ProtocolSpec::Dhcp(s)) => s.clone(),
+                Some(ProtocolSpec::Dhcp(spec)) => spec.clone(),
                 _ => DhcpSpec::default(),
             };
-            let (p, sport, dport) =
+            let (payload, override_src_port, override_dst_port) =
                 crate::builders::l7::build_dhcp_payload(ctx, &spec, payload_bytes);
-            src_port_override = Some(sport);
-            dst_port_override = Some(dport);
-            if dport == 67 || (dport == 68 && ctx.dst_ip.is_unspecified()) {
+            src_port_override = Some(override_src_port);
+            dst_port_override = Some(override_dst_port);
+            if override_dst_port == 67 || (override_dst_port == 68 && ctx.dst_ip.is_unspecified()) {
                 target_ip_override = Some(IpAddr::V4(core::net::Ipv4Addr::BROADCAST));
-            } else if dport == 547 || (dport == 546 && ctx.dst_ip.is_unspecified()) {
+            } else if override_dst_port == 547
+                || (override_dst_port == 546 && ctx.dst_ip.is_unspecified())
+            {
                 target_ip_override = Some(IpAddr::V6(core::net::Ipv6Addr::new(
                     0xff02, 0, 0, 0, 0, 0, 1, 2,
                 )));
             }
-            p
+            payload
         }
         Protocol::Ntp => {
             let spec = match &stmt.protocol_spec {
-                Some(ProtocolSpec::Ntp(s)) => s.clone(),
+                Some(ProtocolSpec::Ntp(spec)) => spec.clone(),
                 _ => NtpSpec::default(),
             };
             crate::builders::l7::build_ntp_payload(ctx, &spec, payload_bytes)
         }
         Protocol::Ptp => {
             let spec = match &stmt.protocol_spec {
-                Some(ProtocolSpec::Ptp(s)) => s.clone(),
+                Some(ProtocolSpec::Ptp(spec)) => spec.clone(),
                 _ => PtpSpec::default(),
             };
-            let (p, dport) =
+            let (payload, override_dst_port) =
                 crate::builders::l7::build_ptp_payload(ctx, &spec, payload_bytes);
             if stmt.dir == Direction::RightToLeft {
-                src_port_override = Some(dport);
+                src_port_override = Some(override_dst_port);
             } else {
-                dst_port_override = Some(dport);
+                dst_port_override = Some(override_dst_port);
             }
             target_ip_override = Some(if ctx.src_ip.is_ipv6() || ctx.dst_ip.is_ipv6() {
                 IpAddr::V6(core::net::Ipv6Addr::new(0xff0e, 0, 0, 0, 0, 0, 0, 0x0181))
             } else {
                 IpAddr::V4(core::net::Ipv4Addr::new(224, 0, 1, 129))
             });
-            p
+            payload
         }
         Protocol::Radius => {
             let spec = match &stmt.protocol_spec {
-                Some(ProtocolSpec::Radius(s)) => s.clone(),
+                Some(ProtocolSpec::Radius(spec)) => spec.clone(),
                 _ => RadiusSpec::default(),
             };
-            let (p, dport) =
+            let (payload, override_dst_port) =
                 crate::builders::l7::build_radius_payload(ctx, &spec, payload_bytes);
-            dst_port_override = Some(dport);
-            p
+            dst_port_override = Some(override_dst_port);
+            payload
         }
         Protocol::Tacacs => {
             let spec = match &stmt.protocol_spec {
-                Some(ProtocolSpec::Tacacs(s)) => s.clone(),
+                Some(ProtocolSpec::Tacacs(spec)) => spec.clone(),
                 _ => TacacsSpec::default(),
             };
             crate::builders::l7::build_tacacs_payload(ctx, &spec, payload_bytes)
         }
         Protocol::Syslog => {
             let spec = match &stmt.protocol_spec {
-                Some(ProtocolSpec::Syslog(s)) => s.clone(),
+                Some(ProtocolSpec::Syslog(spec)) => spec.clone(),
                 _ => SyslogSpec::default(),
             };
             crate::builders::l7::build_syslog_payload(ctx, &spec, payload_bytes)
         }
         Protocol::Netflow => {
             let spec = match &stmt.protocol_spec {
-                Some(ProtocolSpec::Netflow(s)) => s.clone(),
+                Some(ProtocolSpec::Netflow(spec)) => spec.clone(),
                 _ => NetflowSpec::default(),
             };
             crate::builders::l7::build_netflow_payload(ctx, &spec, payload_bytes)
         }
         Protocol::Ipfix => {
             let spec = match &stmt.protocol_spec {
-                Some(ProtocolSpec::Ipfix(s)) => s.clone(),
+                Some(ProtocolSpec::Ipfix(spec)) => spec.clone(),
                 _ => IpfixSpec::default(),
             };
             crate::builders::l7::build_ipfix_payload(ctx, &spec, payload_bytes)
         }
         Protocol::Sflow => {
             let spec = match &stmt.protocol_spec {
-                Some(ProtocolSpec::Sflow(s)) => s.clone(),
+                Some(ProtocolSpec::Sflow(spec)) => spec.clone(),
                 _ => SflowSpec::default(),
             };
             crate::builders::l7::build_sflow_payload(ctx, &spec, payload_bytes)
         }
         Protocol::Tftp => {
             let spec = match &stmt.protocol_spec {
-                Some(ProtocolSpec::Tftp(s)) => s.clone(),
+                Some(ProtocolSpec::Tftp(spec)) => spec.clone(),
                 _ => TftpSpec::default(),
             };
             crate::builders::l7::build_tftp_payload(ctx, &spec, payload_bytes)
         }
         Protocol::Ftp => {
             let spec = match &stmt.protocol_spec {
-                Some(ProtocolSpec::Ftp(s)) => s.clone(),
+                Some(ProtocolSpec::Ftp(spec)) => spec.clone(),
                 _ => FtpSpec::default(),
             };
             crate::builders::l7::build_ftp_payload(ctx, &spec, payload_bytes)
         }
         Protocol::Ssh => {
             let spec = match &stmt.protocol_spec {
-                Some(ProtocolSpec::Ssh(s)) => s.clone(),
+                Some(ProtocolSpec::Ssh(spec)) => spec.clone(),
                 _ => SshSpec::default(),
             };
             crate::builders::l7::build_ssh_payload(ctx, &spec, payload_bytes)
         }
         Protocol::Telnet => {
             let spec = match &stmt.protocol_spec {
-                Some(ProtocolSpec::Telnet(s)) => s.clone(),
+                Some(ProtocolSpec::Telnet(spec)) => spec.clone(),
                 _ => TelnetSpec::default(),
             };
             crate::builders::l7::build_telnet_payload(ctx, &spec, payload_bytes)
         }
         Protocol::Http => {
             let spec = match &stmt.protocol_spec {
-                Some(ProtocolSpec::Http(s)) => s.clone(),
+                Some(ProtocolSpec::Http(spec)) => spec.clone(),
                 _ => HttpSpec::default(),
             };
             crate::builders::l7::build_http_payload(ctx, &spec, payload_bytes)
         }
         Protocol::Http2 => {
             let spec = match &stmt.protocol_spec {
-                Some(ProtocolSpec::Http2(s)) => s.clone(),
+                Some(ProtocolSpec::Http2(spec)) => spec.clone(),
                 _ => Http2Spec::default(),
             };
             crate::builders::l7::build_http2_payload(ctx, &spec, payload_bytes)
         }
         Protocol::Grpc => {
             let spec = match &stmt.protocol_spec {
-                Some(ProtocolSpec::Grpc(s)) => s.clone(),
+                Some(ProtocolSpec::Grpc(spec)) => spec.clone(),
                 _ => GrpcSpec::default(),
             };
             crate::builders::l7::build_grpc_payload(ctx, &spec, payload_bytes)
         }
         Protocol::Websocket => {
             let mut spec = match &stmt.protocol_spec {
-                Some(ProtocolSpec::Websocket(s)) => s.clone(),
+                Some(ProtocolSpec::Websocket(spec)) => spec.clone(),
                 _ => WebsocketSpec::default(),
             };
             if spec.payload.is_none()
@@ -236,147 +238,147 @@ pub(crate) fn build_l7_packet_payload(
         }
         Protocol::Tls => {
             let spec = match &stmt.protocol_spec {
-                Some(ProtocolSpec::Tls(s)) => s.clone(),
+                Some(ProtocolSpec::Tls(spec)) => spec.clone(),
                 _ => TlsSpec::default(),
             };
             crate::builders::l7::build_tls_payload(ctx, &spec, payload_bytes)
         }
         Protocol::Quic => {
             let spec = match &stmt.protocol_spec {
-                Some(ProtocolSpec::Quic(s)) => s.clone(),
+                Some(ProtocolSpec::Quic(spec)) => spec.clone(),
                 _ => QuicSpec::default(),
             };
             crate::builders::l7::build_quic_payload(ctx, &spec, payload_bytes)
         }
         Protocol::Stun => {
             let spec = match &stmt.protocol_spec {
-                Some(ProtocolSpec::Stun(s)) => s.clone(),
+                Some(ProtocolSpec::Stun(spec)) => spec.clone(),
                 _ => StunSpec::default(),
             };
             crate::builders::l7::build_stun_payload(ctx, &spec, payload_bytes)
         }
         Protocol::Sip => {
             let spec = match &stmt.protocol_spec {
-                Some(ProtocolSpec::Sip(s)) => s.clone(),
+                Some(ProtocolSpec::Sip(spec)) => spec.clone(),
                 _ => SipSpec::default(),
             };
             crate::builders::l7::build_sip_payload(ctx, &spec, payload_bytes)
         }
         Protocol::Rtp => {
             let spec = match &stmt.protocol_spec {
-                Some(ProtocolSpec::Rtp(s)) => s.clone(),
+                Some(ProtocolSpec::Rtp(spec)) => spec.clone(),
                 _ => RtpSpec::default(),
             };
             crate::builders::l7::build_rtp_payload(ctx, &spec, payload_bytes)
         }
         Protocol::Rtsp => {
             let spec = match &stmt.protocol_spec {
-                Some(ProtocolSpec::Rtsp(s)) => s.clone(),
+                Some(ProtocolSpec::Rtsp(spec)) => spec.clone(),
                 _ => RtspSpec::default(),
             };
             crate::builders::l7::build_rtsp_payload(ctx, &spec, payload_bytes)
         }
         Protocol::Smtp => {
             let spec = match &stmt.protocol_spec {
-                Some(ProtocolSpec::Smtp(s)) => s.clone(),
+                Some(ProtocolSpec::Smtp(spec)) => spec.clone(),
                 _ => SmtpSpec::default(),
             };
             crate::builders::l7::build_smtp_payload(ctx, &spec, payload_bytes)
         }
         Protocol::Imap => {
             let spec = match &stmt.protocol_spec {
-                Some(ProtocolSpec::Imap(s)) => s.clone(),
+                Some(ProtocolSpec::Imap(spec)) => spec.clone(),
                 _ => ImapSpec::default(),
             };
             crate::builders::l7::build_imap_payload(ctx, &spec, payload_bytes)
         }
         Protocol::Pop3 => {
             let spec = match &stmt.protocol_spec {
-                Some(ProtocolSpec::Pop3(s)) => s.clone(),
+                Some(ProtocolSpec::Pop3(spec)) => spec.clone(),
                 _ => Pop3Spec::default(),
             };
             crate::builders::l7::build_pop3_payload(ctx, &spec, payload_bytes)
         }
         Protocol::Kerberos => {
             let spec = match &stmt.protocol_spec {
-                Some(ProtocolSpec::Kerberos(s)) => s.clone(),
+                Some(ProtocolSpec::Kerberos(spec)) => spec.clone(),
                 _ => KerberosSpec::default(),
             };
             crate::builders::l7::build_kerberos_payload(ctx, &spec, payload_bytes)
         }
         Protocol::Ldap => {
             let spec = match &stmt.protocol_spec {
-                Some(ProtocolSpec::Ldap(s)) => s.clone(),
+                Some(ProtocolSpec::Ldap(spec)) => spec.clone(),
                 _ => LdapSpec::default(),
             };
             crate::builders::l7::build_ldap_payload(ctx, &spec, payload_bytes)
         }
         Protocol::Smb => {
             let spec = match &stmt.protocol_spec {
-                Some(ProtocolSpec::Smb(s)) => s.clone(),
+                Some(ProtocolSpec::Smb(spec)) => spec.clone(),
                 _ => SmbSpec::default(),
             };
             crate::builders::l7::build_smb_payload(ctx, &spec, payload_bytes)
         }
         Protocol::Nfs => {
             let spec = match &stmt.protocol_spec {
-                Some(ProtocolSpec::Nfs(s)) => s.clone(),
+                Some(ProtocolSpec::Nfs(spec)) => spec.clone(),
                 _ => NfsSpec::default(),
             };
             crate::builders::l7::build_nfs_payload(ctx, &spec, payload_bytes)
         }
         Protocol::Redis => {
             let spec = match &stmt.protocol_spec {
-                Some(ProtocolSpec::Redis(s)) => s.clone(),
+                Some(ProtocolSpec::Redis(spec)) => spec.clone(),
                 _ => RedisSpec::default(),
             };
             crate::builders::l7::build_redis_payload(ctx, &spec, payload_bytes)
         }
         Protocol::Memcached => {
             let spec = match &stmt.protocol_spec {
-                Some(ProtocolSpec::Memcached(s)) => s.clone(),
+                Some(ProtocolSpec::Memcached(spec)) => spec.clone(),
                 _ => MemcachedSpec::default(),
             };
             crate::builders::l7::build_memcached_payload(ctx, &spec, payload_bytes)
         }
         Protocol::Mysql => {
             let spec = match &stmt.protocol_spec {
-                Some(ProtocolSpec::Mysql(s)) => s.clone(),
+                Some(ProtocolSpec::Mysql(spec)) => spec.clone(),
                 _ => MysqlSpec::default(),
             };
             crate::builders::l7::build_mysql_payload(ctx, &spec, payload_bytes)
         }
         Protocol::Postgres => {
             let spec = match &stmt.protocol_spec {
-                Some(ProtocolSpec::Postgres(s)) => s.clone(),
+                Some(ProtocolSpec::Postgres(spec)) => spec.clone(),
                 _ => PostgresSpec::default(),
             };
             crate::builders::l7::build_postgres_payload(ctx, &spec, payload_bytes)
         }
         Protocol::Mqtt => {
             let spec = match &stmt.protocol_spec {
-                Some(ProtocolSpec::Mqtt(s)) => s.clone(),
+                Some(ProtocolSpec::Mqtt(spec)) => spec.clone(),
                 _ => MqttSpec::default(),
             };
             crate::builders::l7::build_mqtt_payload(ctx, &spec, payload_bytes)
         }
         Protocol::Coap => {
             let spec = match &stmt.protocol_spec {
-                Some(ProtocolSpec::Coap(s)) => s.clone(),
+                Some(ProtocolSpec::Coap(spec)) => spec.clone(),
                 _ => CoapSpec::default(),
             };
             crate::builders::l7::build_coap_payload(ctx, &spec, payload_bytes)
         }
         Protocol::Amqp => {
             let spec = match &stmt.protocol_spec {
-                Some(ProtocolSpec::Amqp(s)) => s.clone(),
+                Some(ProtocolSpec::Amqp(spec)) => spec.clone(),
                 _ => AmqpSpec::default(),
             };
             crate::builders::l7::build_amqp_payload(ctx, &spec, payload_bytes)
         }
         Protocol::Ssdp => {
             let spec = match &stmt.protocol_spec {
-                Some(ProtocolSpec::Ssdp(s)) => s.clone(),
+                Some(ProtocolSpec::Ssdp(spec)) => spec.clone(),
                 _ => SsdpSpec::default(),
             };
             target_ip_override = Some(if ctx.src_ip.is_ipv6() || ctx.dst_ip.is_ipv6() {
@@ -388,42 +390,42 @@ pub(crate) fn build_l7_packet_payload(
         }
         Protocol::Whois => {
             let spec = match &stmt.protocol_spec {
-                Some(ProtocolSpec::Whois(s)) => s.clone(),
+                Some(ProtocolSpec::Whois(spec)) => spec.clone(),
                 _ => WhoisSpec::default(),
             };
             crate::builders::l7::build_whois_payload(ctx, &spec, payload_bytes)
         }
         Protocol::Modbus => {
             let spec = match &stmt.protocol_spec {
-                Some(ProtocolSpec::Modbus(s)) => s.clone(),
+                Some(ProtocolSpec::Modbus(spec)) => spec.clone(),
                 _ => ModbusSpec::default(),
             };
             crate::builders::l7::build_modbus_payload(ctx, &spec, payload_bytes)
         }
         Protocol::Bacnet => {
             let spec = match &stmt.protocol_spec {
-                Some(ProtocolSpec::Bacnet(s)) => s.clone(),
+                Some(ProtocolSpec::Bacnet(spec)) => spec.clone(),
                 _ => BacnetSpec::default(),
             };
             crate::builders::l7::build_bacnet_payload(ctx, &spec, payload_bytes)
         }
         Protocol::Dnp3 => {
             let spec = match &stmt.protocol_spec {
-                Some(ProtocolSpec::Dnp3(s)) => s.clone(),
+                Some(ProtocolSpec::Dnp3(spec)) => spec.clone(),
                 _ => Dnp3Spec::default(),
             };
             crate::builders::l7::build_dnp3_payload(ctx, &spec, payload_bytes)
         }
         Protocol::S7comm => {
             let spec = match &stmt.protocol_spec {
-                Some(ProtocolSpec::S7comm(s)) => s.clone(),
+                Some(ProtocolSpec::S7comm(spec)) => spec.clone(),
                 _ => S7commSpec::default(),
             };
             crate::builders::l7::build_s7comm_payload(ctx, &spec, payload_bytes)
         }
         Protocol::Ethernetip => {
             let spec = match &stmt.protocol_spec {
-                Some(ProtocolSpec::Ethernetip(s)) => s.clone(),
+                Some(ProtocolSpec::Ethernetip(spec)) => spec.clone(),
                 _ => EthernetipSpec::default(),
             };
             if !is_tcp {
@@ -437,7 +439,7 @@ pub(crate) fn build_l7_packet_payload(
         }
         Protocol::Opcua => {
             let spec = match &stmt.protocol_spec {
-                Some(ProtocolSpec::Opcua(s)) => s.clone(),
+                Some(ProtocolSpec::Opcua(spec)) => spec.clone(),
                 _ => OpcuaSpec::default(),
             };
             crate::builders::l7::build_opcua_payload(ctx, &spec, payload_bytes)
@@ -447,14 +449,14 @@ pub(crate) fn build_l7_packet_payload(
         Protocol::Rdp => build_spec!(Rdp, crate::builders::l7::build_rdp_payload),
         Protocol::Llmnr => {
             let spec = match &stmt.protocol_spec {
-                Some(ProtocolSpec::Llmnr(s)) => s.clone(),
+                Some(ProtocolSpec::Llmnr(spec)) => spec.clone(),
                 _ => LlmnrSpec::default(),
             };
-            let (p, target_ip, dport) =
+            let (payload, target_ip, override_dst_port) =
                 crate::builders::l7::build_llmnr_payload(ctx, &spec, payload_bytes, is_tcp);
-            dst_port_override = Some(dport);
+            dst_port_override = Some(override_dst_port);
             target_ip_override = target_ip;
-            p
+            payload
         }
         Protocol::Nbns => build_spec!(Nbns, crate::builders::l7::build_nbns_payload),
         Protocol::Socks => build_spec!(Socks, crate::builders::l7::build_socks_payload),
@@ -509,12 +511,13 @@ pub(crate) fn build_l7_packet_payload(
         Protocol::Turn => build_spec!(Turn, crate::builders::l7::build_turn_payload),
         Protocol::H323 => {
             let spec = match &stmt.protocol_spec {
-                Some(ProtocolSpec::H323(s)) => s.clone(),
+                Some(ProtocolSpec::H323(spec)) => spec.clone(),
                 _ => H323Spec::default(),
             };
-            let (p, dport) = crate::builders::l7::build_h323_payload(ctx, &spec, payload_bytes);
-            dst_port_override = Some(dport);
-            p
+            let (payload, override_dst_port) =
+                crate::builders::l7::build_h323_payload(ctx, &spec, payload_bytes);
+            dst_port_override = Some(override_dst_port);
+            payload
         }
         Protocol::Sccp => build_spec!(Sccp, crate::builders::l7::build_sccp_payload),
         Protocol::Mgcp => build_spec!(Mgcp, crate::builders::l7::build_mgcp_payload),
@@ -525,12 +528,13 @@ pub(crate) fn build_l7_packet_payload(
         }
         Protocol::Zabbix => {
             let spec = match &stmt.protocol_spec {
-                Some(ProtocolSpec::Zabbix(s)) => s.clone(),
+                Some(ProtocolSpec::Zabbix(spec)) => spec.clone(),
                 _ => ZabbixSpec::default(),
             };
-            let (p, dport) = crate::builders::l7::build_zabbix_payload(ctx, &spec, payload_bytes);
-            dst_port_override = Some(dport);
-            p
+            let (payload, override_dst_port) =
+                crate::builders::l7::build_zabbix_payload(ctx, &spec, payload_bytes);
+            dst_port_override = Some(override_dst_port);
+            payload
         }
         Protocol::Dtls => build_spec!(Dtls, crate::builders::l7::build_dtls_payload),
         Protocol::Icap => build_spec!(Icap, crate::builders::l7::build_icap_payload),
@@ -574,4 +578,3 @@ pub(crate) fn build_l7_packet_payload(
         target_ip: target_ip_override,
     })
 }
-

@@ -43,9 +43,12 @@
 //! - **WireGuard** (Noise_IK cryptographic VPN tunnel over UDP port `51820`)
 
 pub mod ah;
+pub mod babel;
 pub mod bfd;
 pub mod bgp;
 pub mod bmp;
+pub mod capwap;
+pub mod eigrp;
 pub mod erspan;
 pub mod esp;
 pub mod geneve;
@@ -61,35 +64,38 @@ pub mod ipsec;
 pub mod l2tp;
 pub mod ldp;
 pub mod lisp;
+pub mod lspping;
 pub mod mld;
 pub mod ndp;
+pub mod nhrp;
 pub mod openflow;
+pub mod openvpn;
 pub mod ospf;
+pub mod pcep;
 pub mod pim;
 pub mod rip;
-pub mod babel;
-pub mod capwap;
-pub mod eigrp;
-pub mod nhrp;
-pub mod openvpn;
-pub mod pcep;
 pub mod rpkirtr;
 pub mod rsvp;
 pub mod srv6;
+pub mod teredo;
 pub mod vrrp;
 pub mod vxlan;
 pub mod wireguard;
-pub mod lspping;
-pub mod teredo;
 
 #[doc(inline)]
 pub use ah::*;
+#[doc(inline)]
+pub use babel::*;
 #[doc(inline)]
 pub use bfd::*;
 #[doc(inline)]
 pub use bgp::*;
 #[doc(inline)]
 pub use bmp::*;
+#[doc(inline)]
+pub use capwap::*;
+#[doc(inline)]
+pub use eigrp::*;
 #[doc(inline)]
 pub use erspan::*;
 #[doc(inline)]
@@ -121,13 +127,21 @@ pub use ldp::*;
 #[doc(inline)]
 pub use lisp::*;
 #[doc(inline)]
+pub use lspping::*;
+#[doc(inline)]
 pub use mld::*;
 #[doc(inline)]
 pub use ndp::*;
 #[doc(inline)]
+pub use nhrp::*;
+#[doc(inline)]
 pub use openflow::*;
 #[doc(inline)]
+pub use openvpn::*;
+#[doc(inline)]
 pub use ospf::*;
+#[doc(inline)]
+pub use pcep::*;
 #[doc(inline)]
 pub use pim::*;
 #[doc(inline)]
@@ -139,27 +153,13 @@ pub use rsvp::*;
 #[doc(inline)]
 pub use srv6::*;
 #[doc(inline)]
+pub use teredo::*;
+#[doc(inline)]
 pub use vrrp::*;
 #[doc(inline)]
 pub use vxlan::*;
 #[doc(inline)]
 pub use wireguard::*;
-#[doc(inline)]
-pub use babel::*;
-#[doc(inline)]
-pub use capwap::*;
-#[doc(inline)]
-pub use eigrp::*;
-#[doc(inline)]
-pub use nhrp::*;
-#[doc(inline)]
-pub use openvpn::*;
-#[doc(inline)]
-pub use pcep::*;
-#[doc(inline)]
-pub use lspping::*;
-#[doc(inline)]
-pub use teredo::*;
 
 /// Re-export MPLS specification from L2 for backwards compatibility.
 #[doc(inline)]

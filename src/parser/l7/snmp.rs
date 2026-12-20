@@ -15,8 +15,8 @@ use winnow::token::any;
 use crate::ast::*;
 use crate::lexer::Token;
 use crate::parser::{
-    parse_i32, parse_ip, parse_raw_string_lit, parse_str_val, parse_u32, parse_u64, tag,
-    ParsedField, Stream,
+    ParsedField, Stream, parse_i32, parse_ip, parse_raw_string_lit, parse_str_val, parse_u32,
+    parse_u64, tag,
 };
 
 /// Helper to parse an OID string, 4-arc IPv4-shaped numeric OID, or validated quoted OID string.
@@ -55,8 +55,7 @@ fn parse_varbind<'i, 'a>(input: &mut Stream<'i, 'a>) -> PResult<ParsedField<'a>>
     let oid = cut_err(parse_oid_val).parse_next(input)?;
     let val = cut_err(alt((
         tag(Token::NullVal).value(VarBindType::Null),
-        (tag(Token::StringVal), cut_err(parse_raw_string_lit))
-            .map(|(_, s)| VarBindType::String(s)),
+        (tag(Token::StringVal), cut_err(parse_raw_string_lit)).map(|(_, s)| VarBindType::String(s)),
         (tag(Token::IntVal), cut_err(parse_i32)).map(|(_, v)| VarBindType::Int(v)),
         (tag(Token::TimeTicksVal), cut_err(parse_u32)).map(|(_, v)| VarBindType::TimeTicks(v)),
         (tag(Token::IpVal), cut_err(parse_ip)).map(|(_, i)| VarBindType::Ip(i)),

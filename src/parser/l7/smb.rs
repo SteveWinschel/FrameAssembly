@@ -13,15 +13,16 @@ use winnow::prelude::*;
 
 use crate::ast::*;
 use crate::lexer::Token;
-use crate::parser::{parse_any_str, parse_str_val, parse_u32, parse_u64, tag, ParsedField, Stream};
+use crate::parser::{ParsedField, Stream, parse_any_str, parse_str_val, parse_u32, parse_u64, tag};
 
 /// Parses an SMB protocol declaration or file sharing command field.
 pub(crate) fn parse_smb_field<'i, 'a>(input: &mut Stream<'i, 'a>) -> PResult<ParsedField<'a>> {
     alt((
         alt((
             tag(Token::Smb).map(|(_, s)| ParsedField::Protocol(Protocol::Smb, (s.start, s.len()))),
-            tag(Token::Negotiate)
-                .map(|(_, s)| ParsedField::L7StringField("COMMAND", "NEGOTIATE", (s.start, s.len()))),
+            tag(Token::Negotiate).map(|(_, s)| {
+                ParsedField::L7StringField("COMMAND", "NEGOTIATE", (s.start, s.len()))
+            }),
             tag(Token::SessionSetup).map(|(_, s)| {
                 ParsedField::L7StringField("COMMAND", "SESSION_SETUP", (s.start, s.len()))
             }),

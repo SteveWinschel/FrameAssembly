@@ -243,13 +243,5 @@ pub fn build_isis_frame(
         [0x01, 0x80, 0xc2, 0x00, 0x00, 0x14]
     };
     let dst_mac = ctx.l2.dst_mac.unwrap_or(default_dst);
-    build_ieee8023_llc_frame(
-        ctx.src_mac,
-        dst_mac,
-        ctx.l2,
-        0xFE,
-        0xFE,
-        0x03,
-        &pdu,
-    )
+    build_ieee8023_llc_frame(ctx.src_mac, dst_mac, ctx.l2, 0xFE, 0xFE, 0x03, &pdu)
 }

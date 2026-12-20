@@ -13,9 +13,7 @@ use winnow::prelude::*;
 
 use crate::ast::*;
 use crate::lexer::Token;
-use crate::parser::{
-    ParsedField, Stream, parse_any_str, parse_u32, parse_u64, tag,
-};
+use crate::parser::{ParsedField, Stream, parse_any_str, parse_u32, parse_u64, tag};
 
 /// Parses an IPMI / RMCP / ASF protocol declaration or management field.
 pub(crate) fn parse_ipmi_field<'i, 'a>(input: &mut Stream<'i, 'a>) -> PResult<ParsedField<'a>> {
@@ -23,21 +21,19 @@ pub(crate) fn parse_ipmi_field<'i, 'a>(input: &mut Stream<'i, 'a>) -> PResult<Pa
         alt((
             tag(Token::Ipmi)
                 .map(|(_, s)| ParsedField::Protocol(Protocol::Ipmi, (s.start, s.len()))),
-            tag(Token::Ping).map(|(_, s)| {
-                ParsedField::L7StringField("MSG_TYPE", "PING", (s.start, s.len()))
-            }),
-            tag(Token::Pong).map(|(_, s)| {
-                ParsedField::L7StringField("MSG_TYPE", "PONG", (s.start, s.len()))
-            }),
+            tag(Token::Ping)
+                .map(|(_, s)| ParsedField::L7StringField("MSG_TYPE", "PING", (s.start, s.len()))),
+            tag(Token::Pong)
+                .map(|(_, s)| ParsedField::L7StringField("MSG_TYPE", "PONG", (s.start, s.len()))),
             (tag(Token::MsgType), cut_err(parse_any_str)).map(|((_, s), v)| {
                 ParsedField::L7StringField("MSG_TYPE", v, (s.start, s.end - s.start))
             }),
-            (tag(Token::Version), cut_err(parse_u32))
-                .map(|((_, s), v)| ParsedField::L7U32Field("VERSION", v, (s.start, s.end - s.start))),
+            (tag(Token::Version), cut_err(parse_u32)).map(|((_, s), v)| {
+                ParsedField::L7U32Field("VERSION", v, (s.start, s.end - s.start))
+            }),
             tag(Token::Request)
                 .map(|(_, s)| ParsedField::L7Flag("IPMI_REQUEST", (s.start, s.len()))),
-            tag(Token::Response)
-                .map(|(_, s)| ParsedField::L7Flag("RESPONSE", (s.start, s.len()))),
+            tag(Token::Response).map(|(_, s)| ParsedField::L7Flag("RESPONSE", (s.start, s.len()))),
         )),
         alt((
             (tag(Token::Netfn), cut_err(parse_u32))

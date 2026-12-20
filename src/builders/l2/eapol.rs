@@ -77,6 +77,15 @@ pub fn build_eapol_frame(
     eapol.extend_from_slice(&body_len_u16.to_be_bytes());
     eapol.extend_from_slice(&body);
 
-    let dst_mac = ctx.l2.dst_mac.unwrap_or([0x01, 0x80, 0xc2, 0x00, 0x00, 0x03]);
-    Ok(build_ethernet_and_l2(ctx.src_mac, dst_mac, ctx.l2, 0x888E, &eapol))
+    let dst_mac = ctx
+        .l2
+        .dst_mac
+        .unwrap_or([0x01, 0x80, 0xc2, 0x00, 0x00, 0x03]);
+    Ok(build_ethernet_and_l2(
+        ctx.src_mac,
+        dst_mac,
+        ctx.l2,
+        0x888E,
+        &eapol,
+    ))
 }

@@ -140,7 +140,9 @@ pub fn build_l2tp_payload(
         } else {
             inner.extend_from_slice(payload);
         }
-        let total_len = hdr_len.saturating_add(inner.len()).min(usize::from(u16::MAX)) as u16;
+        let total_len = hdr_len
+            .saturating_add(inner.len())
+            .min(usize::from(u16::MAX)) as u16;
         l2tp.extend_from_slice(&flags_ver.to_be_bytes());
         l2tp.extend_from_slice(&total_len.to_be_bytes());
         l2tp.extend_from_slice(&(tunnel_id as u16).to_be_bytes());

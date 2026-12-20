@@ -1,0 +1,12 @@
+cff-version: 1.2.0
+message: "If you use FrameAssembly in your testing, documentation, or research, please cite it using these metadata."
+type: software
+title: "FrameAssembly"
+version: "3.7.0"
+date-released: "2026-12-20"
+license: MIT
+authors:
+  - family-names: "Winschel"
+    given-names: "Steve"
+url: "https://frameassembly-lang.dev/"
+repository-code: "https://github.com/SteveWinschel/FrameAssembly"

@@ -19,8 +19,9 @@ pub(crate) fn parse_rgoose_field<'i, 'a>(input: &mut Stream<'i, 'a>) -> PResult<
         tag(Token::Rgoose)
             .map(|(_, s)| ParsedField::Protocol(Protocol::Rgoose, (s.start, s.len()))),
         tag(Token::Sv).map(|(_, s)| ParsedField::L7Flag("RGOOSE_SV", (s.start, s.len()))),
-        (tag(Token::SpduId), cut_err(parse_u32))
-            .map(|((_, s), v)| ParsedField::L7U32Field("RGOOSE_SPDU_ID", v, (s.start, s.end - s.start))),
+        (tag(Token::SpduId), cut_err(parse_u32)).map(|((_, s), v)| {
+            ParsedField::L7U32Field("RGOOSE_SPDU_ID", v, (s.start, s.end - s.start))
+        }),
         (tag(Token::GocbRef), cut_err(parse_any_str)).map(|((_, s), v)| {
             ParsedField::L7StringField("RGOOSE_GOCB_REF", v, (s.start, s.end - s.start))
         }),
@@ -30,10 +31,12 @@ pub(crate) fn parse_rgoose_field<'i, 'a>(input: &mut Stream<'i, 'a>) -> PResult<
         (tag(Token::GoId), cut_err(parse_any_str)).map(|((_, s), v)| {
             ParsedField::L7StringField("RGOOSE_GO_ID", v, (s.start, s.end - s.start))
         }),
-        (tag(Token::StNum), cut_err(parse_u32))
-            .map(|((_, s), v)| ParsedField::L7U32Field("RGOOSE_ST_NUM", v, (s.start, s.end - s.start))),
-        (tag(Token::SqNum), cut_err(parse_u32))
-            .map(|((_, s), v)| ParsedField::L7U32Field("RGOOSE_SQ_NUM", v, (s.start, s.end - s.start))),
+        (tag(Token::StNum), cut_err(parse_u32)).map(|((_, s), v)| {
+            ParsedField::L7U32Field("RGOOSE_ST_NUM", v, (s.start, s.end - s.start))
+        }),
+        (tag(Token::SqNum), cut_err(parse_u32)).map(|((_, s), v)| {
+            ParsedField::L7U32Field("RGOOSE_SQ_NUM", v, (s.start, s.end - s.start))
+        }),
     ))
     .parse_next(input)
 }

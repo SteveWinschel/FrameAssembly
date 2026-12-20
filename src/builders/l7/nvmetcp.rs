@@ -15,8 +15,9 @@ use alloc::vec::Vec;
 
 /// Resolves the NVMe/TCP `PduType` code and normalized label from `spec`.
 fn resolve_pdu_type(spec: &NvmetcpSpec) -> (u8, alloc::string::String) {
-    let raw = spec.pdu_type.unwrap_or(
-        if spec.opcode.is_some() || spec.nsid.is_some() {
+    let raw = spec
+        .pdu_type
+        .unwrap_or(if spec.opcode.is_some() || spec.nsid.is_some() {
             "capsulecmd"
         } else if spec.status.is_some() || spec.qid.is_some() {
             "capsuleresp"
@@ -24,8 +25,7 @@ fn resolve_pdu_type(spec: &NvmetcpSpec) -> (u8, alloc::string::String) {
             "read"
         } else {
             "icreq"
-        },
-    );
+        });
     let norm = raw.trim().to_ascii_uppercase().replace(['_', '-'], "");
     let pdu_code = match norm.as_str() {
         "ICREQ" | "0" => 0x00,

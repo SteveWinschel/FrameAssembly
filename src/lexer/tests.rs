@@ -75,7 +75,11 @@ fn test_string_escapes_tokenization() {
 #[test]
 fn test_strict_lowercase_keywords_and_flexible_identifiers() {
     let valid_kw = "host flow compile wait tcp syn ack sackperm agentip hellotime whois pkttype read write nop error shutdownack echorequest innervlan clienthello hosthdr transporthdr";
-    let kw_tokens: Vec<Token<'_>> = lex(valid_kw).unwrap().into_iter().map(|(t, _)| t).collect();
+    let kw_tokens: Vec<Token<'_>> = lex(valid_kw)
+        .unwrap()
+        .into_iter()
+        .map(|(token, _)| token)
+        .collect();
     assert_eq!(
         kw_tokens,
         vec![
@@ -105,7 +109,11 @@ fn test_strict_lowercase_keywords_and_flexible_identifiers() {
     );
 
     let non_kw = "HOST loop LOOP echo_request client-hello SACK_PERM WHO_IS fw-dmz-01->core_sw_02";
-    let non_kw_tokens: Vec<Token<'_>> = lex(non_kw).unwrap().into_iter().map(|(t, _)| t).collect();
+    let non_kw_tokens: Vec<Token<'_>> = lex(non_kw)
+        .unwrap()
+        .into_iter()
+        .map(|(token, _)| token)
+        .collect();
     assert_eq!(
         non_kw_tokens,
         vec![
@@ -122,10 +130,7 @@ fn test_strict_lowercase_keywords_and_flexible_identifiers() {
         ]
     );
 
-    assert_eq!(
-        suggest_normalized_keyword("HOST").as_deref(),
-        Some("host")
-    );
+    assert_eq!(suggest_normalized_keyword("HOST").as_deref(), Some("host"));
     assert_eq!(
         suggest_normalized_keyword("echo_request").as_deref(),
         Some("echorequest")
@@ -162,9 +167,18 @@ fn test_plain_english_lexer_error_hints() {
             "host a { ip 10.0.0.1/24 }",
             "subnet masks (CIDR notation) are not used",
         ),
-        ("host a = { ip 10.0.0.1 }", "assignment symbol '=' is not used"),
-        ("host a { ip: 10.0.0.1 }", "assignment symbol ':' is not used"),
-        ("a -> b tcp [syn]", "square brackets '[' and ']' are not used"),
+        (
+            "host a = { ip 10.0.0.1 }",
+            "assignment symbol '=' is not used",
+        ),
+        (
+            "host a { ip: 10.0.0.1 }",
+            "assignment symbol ':' is not used",
+        ),
+        (
+            "a -> b tcp [syn]",
+            "square brackets '[' and ']' are not used",
+        ),
         ("host a { ip 10.0.0.1; }", "semicolons are not needed"),
         (
             "+5ms a -> b tcp syn",
@@ -177,7 +191,9 @@ fn test_plain_english_lexer_error_hints() {
         let combined = format!(
             "{} {}",
             err,
-            err.help().map(|h| h.to_string()).unwrap_or_default()
+            err.help()
+                .map(|help_text| help_text.to_string())
+                .unwrap_or_default()
         );
         assert!(
             combined.contains(expected_hint),
@@ -191,7 +207,11 @@ fn test_plain_english_lexer_error_hints() {
 #[test]
 fn test_wave1_modifier_tokens_and_repeat() {
     let input = "repeat comment fcs badfcs routeralert badipchecksum badchecksum nochecksum sackblock tcpmd5 tfo shutdowncomplete";
-    let tokens: Vec<Token<'_>> = lex(input).unwrap().into_iter().map(|(t, _)| t).collect();
+    let tokens: Vec<Token<'_>> = lex(input)
+        .unwrap()
+        .into_iter()
+        .map(|(token, _)| token)
+        .collect();
     assert_eq!(
         tokens,
         vec![
@@ -237,13 +257,25 @@ fn test_unclosed_string_invisible_unicode_and_arrow_lex_errors() {
     assert!(unclosed_combined.contains("missing closing '\"'"));
 
     let cases = [
-        ("host\u{00a0}a { ip 10.0.0.1 }", "non-breaking space", (4, 2)),
+        (
+            "host\u{00a0}a { ip 10.0.0.1 }",
+            "non-breaking space",
+            (4, 2),
+        ),
         ("host\u{200b}a { ip 10.0.0.1 }", "zero-width space", (4, 3)),
         ("a --> b tcp syn", "replace '-->' with '->'", (2, 3)),
         ("a <-- b tcp syn", "replace '<--' with '<-'", (2, 3)),
         ("a => b tcp syn", "replace '=>' with '->'", (2, 2)),
-        ("a \u{2192} b tcp syn", "replace '\u{2192}' with '->'", (2, 3)),
-        ("a \u{2190} b tcp syn", "replace '\u{2190}' with '<-'", (2, 3)),
+        (
+            "a \u{2192} b tcp syn",
+            "replace '\u{2192}' with '->'",
+            (2, 3),
+        ),
+        (
+            "a \u{2190} b tcp syn",
+            "replace '\u{2190}' with '<-'",
+            (2, 3),
+        ),
     ];
 
     for (src, expected_msg, expected_span) in cases {
@@ -257,7 +289,10 @@ fn test_unclosed_string_invisible_unicode_and_arrow_lex_errors() {
         let combined = format!(
             "{} {}",
             lex_err,
-            lex_err.help().map(|h| h.to_string()).unwrap_or_default()
+            lex_err
+                .help()
+                .map(|help_text| help_text.to_string())
+                .unwrap_or_default()
         );
         assert!(
             combined.contains(expected_msg),
@@ -275,17 +310,16 @@ fn test_ipv6_regex_tightening_and_lex_with_slices() {
             "single-colon `{bad}` must not lex as an IPv6 Token::IpAddress"
         );
     }
-    let valid = ":: ::1 ::ffff:192.0.2.1 fe80::1 2001:db8:: 2001:0db8:85a3:0000:0000:8a2e:0370:7334";
-    let toks = lex(valid).unwrap();
+    let valid =
+        ":: ::1 ::ffff:192.0.2.1 fe80::1 2001:db8:: 2001:0db8:85a3:0000:0000:8a2e:0370:7334";
+    let tokens = lex(valid).unwrap();
     let with_slices = lex_with_slices(valid).unwrap();
-    assert_eq!(toks.len(), 6);
+    assert_eq!(tokens.len(), 6);
     assert_eq!(with_slices.len(), 6);
-    for ((t1, s1), (t2, s2, sl)) in toks.iter().zip(with_slices.iter()) {
-        assert!(matches!(t1, Token::IpAddress(_)));
-        assert_eq!(t1, t2);
-        assert_eq!(s1, s2);
-        assert_eq!(*sl, &valid[s1.clone()]);
+    for ((token_a, span_a), (token_b, span_b, slice)) in tokens.iter().zip(with_slices.iter()) {
+        assert!(matches!(token_a, Token::IpAddress(_)));
+        assert_eq!(token_a, token_b);
+        assert_eq!(span_a, span_b);
+        assert_eq!(*slice, &valid[span_a.clone()]);
     }
 }
-
-

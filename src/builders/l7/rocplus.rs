@@ -30,7 +30,9 @@ pub fn compute_rocplus_crc16(data: &[u8]) -> u16 {
 /// Parses a ROC+ opcode name or numeric code into an 8-bit command byte.
 fn parse_rocplus_opcode(raw: &str) -> u8 {
     let trimmed = raw.trim();
-    if let Some(hex) = trimmed.strip_prefix("0x").or_else(|| trimmed.strip_prefix("0X"))
+    if let Some(hex) = trimmed
+        .strip_prefix("0x")
+        .or_else(|| trimmed.strip_prefix("0X"))
         && let Ok(val) = u8::from_str_radix(hex, 16)
     {
         return val;
@@ -38,7 +40,11 @@ fn parse_rocplus_opcode(raw: &str) -> u8 {
     if let Ok(val) = trimmed.parse::<u8>() {
         return val;
     }
-    match trimmed.to_ascii_uppercase().replace(['_', '-'], "").as_str() {
+    match trimmed
+        .to_ascii_uppercase()
+        .replace(['_', '-'], "")
+        .as_str()
+    {
         "LOGIN" | "SECURITY" => 7,
         "SETTIME" | "CLOCK" => 8,
         "READCONFIG" | "CONFIG" => 17,

@@ -27,10 +27,12 @@ pub(crate) fn parse_lon_field<'i, 'a>(input: &mut Stream<'i, 'a>) -> PResult<Par
         tag(Token::StatusResp).map(|(_, s)| {
             ParsedField::L7StringField("LON_MSG_TYPE", "statusresp", (s.start, s.len()))
         }),
-        (tag(Token::SessionId), cut_err(parse_u32))
-            .map(|((_, s), v)| ParsedField::L7U32Field("LON_SESSION_ID", v, (s.start, s.end - s.start))),
-        (tag(Token::Subnet), cut_err(parse_u32))
-            .map(|((_, s), v)| ParsedField::L7U32Field("LON_SUBNET", v, (s.start, s.end - s.start))),
+        (tag(Token::SessionId), cut_err(parse_u32)).map(|((_, s), v)| {
+            ParsedField::L7U32Field("LON_SESSION_ID", v, (s.start, s.end - s.start))
+        }),
+        (tag(Token::Subnet), cut_err(parse_u32)).map(|((_, s), v)| {
+            ParsedField::L7U32Field("LON_SUBNET", v, (s.start, s.end - s.start))
+        }),
         (tag(Token::Node), cut_err(parse_u32))
             .map(|((_, s), v)| ParsedField::L7U32Field("LON_NODE", v, (s.start, s.end - s.start))),
     ))

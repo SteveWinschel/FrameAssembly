@@ -18,17 +18,14 @@ use alloc::string::{String, ToString};
 use alloc::vec::Vec;
 
 /// Base64url alphabet (RFC 4648 §5, unpadded for RFC 8484 §4.1.1 GET requests).
-const B64URL_ALPHA: &[u8; 64] =
-    b"ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789-_";
+const B64URL_ALPHA: &[u8; 64] = b"ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789-_";
 
 /// Encodes `input` as an unpadded RFC 4648 §5 Base64url string.
 fn encode_base64url_nopad(input: &[u8]) -> String {
     let mut out = String::with_capacity((input.len() * 4).div_ceil(3));
     let mut i = 0usize;
     while i + 3 <= input.len() {
-        let n = ((input[i] as u32) << 16)
-            | ((input[i + 1] as u32) << 8)
-            | (input[i + 2] as u32);
+        let n = ((input[i] as u32) << 16) | ((input[i + 1] as u32) << 8) | (input[i + 2] as u32);
         out.push(B64URL_ALPHA[((n >> 18) & 0x3F) as usize] as char);
         out.push(B64URL_ALPHA[((n >> 12) & 0x3F) as usize] as char);
         out.push(B64URL_ALPHA[((n >> 6) & 0x3F) as usize] as char);
@@ -80,11 +77,7 @@ fn format_doh_host(ctx: &WireContext, host_hdr: Option<&str>) -> String {
 /// Syntax mapping: `doh [query | response] [get | post | method <str>] [uri <str>] [hosthdr <str>] [useragent <str>] [status <u16>] [reason <str>] [txid <u16>] [qname <str>] [qtype <str>] [rdata <str>]... [rcode <u8>] [ansttl <u32>] [edns0] [udpsize <u16>] [dobit]`
 #[doc(alias = "DOH")]
 #[doc(alias = "RFC8484")]
-pub fn build_doh_payload(
-    ctx: &WireContext,
-    spec: &DohSpec,
-    payload_bytes: &[u8],
-) -> Vec<u8> {
+pub fn build_doh_payload(ctx: &WireContext, spec: &DohSpec, payload_bytes: &[u8]) -> Vec<u8> {
     let has_dns_answers = spec.rdata.is_some() || !spec.rdata_list.is_empty();
     let is_server_bare = is_doh_server_src(ctx)
         && !spec.is_query
@@ -149,10 +142,9 @@ pub fn build_doh_payload(
     let method = spec.method.unwrap_or("POST").to_ascii_uppercase();
     let uri = spec.uri.unwrap_or("/dns-query");
     let host = format_doh_host(ctx, spec.host_hdr);
-    let ua = spec.user_agent.unwrap_or(concat!(
-        "FrameAssembly/",
-        env!("CARGO_PKG_VERSION")
-    ));
+    let ua = spec
+        .user_agent
+        .unwrap_or(concat!("FrameAssembly/", env!("CARGO_PKG_VERSION")));
     let dns_body = build_dns_or_mdns_payload(ctx, &dns_spec, &[], false, false);
 
     if method == "GET" {

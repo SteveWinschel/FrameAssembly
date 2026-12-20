@@ -19,22 +19,27 @@ use crate::parser::{ParsedField, Stream, parse_any_str, parse_u8, parse_u16, par
 pub(crate) fn parse_l2tp_field<'i, 'a>(input: &mut Stream<'i, 'a>) -> PResult<ParsedField<'a>> {
     alt((
         alt((
-            tag(Token::L2tp).map(|(_, s)| ParsedField::Protocol(Protocol::L2tp, (s.start, s.len()))),
+            tag(Token::L2tp)
+                .map(|(_, s)| ParsedField::Protocol(Protocol::L2tp, (s.start, s.len()))),
             tag(Token::V2).map(|(_, s)| ParsedField::VersionByte(2, (s.start, s.len()))),
             tag(Token::V3).map(|(_, s)| ParsedField::VersionByte(3, (s.start, s.len()))),
             (tag(Token::Version), parse_u8)
                 .map(|((_, s), v)| ParsedField::VersionByte(v, (s.start, s.end - s.start))),
             tag(Token::Data).map(|(_, s)| ParsedField::L7Flag("L2TP_DATA", (s.start, s.len()))),
-            tag(Token::Hello)
-                .map(|(_, s)| ParsedField::L7StringField("L2TP_MSG_TYPE", "HELLO", (s.start, s.len()))),
+            tag(Token::Hello).map(|(_, s)| {
+                ParsedField::L7StringField("L2TP_MSG_TYPE", "HELLO", (s.start, s.len()))
+            }),
         )),
         alt((
-            tag(Token::Sccrq)
-                .map(|(_, s)| ParsedField::L7StringField("L2TP_MSG_TYPE", "SCCRQ", (s.start, s.len()))),
-            tag(Token::Sccrp)
-                .map(|(_, s)| ParsedField::L7StringField("L2TP_MSG_TYPE", "SCCRP", (s.start, s.len()))),
-            tag(Token::Scccn)
-                .map(|(_, s)| ParsedField::L7StringField("L2TP_MSG_TYPE", "SCCCN", (s.start, s.len()))),
+            tag(Token::Sccrq).map(|(_, s)| {
+                ParsedField::L7StringField("L2TP_MSG_TYPE", "SCCRQ", (s.start, s.len()))
+            }),
+            tag(Token::Sccrp).map(|(_, s)| {
+                ParsedField::L7StringField("L2TP_MSG_TYPE", "SCCRP", (s.start, s.len()))
+            }),
+            tag(Token::Scccn).map(|(_, s)| {
+                ParsedField::L7StringField("L2TP_MSG_TYPE", "SCCCN", (s.start, s.len()))
+            }),
             tag(Token::Stopccn).map(|(_, s)| {
                 ParsedField::L7StringField("L2TP_MSG_TYPE", "STOPCCN", (s.start, s.len()))
             }),

@@ -16,7 +16,7 @@ use alloc::vec::Vec;
 use crate::ast::UdldSpec;
 use crate::builders::WireContext;
 use crate::error::CompilerError;
-use crate::packet::{internet_checksum, build_ieee8023_llc_frame};
+use crate::packet::{build_ieee8023_llc_frame, internet_checksum};
 
 /// Cisco shared Layer 2 multicast MAC (`01:00:0C:CC:CC:CC`).
 const CISCO_MCAST_MAC: [u8; 6] = [0x01, 0x00, 0x0C, 0xCC, 0xCC, 0xCC];

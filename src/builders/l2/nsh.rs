@@ -72,9 +72,15 @@ pub fn build_nsh_payload(spec: &NshSpec, payload: &[u8]) -> Result<Vec<u8>, Comp
 
     if payload.is_empty() {
         match next_proto {
-            0x03 => nsh.extend_from_slice(&crate::builders::l3::gre::default_overlay_inner_ethernet()),
-            0x01 => nsh.extend_from_slice(&crate::builders::l3::gre::default_gre_inner_packet(0x0800)),
-            0x02 => nsh.extend_from_slice(&crate::builders::l3::gre::default_gre_inner_packet(0x86DD)),
+            0x03 => {
+                nsh.extend_from_slice(&crate::builders::l3::gre::default_overlay_inner_ethernet())
+            }
+            0x01 => {
+                nsh.extend_from_slice(&crate::builders::l3::gre::default_gre_inner_packet(0x0800))
+            }
+            0x02 => {
+                nsh.extend_from_slice(&crate::builders::l3::gre::default_gre_inner_packet(0x86DD))
+            }
             0x05 => {
                 nsh.extend_from_slice(&[0x00, 0x01, 0x01, 0x40]);
                 nsh.extend_from_slice(&crate::builders::l3::gre::default_gre_inner_packet(0x0800));

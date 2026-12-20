@@ -18,11 +18,7 @@ use alloc::vec::Vec;
 #[doc(alias = "RRQ")]
 #[doc(alias = "WRQ")]
 #[doc(alias = "FILENAME")]
-pub fn build_tftp_payload(
-    _ctx: &WireContext,
-    spec: &TftpSpec,
-    payload_bytes: &[u8],
-) -> Vec<u8> {
+pub fn build_tftp_payload(_ctx: &WireContext, spec: &TftpSpec, payload_bytes: &[u8]) -> Vec<u8> {
     let mut pkt = Vec::new();
     let filename = spec.filename.unwrap_or("boot.bin");
     let mode = spec.mode.unwrap_or("octet");

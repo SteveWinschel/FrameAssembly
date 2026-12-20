@@ -13,7 +13,7 @@ use winnow::prelude::*;
 
 use crate::ast::*;
 use crate::lexer::Token;
-use crate::parser::{parse_any_str, parse_str_val, parse_u32, tag, ParsedField, Stream};
+use crate::parser::{ParsedField, Stream, parse_any_str, parse_str_val, parse_u32, tag};
 
 /// Parses a MongoDB protocol declaration or `OP_MSG` command/reply modifier field.
 pub(crate) fn parse_mongodb_field<'i, 'a>(input: &mut Stream<'i, 'a>) -> PResult<ParsedField<'a>> {
@@ -25,12 +25,12 @@ pub(crate) fn parse_mongodb_field<'i, 'a>(input: &mut Stream<'i, 'a>) -> PResult
                 .map(|(_, s)| ParsedField::L7StringField("CMD", "ping", (s.start, s.len()))),
             tag(Token::Query)
                 .map(|(_, s)| ParsedField::L7StringField("CMD", "find", (s.start, s.len()))),
-            tag(Token::Response)
-                .map(|(_, s)| ParsedField::L7Flag("RESPONSE", (s.start, s.len()))),
+            tag(Token::Response).map(|(_, s)| ParsedField::L7Flag("RESPONSE", (s.start, s.len()))),
             tag(Token::Ok).map(|(_, s)| ParsedField::L7Flag("OK", (s.start, s.len()))),
             tag(Token::Err).map(|(_, s)| ParsedField::L7Flag("ERR", (s.start, s.len()))),
-            (tag(Token::Cmd), parse_any_str)
-                .map(|((_, s), v)| ParsedField::L7StringField("CMD", v, (s.start, s.end - s.start))),
+            (tag(Token::Cmd), parse_any_str).map(|((_, s), v)| {
+                ParsedField::L7StringField("CMD", v, (s.start, s.end - s.start))
+            }),
         )),
         alt((
             (tag(Token::Collection), cut_err(parse_str_val)).map(|((_, s), v)| {

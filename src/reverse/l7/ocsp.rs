@@ -212,7 +212,11 @@ fn append_cert_id_mods(tokens: &mut String, key_hash: &[u8], serial_octets: &[u8
         let _ = write!(tokens, " serial \"{serial_hex}\"");
     }
     if key_hash != [0x22u8; 20] {
-        let _ = write!(tokens, " issuerkeyhash \"{}\"", bytes_to_hex_lower(key_hash));
+        let _ = write!(
+            tokens,
+            " issuerkeyhash \"{}\"",
+            bytes_to_hex_lower(key_hash)
+        );
     }
 }
 

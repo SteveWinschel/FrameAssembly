@@ -99,8 +99,7 @@ fn build_memcached_inner(spec: &MemcachedSpec, payload_bytes: &[u8]) -> Vec<u8> 
         return pkt;
     }
 
-    let is_storage_fields =
-        spec.flags.is_some() || spec.exptime.is_some() || spec.value.is_some();
+    let is_storage_fields = spec.flags.is_some() || spec.exptime.is_some() || spec.value.is_some();
     let raw_cmd = spec
         .cmd
         .unwrap_or(if is_storage_fields { "set" } else { "get" });

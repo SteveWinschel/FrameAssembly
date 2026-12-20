@@ -15,7 +15,9 @@ use alloc::vec::Vec;
 /// Parses a GE-SRTP packet type string or numeric byte (`0x00`..`0x03`).
 fn parse_gesrtp_ptype(raw: &str) -> u8 {
     let trimmed = raw.trim();
-    if let Some(hex) = trimmed.strip_prefix("0x").or_else(|| trimmed.strip_prefix("0X"))
+    if let Some(hex) = trimmed
+        .strip_prefix("0x")
+        .or_else(|| trimmed.strip_prefix("0X"))
         && let Ok(val) = u8::from_str_radix(hex, 16)
     {
         return val;
@@ -23,7 +25,11 @@ fn parse_gesrtp_ptype(raw: &str) -> u8 {
     if let Ok(val) = trimmed.parse::<u8>() {
         return val;
     }
-    match trimmed.to_ascii_uppercase().replace(['_', '-'], "").as_str() {
+    match trimmed
+        .to_ascii_uppercase()
+        .replace(['_', '-'], "")
+        .as_str()
+    {
         "INIT" => 0x00,
         "INITACK" => 0x01,
         "REQUEST" | "REQ" => 0x02,
@@ -35,7 +41,9 @@ fn parse_gesrtp_ptype(raw: &str) -> u8 {
 /// Parses a GE-SRTP service request function name or numeric code into an 8-bit opcode.
 fn parse_gesrtp_func(raw: &str) -> u8 {
     let trimmed = raw.trim();
-    if let Some(hex) = trimmed.strip_prefix("0x").or_else(|| trimmed.strip_prefix("0X"))
+    if let Some(hex) = trimmed
+        .strip_prefix("0x")
+        .or_else(|| trimmed.strip_prefix("0X"))
         && let Ok(val) = u8::from_str_radix(hex, 16)
     {
         return val;
@@ -43,7 +51,11 @@ fn parse_gesrtp_func(raw: &str) -> u8 {
     if let Ok(val) = trimmed.parse::<u8>() {
         return val;
     }
-    match trimmed.to_ascii_uppercase().replace(['_', '-'], "").as_str() {
+    match trimmed
+        .to_ascii_uppercase()
+        .replace(['_', '-'], "")
+        .as_str()
+    {
         "ID" | "PLCID" | "RETURNPLCID" => 0x00,
         "PROGRAMNAME" | "RETURNPROGRAMNAME" => 0x03,
         "READSYSMEM" | "READ" => 0x04,

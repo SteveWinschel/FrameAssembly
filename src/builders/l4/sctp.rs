@@ -93,9 +93,9 @@ pub fn build_sctp_l7_packet(
     bad_checksum: bool,
 ) -> Result<Vec<u8>, CompilerError> {
     if src_ip.is_ipv4() != dst_ip.is_ipv4() {
-        return Err(CompilerError::BackendError(
-            alloc::string::String::from("Source and Destination IP versions must match"),
-        ));
+        return Err(CompilerError::BackendError(alloc::string::String::from(
+            "Source and Destination IP versions must match",
+        )));
     }
     let chunk_len = checked_sctp_u16(16usize.saturating_add(payload.len()), "DATA chunk")?;
 
@@ -116,7 +116,11 @@ pub fn build_sctp_l7_packet(
     pad_sctp_4(&mut sctp_packet);
 
     let cksum = crc32c(&[&sctp_packet]);
-    let wire_crc = if bad_checksum { cksum ^ 0xFFFF_FFFF } else { cksum };
+    let wire_crc = if bad_checksum {
+        cksum ^ 0xFFFF_FFFF
+    } else {
+        cksum
+    };
     sctp_packet[8..12].copy_from_slice(&wire_crc.to_le_bytes());
 
     Ok(sctp_packet)
@@ -183,7 +187,8 @@ pub fn build_sctp_payload(
                 payload
             };
             let param_len = checked_sctp_u16(4usize.saturating_add(cookie.len()), "State Cookie")?;
-            let chunk_len = checked_sctp_u16(20usize.saturating_add(usize::from(param_len)), "INIT_ACK")?;
+            let chunk_len =
+                checked_sctp_u16(20usize.saturating_add(usize::from(param_len)), "INIT_ACK")?;
             sctp_packet.push(2); // Type 2: INIT_ACK
             sctp_packet.push(0);
             sctp_packet.extend_from_slice(&chunk_len.to_be_bytes());
@@ -214,7 +219,8 @@ pub fn build_sctp_payload(
                 payload
             };
             let param_len = checked_sctp_u16(4usize.saturating_add(info.len()), "Heartbeat Info")?;
-            let chunk_len = checked_sctp_u16(4usize.saturating_add(usize::from(param_len)), "HEARTBEAT")?;
+            let chunk_len =
+                checked_sctp_u16(4usize.saturating_add(usize::from(param_len)), "HEARTBEAT")?;
             sctp_packet.push(4); // Type 4: HEARTBEAT
             sctp_packet.push(0);
             sctp_packet.extend_from_slice(&chunk_len.to_be_bytes());
@@ -224,7 +230,8 @@ pub fn build_sctp_payload(
             pad_sctp_4(&mut sctp_packet);
         }
         "HEARTBEATACK" => {
-            let chunk_len = checked_sctp_u16(4usize.saturating_add(payload.len()), "HEARTBEAT_ACK")?;
+            let chunk_len =
+                checked_sctp_u16(4usize.saturating_add(payload.len()), "HEARTBEAT_ACK")?;
             sctp_packet.push(5);
             sctp_packet.push(0);
             sctp_packet.extend_from_slice(&chunk_len.to_be_bytes());
@@ -237,8 +244,10 @@ pub fn build_sctp_payload(
                 sctp_packet.push(0);
                 sctp_packet.extend_from_slice(&4_u16.to_be_bytes());
             } else {
-                let cause_len = checked_sctp_u16(4usize.saturating_add(payload.len()), "ABORT Error Cause")?;
-                let chunk_len = checked_sctp_u16(4usize.saturating_add(usize::from(cause_len)), "ABORT")?;
+                let cause_len =
+                    checked_sctp_u16(4usize.saturating_add(payload.len()), "ABORT Error Cause")?;
+                let chunk_len =
+                    checked_sctp_u16(4usize.saturating_add(usize::from(cause_len)), "ABORT")?;
                 sctp_packet.push(6);
                 sctp_packet.push(0);
                 sctp_packet.extend_from_slice(&chunk_len.to_be_bytes());
@@ -450,4 +459,3 @@ mod tests {
         assert_eq!(&l7_sctp[16..20], &777_u32.to_be_bytes());
     }
 }
-

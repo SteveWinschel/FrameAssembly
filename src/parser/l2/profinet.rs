@@ -33,15 +33,15 @@ pub(crate) fn parse_profinet_field<'i, 'a>(input: &mut Stream<'i, 'a>) -> PResul
             (tag(Token::TransferStatus), cut_err(parse_u32)).map(|((_, s), v)| {
                 ParsedField::L7U32Field("PN_TRANSFER_STATUS", v, (s.start, s.end - s.start))
             }),
-            (tag(Token::Xid), cut_err(parse_u32))
-                .map(|((_, s), v)| ParsedField::L7U32Field("PN_XID", v, (s.start, s.end - s.start))),
+            (tag(Token::Xid), cut_err(parse_u32)).map(|((_, s), v)| {
+                ParsedField::L7U32Field("PN_XID", v, (s.start, s.end - s.start))
+            }),
         )),
         alt((
             (tag(Token::Service), cut_err(parse_any_str)).map(|((_, s), v)| {
                 ParsedField::L7StringField("PN_SERVICE", v, (s.start, s.end - s.start))
             }),
-            tag(Token::Request)
-                .map(|(_, s)| ParsedField::L7Flag("PN_REQUEST", (s.start, s.len()))),
+            tag(Token::Request).map(|(_, s)| ParsedField::L7Flag("PN_REQUEST", (s.start, s.len()))),
             tag(Token::Response)
                 .map(|(_, s)| ParsedField::L7Flag("PN_RESPONSE", (s.start, s.len()))),
             tag(Token::Read)

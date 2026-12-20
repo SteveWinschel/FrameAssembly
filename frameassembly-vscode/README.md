@@ -1,8 +1,8 @@
-# FrameAssembly (.frasm v3.6.0) - Syntax Highlighting & Live Linter
+# FrameAssembly (.frasm v3.7.0) - Syntax Highlighting & Live Linter
 
 [**Try in Browser**](https://frameassembly-lang.dev/) • [**Learn**](https://frameassembly-lang.dev/learn) • [**Documentation**](https://frameassembly-lang.dev/docs) • [**Use Cases**](https://frameassembly-lang.dev/use-cases) • [**Crates.io (`cargo install frameassembly`)**](https://crates.io/crates/frameassembly) • [**GitHub**](https://github.com/SteveWinschel/FrameAssembly)
 
-Syntax highlighting, editor navigation, and live WebAssembly error checking for **FrameAssembly** (`.frasm` v3.6.0) files across 206 Layer 2 through Layer 7 protocols (`34` L2, `39` L3, `5` L4, `128` L7), built for engineers generating and editing traffic captures for Wireshark, `tshark`, `tcpreplay`, Suricata, Zeek, Checkmk, and Zabbix.
+Syntax highlighting, editor navigation, and live WebAssembly error checking for **FrameAssembly** (`.frasm` v3.7.0) files across 206 Layer 2 through Layer 7 protocols (`34` L2, `39` L3, `5` L4, `128` L7), built for engineers generating and editing traffic captures for Wireshark, `tshark`, `tcpreplay`, Suricata, Zeek, Checkmk, and Zabbix.
 
 ## Features
 

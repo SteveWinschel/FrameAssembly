@@ -27,11 +27,7 @@ fn is_irc_server_src(ctx: &WireContext) -> bool {
 #[doc(alias = "IRC")]
 #[doc(alias = "RFC1459")]
 #[doc(alias = "RFC2812")]
-pub fn build_irc_payload(
-    ctx: &WireContext,
-    spec: &IrcSpec,
-    payload_bytes: &[u8],
-) -> Vec<u8> {
+pub fn build_irc_payload(ctx: &WireContext, spec: &IrcSpec, payload_bytes: &[u8]) -> Vec<u8> {
     let mut line = String::new();
     let has_any = spec.prefix.is_some()
         || spec.cmd.is_some()
@@ -51,9 +47,11 @@ pub fn build_irc_payload(
             line.push_str(prefix);
             line.push(' ');
         }
-        let raw_cmd = spec
-            .cmd
-            .unwrap_or(if spec.prefix.is_some() { "NOTICE" } else { "NICK" });
+        let raw_cmd = spec.cmd.unwrap_or(if spec.prefix.is_some() {
+            "NOTICE"
+        } else {
+            "NICK"
+        });
         let cmd = if raw_cmd.bytes().all(|b| b.is_ascii_alphabetic()) {
             raw_cmd.to_ascii_uppercase()
         } else {

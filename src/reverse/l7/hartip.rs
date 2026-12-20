@@ -23,7 +23,11 @@ pub(crate) fn dissect_hartip(
 ) -> Option<ProtocolDissection> {
     if !matches!(
         transport,
-        TransportProto::Udp | TransportProto::Tcp | TransportProto::Sctp | TransportProto::Dccp | TransportProto::Udplite
+        TransportProto::Udp
+            | TransportProto::Tcp
+            | TransportProto::Sctp
+            | TransportProto::Dccp
+            | TransportProto::Udplite
     ) || payload.len() < 8
     {
         return None;

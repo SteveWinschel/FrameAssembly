@@ -13,7 +13,9 @@ use winnow::prelude::*;
 
 use crate::ast::*;
 use crate::lexer::Token;
-use crate::parser::{ParsedField, Stream, parse_any_str, parse_str_val, parse_u16, parse_u32, parse_u8, tag};
+use crate::parser::{
+    ParsedField, Stream, parse_any_str, parse_str_val, parse_u8, parse_u16, parse_u32, tag,
+};
 
 /// Parses an RDP protocol declaration or TPKT/X.224/MCS handshake modifier field.
 pub(crate) fn parse_rdp_field<'i, 'a>(input: &mut Stream<'i, 'a>) -> PResult<ParsedField<'a>> {
@@ -26,8 +28,9 @@ pub(crate) fn parse_rdp_field<'i, 'a>(input: &mut Stream<'i, 'a>) -> PResult<Par
             tag(Token::X224Cc).map(|(_, s)| {
                 ParsedField::L7StringField("RDP_MSG_TYPE", "X224CC", (s.start, s.len()))
             }),
-            tag(Token::Mcs)
-                .map(|(_, s)| ParsedField::L7StringField("RDP_MSG_TYPE", "MCS", (s.start, s.len()))),
+            tag(Token::Mcs).map(|(_, s)| {
+                ParsedField::L7StringField("RDP_MSG_TYPE", "MCS", (s.start, s.len()))
+            }),
             (tag(Token::MsgType), cut_err(parse_any_str)).map(|((_, s), v)| {
                 ParsedField::L7StringField("RDP_MSG_TYPE", v, (s.start, s.end - s.start))
             }),

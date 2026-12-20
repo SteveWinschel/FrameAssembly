@@ -16,15 +16,8 @@ use crate::reverse::{ProtocolDissection, be_u16, be_u32, ipv4_at, ipv6_at, push_
 use super::{append_flow_record_tokens, ok_dissect};
 
 /// Expected NetFlow v9 IPv6 template fields (`IPV6_SRC_ADDR`, `IPV6_DST_ADDR`, ports, proto, pkts, octets).
-const NETFLOW_V9_IPV6_FIELDS: [(u16, u16); 7] = [
-    (27, 16),
-    (28, 16),
-    (7, 2),
-    (11, 2),
-    (4, 1),
-    (2, 4),
-    (1, 4),
-];
+const NETFLOW_V9_IPV6_FIELDS: [(u16, u16); 7] =
+    [(27, 16), (28, 16), (7, 2), (11, 2), (4, 1), (2, 4), (1, 4)];
 
 /// Dissects a Cisco `netflow` v5 (IPv4) or RFC 3954 v9 (IPv6) telemetry datagram.
 pub(crate) fn dissect_netflow(payload: &[u8], sp: u16, dp: u16) -> Option<ProtocolDissection> {

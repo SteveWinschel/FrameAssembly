@@ -13,9 +13,7 @@ use winnow::prelude::*;
 
 use crate::ast::*;
 use crate::lexer::Token;
-use crate::parser::{
-    ParsedField, Stream, parse_any_str, parse_u8, parse_u16, parse_u32, tag,
-};
+use crate::parser::{ParsedField, Stream, parse_any_str, parse_u8, parse_u16, parse_u32, tag};
 
 /// Validates a string or contextual PDU keyword for `isis type <val>`.
 fn normalize_isis_pdu_str(raw: &str) -> Option<&'static str> {
@@ -68,13 +66,16 @@ fn parse_isis_pdu_type<'i, 'a>(input: &mut Stream<'i, 'a>) -> PResult<ParsedFiel
 pub(crate) fn parse_isis_field<'i, 'a>(input: &mut Stream<'i, 'a>) -> PResult<ParsedField<'a>> {
     alt((
         alt((
-            tag(Token::Isis).map(|(_, s)| ParsedField::Protocol(Protocol::Isis, (s.start, s.len()))),
+            tag(Token::Isis)
+                .map(|(_, s)| ParsedField::Protocol(Protocol::Isis, (s.start, s.len()))),
             parse_isis_pdu_type,
             (
                 tag(Token::Type),
                 cut_err(parse_any_str.verify_map(normalize_isis_pdu_str)),
             )
-                .map(|((_, s), v)| ParsedField::L7StringField("ISIS_PDU_TYPE", v, (s.start, s.end - s.start))),
+                .map(|((_, s), v)| {
+                    ParsedField::L7StringField("ISIS_PDU_TYPE", v, (s.start, s.end - s.start))
+                }),
             (tag(Token::SysId), cut_err(parse_any_str)).map(|((_, s), v)| {
                 ParsedField::L7StringField("ISIS_SYS_ID", v, (s.start, s.end - s.start))
             }),

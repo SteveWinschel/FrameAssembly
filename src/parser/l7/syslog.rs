@@ -12,7 +12,7 @@ use winnow::prelude::*;
 
 use crate::ast::*;
 use crate::lexer::Token;
-use crate::parser::{parse_str_val, parse_u32, tag, ParsedField, Stream};
+use crate::parser::{ParsedField, Stream, parse_str_val, parse_u32, tag};
 
 /// Parses a Syslog protocol declaration or RFC 5424 header field.
 pub(crate) fn parse_syslog_field<'i, 'a>(input: &mut Stream<'i, 'a>) -> PResult<ParsedField<'a>> {
@@ -33,16 +33,18 @@ pub(crate) fn parse_syslog_field<'i, 'a>(input: &mut Stream<'i, 'a>) -> PResult<
             }),
         )),
         alt((
-            (tag(Token::App), cut_err(parse_str_val))
-                .map(|((_, s), v)| ParsedField::L7StringField("APP", v, (s.start, s.end - s.start))),
+            (tag(Token::App), cut_err(parse_str_val)).map(|((_, s), v)| {
+                ParsedField::L7StringField("APP", v, (s.start, s.end - s.start))
+            }),
             (tag(Token::Procid), cut_err(parse_str_val)).map(|((_, s), v)| {
                 ParsedField::L7StringField("PROCID", v, (s.start, s.end - s.start))
             }),
             (tag(Token::MsgId), parse_str_val).map(|((_, s), v)| {
                 ParsedField::L7StringField("MSGID", v, (s.start, s.end - s.start))
             }),
-            (tag(Token::Msg), cut_err(parse_str_val))
-                .map(|((_, s), v)| ParsedField::L7StringField("MSG", v, (s.start, s.end - s.start))),
+            (tag(Token::Msg), cut_err(parse_str_val)).map(|((_, s), v)| {
+                ParsedField::L7StringField("MSG", v, (s.start, s.end - s.start))
+            }),
         )),
     ))
     .parse_next(input)

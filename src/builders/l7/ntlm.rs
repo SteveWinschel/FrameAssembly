@@ -120,11 +120,7 @@ fn format_ntlm_http_host(ctx: &WireContext, host_hdr: Option<&str>) -> String {
 }
 
 /// Builds an HTTP-encapsulated MS-NLMP (`ntlm`) authentication request or challenge response.
-pub fn build_ntlm_payload(
-    ctx: &WireContext,
-    spec: &NtlmSpec,
-    payload_bytes: &[u8],
-) -> Vec<u8> {
+pub fn build_ntlm_payload(ctx: &WireContext, spec: &NtlmSpec, payload_bytes: &[u8]) -> Vec<u8> {
     let stage: u32 = if let Some(mt) = spec.msg_type {
         let norm = mt.trim().to_ascii_lowercase().replace(['_', '-'], "");
         match norm.as_str() {
@@ -164,7 +160,10 @@ pub fn build_ntlm_payload(
             let base_off = if has_ver { 56 } else { 48 };
             let tname_off = if target_name.is_empty() { 0 } else { base_off };
             let tinfo_off = base_off + target_name.len();
-            let nonce = spec.nonce.map(parse_ntlm_nonce).unwrap_or(DEFAULT_NTLM_NONCE);
+            let nonce = spec
+                .nonce
+                .map(parse_ntlm_nonce)
+                .unwrap_or(DEFAULT_NTLM_NONCE);
 
             push_sec_buf(&mut ntlm, target_name.len(), tname_off);
             ntlm.extend_from_slice(&flags.to_le_bytes());
@@ -227,7 +226,11 @@ pub fn build_ntlm_payload(
             let has_ver = (flags & 0x0200_0000) != 0;
             let base_off = if has_ver { 40 } else { 32 };
             let dom_off = if dom.is_empty() { 0 } else { base_off };
-            let wks_off = if wks.is_empty() { 0 } else { base_off + dom.len() };
+            let wks_off = if wks.is_empty() {
+                0
+            } else {
+                base_off + dom.len()
+            };
 
             ntlm.extend_from_slice(&flags.to_le_bytes());
             push_sec_buf(&mut ntlm, dom.len(), dom_off);
@@ -261,7 +264,8 @@ pub fn build_ntlm_payload(
             "{method} {uri} HTTP/1.1\r\nHost: {host}\r\nAuthorization: NTLM {b64}\r\n"
         ));
         let method_upper = method.to_ascii_uppercase();
-        if !payload_bytes.is_empty() || !matches!(method_upper.as_str(), "GET" | "HEAD" | "DELETE") {
+        if !payload_bytes.is_empty() || !matches!(method_upper.as_str(), "GET" | "HEAD" | "DELETE")
+        {
             http.push_str(&format!("Content-Length: {}\r\n", payload_bytes.len()));
         }
     }

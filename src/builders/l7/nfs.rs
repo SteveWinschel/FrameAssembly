@@ -52,11 +52,7 @@ fn parse_nfs_proc(proc_norm: &str, raw: &str) -> u32 {
 }
 
 /// Builds an ONC RPC / NFS file system protocol packet payload.
-pub fn build_nfs_payload(
-    ctx: &WireContext,
-    spec: &NfsSpec,
-    payload_bytes: &[u8],
-) -> Vec<u8> {
+pub fn build_nfs_payload(ctx: &WireContext, spec: &NfsSpec, payload_bytes: &[u8]) -> Vec<u8> {
     let xid = spec.xid.unwrap_or(0x12345678);
     let vers = spec.vers.unwrap_or(4);
     let raw_proc = spec.proc_name.unwrap_or("lookup");

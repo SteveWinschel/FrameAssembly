@@ -45,11 +45,14 @@ fn encode_xor_addr_field(ip: IpAddr, port: Option<u32>) -> Vec<u8> {
 pub(crate) fn parse_turn_field<'i, 'a>(input: &mut Stream<'i, 'a>) -> PResult<ParsedField<'a>> {
     alt((
         alt((
-            tag(Token::Turn).map(|(_, s)| ParsedField::Protocol(Protocol::Turn, (s.start, s.len()))),
-            tag(Token::Allocate)
-                .map(|(_, s)| ParsedField::L7StringField("MSG_TYPE", "ALLOCATE", (s.start, s.len()))),
-            tag(Token::Refresh)
-                .map(|(_, s)| ParsedField::L7StringField("MSG_TYPE", "REFRESH", (s.start, s.len()))),
+            tag(Token::Turn)
+                .map(|(_, s)| ParsedField::Protocol(Protocol::Turn, (s.start, s.len()))),
+            tag(Token::Allocate).map(|(_, s)| {
+                ParsedField::L7StringField("MSG_TYPE", "ALLOCATE", (s.start, s.len()))
+            }),
+            tag(Token::Refresh).map(|(_, s)| {
+                ParsedField::L7StringField("MSG_TYPE", "REFRESH", (s.start, s.len()))
+            }),
             tag(Token::CreatePermission).map(|(_, s)| {
                 ParsedField::L7StringField("MSG_TYPE", "CREATEPERMISSION", (s.start, s.len()))
             }),
@@ -98,12 +101,15 @@ pub(crate) fn parse_turn_field<'i, 'a>(input: &mut Stream<'i, 'a>) -> PResult<Pa
                 }),
         )),
         alt((
-            (tag(Token::XorMappedAddr), cut_err(parse_spanned_ip), opt(parse_spanned_u32)).map(
-                |((_, s), (ip, ip_sp), port)| {
+            (
+                tag(Token::XorMappedAddr),
+                cut_err(parse_spanned_ip),
+                opt(parse_spanned_u32),
+            )
+                .map(|((_, s), (ip, ip_sp), port)| {
                     let end = port.map_or(ip_sp.0 + ip_sp.1, |(_, p_sp)| p_sp.0 + p_sp.1);
                     ParsedField::StunXorMapped(ip, port.map(|(p, _)| p), (s.start, end - s.start))
-                },
-            ),
+                }),
             (
                 tag(Token::XorRelayedAddr),
                 cut_err(parse_spanned_ip),
@@ -117,16 +123,19 @@ pub(crate) fn parse_turn_field<'i, 'a>(input: &mut Stream<'i, 'a>) -> PResult<Pa
                         (s.start, end - s.start),
                     )
                 }),
-            (tag(Token::XorPeerAddr), cut_err(parse_spanned_ip), opt(parse_spanned_u32)).map(
-                |((_, s), (ip, ip_sp), port)| {
+            (
+                tag(Token::XorPeerAddr),
+                cut_err(parse_spanned_ip),
+                opt(parse_spanned_u32),
+            )
+                .map(|((_, s), (ip, ip_sp), port)| {
                     let end = port.map_or(ip_sp.0 + ip_sp.1, |(_, p_sp)| p_sp.0 + p_sp.1);
                     ParsedField::L7BytesField(
                         "TURN_XOR_PEER",
                         encode_xor_addr_field(ip, port.map(|(p, _)| p)),
                         (s.start, end - s.start),
                     )
-                },
-            ),
+                }),
             (tag(Token::ErrCode), cut_err(parse_u32)).map(|((_, s), v)| {
                 ParsedField::L7U32Field("ERRCODE", v, (s.start, s.end - s.start))
             }),

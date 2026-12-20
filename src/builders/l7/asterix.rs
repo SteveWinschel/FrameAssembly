@@ -27,11 +27,7 @@ pub(crate) const DEFAULT_SIC: u8 = 2;
 pub(crate) const ASTERIX_FSPEC_SAC_SIC: u8 = 0x80;
 
 /// Builds a 6-byte EUROCONTROL ASTERIX Data Block payload from [`AsterixSpec`].
-pub fn build_asterix_payload(
-    ctx: &WireContext<'_>,
-    spec: &AsterixSpec,
-    payload: &[u8],
-) -> Vec<u8> {
+pub fn build_asterix_payload(ctx: &WireContext<'_>, spec: &AsterixSpec, payload: &[u8]) -> Vec<u8> {
     let _ = (ctx, payload);
     let cat = spec.cat.unwrap_or(DEFAULT_CAT);
     let sac = spec.sac.unwrap_or(DEFAULT_SAC);

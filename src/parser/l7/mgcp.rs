@@ -13,15 +13,14 @@ use winnow::prelude::*;
 
 use crate::ast::*;
 use crate::lexer::Token;
-use crate::parser::{
-    ParsedField, Stream, parse_any_str, parse_str_val, parse_u32, tag,
-};
+use crate::parser::{ParsedField, Stream, parse_any_str, parse_str_val, parse_u32, tag};
 
 /// Parses an RFC 3435 MGCP protocol declaration or signaling attribute field.
 pub(crate) fn parse_mgcp_field<'i, 'a>(input: &mut Stream<'i, 'a>) -> PResult<ParsedField<'a>> {
     alt((
         alt((
-            tag(Token::Mgcp).map(|(_, s)| ParsedField::Protocol(Protocol::Mgcp, (s.start, s.len()))),
+            tag(Token::Mgcp)
+                .map(|(_, s)| ParsedField::Protocol(Protocol::Mgcp, (s.start, s.len()))),
             tag(Token::Crcx)
                 .map(|(_, s)| ParsedField::L7StringField("METHOD", "CRCX", (s.start, s.len()))),
             tag(Token::Mdcx)

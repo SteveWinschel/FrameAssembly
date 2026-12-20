@@ -17,7 +17,10 @@ use crate::parser::{ParsedField, Stream, parse_u16, parse_u32, tag};
 pub(crate) fn parse_gre_field<'i, 'a>(input: &mut Stream<'i, 'a>) -> PResult<ParsedField<'a>> {
     alt((
         tag(Token::Gre).map(|(_, s)| ParsedField::Protocol(Protocol::Gre, (s.start, s.len()))),
-        (alt((tag(Token::GreKey), tag(Token::Key))), cut_err(parse_u32))
+        (
+            alt((tag(Token::GreKey), tag(Token::Key))),
+            cut_err(parse_u32),
+        )
             .map(|((_, s), v)| ParsedField::GreKey(v, (s.start, s.end - s.start))),
         (tag(Token::GreSeq), cut_err(parse_u32))
             .map(|((_, s), v)| ParsedField::GreSeq(v, (s.start, s.end - s.start))),

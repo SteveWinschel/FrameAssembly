@@ -1653,30 +1653,30 @@ impl<'a> Program<'a> {
 
     /// Returns the ordered sequence of [`Protocol`] variants emitted by evaluating [`Self::compile_block`].
     pub fn emitted_protocols(&self) -> Vec<Protocol> {
-        let mut out = Vec::new();
+        let mut protocols = Vec::new();
         let mut visiting = Vec::new();
-        self.collect_run_protocols(&self.compile_block, &mut visiting, &mut out);
-        out
+        self.collect_run_protocols(&self.compile_block, &mut visiting, &mut protocols);
+        protocols
     }
 
-    /// Repeats `out[before_len..]` up to `cap` total iterations via exponential slice doubling,
+    /// Repeats `protocols[before_len..]` up to `cap` total iterations via exponential slice doubling,
     /// bounded by [`Self::MAX_COLLECTED_PROTOCOLS`].
-    fn repeat_collected_slice(out: &mut Vec<Protocol>, before_len: usize, cap: usize) {
-        let one_iter = out.len().saturating_sub(before_len);
+    fn repeat_collected_slice(protocols: &mut Vec<Protocol>, before_len: usize, cap: usize) {
+        let one_iter = protocols.len().saturating_sub(before_len);
         if one_iter == 0 || cap <= 1 {
             return;
         }
-        let remaining_slots = Self::MAX_COLLECTED_PROTOCOLS.saturating_sub(out.len());
+        let remaining_slots = Self::MAX_COLLECTED_PROTOCOLS.saturating_sub(protocols.len());
         let target_extra = (cap - 1).saturating_mul(one_iter).min(remaining_slots);
         if target_extra == 0 {
             return;
         }
-        out.reserve(target_extra);
+        protocols.reserve(target_extra);
         let mut copied = 0usize;
         while copied < target_extra {
             let available = one_iter + copied;
             let chunk = available.min(target_extra - copied);
-            out.extend_from_within(before_len..before_len + chunk);
+            protocols.extend_from_within(before_len..before_len + chunk);
             copied += chunk;
         }
     }
@@ -1686,25 +1686,25 @@ impl<'a> Program<'a> {
         &self,
         items: &[RunStatement<'a>],
         visiting: &mut Vec<&'a str>,
-        out: &mut Vec<Protocol>,
+        protocols: &mut Vec<Protocol>,
     ) {
         for item in items {
-            if out.len() >= Self::MAX_COLLECTED_PROTOCOLS {
+            if protocols.len() >= Self::MAX_COLLECTED_PROTOCOLS {
                 break;
             }
             match item {
-                RunStatement::Frame(stmt) => out.push(stmt.protocol),
+                RunStatement::Frame(stmt) => protocols.push(stmt.protocol),
                 RunStatement::Invocation(inv) => {
-                    self.collect_flow_by_name(inv.name, visiting, out);
+                    self.collect_flow_by_name(inv.name, visiting, protocols);
                 }
                 RunStatement::Repeat { count, body, .. } => {
                     let cap = (*count).min(Self::MAX_COLLECTED_PROTOCOLS as u64) as usize;
                     if cap == 0 || body.is_empty() {
                         continue;
                     }
-                    let before_len = out.len();
-                    self.collect_run_protocols(body, visiting, out);
-                    Self::repeat_collected_slice(out, before_len, cap);
+                    let before_len = protocols.len();
+                    self.collect_run_protocols(body, visiting, protocols);
+                    Self::repeat_collected_slice(protocols, before_len, cap);
                 }
             }
         }
@@ -1715,28 +1715,31 @@ impl<'a> Program<'a> {
         &self,
         name: &str,
         visiting: &mut Vec<&'a str>,
-        out: &mut Vec<Protocol>,
+        protocols: &mut Vec<Protocol>,
     ) {
         let Some(flow) = self
             .flows
             .iter()
-            .find(|f| f.name.eq_ignore_ascii_case(name))
+            .find(|candidate| candidate.name.eq_ignore_ascii_case(name))
         else {
             return;
         };
-        if visiting.iter().any(|&v| v.eq_ignore_ascii_case(flow.name)) {
+        if visiting
+            .iter()
+            .any(|&visited| visited.eq_ignore_ascii_case(flow.name))
+        {
             return;
         }
         visiting.push(flow.name);
         if flow.body.is_empty() && !flow.statements.is_empty() {
             for stmt in &flow.statements {
-                if out.len() >= Self::MAX_COLLECTED_PROTOCOLS {
+                if protocols.len() >= Self::MAX_COLLECTED_PROTOCOLS {
                     break;
                 }
-                out.push(stmt.protocol);
+                protocols.push(stmt.protocol);
             }
         } else {
-            self.collect_flow_statements(&flow.body, visiting, out);
+            self.collect_flow_statements(&flow.body, visiting, protocols);
         }
         visiting.pop();
     }
@@ -1746,25 +1749,25 @@ impl<'a> Program<'a> {
         &self,
         items: &[FlowStatement<'a>],
         visiting: &mut Vec<&'a str>,
-        out: &mut Vec<Protocol>,
+        protocols: &mut Vec<Protocol>,
     ) {
         for item in items {
-            if out.len() >= Self::MAX_COLLECTED_PROTOCOLS {
+            if protocols.len() >= Self::MAX_COLLECTED_PROTOCOLS {
                 break;
             }
             match item {
-                FlowStatement::Frame(stmt) => out.push(stmt.protocol),
+                FlowStatement::Frame(stmt) => protocols.push(stmt.protocol),
                 FlowStatement::Invocation(inv) => {
-                    self.collect_flow_by_name(inv.name, visiting, out);
+                    self.collect_flow_by_name(inv.name, visiting, protocols);
                 }
                 FlowStatement::Repeat { count, body, .. } => {
                     let cap = (*count).min(Self::MAX_COLLECTED_PROTOCOLS as u64) as usize;
                     if cap == 0 || body.is_empty() {
                         continue;
                     }
-                    let before_len = out.len();
-                    self.collect_flow_statements(body, visiting, out);
-                    Self::repeat_collected_slice(out, before_len, cap);
+                    let before_len = protocols.len();
+                    self.collect_flow_statements(body, visiting, protocols);
+                    Self::repeat_collected_slice(protocols, before_len, cap);
                 }
             }
         }

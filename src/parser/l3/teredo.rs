@@ -17,7 +17,8 @@ use crate::parser::{ParsedField, Stream, parse_ip, parse_u32, tag};
 /// Parses a Teredo (`teredo`) protocol declaration or tunnel header modifier.
 pub(crate) fn parse_teredo_field<'i, 'a>(input: &mut Stream<'i, 'a>) -> PResult<ParsedField<'a>> {
     alt((
-        tag(Token::Teredo).map(|(_, s)| ParsedField::Protocol(Protocol::Teredo, (s.start, s.len()))),
+        tag(Token::Teredo)
+            .map(|(_, s)| ParsedField::Protocol(Protocol::Teredo, (s.start, s.len()))),
         tag(Token::Auth).map(|(_, s)| ParsedField::L7Flag("TEREDO_AUTH", (s.start, s.len()))),
         tag(Token::Origin).map(|(_, s)| ParsedField::L7Flag("TEREDO_ORIGIN", (s.start, s.len()))),
         (tag(Token::ClientPort), cut_err(parse_u32)).map(|((_, s), v)| {

@@ -17,11 +17,7 @@ use alloc::vec::Vec;
 #[doc(alias = "RFC3550")]
 #[doc(alias = "RFC3551")]
 #[doc(alias = "SSRC")]
-pub fn build_rtp_payload(
-    _ctx: &WireContext,
-    spec: &RtpSpec,
-    payload_bytes: &[u8],
-) -> Vec<u8> {
+pub fn build_rtp_payload(_ctx: &WireContext, spec: &RtpSpec, payload_bytes: &[u8]) -> Vec<u8> {
     let mut pkt = [0u8; 12];
     pkt[0] = 0x80; // V=2, P=0, X=0, CC=0
     let marker = (spec.marker.unwrap_or(0) & 0x01) << 7;

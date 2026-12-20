@@ -44,9 +44,9 @@
 //! - **WireGuard** (`build_wireguard_payload`, Noise_IK VPN over UDP port `51820`)
 
 pub mod ah;
+pub mod babel;
 pub mod bfd;
 pub mod bgp;
-pub mod babel;
 pub mod bmp;
 pub mod capwap;
 pub mod eigrp;
@@ -83,11 +83,17 @@ pub mod vxlan;
 pub mod wireguard;
 
 #[doc(inline)]
+pub use babel::*;
+#[doc(inline)]
 pub use bfd::*;
 #[doc(inline)]
 pub use bgp::*;
 #[doc(inline)]
 pub use bmp::*;
+#[doc(inline)]
+pub use capwap::*;
+#[doc(inline)]
+pub use eigrp::*;
 #[doc(inline)]
 pub use erspan::*;
 #[doc(inline)]
@@ -117,13 +123,21 @@ pub use ldp::*;
 #[doc(inline)]
 pub use lisp::*;
 #[doc(inline)]
+pub use lspping::*;
+#[doc(inline)]
 pub use mld::*;
 #[doc(inline)]
 pub use ndp::*;
 #[doc(inline)]
+pub use nhrp::*;
+#[doc(inline)]
 pub use openflow::*;
 #[doc(inline)]
+pub use openvpn::*;
+#[doc(inline)]
 pub use ospf::*;
+#[doc(inline)]
+pub use pcep::*;
 #[doc(inline)]
 pub use pim::*;
 #[doc(inline)]
@@ -135,24 +149,10 @@ pub use rsvp::*;
 #[doc(inline)]
 pub use srv6::*;
 #[doc(inline)]
+pub use teredo::*;
+#[doc(inline)]
 pub use vrrp::*;
 #[doc(inline)]
 pub use vxlan::*;
 #[doc(inline)]
 pub use wireguard::*;
-#[doc(inline)]
-pub use babel::*;
-#[doc(inline)]
-pub use capwap::*;
-#[doc(inline)]
-pub use eigrp::*;
-#[doc(inline)]
-pub use nhrp::*;
-#[doc(inline)]
-pub use openvpn::*;
-#[doc(inline)]
-pub use pcep::*;
-#[doc(inline)]
-pub use lspping::*;
-#[doc(inline)]
-pub use teredo::*;

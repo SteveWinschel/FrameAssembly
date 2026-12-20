@@ -18,23 +18,23 @@ use crate::reverse::l7::{checked_be_u16, quote_raw_str};
 use crate::reverse::{ProtocolDissection, bytes_to_hex_lower, push_hex, push_if, sd};
 
 /// Decompiles an RFC 2516 PPPoE Discovery (`0x8863`) or Session (`0x8864`) payload.
-pub(crate) fn dissect_pppoe(b: &[u8], ethertype: u16) -> ProtocolDissection {
-    if b.len() < 6 || b[0] != 0x11 {
-        return sd(Protocol::Pppoe, String::from("pppoe"), b.to_vec());
+pub(crate) fn dissect_pppoe(bytes: &[u8], ethertype: u16) -> ProtocolDissection {
+    if bytes.len() < 6 || bytes[0] != 0x11 {
+        return sd(Protocol::Pppoe, String::from("pppoe"), bytes.to_vec());
     }
 
-    let code = b[1];
-    let sid = checked_be_u16(b, 2).unwrap_or(0);
-    let plen = usize::from(checked_be_u16(b, 4).unwrap_or(0));
-    let body_end = 6usize.saturating_add(plen).min(b.len());
-    let body = b.get(6..body_end).unwrap_or(&[]);
-    let trailing = b.get(body_end..).unwrap_or(&[]);
+    let code = bytes[1];
+    let session_id = checked_be_u16(bytes, 2).unwrap_or(0);
+    let payload_len = usize::from(checked_be_u16(bytes, 4).unwrap_or(0));
+    let body_end = 6usize.saturating_add(payload_len).min(bytes.len());
+    let body = bytes.get(6..body_end).unwrap_or(&[]);
+    let trailing = bytes.get(body_end..).unwrap_or(&[]);
 
     if ethertype == 0x8864 || code == 0x00 {
-        let mut t = String::from("pppoe session");
-        push_if(&mut t, "sessionid", sid, 1);
+        let mut tokens = String::from("pppoe session");
+        push_if(&mut tokens, "sessionid", session_id, 1);
         if let Some(ppp_proto) = checked_be_u16(body, 0) {
-            push_hex(&mut t, "pppproto", u64::from(ppp_proto), 0xC021, 4);
+            push_hex(&mut tokens, "pppproto", u64::from(ppp_proto), 0xC021, 4);
             let ppp_data = body.get(2..).unwrap_or(&[]);
             let is_default_stub = trailing.is_empty()
                 && ((ppp_proto == 0xC021 && ppp_data == DEFAULT_PPPOE_LCP_STUB)
@@ -43,17 +43,17 @@ pub(crate) fn dissect_pppoe(b: &[u8], ethertype: u16) -> ProtocolDissection {
             let residual = if is_default_stub {
                 Vec::new()
             } else {
-                let mut res = Vec::with_capacity(ppp_data.len() + trailing.len());
-                res.extend_from_slice(ppp_data);
-                res.extend_from_slice(trailing);
-                res
+                let mut combined = Vec::with_capacity(ppp_data.len() + trailing.len());
+                combined.extend_from_slice(ppp_data);
+                combined.extend_from_slice(trailing);
+                combined
             };
-            return sd(Protocol::Pppoe, t, residual);
+            return sd(Protocol::Pppoe, tokens, residual);
         }
-        let mut res = Vec::with_capacity(body.len() + trailing.len());
-        res.extend_from_slice(body);
-        res.extend_from_slice(trailing);
-        return sd(Protocol::Pppoe, t, res);
+        let mut residual = Vec::with_capacity(body.len() + trailing.len());
+        residual.extend_from_slice(body);
+        residual.extend_from_slice(trailing);
+        return sd(Protocol::Pppoe, tokens, residual);
     }
 
     let (stage_kw, def_sid): (&str, u16) = match code {
@@ -65,66 +65,66 @@ pub(crate) fn dissect_pppoe(b: &[u8], ethertype: u16) -> ProtocolDissection {
         _ => ("", 0),
     };
 
-    let mut t = String::from("pppoe");
+    let mut tokens = String::from("pppoe");
     if !stage_kw.is_empty() {
-        let _ = write!(t, " {stage_kw}");
+        let _ = write!(tokens, " {stage_kw}");
     }
-    push_if(&mut t, "sessionid", sid, def_sid);
+    push_if(&mut tokens, "sessionid", session_id, def_sid);
 
-    let mut pos = 0usize;
-    let mut ext = Vec::new();
-    while pos + 4 <= body.len() {
-        let Some(tag_type) = checked_be_u16(body, pos) else {
+    let mut offset = 0usize;
+    let mut residual = Vec::new();
+    while offset + 4 <= body.len() {
+        let Some(tag_type) = checked_be_u16(body, offset) else {
             break;
         };
-        let Some(tag_len) = checked_be_u16(body, pos + 2) else {
+        let Some(tag_len) = checked_be_u16(body, offset + 2) else {
             break;
         };
-        let Some(end) = pos
+        let Some(end) = offset
             .checked_add(4)
-            .and_then(|v| v.checked_add(usize::from(tag_len)))
+            .and_then(|start| start.checked_add(usize::from(tag_len)))
         else {
             break;
         };
-        let Some(val) = body.get(pos + 4..end) else {
+        let Some(value) = body.get(offset + 4..end) else {
             break;
         };
-        let raw_tag = body.get(pos..end).unwrap_or(&[]);
-        pos = end;
+        let raw_tag = body.get(offset..end).unwrap_or(&[]);
+        offset = end;
 
         match tag_type {
             0x0101 => {
-                if let Ok(s) = core::str::from_utf8(val) {
-                    if code == 0xA7 || !s.is_empty() {
-                        let _ = write!(t, " servicename \"{}\"", quote_raw_str(s));
+                if let Ok(text) = core::str::from_utf8(value) {
+                    if code == 0xA7 || !text.is_empty() {
+                        let _ = write!(tokens, " servicename \"{}\"", quote_raw_str(text));
                     }
                 } else {
-                    ext.extend_from_slice(raw_tag);
+                    residual.extend_from_slice(raw_tag);
                 }
             }
             0x0102 => {
-                if let Ok(s) = core::str::from_utf8(val) {
-                    if code != 0x07 || s != "ac01" {
-                        let _ = write!(t, " acname \"{}\"", quote_raw_str(s));
+                if let Ok(text) = core::str::from_utf8(value) {
+                    if code != 0x07 || text != "ac01" {
+                        let _ = write!(tokens, " acname \"{}\"", quote_raw_str(text));
                     }
                 } else {
-                    ext.extend_from_slice(raw_tag);
+                    residual.extend_from_slice(raw_tag);
                 }
             }
             0x0103 => {
-                let _ = write!(t, " hostuniq \"{}\"", bytes_to_hex_lower(val));
+                let _ = write!(tokens, " hostuniq \"{}\"", bytes_to_hex_lower(value));
             }
             0x0104 => {
-                let _ = write!(t, " accookie \"{}\"", bytes_to_hex_lower(val));
+                let _ = write!(tokens, " accookie \"{}\"", bytes_to_hex_lower(value));
             }
-            _ => ext.extend_from_slice(raw_tag),
+            _ => residual.extend_from_slice(raw_tag),
         }
     }
 
-    if let Some(rem) = body.get(pos..) {
-        ext.extend_from_slice(rem);
+    if let Some(tail) = body.get(offset..) {
+        residual.extend_from_slice(tail);
     }
-    ext.extend_from_slice(trailing);
+    residual.extend_from_slice(trailing);
 
-    sd(Protocol::Pppoe, t, ext)
+    sd(Protocol::Pppoe, tokens, residual)
 }

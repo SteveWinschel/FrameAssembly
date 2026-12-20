@@ -54,36 +54,36 @@ pub fn build_agentx_payload(
     let (pdu_type, body): (u8, Vec<u8>) = match mode {
         "close" => (2, alloc::vec![1, 0, 0, 0]),
         "register" => {
-            let mut b = Vec::with_capacity(4 + oid_wire.len());
-            b.extend_from_slice(&[5, 127, 0, 0]); // Timeout=5, Priority=127, RangeSubid=0, Res=0
-            b.extend_from_slice(&oid_wire);
-            (3, b)
+            let mut body_bytes = Vec::with_capacity(4 + oid_wire.len());
+            body_bytes.extend_from_slice(&[5, 127, 0, 0]); // Timeout=5, Priority=127, RangeSubid=0, Res=0
+            body_bytes.extend_from_slice(&oid_wire);
+            (3, body_bytes)
         }
         "notify" => {
             // Single Integer32 VarBind (`type = 2`, `res = 0`, `name = oid`, `val = 1`).
-            let mut b = Vec::with_capacity(8 + oid_wire.len());
-            b.extend_from_slice(&2_u16.to_be_bytes());
-            b.extend_from_slice(&0_u16.to_be_bytes());
-            b.extend_from_slice(&oid_wire);
-            b.extend_from_slice(&1_u32.to_be_bytes());
-            (12, b)
+            let mut body_bytes = Vec::with_capacity(8 + oid_wire.len());
+            body_bytes.extend_from_slice(&2_u16.to_be_bytes());
+            body_bytes.extend_from_slice(&0_u16.to_be_bytes());
+            body_bytes.extend_from_slice(&oid_wire);
+            body_bytes.extend_from_slice(&1_u32.to_be_bytes());
+            (12, body_bytes)
         }
         "ping" => (13, Vec::new()),
         "response" => {
-            let mut b = Vec::with_capacity(8);
-            b.extend_from_slice(&1000_u32.to_be_bytes()); // sysUpTime
-            b.extend_from_slice(&0_u16.to_be_bytes()); // res.error = noAgentXError
-            b.extend_from_slice(&0_u16.to_be_bytes()); // res.index
-            (18, b)
+            let mut body_bytes = Vec::with_capacity(8);
+            body_bytes.extend_from_slice(&1000_u32.to_be_bytes()); // sysUpTime
+            body_bytes.extend_from_slice(&0_u16.to_be_bytes()); // res.error = noAgentXError
+            body_bytes.extend_from_slice(&0_u16.to_be_bytes()); // res.index
+            (18, body_bytes)
         }
         _ => {
             // OpenPDU: timeout=5, res(3), oid, descr="agentx" (4B len=6 + 6B + 2B pad).
-            let mut b = Vec::with_capacity(16 + oid_wire.len());
-            b.extend_from_slice(&[5, 0, 0, 0]);
-            b.extend_from_slice(&oid_wire);
-            b.extend_from_slice(&6_u32.to_be_bytes());
-            b.extend_from_slice(b"agentx\x00\x00");
-            (1, b)
+            let mut body_bytes = Vec::with_capacity(16 + oid_wire.len());
+            body_bytes.extend_from_slice(&[5, 0, 0, 0]);
+            body_bytes.extend_from_slice(&oid_wire);
+            body_bytes.extend_from_slice(&6_u32.to_be_bytes());
+            body_bytes.extend_from_slice(b"agentx\x00\x00");
+            (1, body_bytes)
         }
     };
 

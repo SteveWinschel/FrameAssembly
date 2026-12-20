@@ -61,11 +61,7 @@ fn encode_pfcp_node_id(node_str: &str) -> Vec<u8> {
 /// Syntax mapping: `pfcp [heartbeatrequest | heartbeatresponse | associationsetuprequest | associationsetupresponse | sessionestablishmentrequest | sessionestablishmentresponse | sessionmodificationrequest | sessionmodificationresponse | sessiondeletionrequest | sessiondeletionresponse | msgtype <str>] [seid <u64>] [seqnum <u32>] [cause <u8>] [nodeid <ip|str>] [recovery <u32>]`
 #[doc(alias = "PFCP")]
 #[doc(alias = "TS29244")]
-pub fn build_pfcp_payload(
-    ctx: &WireContext,
-    spec: &PfcpSpec,
-    payload_bytes: &[u8],
-) -> Vec<u8> {
+pub fn build_pfcp_payload(ctx: &WireContext, spec: &PfcpSpec, payload_bytes: &[u8]) -> Vec<u8> {
     let default_msg = if spec.seid.is_some() {
         "sessionestablishmentrequest"
     } else {

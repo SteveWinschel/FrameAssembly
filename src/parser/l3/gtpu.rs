@@ -18,7 +18,8 @@ use crate::parser::{ParsedField, Stream, parse_u8, parse_u16, parse_u32, tag};
 pub(crate) fn parse_gtpu_field<'i, 'a>(input: &mut Stream<'i, 'a>) -> PResult<ParsedField<'a>> {
     alt((
         alt((
-            tag(Token::Gtpu).map(|(_, s)| ParsedField::Protocol(Protocol::Gtpu, (s.start, s.len()))),
+            tag(Token::Gtpu)
+                .map(|(_, s)| ParsedField::Protocol(Protocol::Gtpu, (s.start, s.len()))),
             tag(Token::Gpdu)
                 .map(|(_, s)| ParsedField::L7StringField("GTPU_TYPE", "GPDU", (s.start, s.len()))),
             tag(Token::EchoRequest).map(|(_, s)| {

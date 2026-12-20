@@ -85,7 +85,9 @@ impl TempPath {
 
     /// Returns the guarded path as a UTF-8 `&str`.
     pub fn as_str(&self) -> &str {
-        self.path.to_str().expect("temporary test path must be UTF-8")
+        self.path
+            .to_str()
+            .expect("temporary test path must be UTF-8")
     }
 }
 
@@ -149,14 +151,16 @@ pub struct DissectedTcpPacket {
 /// Parses, semantically validates, and compiles a `.frasm` program into `(frame_bytes, timestamp_ns)` pairs.
 pub fn compile_frames(src: &str) -> Vec<(Vec<u8>, u64)> {
     let prog = parse_program(src).unwrap_or_else(|e| panic!("parse failed: {e}\n{src}"));
-    validate_semantics(&prog, src)
-        .unwrap_or_else(|e| panic!("semantic check failed: {e}\n{src}"));
+    validate_semantics(&prog, src).unwrap_or_else(|e| panic!("semantic check failed: {e}\n{src}"));
     compile_program(&prog).unwrap_or_else(|e| panic!("compile failed: {e}\n{src}"))
 }
 
 /// Parses, validates, and compiles a `.frasm` program into raw Ethernet frame byte vectors.
 pub fn compile_raw_frames(src: &str) -> Vec<Vec<u8>> {
-    compile_frames(src).into_iter().map(|(bytes, _)| bytes).collect()
+    compile_frames(src)
+        .into_iter()
+        .map(|(bytes, _)| bytes)
+        .collect()
 }
 
 /// Parses, validates, and compiles a `.frasm` program into `Result<Vec<Vec<u8>>, String>`.
@@ -446,11 +450,12 @@ pub fn assert_pcap_and_pcapng_roundtrip(
     allow_hexpayload: bool,
     check_exact_bytes: bool,
 ) -> String {
-    let prog = parse_program(src).unwrap_or_else(|e| panic!("[{label}] parse failed: {e:?}\n{src}"));
+    let prog =
+        parse_program(src).unwrap_or_else(|e| panic!("[{label}] parse failed: {e:?}\n{src}"));
     validate_semantics(&prog, src)
         .unwrap_or_else(|e| panic!("[{label}] semantic check failed: {e:?}\n{src}"));
-    let orig_frames = compile_program(&prog)
-        .unwrap_or_else(|e| panic!("[{label}] compile failed: {e}\n{src}"));
+    let orig_frames =
+        compile_program(&prog).unwrap_or_else(|e| panic!("[{label}] compile failed: {e}\n{src}"));
 
     let pcap = serialize_classic_pcap(&orig_frames)
         .unwrap_or_else(|e| panic!("[{label}] serialize_classic_pcap failed: {e}"));
@@ -458,30 +463,40 @@ pub fn assert_pcap_and_pcapng_roundtrip(
         .unwrap_or_else(|e| panic!("[{label}] serialize_pcapng failed: {e}"));
     assert_eq!(&pcapng[0..4], &[0x0A, 0x0D, 0x0D, 0x0A]);
 
-    let mut first_fasm = String::new();
+    let mut first_frasm = String::new();
     for (fmt_name, cap_bytes) in [("pcap", pcap), ("pcapng", pcapng)] {
-        let rev = reverse_pcap_bytes(&cap_bytes)
+        let reversed = reverse_pcap_bytes(&cap_bytes)
             .unwrap_or_else(|e| panic!("[{label}/{fmt_name}] reverse_pcap_bytes failed: {e}"));
         assert_eq!(
-            rev.packet_count,
+            reversed.packet_count,
             orig_frames.len(),
             "[{label}/{fmt_name}] packet count mismatch"
         );
         if !allow_hexpayload {
             assert!(
-                !rev.fasm.contains("hexpayload"),
+                !reversed.frasm.contains("hexpayload"),
                 "[{label}/{fmt_name}] unexpected hexpayload step-down:\n{}",
-                rev.fasm
+                reversed.frasm
             );
         }
 
-        let reprog = parse_program(&rev.fasm)
-            .unwrap_or_else(|e| panic!("[{label}/{fmt_name}] re-parse failed: {e:?}\n{}", rev.fasm));
-        validate_semantics(&reprog, &rev.fasm).unwrap_or_else(|e| {
-            panic!("[{label}/{fmt_name}] re-validate failed: {e:?}\n{}", rev.fasm)
+        let reprog = parse_program(&reversed.frasm).unwrap_or_else(|e| {
+            panic!(
+                "[{label}/{fmt_name}] re-parse failed: {e:?}\n{}",
+                reversed.frasm
+            )
+        });
+        validate_semantics(&reprog, &reversed.frasm).unwrap_or_else(|e| {
+            panic!(
+                "[{label}/{fmt_name}] re-validate failed: {e:?}\n{}",
+                reversed.frasm
+            )
         });
         let reframes = compile_program(&reprog).unwrap_or_else(|e| {
-            panic!("[{label}/{fmt_name}] re-compile failed: {e}\n{}", rev.fasm)
+            panic!(
+                "[{label}/{fmt_name}] re-compile failed: {e}\n{}",
+                reversed.frasm
+            )
         });
         assert_eq!(
             orig_frames.len(),
@@ -493,10 +508,9 @@ pub fn assert_pcap_and_pcapng_roundtrip(
             let re_t0 = reframes[0].1;
             for (idx, ((ob, ot), (rb, rt))) in orig_frames.iter().zip(reframes.iter()).enumerate() {
                 assert_eq!(
-                    ob,
-                    rb,
-                    "[{label}/{fmt_name}] wire bytes mismatch at frame {idx}\n--- FASM ---\n{}",
-                    rev.fasm
+                    ob, rb,
+                    "[{label}/{fmt_name}] wire bytes mismatch at frame {idx}\n--- FRASM ---\n{}",
+                    reversed.frasm
                 );
                 assert_eq!(
                     ot.saturating_sub(orig_t0),
@@ -505,9 +519,9 @@ pub fn assert_pcap_and_pcapng_roundtrip(
                 );
             }
         }
-        if first_fasm.is_empty() {
-            first_fasm = rev.fasm;
+        if first_frasm.is_empty() {
+            first_frasm = reversed.frasm;
         }
     }
-    first_fasm
+    first_frasm
 }

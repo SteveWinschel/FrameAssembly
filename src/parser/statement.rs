@@ -1262,9 +1262,7 @@ impl<'a> FrameBuilder<'a> {
         }
 
         if protocol == Protocol::Tcp && self.flags.is_empty() {
-            if self.payload.is_some()
-                || self.payload_bytes.is_some()
-                || self.hex_payload.is_some()
+            if self.payload.is_some() || self.payload_bytes.is_some() || self.hex_payload.is_some()
             {
                 self.flags.push(TcpFlag::Psh);
                 self.flags.push(TcpFlag::Ack);
@@ -1276,11 +1274,7 @@ impl<'a> FrameBuilder<'a> {
         if let Some((p, span)) = self.priority_val
             && matches!(
                 protocol,
-                Protocol::Ospf
-                    | Protocol::Vrrp
-                    | Protocol::Hsrp
-                    | Protocol::Lisp
-                    | Protocol::Glbp
+                Protocol::Ospf | Protocol::Vrrp | Protocol::Hsrp | Protocol::Lisp | Protocol::Glbp
             )
         {
             self.check_bound("priority", p as u64, 0, 255, span);
@@ -2110,22 +2104,24 @@ impl<'a> FrameBuilder<'a> {
 /// Scans the upcoming tokens of the current frame statement (stopping at the next statement boundary)
 /// to detect whether `transport dccp` is specified anywhere on this line.
 fn statement_has_transport_dccp(tokens: Stream<'_, '_>) -> bool {
-    let mut i = 0usize;
-    while i < tokens.len() {
-        if matches!(tokens[i].0, Token::RBrace | Token::Repeat)
-            || (i > 0
-                && i + 1 < tokens.len()
+    let mut index = 0usize;
+    while index < tokens.len() {
+        if matches!(tokens[index].0, Token::RBrace | Token::Repeat)
+            || (index > 0
+                && index + 1 < tokens.len()
                 && matches!(
-                    tokens[i + 1].0,
+                    tokens[index + 1].0,
                     Token::RightArrow | Token::LeftArrow | Token::LParen
                 ))
         {
             break;
         }
-        if tokens[i].0 == Token::Transport {
-            return tokens.get(i + 1).is_some_and(|(t, _, _)| *t == Token::Dccp);
+        if tokens[index].0 == Token::Transport {
+            return tokens
+                .get(index + 1)
+                .is_some_and(|(token, _, _)| *token == Token::Dccp);
         }
-        i += 1;
+        index += 1;
     }
     false
 }

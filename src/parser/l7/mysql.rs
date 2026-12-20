@@ -13,7 +13,7 @@ use winnow::prelude::*;
 
 use crate::ast::*;
 use crate::lexer::Token;
-use crate::parser::{parse_str_val, parse_u32, tag, ParsedField, Stream};
+use crate::parser::{ParsedField, Stream, parse_str_val, parse_u32, tag};
 
 /// Parses a MySQL protocol declaration or query/handshake field.
 pub(crate) fn parse_mysql_field<'i, 'a>(input: &mut Stream<'i, 'a>) -> PResult<ParsedField<'a>> {
@@ -24,8 +24,9 @@ pub(crate) fn parse_mysql_field<'i, 'a>(input: &mut Stream<'i, 'a>) -> PResult<P
             tag(Token::Greeting).map(|(_, s)| ParsedField::L7Flag("GREETING", (s.start, s.len()))),
             tag(Token::Login).map(|(_, s)| ParsedField::L7Flag("LOGIN", (s.start, s.len()))),
             tag(Token::Query).map(|(_, s)| ParsedField::L7Flag("QUERY", (s.start, s.len()))),
-            (tag(Token::Sql), cut_err(parse_str_val))
-                .map(|((_, s), v)| ParsedField::L7StringField("SQL", v, (s.start, s.end - s.start))),
+            (tag(Token::Sql), cut_err(parse_str_val)).map(|((_, s), v)| {
+                ParsedField::L7StringField("SQL", v, (s.start, s.end - s.start))
+            }),
             tag(Token::Ok).map(|(_, s)| ParsedField::L7Flag("OK", (s.start, s.len()))),
         )),
         alt((

@@ -61,7 +61,13 @@ pub fn build_arp_frame(
                 ndp_body[2..4].copy_from_slice(&cksum.to_be_bytes());
 
                 let ip_pkt = build_ip_packet(ctx.src_ip, ctx.dst_ip, 58, &l3, &ndp_body)?;
-                Ok(build_ethernet_and_l2(ctx.src_mac, ctx.dst_mac, ctx.l2, 0x86DD, &ip_pkt))
+                Ok(build_ethernet_and_l2(
+                    ctx.src_mac,
+                    ctx.dst_mac,
+                    ctx.l2,
+                    0x86DD,
+                    &ip_pkt,
+                ))
             } else {
                 // Neighbor Solicitation (Type 135, Code 0)
                 let mut ndp_body = Vec::with_capacity(24 + payload.len());
@@ -79,12 +85,22 @@ pub fn build_arp_frame(
                 // Target Solicited-Node Multicast IP and MAC
                 let target_octets = dst_v6.octets();
                 let mcast_ip = IpAddr::V6(core::net::Ipv6Addr::new(
-                    0xff02, 0, 0, 0, 0, 1,
+                    0xff02,
+                    0,
+                    0,
+                    0,
+                    0,
+                    1,
                     0xff00 | (target_octets[13] as u16),
                     ((target_octets[14] as u16) << 8) | (target_octets[15] as u16),
                 ));
                 let mcast_mac = [
-                    0x33, 0x33, 0xff, target_octets[13], target_octets[14], target_octets[15],
+                    0x33,
+                    0x33,
+                    0xff,
+                    target_octets[13],
+                    target_octets[14],
+                    target_octets[15],
                 ];
 
                 let pseudo = {
@@ -102,7 +118,13 @@ pub fn build_arp_frame(
 
                 let ip_pkt = build_ip_packet(ctx.src_ip, mcast_ip, 58, &l3, &ndp_body)?;
                 let dst_mac = ctx.l2.dst_mac.unwrap_or(mcast_mac);
-                Ok(build_ethernet_and_l2(ctx.src_mac, dst_mac, ctx.l2, 0x86DD, &ip_pkt))
+                Ok(build_ethernet_and_l2(
+                    ctx.src_mac,
+                    dst_mac,
+                    ctx.l2,
+                    0x86DD,
+                    &ip_pkt,
+                ))
             }
         }
         (IpAddr::V4(src_v4), IpAddr::V4(dst_v4)) => {
@@ -161,7 +183,13 @@ pub fn build_arp_frame(
                 [0xFF; 6]
             };
 
-            Ok(build_ethernet_and_l2(ctx.src_mac, dst_mac, ctx.l2, 0x0806, &arp_pkt))
+            Ok(build_ethernet_and_l2(
+                ctx.src_mac,
+                dst_mac,
+                ctx.l2,
+                0x0806,
+                &arp_pkt,
+            ))
         }
         _ => Err(CompilerError::BackendError(
             "ARP endpoints must have matching address families".to_string(),

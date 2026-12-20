@@ -52,11 +52,7 @@ fn push_fixed_vin(out: &mut Vec<u8>, raw: Option<&str>) {
 }
 
 /// Builds an ISO 13400-2 DoIP TCP or UDP application-layer payload from [`DoipSpec`].
-pub fn build_doip_payload(
-    _ctx: &WireContext,
-    spec: &DoipSpec,
-    payload_bytes: &[u8],
-) -> Vec<u8> {
+pub fn build_doip_payload(_ctx: &WireContext, spec: &DoipSpec, payload_bytes: &[u8]) -> Vec<u8> {
     let version = spec.version.unwrap_or(0x02);
     let inv_version = spec.inv_version.unwrap_or(!version);
     let default_msg = if spec.dst.is_some() || !payload_bytes.is_empty() {

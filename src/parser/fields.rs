@@ -440,55 +440,68 @@ pub(crate) fn parse_wait<'i, 'a>(input: &mut Stream<'i, 'a>) -> PResult<ParsedFi
 
     Ok(ParsedField::Wait(
         total_ns,
-        (wait_kw_span.start, unit_span.end.saturating_sub(wait_kw_span.start)),
+        (
+            wait_kw_span.start,
+            unit_span.end.saturating_sub(wait_kw_span.start),
+        ),
     ))
 }
 
 /// Parses a `qinq [<outer_vid>]` modifier, requiring a valid `u16` when a numeric argument is given.
 fn parse_qinq_field<'i, 'a>(input: &mut Stream<'i, 'a>) -> PResult<ParsedField<'a>> {
-    let (_, s) = tag(Token::Qinq).parse_next(input)?;
-    let v = if input
+    let (_, span) = tag(Token::Qinq).parse_next(input)?;
+    let vlan_id = if input
         .first()
-        .is_some_and(|(t, _, _)| matches!(t, Token::Number(_)))
+        .is_some_and(|(token, _, _)| matches!(token, Token::Number(_)))
     {
         cut_err(parse_u16).parse_next(input)?
     } else {
         1
     };
-    Ok(ParsedField::Qinq(v, (s.start, s.end - s.start)))
+    Ok(ParsedField::Qinq(
+        vlan_id,
+        (span.start, span.end - span.start),
+    ))
 }
 
 /// Parses a `vlan [<vid>]` modifier, requiring a valid `u32` when a numeric argument is given.
 fn parse_vlan_tag_field<'i, 'a>(input: &mut Stream<'i, 'a>) -> PResult<ParsedField<'a>> {
-    let (_, s) = tag(Token::Vlan).parse_next(input)?;
-    let v = if input
+    let (_, span) = tag(Token::Vlan).parse_next(input)?;
+    let vlan_id = if input
         .first()
-        .is_some_and(|(t, _, _)| matches!(t, Token::Number(_)))
+        .is_some_and(|(token, _, _)| matches!(token, Token::Number(_)))
     {
         cut_err(parse_u32).parse_next(input)?
     } else {
         1
     };
-    Ok(ParsedField::Vlan(v, (s.start, s.end - s.start)))
+    Ok(ParsedField::Vlan(
+        vlan_id,
+        (span.start, span.end - span.start),
+    ))
 }
 
 /// Parses an `mpls [<label>]` modifier, requiring a valid `u32` when a numeric argument is given.
 fn parse_mpls_tag_field<'i, 'a>(input: &mut Stream<'i, 'a>) -> PResult<ParsedField<'a>> {
-    let (_, s) = tag(Token::Mpls).parse_next(input)?;
-    let v = if input
+    let (_, span) = tag(Token::Mpls).parse_next(input)?;
+    let label = if input
         .first()
-        .is_some_and(|(t, _, _)| matches!(t, Token::Number(_)))
+        .is_some_and(|(token, _, _)| matches!(token, Token::Number(_)))
     {
         cut_err(parse_u32).parse_next(input)?
     } else {
         0
     };
-    Ok(ParsedField::Mpls(v, (s.start, s.end - s.start)))
+    Ok(ParsedField::Mpls(
+        label,
+        (span.start, span.end - span.start),
+    ))
 }
 
 /// Parses a `PAYLOAD <string>` modifier into both UTF-8 text and raw byte escapes in a single pass.
 pub(crate) fn parse_payload<'i, 'a>(input: &mut Stream<'i, 'a>) -> PResult<ParsedField<'a>> {
-    let ((_, s), raw) = (tag(Token::Payload), cut_err(super::parse_raw_string_lit)).parse_next(input)?;
+    let ((_, s), raw) =
+        (tag(Token::Payload), cut_err(super::parse_raw_string_lit)).parse_next(input)?;
     let (v_str, v_bytes) = super::ident::unescape_string_and_bytes(raw)
         .map_err(|_| winnow::error::ErrMode::Cut(winnow::error::ContextError::new()))?;
     Ok(ParsedField::Payload(
@@ -499,7 +512,9 @@ pub(crate) fn parse_payload<'i, 'a>(input: &mut Stream<'i, 'a>) -> PResult<Parse
 }
 
 /// Parses a `HEXPAYLOAD <string>` modifier.
-pub(crate) fn parse_hex_payload_field<'i, 'a>(input: &mut Stream<'i, 'a>) -> PResult<ParsedField<'a>> {
+pub(crate) fn parse_hex_payload_field<'i, 'a>(
+    input: &mut Stream<'i, 'a>,
+) -> PResult<ParsedField<'a>> {
     let ((_, s), v) = (tag(Token::HexPayload), cut_err(parse_hex_payload)).parse_next(input)?;
     Ok(ParsedField::HexPayload(v, (s.start, s.end - s.start)))
 }
@@ -529,7 +544,9 @@ pub(crate) fn parse_universal_field<'i, 'a>(
     // Yield tokens that have protocol-specific meanings when those protocols are active.
     match (current_protocol, tok) {
         (
-            Some(Protocol::Coap | Protocol::Dhcp | Protocol::Tftp | Protocol::Sip | Protocol::Eigrp),
+            Some(
+                Protocol::Coap | Protocol::Dhcp | Protocol::Tftp | Protocol::Sip | Protocol::Eigrp,
+            ),
             Token::Ack | Token::Rst,
         )
         | (Some(Protocol::Srt | Protocol::Zep), Token::Ack)
@@ -672,7 +689,11 @@ pub(crate) fn parse_universal_field<'i, 'a>(
         Token::SackPerm => tag(Token::SackPerm)
             .map(|(_, s)| ParsedField::SackPerm((s.start, s.len())))
             .parse_next(input),
-        Token::SackBlock => (tag(Token::SackBlock), cut_err(parse_u32), cut_err(parse_u32))
+        Token::SackBlock => (
+            tag(Token::SackBlock),
+            cut_err(parse_u32),
+            cut_err(parse_u32),
+        )
             .map(|((_, s), l, r)| ParsedField::SackBlock(l, r, (s.start, s.len())))
             .parse_next(input),
         Token::Tsval => (tag(Token::Tsval), cut_err(parse_u32))
@@ -751,7 +772,9 @@ pub(crate) fn parse_universal_field<'i, 'a>(
 /// Matches an explicit protocol keyword token (excluding L2 wrapper tags `vlan`, `qinq`, `mpls`
 /// handled in [`parse_universal_field`]) so protocol declarations are never shadowed by
 /// identically named sub-keywords of earlier protocols (such as `bacnet` `whois`).
-pub(crate) fn parse_protocol_keyword<'i, 'a>(input: &mut Stream<'i, 'a>) -> PResult<ParsedField<'a>> {
+pub(crate) fn parse_protocol_keyword<'i, 'a>(
+    input: &mut Stream<'i, 'a>,
+) -> PResult<ParsedField<'a>> {
     any.verify_map(|(t, s, _): (Token<'a>, core::ops::Range<usize>, &'a str)| {
         let proto = match t {
             Token::Arp => Protocol::Arp,

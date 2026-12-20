@@ -29,11 +29,7 @@ const PNIO_OBJ_UUID: [u8; 16] = [
 ];
 
 /// Builds a PROFINET IO payload for either native L2 Ethernet (`0x8892`) or UDP CM (`34964`).
-pub fn build_profinet_payload(
-    ctx: &WireContext,
-    spec: &ProfinetSpec,
-    payload: &[u8],
-) -> Vec<u8> {
+pub fn build_profinet_payload(ctx: &WireContext, spec: &ProfinetSpec, payload: &[u8]) -> Vec<u8> {
     let svc_norm = spec
         .service
         .map(|s| s.trim().to_ascii_uppercase().replace(['_', '-'], ""));
@@ -96,7 +92,11 @@ pub fn build_profinet_payload(
     let data_status = spec.data_status.unwrap_or(0x35);
     let transfer_status = spec.transfer_status.unwrap_or(0x00);
 
-    let sdu_len = if payload.is_empty() { 40 } else { payload.len() };
+    let sdu_len = if payload.is_empty() {
+        40
+    } else {
+        payload.len()
+    };
     let mut out = Vec::with_capacity(6 + sdu_len);
     out.extend_from_slice(&frame_id.to_be_bytes());
     if payload.is_empty() {
@@ -190,7 +190,14 @@ fn build_profinet_cm_udp_payload(
             block.extend_from_slice(&[0x01; 16]); // ARUUID
             block.extend_from_slice(&1_u16.to_be_bytes()); // SessionKey
             block.extend_from_slice(&0_u16.to_be_bytes()); // Reserved
-            block.extend_from_slice(&(if spec.is_response { 0x0008_u16 } else { 0x0001_u16 }).to_be_bytes());
+            block.extend_from_slice(
+                &(if spec.is_response {
+                    0x0008_u16
+                } else {
+                    0x0001_u16
+                })
+                .to_be_bytes(),
+            );
             block.extend_from_slice(&0_u16.to_be_bytes()); // ControlBlockProperties
         }
         _ => {
@@ -202,7 +209,14 @@ fn build_profinet_cm_udp_payload(
             block.extend_from_slice(&[0x01; 16]); // ARUUID
             block.extend_from_slice(&1_u16.to_be_bytes()); // SessionKey
             block.extend_from_slice(&0_u16.to_be_bytes()); // Reserved
-            block.extend_from_slice(&(if spec.is_response { 0x0008_u16 } else { 0x0004_u16 }).to_be_bytes());
+            block.extend_from_slice(
+                &(if spec.is_response {
+                    0x0008_u16
+                } else {
+                    0x0004_u16
+                })
+                .to_be_bytes(),
+            );
             block.extend_from_slice(&0_u16.to_be_bytes()); // ControlBlockProperties
         }
     }
@@ -271,11 +285,14 @@ pub fn build_profinet_frame(
     if ctx.transport == Some(TransportProto::Udp) {
         if ctx.src_ip.is_unspecified() || ctx.dst_ip.is_unspecified() {
             return Err(CompilerError::BackendError(
-                "PROFINET with 'transport udp' requires IP addresses on both endpoints"
-                    .to_string(),
+                "PROFINET with 'transport udp' requires IP addresses on both endpoints".to_string(),
             ));
         }
-        let dport = if ctx.dst_port == 0 { 34964 } else { ctx.dst_port };
+        let dport = if ctx.dst_port == 0 {
+            34964
+        } else {
+            ctx.dst_port
+        };
         let udp = build_udp_datagram_with_opts(
             ctx.src_ip,
             ctx.dst_ip,

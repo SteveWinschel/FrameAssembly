@@ -34,52 +34,70 @@
 //! - **VLAN** (IEEE 802.1Q Virtual Bridged Local Area Networks 32-bit tag, TPID `0x8100`)
 
 pub mod arp;
+pub mod avtp;
 pub mod cdp;
+pub mod cfm;
+pub mod dtp;
 pub mod eapol;
+pub mod efmoam;
+pub mod epl;
 pub mod ethercat;
+pub mod fcoe;
+pub mod fip;
 pub mod goose;
+pub mod gptp;
+pub mod hsr;
 pub mod isis;
 pub mod lacp;
 pub mod lldp;
 pub mod macsec;
+pub mod mka;
 pub mod mpls;
+pub mod mrp;
 pub mod nsh;
 pub mod pfc;
 pub mod pppoe;
 pub mod profinet;
+pub mod prp;
 pub mod qinq;
-pub mod cfm;
+pub mod rtag;
+pub mod sercosiii;
 pub mod stp;
 pub mod sv;
-pub mod vlan;
-pub mod hsr;
-pub mod prp;
-pub mod mrp;
-pub mod epl;
-pub mod sercosiii;
-pub mod gptp;
-pub mod rtag;
-pub mod avtp;
-pub mod mka;
-pub mod efmoam;
-pub mod fcoe;
-pub mod fip;
 pub mod udld;
+pub mod vlan;
 pub mod vtp;
-pub mod dtp;
 
 use alloc::vec::Vec;
 
 #[doc(inline)]
 pub use arp::*;
 #[doc(inline)]
+pub use avtp::*;
+#[doc(inline)]
 pub use cdp::*;
+#[doc(inline)]
+pub use cfm::*;
+#[doc(inline)]
+pub use dtp::*;
 #[doc(inline)]
 pub use eapol::*;
 #[doc(inline)]
+pub use efmoam::*;
+#[doc(inline)]
+pub use epl::*;
+#[doc(inline)]
 pub use ethercat::*;
 #[doc(inline)]
+pub use fcoe::*;
+#[doc(inline)]
+pub use fip::*;
+#[doc(inline)]
 pub use goose::*;
+#[doc(inline)]
+pub use gptp::*;
+#[doc(inline)]
+pub use hsr::*;
 #[doc(inline)]
 pub use isis::*;
 #[doc(inline)]
@@ -89,7 +107,11 @@ pub use lldp::*;
 #[doc(inline)]
 pub use macsec::*;
 #[doc(inline)]
+pub use mka::*;
+#[doc(inline)]
 pub use mpls::*;
+#[doc(inline)]
+pub use mrp::*;
 #[doc(inline)]
 pub use nsh::*;
 #[doc(inline)]
@@ -99,45 +121,23 @@ pub use pppoe::*;
 #[doc(inline)]
 pub use profinet::*;
 #[doc(inline)]
+pub use prp::*;
+#[doc(inline)]
 pub use qinq::*;
 #[doc(inline)]
-pub use cfm::*;
+pub use rtag::*;
+#[doc(inline)]
+pub use sercosiii::*;
 #[doc(inline)]
 pub use stp::*;
 #[doc(inline)]
 pub use sv::*;
 #[doc(inline)]
-pub use vlan::*;
-#[doc(inline)]
-pub use hsr::*;
-#[doc(inline)]
-pub use prp::*;
-#[doc(inline)]
-pub use mrp::*;
-#[doc(inline)]
-pub use epl::*;
-#[doc(inline)]
-pub use sercosiii::*;
-#[doc(inline)]
-pub use gptp::*;
-#[doc(inline)]
-pub use rtag::*;
-#[doc(inline)]
-pub use avtp::*;
-#[doc(inline)]
-pub use mka::*;
-#[doc(inline)]
-pub use efmoam::*;
-#[doc(inline)]
-pub use fcoe::*;
-#[doc(inline)]
-pub use fip::*;
-#[doc(inline)]
 pub use udld::*;
 #[doc(inline)]
-pub use vtp::*;
+pub use vlan::*;
 #[doc(inline)]
-pub use dtp::*;
+pub use vtp::*;
 
 /// Layer 2 Ethernet header and shim encapsulation modifiers applied to any frame statement.
 ///

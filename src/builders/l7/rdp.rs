@@ -118,11 +118,7 @@ fn build_mcs_connect_initial(spec: &RdpSpec) -> Vec<u8> {
 }
 
 /// Builds an MS-RDPBCGR (`rdp`) TPKT + X.224 + RDP handshake wire payload for TCP port 3389.
-pub fn build_rdp_payload(
-    _ctx: &WireContext,
-    spec: &RdpSpec,
-    payload_bytes: &[u8],
-) -> Vec<u8> {
+pub fn build_rdp_payload(_ctx: &WireContext, spec: &RdpSpec, payload_bytes: &[u8]) -> Vec<u8> {
     let stage = if let Some(mt) = spec.msg_type {
         let norm = mt.trim().to_ascii_lowercase().replace(['_', '-'], "");
         match norm.as_str() {

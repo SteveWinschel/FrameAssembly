@@ -59,7 +59,8 @@ pub(crate) fn dissect_nvmetcp(
     dst_port: u16,
     payload: &[u8],
 ) -> Option<ProtocolDissection> {
-    if !(transport == TransportProto::Tcp || transport.is_universal_carrier()) || payload.len() < 24 {
+    if !(transport == TransportProto::Tcp || transport.is_universal_carrier()) || payload.len() < 24
+    {
         return None;
     }
     let pdu_type = payload[0];
@@ -145,7 +146,11 @@ pub(crate) fn dissect_nvmetcp(
             if hlen != 24 || !data.is_empty() {
                 return None;
             }
-            let kw = if pdu_type == 0x02 { "h2cterm" } else { "c2hterm" };
+            let kw = if pdu_type == 0x02 {
+                "h2cterm"
+            } else {
+                "c2hterm"
+            };
             let fes = checked_le_u16(payload, 8)?;
             let _ = write!(tokens, " msgtype \"{kw}\"");
             if fes != 1 {
@@ -207,7 +212,11 @@ pub(crate) fn dissect_nvmetcp(
                 return None;
             }
             default_flags = if pdu_type == 0x06 { 0x04 } else { 0x0C };
-            let kw = if pdu_type == 0x06 { "h2cdata" } else { "c2hdata" };
+            let kw = if pdu_type == 0x06 {
+                "h2cdata"
+            } else {
+                "c2hdata"
+            };
             let cid = checked_le_u16(payload, 8)?;
             let offset = le_u32(payload, 12);
             let datal = le_u32(payload, 16) as usize;

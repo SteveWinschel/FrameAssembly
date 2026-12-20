@@ -138,8 +138,7 @@ fn decode_mongo_bson(doc: &[u8]) -> Option<DecodedMongoDoc<'_>> {
             }
             (0x03, "filter") if out.filter.is_none() => {
                 let raw_len = doc.get(pos..pos.checked_add(4)?)?;
-                let sub_len =
-                    i32::from_le_bytes([raw_len[0], raw_len[1], raw_len[2], raw_len[3]]);
+                let sub_len = i32::from_le_bytes([raw_len[0], raw_len[1], raw_len[2], raw_len[3]]);
                 if sub_len < 5 {
                     return None;
                 }
@@ -161,8 +160,7 @@ fn decode_mongo_bson(doc: &[u8]) -> Option<DecodedMongoDoc<'_>> {
             }
             (0x05, "data") if out.data_bin.is_none() => {
                 let raw_len = doc.get(pos..pos.checked_add(4)?)?;
-                let bin_len =
-                    i32::from_le_bytes([raw_len[0], raw_len[1], raw_len[2], raw_len[3]]);
+                let bin_len = i32::from_le_bytes([raw_len[0], raw_len[1], raw_len[2], raw_len[3]]);
                 if bin_len < 0 {
                     return None;
                 }
@@ -203,7 +201,8 @@ pub(crate) fn dissect_mongodb(
     _dst_port: u16,
     payload: &[u8],
 ) -> Option<ProtocolDissection> {
-    if !(transport == TransportProto::Tcp || transport.is_universal_carrier()) || payload.len() < 26 {
+    if !(transport == TransportProto::Tcp || transport.is_universal_carrier()) || payload.len() < 26
+    {
         return None;
     }
     let msg_len = i32::from_le_bytes([payload[0], payload[1], payload[2], payload[3]]);

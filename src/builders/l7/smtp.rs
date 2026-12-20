@@ -33,11 +33,7 @@ fn format_smtp_envelope_cmd(verb: &str, param: Option<&str>) -> String {
 #[doc(alias = "MAIL_FROM")]
 #[doc(alias = "RCPT_TO")]
 #[doc(alias = "DATA")]
-pub fn build_smtp_payload(
-    _ctx: &WireContext,
-    spec: &SmtpSpec,
-    payload_bytes: &[u8],
-) -> Vec<u8> {
+pub fn build_smtp_payload(_ctx: &WireContext, spec: &SmtpSpec, payload_bytes: &[u8]) -> Vec<u8> {
     let formatted = if let Some(code) = spec.code {
         let reply = spec.reply.unwrap_or("OK");
         format!("{} {}\r\n", code, reply)

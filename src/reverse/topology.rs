@@ -58,8 +58,8 @@ pub(crate) struct CaptureTopology {
 /// (excluding unspecified `0.0.0.0`/`::`, broadcast `255.255.255.255`, and multicast `224.0.0.0/4`/`ff00::/8`).
 pub(crate) fn is_unicast_ip(ip: IpAddr) -> bool {
     match ip {
-        IpAddr::V4(v4) => !v4.is_unspecified() && !v4.is_broadcast() && !v4.is_multicast(),
-        IpAddr::V6(v6) => !v6.is_unspecified() && !v6.is_multicast(),
+        IpAddr::V4(ipv4) => !ipv4.is_unspecified() && !ipv4.is_broadcast() && !ipv4.is_multicast(),
+        IpAddr::V6(ipv6) => !ipv6.is_unspecified() && !ipv6.is_multicast(),
     }
 }
 
@@ -84,21 +84,28 @@ pub(crate) fn derive_host_mac(
         return mac;
     }
     match ip {
-        Some(IpAddr::V4(v4)) if v4.is_broadcast() => {
+        Some(IpAddr::V4(ipv4)) if ipv4.is_broadcast() => {
             return [0xFF; 6];
         }
-        Some(IpAddr::V6(v6)) if v6.octets()[0] == 0xFF => {
-            let octets = v6.octets();
+        Some(IpAddr::V6(ipv6)) if ipv6.octets()[0] == 0xFF => {
+            let octets = ipv6.octets();
             return [0x33, 0x33, octets[12], octets[13], octets[14], octets[15]];
         }
-        Some(IpAddr::V4(v4)) if (224..=239).contains(&v4.octets()[0]) => {
-            let octets = v4.octets();
+        Some(IpAddr::V4(ipv4)) if (224..=239).contains(&ipv4.octets()[0]) => {
+            let octets = ipv4.octets();
             return [0x01, 0x00, 0x5E, octets[1] & 0x7F, octets[2], octets[3]];
         }
         _ => {}
     }
-    let id = (host_index as u32).saturating_add(1).to_be_bytes();
-    [0x00, 0x00, id[0], id[1], id[2], id[3]]
+    let id_bytes = (host_index as u32).saturating_add(1).to_be_bytes();
+    [
+        0x00,
+        0x00,
+        id_bytes[0],
+        id_bytes[1],
+        id_bytes[2],
+        id_bytes[3],
+    ]
 }
 
 /// Mirrors `src/backend/mod.rs::derive_mac` using legacy `(is_caller)` ordering (`host1`/`host2`).
@@ -112,23 +119,23 @@ pub(crate) fn derive_mac(
     derive_host_mac(host_mac, stmt_mac, ip, usize::from(!is_caller))
 }
 
-/// Predicts the `(src_mac, dst_mac)` that FrameAssembly's forward compiler will emit for `pkt`
+/// Predicts the `(src_mac, dst_mac)` that FrameAssembly's forward compiler will emit for `packet`
 /// when `srcmac` and `dstmac` modifiers are omitted.
 fn predict_synthesized_macs(
-    pkt: &DissectedPacket,
+    packet: &DissectedPacket,
     caller_idx: usize,
     callee_idx: usize,
     caller_host: &DiscoveredHost,
     callee_host: &DiscoveredHost,
-    dir: Direction,
+    direction: Direction,
 ) -> ([u8; 6], [u8; 6]) {
-    let (src_host, dst_host, src_idx, dst_idx) = match dir {
+    let (src_host, dst_host, src_idx, dst_idx) = match direction {
         Direction::LeftToRight => (caller_host, callee_host, caller_idx, callee_idx),
         Direction::RightToLeft => (callee_host, caller_host, callee_idx, caller_idx),
     };
 
     let synth_src = derive_host_mac(src_host.mac, None, src_host.ip, src_idx);
-    let synth_dst = match pkt.dissection.protocol {
+    let synth_dst = match packet.dissection.protocol {
         Protocol::Lldp => [0x01, 0x80, 0xc2, 0x00, 0x00, 0x0e],
         Protocol::Stp => [0x01, 0x80, 0xc2, 0x00, 0x00, 0x00],
         Protocol::Lacp => [0x01, 0x80, 0xc2, 0x00, 0x00, 0x02],
@@ -145,29 +152,29 @@ fn predict_synthesized_macs(
         Protocol::Efmoam => [0x01, 0x80, 0xc2, 0x00, 0x00, 0x02],
         Protocol::Fip => [0x01, 0x10, 0x18, 0x01, 0x00, 0x01],
         Protocol::Fcoe => {
-            let mut did: u32 = 0x010101;
-            let mut toks = pkt.dissection.tokens.split_whitespace();
-            while let Some(tok) = toks.next() {
-                if tok == "did"
-                    && let Some(val) = toks.next()
+            let mut destination_id: u32 = 0x010101;
+            let mut token_iter = packet.dissection.tokens.split_whitespace();
+            while let Some(token) = token_iter.next() {
+                if token == "did"
+                    && let Some(value) = token_iter.next()
                 {
-                    let parsed = val
+                    let parsed = value
                         .strip_prefix("0x")
-                        .or_else(|| val.strip_prefix("0X"))
-                        .and_then(|h| u32::from_str_radix(h, 16).ok())
-                        .or_else(|| val.parse::<u32>().ok());
-                    if let Some(d) = parsed {
-                        did = d;
+                        .or_else(|| value.strip_prefix("0X"))
+                        .and_then(|hex_digits| u32::from_str_radix(hex_digits, 16).ok())
+                        .or_else(|| value.parse::<u32>().ok());
+                    if let Some(parsed_id) = parsed {
+                        destination_id = parsed_id;
                     }
                     break;
                 }
             }
-            let b = (did & 0x00FF_FFFF).to_be_bytes();
-            [0x0e, 0xfc, 0x00, b[1], b[2], b[3]]
+            let did_bytes = (destination_id & 0x00FF_FFFF).to_be_bytes();
+            [0x0e, 0xfc, 0x00, did_bytes[1], did_bytes[2], did_bytes[3]]
         }
         Protocol::Isis => {
             if matches!(
-                pkt.dissection.tokens.split_whitespace().nth(1),
+                packet.dissection.tokens.split_whitespace().nth(1),
                 Some("l2iih" | "l2lsp" | "l2csnp" | "l2psnp")
             ) {
                 [0x01, 0x80, 0xc2, 0x00, 0x00, 0x15]
@@ -178,7 +185,7 @@ fn predict_synthesized_macs(
         Protocol::Pfc => [0x01, 0x80, 0xc2, 0x00, 0x00, 0x01],
         Protocol::Pppoe => {
             if matches!(
-                pkt.dissection.tokens.split_whitespace().nth(1),
+                packet.dissection.tokens.split_whitespace().nth(1),
                 Some("pado" | "padr" | "pads" | "padt" | "session")
             ) {
                 derive_host_mac(dst_host.mac, None, dst_host.ip, dst_idx)
@@ -190,16 +197,16 @@ fn predict_synthesized_macs(
         Protocol::Sv => [0x01, 0x0c, 0xcd, 0x04, 0x00, 0x01],
         Protocol::Cfm => [0x01, 0x80, 0xc2, 0x00, 0x00, 0x30],
         Protocol::Arp => {
-            let is_reply = pkt
+            let is_reply = packet
                 .dissection
                 .tokens
                 .split_whitespace()
-                .any(|tok| tok == "reply");
-            let is_gratuitous = pkt
+                .any(|token| token == "reply");
+            let is_gratuitous = packet
                 .dissection
                 .tokens
                 .split_whitespace()
-                .any(|tok| tok == "gratuitous");
+                .any(|token| token == "gratuitous");
             if is_reply && !is_gratuitous {
                 derive_host_mac(dst_host.mac, None, dst_host.ip, dst_idx)
             } else {
@@ -213,37 +220,37 @@ fn predict_synthesized_macs(
         | Protocol::Rip
         | Protocol::Vrrp
         | Protocol::Hsrp
-        | Protocol::Mdns => derive_host_mac(None, None, pkt.dst_ip, dst_idx),
+        | Protocol::Mdns => derive_host_mac(None, None, packet.dst_ip, dst_idx),
         Protocol::Pim
         | Protocol::Glbp
         | Protocol::Llmnr
         | Protocol::Wsdiscovery
         | Protocol::Eigrp
         | Protocol::Babel => {
-            let is_mcast = match pkt.dst_ip {
-                Some(IpAddr::V4(v4)) => v4.is_multicast(),
-                Some(IpAddr::V6(v6)) => v6.is_multicast(),
+            let is_multicast = match packet.dst_ip {
+                Some(IpAddr::V4(ipv4)) => ipv4.is_multicast(),
+                Some(IpAddr::V6(ipv6)) => ipv6.is_multicast(),
                 None => false,
             };
-            if is_mcast {
-                derive_host_mac(None, None, pkt.dst_ip, dst_idx)
+            if is_multicast {
+                derive_host_mac(None, None, packet.dst_ip, dst_idx)
             } else {
                 derive_host_mac(dst_host.mac, None, dst_host.ip, dst_idx)
             }
         }
         Protocol::Ssdp => {
-            let is_notify = pkt
+            let is_notify = packet
                 .dissection
                 .tokens
                 .split_whitespace()
-                .any(|tok| tok == "notify");
-            let is_msearch = !pkt
+                .any(|token| token == "notify");
+            let is_msearch = !packet
                 .dissection
                 .tokens
                 .split_whitespace()
-                .any(|tok| tok == "response");
+                .any(|token| token == "response");
             if is_notify || is_msearch {
-                derive_host_mac(None, None, pkt.dst_ip, dst_idx)
+                derive_host_mac(None, None, packet.dst_ip, dst_idx)
             } else {
                 derive_host_mac(dst_host.mac, None, dst_host.ip, dst_idx)
             }
@@ -312,64 +319,65 @@ pub(crate) fn build_topology(packets: &[DissectedPacket]) -> CaptureTopology {
     let mut mac_to_l2_host: HashMap<[u8; 6], usize> = HashMap::new();
 
     // Pass 1: Discover all unique `(ip, unicast_mac)` and pure-L2 MAC-only hosts in first-appearance order.
-    for pkt in packets {
-        let is_ip_domain = pkt.has_ip_header
-            || pkt.dissection.protocol == Protocol::Arp
-            || (pkt.dissection.protocol == Protocol::Vtp && pkt.src_ip.is_some());
+    for packet in packets {
+        let is_ip_domain = packet.has_ip_header
+            || packet.dissection.protocol == Protocol::Arp
+            || (packet.dissection.protocol == Protocol::Vtp && packet.src_ip.is_some());
         if is_ip_domain {
-            if let Some(sip) = pkt.src_ip
-                && is_unicast_ip(sip)
+            if let Some(src_ip) = packet.src_ip
+                && is_unicast_ip(src_ip)
             {
                 register_ip_host(
                     &mut hosts,
                     &mut ip_mac_to_host,
                     &mut ip_primary_host,
-                    sip,
-                    pkt.src_mac,
-                    pkt.is_l3_only,
+                    src_ip,
+                    packet.src_mac,
+                    packet.is_l3_only,
                 );
             }
-            if let Some(dip) = pkt.dst_ip
-                && is_unicast_ip(dip)
+            if let Some(dst_ip) = packet.dst_ip
+                && is_unicast_ip(dst_ip)
             {
-                // `LINUX_SLL`/`LINUX_SLL2` lack a destination MAC (`!pkt.has_dst_mac`), and `Protocol::Ndp`
+                // `LINUX_SLL`/`LINUX_SLL2` lack a destination MAC (`!packet.has_dst_mac`), and `Protocol::Ndp`
                 // writes a synthetic `00:00:00:00:00:02` L2 destination on unicast targets; do not split an IP
                 // onto a second host for a synthetic placeholder MAC.
-                let effective_dst_mac = if !pkt.has_dst_mac
-                    || (pkt.dissection.protocol == Protocol::Ndp && pkt.dst_mac == [0, 0, 0, 0, 0, 2])
+                let effective_dst_mac = if !packet.has_dst_mac
+                    || (packet.dissection.protocol == Protocol::Ndp
+                        && packet.dst_mac == [0, 0, 0, 0, 0, 2])
                 {
                     [0; 6]
                 } else {
-                    pkt.dst_mac
+                    packet.dst_mac
                 };
                 register_ip_host(
                     &mut hosts,
                     &mut ip_mac_to_host,
                     &mut ip_primary_host,
-                    dip,
+                    dst_ip,
                     effective_dst_mac,
-                    pkt.is_l3_only,
+                    packet.is_l3_only,
                 );
             }
         } else {
-            if is_unicast_mac(pkt.src_mac) {
-                mac_to_l2_host.entry(pkt.src_mac).or_insert_with(|| {
+            if is_unicast_mac(packet.src_mac) {
+                mac_to_l2_host.entry(packet.src_mac).or_insert_with(|| {
                     let new_idx = hosts.len();
                     hosts.push(DiscoveredHost {
                         name: format!("host{}", new_idx + 1),
                         ip: None,
-                        mac: Some(pkt.src_mac),
+                        mac: Some(packet.src_mac),
                     });
                     new_idx
                 });
             }
-            if pkt.has_dst_mac && is_unicast_mac(pkt.dst_mac) {
-                mac_to_l2_host.entry(pkt.dst_mac).or_insert_with(|| {
+            if packet.has_dst_mac && is_unicast_mac(packet.dst_mac) {
+                mac_to_l2_host.entry(packet.dst_mac).or_insert_with(|| {
                     let new_idx = hosts.len();
                     hosts.push(DiscoveredHost {
                         name: format!("host{}", new_idx + 1),
                         ip: None,
-                        mac: Some(pkt.dst_mac),
+                        mac: Some(packet.dst_mac),
                     });
                     new_idx
                 });
@@ -382,92 +390,113 @@ pub(crate) fn build_topology(packets: &[DissectedPacket]) -> CaptureTopology {
     let mut pair_initiators: HashMap<(usize, usize), (usize, usize)> = HashMap::new();
     let mut frame_endpoints = Vec::with_capacity(packets.len());
 
-    for pkt in packets {
-        let is_ip_domain = pkt.has_ip_header
-            || pkt.dissection.protocol == Protocol::Arp
-            || (pkt.dissection.protocol == Protocol::Vtp && pkt.src_ip.is_some());
+    for packet in packets {
+        let is_ip_domain = packet.has_ip_header
+            || packet.dissection.protocol == Protocol::Arp
+            || (packet.dissection.protocol == Protocol::Vtp && packet.src_ip.is_some());
         let (src_idx, dst_idx) = if is_ip_domain {
-            let is_v6 = matches!(pkt.src_ip, Some(IpAddr::V6(_)))
-                || matches!(pkt.dst_ip, Some(IpAddr::V6(_)));
-            let s_opt = pkt.src_ip.filter(|&ip| is_unicast_ip(ip)).and_then(|ip| {
-                (!pkt.is_l3_only && is_unicast_mac(pkt.src_mac))
-                    .then(|| ip_mac_to_host.get(&(ip, pkt.src_mac)).copied())
-                    .flatten()
-                    .or_else(|| ip_primary_host.get(&ip).copied())
-            });
-            let d_opt = pkt.dst_ip.filter(|&ip| is_unicast_ip(ip)).and_then(|ip| {
-                (!pkt.is_l3_only && pkt.has_dst_mac && is_unicast_mac(pkt.dst_mac))
-                    .then(|| ip_mac_to_host.get(&(ip, pkt.dst_mac)).copied())
-                    .flatten()
-                    .or_else(|| ip_primary_host.get(&ip).copied())
-            });
+            let is_v6 = matches!(packet.src_ip, Some(IpAddr::V6(_)))
+                || matches!(packet.dst_ip, Some(IpAddr::V6(_)));
+            let src_index_opt = packet
+                .src_ip
+                .filter(|&ip| is_unicast_ip(ip))
+                .and_then(|ip| {
+                    (!packet.is_l3_only && is_unicast_mac(packet.src_mac))
+                        .then(|| ip_mac_to_host.get(&(ip, packet.src_mac)).copied())
+                        .flatten()
+                        .or_else(|| ip_primary_host.get(&ip).copied())
+                });
+            let dst_index_opt = packet
+                .dst_ip
+                .filter(|&ip| is_unicast_ip(ip))
+                .and_then(|ip| {
+                    (!packet.is_l3_only && packet.has_dst_mac && is_unicast_mac(packet.dst_mac))
+                        .then(|| ip_mac_to_host.get(&(ip, packet.dst_mac)).copied())
+                        .flatten()
+                        .or_else(|| ip_primary_host.get(&ip).copied())
+                });
 
-            match (s_opt, d_opt) {
-                (Some(s), Some(d)) if s != d => (s, d),
-                (Some(s), _) => {
-                    let d = find_or_create_ip_peer(
-                        &mut hosts,
-                        &mut ip_primary_host,
-                        Some(s),
-                        is_v6,
-                        pkt.dst_mac,
-                        pkt.is_l3_only,
-                    );
-                    (s, d)
+            match (src_index_opt, dst_index_opt) {
+                (Some(source_index), Some(destination_index))
+                    if source_index != destination_index =>
+                {
+                    (source_index, destination_index)
                 }
-                (None, Some(d)) => {
-                    let s = find_or_create_ip_peer(
+                (Some(source_index), _) => {
+                    let destination_index = find_or_create_ip_peer(
                         &mut hosts,
                         &mut ip_primary_host,
-                        Some(d),
+                        Some(source_index),
                         is_v6,
-                        pkt.src_mac,
-                        pkt.is_l3_only,
+                        packet.dst_mac,
+                        packet.is_l3_only,
                     );
-                    (s, d)
+                    (source_index, destination_index)
+                }
+                (None, Some(destination_index)) => {
+                    let source_index = find_or_create_ip_peer(
+                        &mut hosts,
+                        &mut ip_primary_host,
+                        Some(destination_index),
+                        is_v6,
+                        packet.src_mac,
+                        packet.is_l3_only,
+                    );
+                    (source_index, destination_index)
                 }
                 (None, None) => {
-                    let s = find_or_create_ip_peer(
+                    let source_index = find_or_create_ip_peer(
                         &mut hosts,
                         &mut ip_primary_host,
                         None,
                         is_v6,
-                        pkt.src_mac,
-                        pkt.is_l3_only,
+                        packet.src_mac,
+                        packet.is_l3_only,
                     );
-                    let d = find_or_create_ip_peer(
+                    let destination_index = find_or_create_ip_peer(
                         &mut hosts,
                         &mut ip_primary_host,
-                        Some(s),
+                        Some(source_index),
                         is_v6,
-                        pkt.dst_mac,
-                        pkt.is_l3_only,
+                        packet.dst_mac,
+                        packet.is_l3_only,
                     );
-                    (s, d)
+                    (source_index, destination_index)
                 }
             }
         } else {
-            let s_opt = is_unicast_mac(pkt.src_mac)
-                .then(|| mac_to_l2_host.get(&pkt.src_mac).copied())
+            let src_index_opt = is_unicast_mac(packet.src_mac)
+                .then(|| mac_to_l2_host.get(&packet.src_mac).copied())
                 .flatten();
-            let d_opt = (pkt.has_dst_mac && is_unicast_mac(pkt.dst_mac))
-                .then(|| mac_to_l2_host.get(&pkt.dst_mac).copied())
+            let dst_index_opt = (packet.has_dst_mac && is_unicast_mac(packet.dst_mac))
+                .then(|| mac_to_l2_host.get(&packet.dst_mac).copied())
                 .flatten();
 
-            match (s_opt, d_opt) {
-                (Some(s), Some(d)) if s != d => (s, d),
-                (Some(s), _) => {
-                    let d = find_or_create_l2_peer(&mut hosts, &mut mac_to_l2_host, Some(s));
-                    (s, d)
+            match (src_index_opt, dst_index_opt) {
+                (Some(source_index), Some(destination_index))
+                    if source_index != destination_index =>
+                {
+                    (source_index, destination_index)
                 }
-                (None, Some(d)) => {
-                    let s = find_or_create_l2_peer(&mut hosts, &mut mac_to_l2_host, Some(d));
-                    (s, d)
+                (Some(source_index), _) => {
+                    let destination_index =
+                        find_or_create_l2_peer(&mut hosts, &mut mac_to_l2_host, Some(source_index));
+                    (source_index, destination_index)
+                }
+                (None, Some(destination_index)) => {
+                    let source_index = find_or_create_l2_peer(
+                        &mut hosts,
+                        &mut mac_to_l2_host,
+                        Some(destination_index),
+                    );
+                    (source_index, destination_index)
                 }
                 (None, None) => {
-                    let s = find_or_create_l2_peer(&mut hosts, &mut mac_to_l2_host, None);
-                    let d = find_or_create_l2_peer(&mut hosts, &mut mac_to_l2_host, Some(s));
-                    (s, d)
+                    let source_index =
+                        find_or_create_l2_peer(&mut hosts, &mut mac_to_l2_host, None);
+                    let destination_index =
+                        find_or_create_l2_peer(&mut hosts, &mut mac_to_l2_host, Some(source_index));
+                    (source_index, destination_index)
                 }
             }
         };
@@ -480,28 +509,30 @@ pub(crate) fn build_topology(packets: &[DissectedPacket]) -> CaptureTopology {
         let &mut (caller_idx, callee_idx) = pair_initiators
             .entry(unordered_key)
             .or_insert((src_idx, dst_idx));
-        let dir = if src_idx == caller_idx {
+        let direction = if src_idx == caller_idx {
             Direction::LeftToRight
         } else {
             Direction::RightToLeft
         };
 
         let (synth_src, synth_dst) = predict_synthesized_macs(
-            pkt,
+            packet,
             caller_idx,
             callee_idx,
             &hosts[caller_idx],
             &hosts[callee_idx],
-            dir,
+            direction,
         );
-        let emit_src_mac = (!pkt.is_l3_only && pkt.src_mac != synth_src).then_some(pkt.src_mac);
+        let emit_src_mac =
+            (!packet.is_l3_only && packet.src_mac != synth_src).then_some(packet.src_mac);
         let emit_dst_mac =
-            (!pkt.is_l3_only && pkt.has_dst_mac && pkt.dst_mac != synth_dst).then_some(pkt.dst_mac);
+            (!packet.is_l3_only && packet.has_dst_mac && packet.dst_mac != synth_dst)
+                .then_some(packet.dst_mac);
 
         frame_endpoints.push(ResolvedFrameEndpoints {
             caller_idx,
             callee_idx,
-            dir,
+            dir: direction,
             emit_src_mac,
             emit_dst_mac,
         });
@@ -525,22 +556,20 @@ fn find_or_create_ip_peer(
 ) -> usize {
     // 1. Prefer an existing same-family host whose MAC matches `observed_mac` (when unicast).
     if is_unicast_mac(observed_mac)
-        && let Some((idx, _)) = hosts.iter().enumerate().find(|(i, h)| {
-            Some(*i) != exclude_idx
-                && h.ip.is_some_and(|ip| ip.is_ipv6() == is_v6)
-                && h.mac == Some(observed_mac)
+        && let Some((index, _)) = hosts.iter().enumerate().find(|(host_index, host)| {
+            Some(*host_index) != exclude_idx
+                && host.ip.is_some_and(|ip| ip.is_ipv6() == is_v6)
+                && host.mac == Some(observed_mac)
         })
     {
-        return idx;
+        return index;
     }
 
     // 2. Otherwise pick the first existing same-family host distinct from `exclude_idx`.
-    if let Some((idx, _)) = hosts
-        .iter()
-        .enumerate()
-        .find(|(i, h)| Some(*i) != exclude_idx && h.ip.is_some_and(|ip| ip.is_ipv6() == is_v6))
-    {
-        return idx;
+    if let Some((index, _)) = hosts.iter().enumerate().find(|(host_index, host)| {
+        Some(*host_index) != exclude_idx && host.ip.is_some_and(|ip| ip.is_ipv6() == is_v6)
+    }) {
+        return index;
     }
 
     // 3. No peer host of this IP family exists yet; synthesize a deterministic RFC 5737 / RFC 3849 peer.
@@ -580,27 +609,27 @@ fn find_or_create_l2_peer(
     mac_to_l2_host: &mut HashMap<[u8; 6], usize>,
     exclude_idx: Option<usize>,
 ) -> usize {
-    if let Some((idx, _)) = hosts
+    if let Some((index, _)) = hosts
         .iter()
         .enumerate()
-        .find(|(i, h)| Some(*i) != exclude_idx && h.ip.is_none())
+        .find(|(host_index, host)| Some(*host_index) != exclude_idx && host.ip.is_none())
     {
-        return idx;
+        return index;
     }
 
     let start = if exclude_idx.is_none() { 1u32 } else { 2u32 };
     let mut mac = [0x02, 0x00, 0x00, 0x00, 0x00, start as u8];
-    for n in start..=u32::MAX {
+    for candidate_id in start..=u32::MAX {
         let candidate = [
             0x02,
             0x00,
-            (n >> 24) as u8,
-            (n >> 16) as u8,
-            (n >> 8) as u8,
-            n as u8,
+            (candidate_id >> 24) as u8,
+            (candidate_id >> 16) as u8,
+            (candidate_id >> 8) as u8,
+            candidate_id as u8,
         ];
         if !mac_to_l2_host.contains_key(&candidate)
-            && !hosts.iter().any(|h| h.mac == Some(candidate))
+            && !hosts.iter().any(|host| host.mac == Some(candidate))
         {
             mac = candidate;
             break;

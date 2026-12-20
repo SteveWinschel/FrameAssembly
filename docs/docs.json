@@ -1,0 +1,81 @@
+{
+  "$schema": "https://context7.com/schema/docs7.json",
+  "theme": "mint",
+  "name": "FrameAssembly",
+  "colors": {
+    "primary": "#FE5D02",
+    "light": "#FF7A2F",
+    "dark": "#FE5D02"
+  },
+  "favicon": "/favicon.svg",
+  "logo": {
+    "light": "/logo.svg",
+    "dark": "/logo.svg",
+    "href": "https://frameassembly-lang.dev/"
+  },
+  "navbar": {
+    "links": [
+      {
+        "label": "GitHub",
+        "href": "https://github.com/SteveWinschel/FrameAssembly"
+      },
+      {
+        "label": "Crates.io",
+        "href": "https://crates.io/crates/frameassembly"
+      },
+      {
+        "label": "VS Code Marketplace",
+        "href": "https://marketplace.visualstudio.com/items?itemName=SteveWinschel.frameassembly-vscode"
+      }
+    ],
+    "primary": {
+      "type": "button",
+      "label": "Try in Browser",
+      "href": "https://frameassembly-lang.dev/"
+    }
+  },
+  "footer": {
+    "socials": {
+      "github": "https://github.com/SteveWinschel/FrameAssembly"
+    }
+  },
+  "navigation": {
+    "groups": [
+      {
+        "group": "Getting Started",
+        "pages": [
+          "index",
+          "quickstart",
+          "cli"
+        ]
+      },
+      {
+        "group": "Language & Workflows",
+        "pages": [
+          "language",
+          "confidential-redaction",
+          "recipes"
+        ]
+      },
+      {
+        "group": "Protocol Reference (206)",
+        "pages": [
+          "protocols/layer-2",
+          "protocols/layer-3",
+          "protocols/layer-4",
+          "protocols/layer-7-snmp-infra",
+          "protocols/layer-7-web-telecom",
+          "protocols/layer-7-mail-auth-db",
+          "protocols/layer-7-industrial-ot"
+        ]
+      },
+      {
+        "group": "Ecosystem & Specs",
+        "pages": [
+          "vscode-and-wasm",
+          "containers-and-grammars"
+        ]
+      }
+    ]
+  }
+}

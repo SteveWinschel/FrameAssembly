@@ -1,6 +1,6 @@
 # FrameAssembly Packaging & Release Guide
 
-Maintainer reference for distributing **FrameAssembly** (`frameassembly` v3.6.0, [`https://frameassembly-lang.dev/`](https://frameassembly-lang.dev/), [`https://github.com/SteveWinschel/FrameAssembly`](https://github.com/SteveWinschel/FrameAssembly)). For end-user CLI installs, recommend `cargo install frameassembly`.
+Maintainer reference for distributing **FrameAssembly** (`frameassembly` v3.7.0, [`https://frameassembly-lang.dev/`](https://frameassembly-lang.dev/), [`https://github.com/SteveWinschel/FrameAssembly`](https://github.com/SteveWinschel/FrameAssembly)). For end-user CLI installs, recommend `cargo install frameassembly`.
 
 ## Packaging Targets
 
@@ -20,14 +20,14 @@ Pushing a `Cargo.toml` version bump to `main` (or running `workflow_dispatch`) b
 `contrib/packaging/update-checksums.sh` reads `SHA256SUMS.txt` and updates versions and SHA-256 hashes in the Homebrew formula and Scoop manifest:
 
 ```bash
-./contrib/packaging/update-checksums.sh --sums-file path/to/SHA256SUMS.txt 3.6.0
+./contrib/packaging/update-checksums.sh --sums-file path/to/SHA256SUMS.txt 3.7.0
 ```
 
 ## Local Build & Verification
 
 ```bash
 # Build Debian .deb package (amd64 or arm64; version defaults to Cargo.toml when omitted)
-contrib/packaging/apt/build-deb.sh 3.6.0 target/release/frameassembly amd64 dist/
+contrib/packaging/apt/build-deb.sh 3.7.0 target/release/frameassembly amd64 dist/
 
 # Package unified WASM + VSIX locally
 npm --prefix frameassembly-vscode run sync-wasm

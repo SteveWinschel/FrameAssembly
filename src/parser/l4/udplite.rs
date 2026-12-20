@@ -16,7 +16,8 @@ use crate::parser::{PResult, Stream, parse_u16, tag};
 /// Parses a single UDP-Lite keyword or `coverage <u16>` field modifier.
 pub(crate) fn parse_udplite_field<'i, 'a>(input: &mut Stream<'i, 'a>) -> PResult<ParsedField<'a>> {
     alt((
-        tag(Token::Udplite).map(|(_, s)| ParsedField::Protocol(Protocol::Udplite, (s.start, s.len()))),
+        tag(Token::Udplite)
+            .map(|(_, s)| ParsedField::Protocol(Protocol::Udplite, (s.start, s.len()))),
         (tag(Token::Coverage), cut_err(parse_u16))
             .map(|((_, s), v)| ParsedField::UdpliteCoverage(v, (s.start, s.len()))),
     ))

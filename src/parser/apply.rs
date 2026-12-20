@@ -32,7 +32,9 @@ fn decode_packed_addr_port(bytes: &[u8]) -> Option<(IpAddr, Option<u32>)> {
             oct.copy_from_slice(&bytes[1..17]);
             let ip = IpAddr::V6(Ipv6Addr::from(oct));
             let port = if bytes.len() == 21 {
-                Some(u32::from_be_bytes([bytes[17], bytes[18], bytes[19], bytes[20]]))
+                Some(u32::from_be_bytes([
+                    bytes[17], bytes[18], bytes[19], bytes[20],
+                ]))
             } else {
                 None
             };
@@ -44,7 +46,12 @@ fn decode_packed_addr_port(bytes: &[u8]) -> Option<(IpAddr, Option<u32>)> {
 
 /// Maps an internal IS-IS PDU discriminator string to [`IsisPduType`].
 fn parse_isis_pdu_type(raw: &str) -> Option<IsisPduType> {
-    match raw.trim().to_ascii_uppercase().replace(['_', '-'], "").as_str() {
+    match raw
+        .trim()
+        .to_ascii_uppercase()
+        .replace(['_', '-'], "")
+        .as_str()
+    {
         "L1IIH" => Some(IsisPduType::L1Iih),
         "L2IIH" => Some(IsisPduType::L2Iih),
         "P2PIIH" => Some(IsisPduType::P2pIih),
@@ -73,7 +80,12 @@ fn parse_pppoe_stage(raw: &str) -> Option<PppoeStage> {
 
 /// Maps an RSVP message discriminator string to [`RsvpType`].
 fn parse_rsvp_type(raw: &str) -> Option<RsvpType> {
-    match raw.trim().to_ascii_lowercase().replace(['_', '-'], "").as_str() {
+    match raw
+        .trim()
+        .to_ascii_lowercase()
+        .replace(['_', '-'], "")
+        .as_str()
+    {
         "path" => Some(RsvpType::Path),
         "resv" => Some(RsvpType::Resv),
         "patherr" => Some(RsvpType::PathErr),
@@ -88,7 +100,12 @@ fn parse_rsvp_type(raw: &str) -> Option<RsvpType> {
 
 /// Maps an LDP message discriminator string to [`LdpType`].
 fn parse_ldp_type(raw: &str) -> Option<LdpType> {
-    match raw.trim().to_ascii_lowercase().replace(['_', '-'], "").as_str() {
+    match raw
+        .trim()
+        .to_ascii_lowercase()
+        .replace(['_', '-'], "")
+        .as_str()
+    {
         "hello" => Some(LdpType::Hello),
         "init" => Some(LdpType::Init),
         "keepalive" => Some(LdpType::Keepalive),
@@ -103,7 +120,12 @@ fn parse_ldp_type(raw: &str) -> Option<LdpType> {
 
 /// Maps a BMP message type string to [`BmpType`].
 fn parse_bmp_type(raw: &str) -> Option<BmpType> {
-    match raw.trim().to_ascii_uppercase().replace(['_', '-'], "").as_str() {
+    match raw
+        .trim()
+        .to_ascii_uppercase()
+        .replace(['_', '-'], "")
+        .as_str()
+    {
         "ROUTEMON" | "ROUTEMONITORING" => Some(BmpType::RouteMonitoring),
         "STATSREPORT" => Some(BmpType::StatsReport),
         "PEERDOWN" => Some(BmpType::PeerDown),
@@ -116,7 +138,12 @@ fn parse_bmp_type(raw: &str) -> Option<BmpType> {
 
 /// Maps an RPKI-RTR PDU type string to [`RpkirtrType`].
 fn parse_rpkirtr_type(raw: &str) -> Option<RpkirtrType> {
-    match raw.trim().to_ascii_uppercase().replace(['_', '-'], "").as_str() {
+    match raw
+        .trim()
+        .to_ascii_uppercase()
+        .replace(['_', '-'], "")
+        .as_str()
+    {
         "SERIALNOTIFY" => Some(RpkirtrType::SerialNotify),
         "SERIALQUERY" => Some(RpkirtrType::SerialQuery),
         "RESETQUERY" => Some(RpkirtrType::ResetQuery),
@@ -132,7 +159,12 @@ fn parse_rpkirtr_type(raw: &str) -> Option<RpkirtrType> {
 
 /// Maps a LISP packet type string to [`LispType`].
 fn parse_lisp_type(raw: &str) -> Option<LispType> {
-    match raw.trim().to_ascii_uppercase().replace(['_', '-'], "").as_str() {
+    match raw
+        .trim()
+        .to_ascii_uppercase()
+        .replace(['_', '-'], "")
+        .as_str()
+    {
         "DATA" => Some(LispType::Data),
         "MAPREQUEST" => Some(LispType::MapRequest),
         "MAPREPLY" => Some(LispType::MapReply),
@@ -155,7 +187,12 @@ fn parse_glbp_type(raw: &str) -> Option<GlbpType> {
 
 /// Maps a GTP-U packet type string to [`GtpuType`].
 fn parse_gtpu_type(raw: &str) -> Option<GtpuType> {
-    match raw.trim().to_ascii_uppercase().replace(['_', '-'], "").as_str() {
+    match raw
+        .trim()
+        .to_ascii_uppercase()
+        .replace(['_', '-'], "")
+        .as_str()
+    {
         "GPDU" => Some(GtpuType::Gpdu),
         "ECHOREQUEST" => Some(GtpuType::EchoRequest),
         "ECHOREPLY" => Some(GtpuType::EchoReply),
@@ -1338,31 +1375,37 @@ impl<'a> FrameBuilder<'a> {
                         self.quic_spec.alpn = Some(*val);
                     }
                     "DCID" => {
-                        let s = val
+                        let digits = val
                             .strip_prefix("0x")
                             .or_else(|| val.strip_prefix("0X"))
                             .unwrap_or(*val);
-                        if let Ok(v) = u64::from_str_radix(s, 16).or_else(|_| s.parse::<u64>()) {
-                            self.quic_spec.dcid = Some(v);
+                        if let Ok(parsed) =
+                            u64::from_str_radix(digits, 16).or_else(|_| digits.parse::<u64>())
+                        {
+                            self.quic_spec.dcid = Some(parsed);
                         }
                     }
                     "SCID" => {
-                        let s = val
+                        let digits = val
                             .strip_prefix("0x")
                             .or_else(|| val.strip_prefix("0X"))
                             .unwrap_or(*val);
-                        if let Ok(v) = u64::from_str_radix(s, 16).or_else(|_| s.parse::<u64>()) {
-                            self.quic_spec.scid = Some(v);
+                        if let Ok(parsed) =
+                            u64::from_str_radix(digits, 16).or_else(|_| digits.parse::<u64>())
+                        {
+                            self.quic_spec.scid = Some(parsed);
                         }
                     }
                     "TOKEN" => {
                         self.quic_spec.token = Some(*val);
-                        let s = val
+                        let digits = val
                             .strip_prefix("0x")
                             .or_else(|| val.strip_prefix("0X"))
                             .unwrap_or(*val);
-                        if let Ok(tv) = u32::from_str_radix(s, 16).or_else(|_| s.parse::<u32>()) {
-                            self.coap_spec.token = Some(tv);
+                        if let Ok(token_val) =
+                            u32::from_str_radix(digits, 16).or_else(|_| digits.parse::<u32>())
+                        {
+                            self.coap_spec.token = Some(token_val);
                         }
                     }
                     "SOFTWARE" => {
@@ -1760,28 +1803,28 @@ impl<'a> FrameBuilder<'a> {
                     "RPKIRTR_MAX_LEN" => self.check_bound(key, *val as u64, 0, 128, *span),
                     "ICMP_TYPE" | "DOMAIN" | "RCODE" | "LI" | "VN" | "MODE" | "STRATUM"
                     | "POLL" | "PRI" | "PROTO" | "MSG_CODE" | "WILL" | "WONT" | "DO" | "DONT"
-                    | "OPTION" | "FIN_BIT" | "OPCODE" | "QOS" | "RETURN_CODE"
-                    | "MX" | "UNITID" | "INVOKE_ID" | "GROUP" | "VARIATION" | "AREA"
-                    | "CIP_SERVICE" | "BMP_PEER_TYPE" | "CAUSE" | "COT" | "C1222_EPSEM_CTRL"
-                    | "C1222_ERRCODE" | "DCERPC_FLAGS" | "DOIP_CODE" | "DOIP_INV_VERSION"
-                    | "DOIP_VERSION" | "FINS_AREA" | "FINS_DA1" | "FINS_DA2" | "FINS_DNA"
-                    | "FINS_ICF" | "FINS_SA1" | "FINS_SA2" | "FINS_SID" | "FINS_SNA"
-                    | "FRACTION" | "GLBP_FORWARDER" | "GLBP_STATE" | "GLBP_WEIGHT"
-                    | "GTPU_NPDU" | "HART_CMD" | "HART_MSG_ID" | "HART_STATUS" | "HART_VERSION"
-                    | "INNER_TTL" | "KNX_CHANNEL" | "KNX_SEQ" | "KNX_STATUS" | "LISP_WEIGHT"
+                    | "OPTION" | "FIN_BIT" | "OPCODE" | "QOS" | "RETURN_CODE" | "MX" | "UNITID"
+                    | "INVOKE_ID" | "GROUP" | "VARIATION" | "AREA" | "CIP_SERVICE"
+                    | "BMP_PEER_TYPE" | "CAUSE" | "COT" | "C1222_EPSEM_CTRL" | "C1222_ERRCODE"
+                    | "DCERPC_FLAGS" | "DOIP_CODE" | "DOIP_INV_VERSION" | "DOIP_VERSION"
+                    | "FINS_AREA" | "FINS_DA1" | "FINS_DA2" | "FINS_DNA" | "FINS_ICF"
+                    | "FINS_SA1" | "FINS_SA2" | "FINS_SID" | "FINS_SNA" | "FRACTION"
+                    | "GLBP_FORWARDER" | "GLBP_STATE" | "GLBP_WEIGHT" | "GTPU_NPDU"
+                    | "HART_CMD" | "HART_MSG_ID" | "HART_STATUS" | "HART_VERSION" | "INNER_TTL"
+                    | "KNX_CHANNEL" | "KNX_SEQ" | "KNX_STATUS" | "LISP_WEIGHT"
                     | "MELSEC_DEVICE" | "MELSEC_NETWORK" | "MELSEC_PC" | "MELSEC_STATION"
                     | "NETFN" | "NSH_NEXT_PROTO" | "NSH_SI" | "PN_DATA_STATUS"
                     | "PN_TRANSFER_STATUS" | "RAT" | "RDP_FLAGS" | "ROCE_SYNDROME" | "ROC_ADDR"
                     | "ROC_DST" | "ROC_PARAM" | "ROC_SRC" | "ROC_TYPE" | "RQSEQ"
                     | "RSVP_ERRCODE" | "SECURITY_TYPE" | "SENDER_TTL" | "SMP_SYNCH"
-                    | "SOCKS_STATUS" | "SOCKS_VERSION" | "SOMEIP_IFACE_VER" | "SOMEIP_MAJOR_VER"
-                    | "SOMEIP_PROTO_VER" | "SOMEIP_RETURN_CODE" | "SOMEIP_SD_FLAGS"
-                    | "SRV6_FLAGS" | "SRV6_SEG_LEFT" | "VNC_FLAGS" | "BSAP_COUNT" | "BSAP_SEQ"
-                    | "ECAT_IDX" | "IPMI_CMD" | "pkt_id" | "proc_code"
-                    | "TWAMP_TLV_TYPE" | "TWAMP_TLV_FLAGS" | "EIGRP_K1" | "PCEP_SID"
-                    | "PCEP_KEEPALIVE" | "PCEP_DEADTIMER" | "CAPWAP_SEQNUM" | "BFD_FLAGS"
-                    | "EPL_DSTNODE" | "EPL_SRCNODE" | "GPTP_DOMAIN" | "AVTP_SEQNUM"
-                    | "MKA_PRIO" | "FCOE_SOF" | "FCOE_EOF" | "DTP_TRUNKSTATUS"
+                    | "SOCKS_STATUS" | "SOCKS_VERSION" | "SOMEIP_IFACE_VER"
+                    | "SOMEIP_MAJOR_VER" | "SOMEIP_PROTO_VER" | "SOMEIP_RETURN_CODE"
+                    | "SOMEIP_SD_FLAGS" | "SRV6_FLAGS" | "SRV6_SEG_LEFT" | "VNC_FLAGS"
+                    | "BSAP_COUNT" | "BSAP_SEQ" | "ECAT_IDX" | "IPMI_CMD" | "pkt_id"
+                    | "proc_code" | "TWAMP_TLV_TYPE" | "TWAMP_TLV_FLAGS" | "EIGRP_K1"
+                    | "PCEP_SID" | "PCEP_KEEPALIVE" | "PCEP_DEADTIMER" | "CAPWAP_SEQNUM"
+                    | "BFD_FLAGS" | "EPL_DSTNODE" | "EPL_SRCNODE" | "GPTP_DOMAIN"
+                    | "AVTP_SEQNUM" | "MKA_PRIO" | "FCOE_SOF" | "FCOE_EOF" | "DTP_TRUNKSTATUS"
                     | "DTP_TRUNKTYPE" | "LSPPING_REPLYMODE" | "LSPPING_RETURNCODE"
                     | "DLMS_INVOKE_ID" | "PCOM_UNIT_ID" | "LON_SUBNET" | "LON_NODE"
                     | "ASTERIX_CAT" | "ASTERIX_SAC" | "ASTERIX_SIC" | "F1AP_TRANS_ID"
@@ -1802,47 +1845,159 @@ impl<'a> FrameBuilder<'a> {
                         self.check_bound(key, *val as u64, 0, 4095, *span)
                     }
                     "TX_SEQ" | "RX_SEQ" => self.check_bound(key, *val as u64, 0, 32767, *span),
-                    "SEQ_ID" | "BLOCK" | "ERRCODE" | "RECORD_VERSION" | "HANDSHAKE_VERSION"
-                    | "CIPHERSUITE" | "PKT_ID" | "KEEPALIVE" | "CONTENT_FORMAT" | "CHANNEL"
-                    | "PROTO_ID" | "ADDR" | "COUNT" | "OBJECT_TYPE" | "SRC" | "DST" | "CRC"
-                    | "PDU_REF" | "DB_NUM" | "CIP_CLASS" | "CIP_INSTANCE" | "CIP_ATTR"
-                    | "UDP_SIZE" | "BMP_REASON" | "C1222_TABLE_ID" | "CA" | "CALL_REF"
-                    | "DCERPC_CTX_ID" | "DCERPC_OPNUM" | "DOIP_DST" | "DOIP_SRC"
-                    | "ECAT_ADDR" | "ECAT_ADO" | "ECAT_ADP" | "ECAT_IRQ" | "ECAT_WKC"
-                    | "ERROR_ESTIMATE" | "GLBP_REDIRECT" | "GLBP_TIMEOUT" | "GTPU_SEQNUM"
-                    | "HEIGHT" | "IEC_APPID" | "ISIS_HOLDTIME" | "ISIS_LIFETIME"
-                    | "L2TP_FLAGS" | "L2TP_NR" | "L2TP_NS" | "LDP_HOLDTIME" | "LDP_LABEL_SPACE"
-                    | "LLMNR_FLAGS" | "LLMNR_TXID" | "MEDIA_PORT" | "MELSEC_ENDCODE"
-                    | "MELSEC_IO" | "MELSEC_SUBCMD" | "MELSEC_TIMER" | "NBNS_FLAGS"
-                    | "NBNS_TXID" | "NTLM_STATUS" | "PADDING" | "PFC_ENABLE" | "PFC_Q0"
-                    | "PFC_Q1" | "PFC_Q2" | "PFC_Q3" | "PFC_Q4" | "PFC_Q5" | "PFC_Q6" | "PFC_Q7"
-                    | "PFC_QUANTA" | "PKEY" | "PN_CYCLE" | "PN_FRAME_ID" | "PORT"
-                    | "PPPOE_PPP_PROTO" | "PPPOE_SESSION_ID" | "QID" | "RDP_HEIGHT"
-                    | "RDP_SESSION_ID" | "RDP_WIDTH" | "RPKIRTR_SESSION_ID" | "RSVP_LSP_ID"
-                    | "RSVP_TUNNEL_ID" | "S7PLUS_SEQ_NUM" | "SMP_CNT" | "SMP_RATE"
-                    | "SOMEIP_CLIENT_ID" | "SOMEIP_ENDPOINT_PORT" | "SOMEIP_INSTANCE_ID"
-                    | "SOMEIP_METHOD_ID" | "SOMEIP_SD_SERVICE" | "SOMEIP_SERVICE_ID"
-                    | "SOMEIP_SESSION_ID" | "SRV6_TAG" | "SYN_CMD" | "SYN_ID" | "SYN_STATUS"
-                    | "TARGET_PORT" | "WIDTH" | "XPOS" | "YPOS" | "api_version" | "spid"
-                    | "DTLS_EPOCH" | "TWAMP_SSID" | "CFM_MEPID" | "EIGRP_HOLDTIME"
-                    | "BABEL_SEQNO" | "BABEL_INTERVAL" | "BABEL_METRIC"
-                    | "HSR_SEQNUM" | "HSR_INNERETHERTYPE" | "PRP_SEQNUM" | "MRP_PRIO"
-                    | "MRP_PORTROLE" | "MRP_RINGSTATE" | "MRP_SEQID" | "SERCOSIII_CYCLECNT"
-                    | "GPTP_SEQID" | "RTAG_SEQNUM" | "RTAG_INNERETHERTYPE" | "EFMOAM_FLAGS"
-                    | "EFMOAM_REVISION" | "FCOE_OXID" | "TEREDO_CLIENTPORT" | "AMS_DST_PORT"
-                    | "AMS_SRC_PORT" | "DLMS_CLIENT_WPORT" | "DLMS_SERVER_WPORT"
-                    | "PCOM_TRANS_ID" | "NBDGM_DGMID" | "SMB1_TID" | "SMB1_UID" | "SMB1_MID"
-                    | "KPASSWD_VERSION" | "KPASSWD_RESULTCODE" | "CQL_STREAM_ID"
-                    | "DRDA_CORREL_ID" | "P9_TAG" | "ISNS_TXID" | "PROXYPROTO_CLIENT_PORT"
-                    | "PROXYPROTO_SERVER_PORT" | "SLP_XID" | "ZEP_DEVICE_ID" | "ZEP_PAN_ID"
+                    "SEQ_ID"
+                    | "BLOCK"
+                    | "ERRCODE"
+                    | "RECORD_VERSION"
+                    | "HANDSHAKE_VERSION"
+                    | "CIPHERSUITE"
+                    | "PKT_ID"
+                    | "KEEPALIVE"
+                    | "CONTENT_FORMAT"
+                    | "CHANNEL"
+                    | "PROTO_ID"
+                    | "ADDR"
+                    | "COUNT"
+                    | "OBJECT_TYPE"
+                    | "SRC"
+                    | "DST"
+                    | "CRC"
+                    | "PDU_REF"
+                    | "DB_NUM"
+                    | "CIP_CLASS"
+                    | "CIP_INSTANCE"
+                    | "CIP_ATTR"
+                    | "UDP_SIZE"
+                    | "BMP_REASON"
+                    | "C1222_TABLE_ID"
+                    | "CA"
+                    | "CALL_REF"
+                    | "DCERPC_CTX_ID"
+                    | "DCERPC_OPNUM"
+                    | "DOIP_DST"
+                    | "DOIP_SRC"
+                    | "ECAT_ADDR"
+                    | "ECAT_ADO"
+                    | "ECAT_ADP"
+                    | "ECAT_IRQ"
+                    | "ECAT_WKC"
+                    | "ERROR_ESTIMATE"
+                    | "GLBP_REDIRECT"
+                    | "GLBP_TIMEOUT"
+                    | "GTPU_SEQNUM"
+                    | "HEIGHT"
+                    | "IEC_APPID"
+                    | "ISIS_HOLDTIME"
+                    | "ISIS_LIFETIME"
+                    | "L2TP_FLAGS"
+                    | "L2TP_NR"
+                    | "L2TP_NS"
+                    | "LDP_HOLDTIME"
+                    | "LDP_LABEL_SPACE"
+                    | "LLMNR_FLAGS"
+                    | "LLMNR_TXID"
+                    | "MEDIA_PORT"
+                    | "MELSEC_ENDCODE"
+                    | "MELSEC_IO"
+                    | "MELSEC_SUBCMD"
+                    | "MELSEC_TIMER"
+                    | "NBNS_FLAGS"
+                    | "NBNS_TXID"
+                    | "NTLM_STATUS"
+                    | "PADDING"
+                    | "PFC_ENABLE"
+                    | "PFC_Q0"
+                    | "PFC_Q1"
+                    | "PFC_Q2"
+                    | "PFC_Q3"
+                    | "PFC_Q4"
+                    | "PFC_Q5"
+                    | "PFC_Q6"
+                    | "PFC_Q7"
+                    | "PFC_QUANTA"
+                    | "PKEY"
+                    | "PN_CYCLE"
+                    | "PN_FRAME_ID"
+                    | "PORT"
+                    | "PPPOE_PPP_PROTO"
+                    | "PPPOE_SESSION_ID"
+                    | "QID"
+                    | "RDP_HEIGHT"
+                    | "RDP_SESSION_ID"
+                    | "RDP_WIDTH"
+                    | "RPKIRTR_SESSION_ID"
+                    | "RSVP_LSP_ID"
+                    | "RSVP_TUNNEL_ID"
+                    | "S7PLUS_SEQ_NUM"
+                    | "SMP_CNT"
+                    | "SMP_RATE"
+                    | "SOMEIP_CLIENT_ID"
+                    | "SOMEIP_ENDPOINT_PORT"
+                    | "SOMEIP_INSTANCE_ID"
+                    | "SOMEIP_METHOD_ID"
+                    | "SOMEIP_SD_SERVICE"
+                    | "SOMEIP_SERVICE_ID"
+                    | "SOMEIP_SESSION_ID"
+                    | "SRV6_TAG"
+                    | "SYN_CMD"
+                    | "SYN_ID"
+                    | "SYN_STATUS"
+                    | "TARGET_PORT"
+                    | "WIDTH"
+                    | "XPOS"
+                    | "YPOS"
+                    | "api_version"
+                    | "spid"
+                    | "DTLS_EPOCH"
+                    | "TWAMP_SSID"
+                    | "CFM_MEPID"
+                    | "EIGRP_HOLDTIME"
+                    | "BABEL_SEQNO"
+                    | "BABEL_INTERVAL"
+                    | "BABEL_METRIC"
+                    | "HSR_SEQNUM"
+                    | "HSR_INNERETHERTYPE"
+                    | "PRP_SEQNUM"
+                    | "MRP_PRIO"
+                    | "MRP_PORTROLE"
+                    | "MRP_RINGSTATE"
+                    | "MRP_SEQID"
+                    | "SERCOSIII_CYCLECNT"
+                    | "GPTP_SEQID"
+                    | "RTAG_SEQNUM"
+                    | "RTAG_INNERETHERTYPE"
+                    | "EFMOAM_FLAGS"
+                    | "EFMOAM_REVISION"
+                    | "FCOE_OXID"
+                    | "TEREDO_CLIENTPORT"
+                    | "AMS_DST_PORT"
+                    | "AMS_SRC_PORT"
+                    | "DLMS_CLIENT_WPORT"
+                    | "DLMS_SERVER_WPORT"
+                    | "PCOM_TRANS_ID"
+                    | "NBDGM_DGMID"
+                    | "SMB1_TID"
+                    | "SMB1_UID"
+                    | "SMB1_MID"
+                    | "KPASSWD_VERSION"
+                    | "KPASSWD_RESULTCODE"
+                    | "CQL_STREAM_ID"
+                    | "DRDA_CORREL_ID"
+                    | "P9_TAG"
+                    | "ISNS_TXID"
+                    | "PROXYPROTO_CLIENT_PORT"
+                    | "PROXYPROTO_SERVER_PORT"
+                    | "SLP_XID"
+                    | "ZEP_DEVICE_ID"
+                    | "ZEP_PAN_ID"
                     | "MATTER_EXCHANGE_ID" => {
                         self.check_bound(key, *val as u64, 0, 65535, *span);
                     }
                     "ERSPAN_INDEX" | "RSVP_LABEL" | "LDP_LABEL" => {
                         self.check_bound(key, *val as u64, 0, 0xF_FFFF, *span);
                     }
-                    "NSH_SPI" | "LISP_IID" | "MELSEC_ADDR" | "IOA" | "DEST_QP"
-                    | "ROCE_PSN" | "ROCE_MSN" | "LOST" | "OPENVPN_PEERID" => {
+                    "NSH_SPI" | "LISP_IID" | "MELSEC_ADDR" | "IOA" | "DEST_QP" | "ROCE_PSN"
+                    | "ROCE_MSN" | "LOST" | "OPENVPN_PEERID" => {
                         self.check_bound(key, *val as u64, 0, 0xFF_FFFF, *span);
                     }
                     "CFM_MDLEVEL" | "OPENVPN_KEYID" => {
@@ -2520,8 +2675,12 @@ impl<'a> FrameBuilder<'a> {
                     "SRT_SOCK_ID" => self.srt_spec.sock_id = Some(*val),
                     "SRT_SEQ_NUM" => self.srt_spec.seq_num = Some(*val),
                     "SRT_TS" => self.srt_spec.ts = Some(*val),
-                    "PROXYPROTO_CLIENT_PORT" => self.proxyproto_spec.client_port = Some(*val as u16),
-                    "PROXYPROTO_SERVER_PORT" => self.proxyproto_spec.server_port = Some(*val as u16),
+                    "PROXYPROTO_CLIENT_PORT" => {
+                        self.proxyproto_spec.client_port = Some(*val as u16)
+                    }
+                    "PROXYPROTO_SERVER_PORT" => {
+                        self.proxyproto_spec.server_port = Some(*val as u16)
+                    }
                     "SLP_XID" => self.slp_spec.xid = Some(*val as u16),
                     "ZEP_CHANNEL" => self.zep_spec.channel = Some(*val as u8),
                     "ZEP_DEVICE_ID" => self.zep_spec.device_id = Some(*val as u16),
@@ -2584,25 +2743,25 @@ impl<'a> FrameBuilder<'a> {
                     "COAP_TOKEN" => {
                         self.coap_spec.token_bytes = Some(bytes.clone());
                         if !bytes.is_empty() && bytes.len() <= 4 {
-                            let mut buf = [0u8; 4];
-                            buf[4 - bytes.len()..].copy_from_slice(bytes);
-                            self.coap_spec.token = Some(u32::from_be_bytes(buf));
+                            let mut token_buf = [0u8; 4];
+                            token_buf[4 - bytes.len()..].copy_from_slice(bytes);
+                            self.coap_spec.token = Some(u32::from_be_bytes(token_buf));
                         }
                     }
                     "QUIC_DCID" => {
                         self.quic_spec.dcid_bytes = Some(bytes.clone());
                         if !bytes.is_empty() && bytes.len() <= 8 {
-                            let mut buf = [0u8; 8];
-                            buf[8 - bytes.len()..].copy_from_slice(bytes);
-                            self.quic_spec.dcid = Some(u64::from_be_bytes(buf));
+                            let mut dcid_buf = [0u8; 8];
+                            dcid_buf[8 - bytes.len()..].copy_from_slice(bytes);
+                            self.quic_spec.dcid = Some(u64::from_be_bytes(dcid_buf));
                         }
                     }
                     "QUIC_SCID" => {
                         self.quic_spec.scid_bytes = Some(bytes.clone());
                         if !bytes.is_empty() && bytes.len() <= 8 {
-                            let mut buf = [0u8; 8];
-                            buf[8 - bytes.len()..].copy_from_slice(bytes);
-                            self.quic_spec.scid = Some(u64::from_be_bytes(buf));
+                            let mut scid_buf = [0u8; 8];
+                            scid_buf[8 - bytes.len()..].copy_from_slice(bytes);
+                            self.quic_spec.scid = Some(u64::from_be_bytes(scid_buf));
                         }
                     }
                     "PPPOE_HOST_UNIQ" => self.pppoe_spec.host_uniq = Some(bytes.clone()),

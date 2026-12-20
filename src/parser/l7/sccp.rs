@@ -13,17 +13,17 @@ use winnow::prelude::*;
 
 use crate::ast::*;
 use crate::lexer::Token;
-use crate::parser::{
-    ParsedField, Stream, parse_any_str, parse_ip, parse_u32, tag,
-};
+use crate::parser::{ParsedField, Stream, parse_any_str, parse_ip, parse_u32, tag};
 
 /// Parses a Cisco Skinny (SCCP) protocol declaration or signaling message field.
 pub(crate) fn parse_sccp_field<'i, 'a>(input: &mut Stream<'i, 'a>) -> PResult<ParsedField<'a>> {
     alt((
         alt((
-            tag(Token::Sccp).map(|(_, s)| ParsedField::Protocol(Protocol::Sccp, (s.start, s.len()))),
-            tag(Token::Register)
-                .map(|(_, s)| ParsedField::L7StringField("MSG_TYPE", "REGISTER", (s.start, s.len()))),
+            tag(Token::Sccp)
+                .map(|(_, s)| ParsedField::Protocol(Protocol::Sccp, (s.start, s.len()))),
+            tag(Token::Register).map(|(_, s)| {
+                ParsedField::L7StringField("MSG_TYPE", "REGISTER", (s.start, s.len()))
+            }),
             tag(Token::RegisterAck).map(|(_, s)| {
                 ParsedField::L7StringField("MSG_TYPE", "REGISTERACK", (s.start, s.len()))
             }),
@@ -33,8 +33,9 @@ pub(crate) fn parse_sccp_field<'i, 'a>(input: &mut Stream<'i, 'a>) -> PResult<Pa
             tag(Token::KeepaliveAck).map(|(_, s)| {
                 ParsedField::L7StringField("MSG_TYPE", "KEEPALIVEACK", (s.start, s.len()))
             }),
-            tag(Token::OffHook)
-                .map(|(_, s)| ParsedField::L7StringField("MSG_TYPE", "OFFHOOK", (s.start, s.len()))),
+            tag(Token::OffHook).map(|(_, s)| {
+                ParsedField::L7StringField("MSG_TYPE", "OFFHOOK", (s.start, s.len()))
+            }),
             tag(Token::OnHook)
                 .map(|(_, s)| ParsedField::L7StringField("MSG_TYPE", "ONHOOK", (s.start, s.len()))),
             tag(Token::KeypadButton).map(|(_, s)| {
@@ -73,9 +74,8 @@ pub(crate) fn parse_sccp_field<'i, 'a>(input: &mut Stream<'i, 'a>) -> PResult<Pa
             (tag(Token::CallId), cut_err(parse_u32)).map(|((_, s), v)| {
                 ParsedField::L7U32Field("CALL_ID", v, (s.start, s.end - s.start))
             }),
-            (tag(Token::State), cut_err(parse_u32)).map(|((_, s), v)| {
-                ParsedField::L7U32Field("STATE", v, (s.start, s.end - s.start))
-            }),
+            (tag(Token::State), cut_err(parse_u32))
+                .map(|((_, s), v)| ParsedField::L7U32Field("STATE", v, (s.start, s.end - s.start))),
             (tag(Token::Button), cut_err(parse_u32)).map(|((_, s), v)| {
                 ParsedField::L7U32Field("BUTTON", v, (s.start, s.end - s.start))
             }),

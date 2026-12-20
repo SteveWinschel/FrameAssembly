@@ -222,11 +222,7 @@ fn encode_ldap_filter(out: &mut Vec<u8>, raw: &str, depth: usize) {
 #[doc(alias = "BASE_DN")]
 #[doc(alias = "FILTER")]
 #[doc(alias = "RESULT_CODE")]
-pub fn build_ldap_payload(
-    _ctx: &WireContext,
-    spec: &LdapSpec,
-    payload_bytes: &[u8],
-) -> Vec<u8> {
+pub fn build_ldap_payload(_ctx: &WireContext, spec: &LdapSpec, payload_bytes: &[u8]) -> Vec<u8> {
     let msgid = i64::from(spec.msgid.unwrap_or(1));
     let op_tag: u8 = if spec.is_bind_req {
         0x60 // BindRequest [APPLICATION 0]

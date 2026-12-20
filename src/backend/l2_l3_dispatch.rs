@@ -62,49 +62,49 @@ pub(crate) fn build_l3_stream_payload(
     let body = match stmt.protocol {
         Protocol::Bgp => {
             let spec = match &stmt.protocol_spec {
-                Some(ProtocolSpec::Bgp(s)) => s.clone(),
+                Some(ProtocolSpec::Bgp(spec)) => spec.clone(),
                 _ => BgpSpec::default(),
             };
             crate::builders::l3::build_bgp_payload(ctx, &spec, payload_bytes).0
         }
         Protocol::Openflow => {
             let spec = match &stmt.protocol_spec {
-                Some(ProtocolSpec::Openflow(s)) => s.clone(),
+                Some(ProtocolSpec::Openflow(spec)) => spec.clone(),
                 _ => OpenflowSpec::default(),
             };
             crate::builders::l3::build_openflow_payload(&spec, payload_bytes).0
         }
         Protocol::Ldp => {
             let spec = match &stmt.protocol_spec {
-                Some(ProtocolSpec::Ldp(s)) => s.clone(),
+                Some(ProtocolSpec::Ldp(spec)) => spec.clone(),
                 _ => LdpSpec::default(),
             };
             crate::builders::l3::build_ldp_payload(ctx, &spec, payload_bytes).0
         }
         Protocol::Bmp => {
             let spec = match &stmt.protocol_spec {
-                Some(ProtocolSpec::Bmp(s)) => s.clone(),
+                Some(ProtocolSpec::Bmp(spec)) => spec.clone(),
                 _ => BmpSpec::default(),
             };
             crate::builders::l3::build_bmp_payload(ctx, &spec, payload_bytes).0
         }
         Protocol::Rpkirtr => {
             let spec = match &stmt.protocol_spec {
-                Some(ProtocolSpec::Rpkirtr(s)) => s.clone(),
+                Some(ProtocolSpec::Rpkirtr(spec)) => spec.clone(),
                 _ => RpkirtrSpec::default(),
             };
             crate::builders::l3::build_rpkirtr_payload(ctx, &spec, payload_bytes).0
         }
         Protocol::Pcep => {
             let spec = match &stmt.protocol_spec {
-                Some(ProtocolSpec::Pcep(s)) => s.clone(),
+                Some(ProtocolSpec::Pcep(spec)) => spec.clone(),
                 _ => PcepSpec::default(),
             };
             crate::builders::l3::build_pcep_payload(ctx, &spec, payload_bytes).0
         }
         Protocol::Openvpn => {
             let spec = match &stmt.protocol_spec {
-                Some(ProtocolSpec::Openvpn(s)) => s.clone(),
+                Some(ProtocolSpec::Openvpn(spec)) => spec.clone(),
                 _ => OpenvpnSpec::default(),
             };
             crate::builders::l3::build_openvpn_payload(ctx, &spec, payload_bytes).0
@@ -120,7 +120,7 @@ pub(crate) fn build_l3_stream_payload(
 /// Returns `None` when `stmt.protocol` is handled by the TCP/UDP/SCTP L7/stream-L3 path.
 pub(crate) fn try_build_l2_l3_or_sctp_packet(
     stmt: &FrameStatement<'_>,
-    dctx: &L2L3DispatchContext<'_, '_>,
+    dispatch_ctx: &L2L3DispatchContext<'_, '_>,
     src_port: &mut u16,
     dst_port: &mut u16,
     port_slot: Option<&(PortPairKey, bool, bool)>,
@@ -129,7 +129,7 @@ pub(crate) fn try_build_l2_l3_or_sctp_packet(
 ) -> Option<Result<Vec<u8>, String>> {
     build_l2_l3_or_sctp_inner(
         stmt,
-        dctx,
+        dispatch_ctx,
         src_port,
         dst_port,
         port_slot,
@@ -142,20 +142,20 @@ pub(crate) fn try_build_l2_l3_or_sctp_packet(
 /// Inner dispatch helper returning `Ok(None)` for protocols routed through the L4/L7 path.
 fn build_l2_l3_or_sctp_inner(
     stmt: &FrameStatement<'_>,
-    dctx: &L2L3DispatchContext<'_, '_>,
+    dispatch_ctx: &L2L3DispatchContext<'_, '_>,
     src_port: &mut u16,
     dst_port: &mut u16,
     port_slot: Option<&(PortPairKey, bool, bool)>,
     endpoint_ports: &mut HashMap<PortPairKey, EndpointPairPorts>,
     sctp_associations: &mut HashMap<Canonical4Tuple, SctpAssocState>,
 ) -> Result<Option<Vec<u8>>, String> {
-    let ctx = dctx.wire_ctx;
-    let payload_bytes = dctx.payload_bytes;
-    let src_ip = dctx.src_ip;
-    let dst_ip = dctx.dst_ip;
-    let src_mac = dctx.src_mac;
-    let dst_mac = dctx.dst_mac;
-    let effective_l3 = dctx.effective_l3;
+    let ctx = dispatch_ctx.wire_ctx;
+    let payload_bytes = dispatch_ctx.payload_bytes;
+    let src_ip = dispatch_ctx.src_ip;
+    let dst_ip = dispatch_ctx.dst_ip;
+    let src_mac = dispatch_ctx.src_mac;
+    let dst_mac = dispatch_ctx.dst_mac;
+    let effective_l3 = dispatch_ctx.effective_l3;
 
     macro_rules! build_l2_spec {
         ($variant:ident, $builder:path) => {{
@@ -181,8 +181,8 @@ fn build_l2_l3_or_sctp_inner(
 
     let emit_udp = |target_ip: IpAddr,
                     target_mac: [u8; 6],
-                    s_port: u16,
-                    d_port: u16,
+                    udp_src_port: u16,
+                    udp_dst_port: u16,
                     body: &[u8]|
      -> Result<Vec<u8>, String> {
         build_wire_packet(
@@ -194,11 +194,11 @@ fn build_l2_l3_or_sctp_inner(
             effective_l3,
             &stmt.l4,
             false,
-            s_port,
-            d_port,
+            udp_src_port,
+            udp_dst_port,
             &stmt.flags,
-            dctx.final_seq,
-            dctx.final_ack_num,
+            dispatch_ctx.final_seq,
+            dispatch_ctx.final_ack_num,
             stmt.win,
             stmt.urgent,
             Some(body),
@@ -206,29 +206,31 @@ fn build_l2_l3_or_sctp_inner(
         .map_err(err_msg)
     };
 
-    let emit_frag_udp =
-        |s_port: u16, d_port: u16, build_inner: &dyn Fn() -> Vec<u8>| -> Result<Vec<u8>, String> {
-            if effective_l3.frag_offset.unwrap_or(0) > 0 {
-                emit_raw_ip(payload_bytes, 17)
-            } else {
-                let inner = build_inner();
-                emit_udp(dst_ip, dst_mac, s_port, d_port, &inner)
-            }
-        };
+    let emit_frag_udp = |udp_src_port: u16,
+                         udp_dst_port: u16,
+                         build_inner: &dyn Fn() -> Vec<u8>|
+     -> Result<Vec<u8>, String> {
+        if effective_l3.frag_offset.unwrap_or(0) > 0 {
+            emit_raw_ip(payload_bytes, 17)
+        } else {
+            let inner = build_inner();
+            emit_udp(dst_ip, dst_mac, udp_src_port, udp_dst_port, &inner)
+        }
+    };
 
     let packet = match stmt.protocol {
         // Layer 2 protocols (18)
         Protocol::Arp => build_l2_spec!(Arp, crate::builders::l2::build_arp_frame),
         Protocol::Vlan => {
             let spec = match &stmt.protocol_spec {
-                Some(ProtocolSpec::Vlan(s)) => s.clone(),
+                Some(ProtocolSpec::Vlan(spec)) => spec.clone(),
                 _ => stmt.l2.vlan.clone().unwrap_or_default(),
             };
             crate::builders::l2::build_vlan_frame(ctx, &spec, payload_bytes).map_err(err_msg)?
         }
         Protocol::Qinq => {
             let spec = match &stmt.protocol_spec {
-                Some(ProtocolSpec::Qinq(s)) => s.clone(),
+                Some(ProtocolSpec::Qinq(spec)) => spec.clone(),
                 _ => stmt.l2.qinq.clone().unwrap_or_default(),
             };
             crate::builders::l2::build_qinq_frame(ctx, &spec, payload_bytes).map_err(err_msg)?
@@ -239,7 +241,7 @@ fn build_l2_l3_or_sctp_inner(
         Protocol::Eapol => build_l2_spec!(Eapol, crate::builders::l2::build_eapol_frame),
         Protocol::Mpls => {
             let spec = match &stmt.protocol_spec {
-                Some(ProtocolSpec::Mpls(s)) => s.clone(),
+                Some(ProtocolSpec::Mpls(spec)) => spec.clone(),
                 _ => stmt.l2.mpls.clone().unwrap_or_default(),
             };
             crate::builders::l2::build_mpls_frame(ctx, &spec, payload_bytes).map_err(err_msg)?
@@ -254,11 +256,11 @@ fn build_l2_l3_or_sctp_inner(
         Protocol::Sv => build_l2_spec!(Sv, crate::builders::l2::build_sv_frame),
         Protocol::Profinet => {
             let spec = match &stmt.protocol_spec {
-                Some(ProtocolSpec::Profinet(s)) => s.clone(),
+                Some(ProtocolSpec::Profinet(spec)) => spec.clone(),
                 _ => ProfinetSpec::default(),
             };
             if stmt.l4.transport == Some(TransportProto::Udp) {
-                if dctx.src_host.ip.is_none() || dctx.dst_host.ip.is_none() {
+                if dispatch_ctx.src_host.ip.is_none() || dispatch_ctx.dst_host.ip.is_none() {
                     return Err(String::from(
                         "PROFINET over UDP requires hosts with IP addresses",
                     ));
@@ -273,18 +275,17 @@ fn build_l2_l3_or_sctp_inner(
         }
         Protocol::Ethercat => {
             let spec = match &stmt.protocol_spec {
-                Some(ProtocolSpec::Ethercat(s)) => s.clone(),
+                Some(ProtocolSpec::Ethercat(spec)) => spec.clone(),
                 _ => EthercatSpec::default(),
             };
             if stmt.l4.transport == Some(TransportProto::Udp) {
-                if dctx.src_host.ip.is_none() || dctx.dst_host.ip.is_none() {
+                if dispatch_ctx.src_host.ip.is_none() || dispatch_ctx.dst_host.ip.is_none() {
                     return Err(String::from(
                         "EtherCAT over UDP requires hosts with IP addresses",
                     ));
                 }
-                let ec_payload =
-                    crate::builders::l2::build_ethercat_payload(&spec, payload_bytes)
-                        .map_err(err_msg)?;
+                let ec_payload = crate::builders::l2::build_ethercat_payload(&spec, payload_bytes)
+                    .map_err(err_msg)?;
                 emit_udp(dst_ip, dst_mac, *src_port, *dst_port, &ec_payload)?
             } else {
                 crate::builders::l2::build_ethercat_frame(ctx, &spec, payload_bytes)
@@ -312,7 +313,7 @@ fn build_l2_l3_or_sctp_inner(
         // Layer 3 / Tunnel / Routing / Security
         Protocol::Icmp => {
             let spec = match &stmt.protocol_spec {
-                Some(ProtocolSpec::Icmp(s)) => s.clone(),
+                Some(ProtocolSpec::Icmp(spec)) => spec.clone(),
                 _ => IcmpSpec::default(),
             };
             let (mut icmp_body, proto) =
@@ -325,20 +326,20 @@ fn build_l2_l3_or_sctp_inner(
         }
         Protocol::Ndp => {
             let spec = match &stmt.protocol_spec {
-                Some(ProtocolSpec::Ndp(s)) => s.clone(),
+                Some(ProtocolSpec::Ndp(spec)) => spec.clone(),
                 _ => NdpSpec::default(),
             };
             let (ndp_body, target_ip, proto) =
                 crate::builders::l3::build_ndp_payload(ctx, &spec, payload_bytes)
                     .map_err(err_msg)?;
             let effective_dst_mac = derive_mac(None, stmt.l2.dst_mac, Some(target_ip), false);
-            let ip_pkt =
-                build_ip_packet(src_ip, target_ip, proto, effective_l3, &ndp_body).map_err(err_msg)?;
+            let ip_pkt = build_ip_packet(src_ip, target_ip, proto, effective_l3, &ndp_body)
+                .map_err(err_msg)?;
             build_ethernet_and_l2(src_mac, effective_dst_mac, &stmt.l2, 0x86DD, &ip_pkt)
         }
         Protocol::Igmp => {
             let spec = match &stmt.protocol_spec {
-                Some(ProtocolSpec::Igmp(s)) => s.clone(),
+                Some(ProtocolSpec::Igmp(spec)) => spec.clone(),
                 _ => IgmpSpec::default(),
             };
             let (igmp_body, target_ip, proto) =
@@ -351,20 +352,20 @@ fn build_l2_l3_or_sctp_inner(
         }
         Protocol::Mld => {
             let spec = match &stmt.protocol_spec {
-                Some(ProtocolSpec::Mld(s)) => s.clone(),
+                Some(ProtocolSpec::Mld(spec)) => spec.clone(),
                 _ => MldSpec::default(),
             };
             let (mld_body, target_ip, proto) =
                 crate::builders::l3::build_mld_payload(ctx, &spec, payload_bytes)
                     .map_err(err_msg)?;
             let effective_dst_mac = derive_mac(None, stmt.l2.dst_mac, Some(target_ip), false);
-            let ip_pkt =
-                build_ip_packet(src_ip, target_ip, proto, effective_l3, &mld_body).map_err(err_msg)?;
+            let ip_pkt = build_ip_packet(src_ip, target_ip, proto, effective_l3, &mld_body)
+                .map_err(err_msg)?;
             build_ethernet_and_l2(src_mac, effective_dst_mac, &stmt.l2, 0x86DD, &ip_pkt)
         }
         Protocol::Gre => {
             let spec = match &stmt.protocol_spec {
-                Some(ProtocolSpec::Gre(s)) => s.clone(),
+                Some(ProtocolSpec::Gre(spec)) => spec.clone(),
                 _ => GreSpec::default(),
             };
             let (gre_body, proto) =
@@ -373,21 +374,21 @@ fn build_l2_l3_or_sctp_inner(
         }
         Protocol::Vxlan => emit_frag_udp(*src_port, *dst_port, &|| {
             let spec = match &stmt.protocol_spec {
-                Some(ProtocolSpec::Vxlan(s)) => s.clone(),
+                Some(ProtocolSpec::Vxlan(spec)) => spec.clone(),
                 _ => VxlanSpec::default(),
             };
             crate::builders::l3::build_vxlan_payload(&spec, payload_bytes).0
         })?,
         Protocol::Geneve => emit_frag_udp(*src_port, *dst_port, &|| {
             let spec = match &stmt.protocol_spec {
-                Some(ProtocolSpec::Geneve(s)) => s.clone(),
+                Some(ProtocolSpec::Geneve(spec)) => spec.clone(),
                 _ => GeneveSpec::default(),
             };
             crate::builders::l3::build_geneve_payload(&spec, payload_bytes).0
         })?,
         Protocol::Ipsec | Protocol::Esp => {
             let spec = match &stmt.protocol_spec {
-                Some(ProtocolSpec::Ipsec(s)) | Some(ProtocolSpec::Esp(s)) => s.clone(),
+                Some(ProtocolSpec::Ipsec(spec)) | Some(ProtocolSpec::Esp(spec)) => spec.clone(),
                 _ => IpsecSpec::default(),
             };
             let (esp_body, proto) =
@@ -396,7 +397,7 @@ fn build_l2_l3_or_sctp_inner(
         }
         Protocol::Ah => {
             let spec = match &stmt.protocol_spec {
-                Some(ProtocolSpec::Ah(s)) => s.clone(),
+                Some(ProtocolSpec::Ah(spec)) => spec.clone(),
                 _ => AhSpec::default(),
             };
             let (ah_body, proto) =
@@ -405,21 +406,21 @@ fn build_l2_l3_or_sctp_inner(
         }
         Protocol::Ikev2 => emit_frag_udp(*src_port, *dst_port, &|| {
             let spec = match &stmt.protocol_spec {
-                Some(ProtocolSpec::Ikev2(s)) => s.clone(),
+                Some(ProtocolSpec::Ikev2(spec)) => spec.clone(),
                 _ => Ikev2Spec::default(),
             };
             crate::builders::l3::build_ikev2_payload(&spec, payload_bytes).0
         })?,
         Protocol::Wireguard => emit_frag_udp(*src_port, *dst_port, &|| {
             let spec = match &stmt.protocol_spec {
-                Some(ProtocolSpec::Wireguard(s)) => s.clone(),
+                Some(ProtocolSpec::Wireguard(spec)) => spec.clone(),
                 _ => WireguardSpec::default(),
             };
             crate::builders::l3::build_wireguard_payload(&spec, payload_bytes).0
         })?,
         Protocol::Ospf => {
             let spec = match &stmt.protocol_spec {
-                Some(ProtocolSpec::Ospf(s)) => s.clone(),
+                Some(ProtocolSpec::Ospf(spec)) => spec.clone(),
                 _ => OspfSpec::default(),
             };
             let (ospf_body, target_ip, proto) =
@@ -434,14 +435,8 @@ fn build_l2_l3_or_sctp_inner(
             } else {
                 derive_mac(None, stmt.l2.dst_mac, Some(effective_dst_ip), false)
             };
-            let ip_pkt = build_ip_packet(
-                src_ip,
-                effective_dst_ip,
-                proto,
-                effective_l3,
-                &ospf_body,
-            )
-            .map_err(err_msg)?;
+            let ip_pkt = build_ip_packet(src_ip, effective_dst_ip, proto, effective_l3, &ospf_body)
+                .map_err(err_msg)?;
             build_ethernet_and_l2(
                 src_mac,
                 effective_dst_mac,
@@ -452,10 +447,10 @@ fn build_l2_l3_or_sctp_inner(
         }
         Protocol::Rip => {
             let spec = match &stmt.protocol_spec {
-                Some(ProtocolSpec::Rip(s)) => s.clone(),
+                Some(ProtocolSpec::Rip(spec)) => spec.clone(),
                 _ => RipSpec::default(),
             };
-            let (rip_payload, target_ip, dport) =
+            let (rip_payload, target_ip, default_port) =
                 crate::builders::l3::build_rip_payload(ctx, &spec, payload_bytes);
             let effective_dst_ip = if dst_ip.is_unspecified() || dst_ip.is_multicast() {
                 target_ip
@@ -467,29 +462,23 @@ fn build_l2_l3_or_sctp_inner(
             } else {
                 derive_mac(None, stmt.l2.dst_mac, Some(effective_dst_ip), false)
             };
-            let final_sport = stmt.src_port.unwrap_or(dport);
-            let final_dport = stmt.dst_port.unwrap_or(dport);
+            let final_src_port = stmt.src_port.unwrap_or(default_port);
+            let final_dst_port = stmt.dst_port.unwrap_or(default_port);
             let l4_payload = if effective_l3.frag_offset.unwrap_or(0) > 0 {
                 payload_bytes.to_vec()
             } else {
                 build_udp_datagram_with_opts(
                     src_ip,
                     effective_dst_ip,
-                    final_sport,
-                    final_dport,
+                    final_src_port,
+                    final_dst_port,
                     &rip_payload,
                     &stmt.l4,
                 )
                 .map_err(err_msg)?
             };
-            let ip_pkt = build_ip_packet(
-                src_ip,
-                effective_dst_ip,
-                17,
-                effective_l3,
-                &l4_payload,
-            )
-            .map_err(err_msg)?;
+            let ip_pkt = build_ip_packet(src_ip, effective_dst_ip, 17, effective_l3, &l4_payload)
+                .map_err(err_msg)?;
             build_ethernet_and_l2(
                 src_mac,
                 effective_dst_mac,
@@ -500,7 +489,7 @@ fn build_l2_l3_or_sctp_inner(
         }
         Protocol::Vrrp => {
             let spec = match &stmt.protocol_spec {
-                Some(ProtocolSpec::Vrrp(s)) => s.clone(),
+                Some(ProtocolSpec::Vrrp(spec)) => spec.clone(),
                 _ => VrrpSpec::default(),
             };
             let (vrrp_body, target_ip, proto) =
@@ -518,10 +507,10 @@ fn build_l2_l3_or_sctp_inner(
         }
         Protocol::Hsrp => {
             let spec = match &stmt.protocol_spec {
-                Some(ProtocolSpec::Hsrp(s)) => s.clone(),
+                Some(ProtocolSpec::Hsrp(spec)) => spec.clone(),
                 _ => HsrpSpec::default(),
             };
-            let (hsrp_payload, target_ip, dport) =
+            let (hsrp_payload, target_ip, default_port) =
                 crate::builders::l3::build_hsrp_payload(ctx, &spec, payload_bytes);
             let effective_dst_ip = if dst_ip.is_unspecified() || dst_ip.is_multicast() {
                 target_ip
@@ -533,29 +522,23 @@ fn build_l2_l3_or_sctp_inner(
             } else {
                 derive_mac(None, stmt.l2.dst_mac, Some(effective_dst_ip), false)
             };
-            let final_sport = stmt.src_port.unwrap_or(dport);
-            let final_dport = stmt.dst_port.unwrap_or(dport);
+            let final_src_port = stmt.src_port.unwrap_or(default_port);
+            let final_dst_port = stmt.dst_port.unwrap_or(default_port);
             let l4_payload = if effective_l3.frag_offset.unwrap_or(0) > 0 {
                 payload_bytes.to_vec()
             } else {
                 build_udp_datagram_with_opts(
                     src_ip,
                     effective_dst_ip,
-                    final_sport,
-                    final_dport,
+                    final_src_port,
+                    final_dst_port,
                     &hsrp_payload,
                     &stmt.l4,
                 )
                 .map_err(err_msg)?
             };
-            let ip_pkt = build_ip_packet(
-                src_ip,
-                effective_dst_ip,
-                17,
-                effective_l3,
-                &l4_payload,
-            )
-            .map_err(err_msg)?;
+            let ip_pkt = build_ip_packet(src_ip, effective_dst_ip, 17, effective_l3, &l4_payload)
+                .map_err(err_msg)?;
             build_ethernet_and_l2(
                 src_mac,
                 effective_dst_mac,
@@ -566,7 +549,7 @@ fn build_l2_l3_or_sctp_inner(
         }
         Protocol::Pim => {
             let spec = match &stmt.protocol_spec {
-                Some(ProtocolSpec::Pim(s)) => s.clone(),
+                Some(ProtocolSpec::Pim(spec)) => spec.clone(),
                 _ => PimSpec::default(),
             };
             let (pim_body, target_ip, proto) =
@@ -592,14 +575,14 @@ fn build_l2_l3_or_sctp_inner(
         }
         Protocol::Bfd => {
             let (body, dport) = match &stmt.protocol_spec {
-                Some(ProtocolSpec::Bfd(s)) => {
-                    crate::builders::l3::build_bfd_payload(s, payload_bytes)
+                Some(ProtocolSpec::Bfd(spec)) => {
+                    crate::builders::l3::build_bfd_payload(spec, payload_bytes)
                 }
                 _ => crate::builders::l3::build_bfd_payload(&BfdSpec::default(), payload_bytes),
             };
             apply_builder_port_overrides(
                 &stmt.protocol,
-                dctx.src_is_server,
+                dispatch_ctx.src_is_server,
                 (stmt.src_port.is_some(), stmt.dst_port.is_some()),
                 (None, Some(dport)),
                 src_port,
@@ -613,11 +596,9 @@ fn build_l2_l3_or_sctp_inner(
                 Some(ProtocolSpec::Ipip(spec)) => {
                     crate::builders::l3::build_ipip_payload(ctx, spec, payload_bytes)
                 }
-                _ => crate::builders::l3::build_ipip_payload(
-                    ctx,
-                    &Default::default(),
-                    payload_bytes,
-                ),
+                _ => {
+                    crate::builders::l3::build_ipip_payload(ctx, &Default::default(), payload_bytes)
+                }
             };
             emit_raw_ip(&body, proto)?
         }
@@ -626,11 +607,9 @@ fn build_l2_l3_or_sctp_inner(
                 Some(ProtocolSpec::Srv6(spec)) => {
                     crate::builders::l3::build_srv6_payload(ctx, spec, payload_bytes)
                 }
-                _ => crate::builders::l3::build_srv6_payload(
-                    ctx,
-                    &Default::default(),
-                    payload_bytes,
-                ),
+                _ => {
+                    crate::builders::l3::build_srv6_payload(ctx, &Default::default(), payload_bytes)
+                }
             }
             .map_err(err_msg)?;
             emit_raw_ip(&body, proto)?
@@ -653,11 +632,9 @@ fn build_l2_l3_or_sctp_inner(
                 Some(ProtocolSpec::Rsvp(spec)) => {
                     crate::builders::l3::build_rsvp_payload(ctx, spec, payload_bytes)
                 }
-                _ => crate::builders::l3::build_rsvp_payload(
-                    ctx,
-                    &Default::default(),
-                    payload_bytes,
-                ),
+                _ => {
+                    crate::builders::l3::build_rsvp_payload(ctx, &Default::default(), payload_bytes)
+                }
             };
             emit_raw_ip(&body, proto)?
         }
@@ -666,11 +643,9 @@ fn build_l2_l3_or_sctp_inner(
                 Some(ProtocolSpec::L2tp(spec)) => {
                     crate::builders::l3::build_l2tp_payload(ctx, spec, payload_bytes)
                 }
-                _ => crate::builders::l3::build_l2tp_payload(
-                    ctx,
-                    &Default::default(),
-                    payload_bytes,
-                ),
+                _ => {
+                    crate::builders::l3::build_l2tp_payload(ctx, &Default::default(), payload_bytes)
+                }
             };
             if use_ip_115 {
                 emit_raw_ip(&body, 115)?
@@ -683,15 +658,13 @@ fn build_l2_l3_or_sctp_inner(
                 Some(ProtocolSpec::Lisp(spec)) => {
                     crate::builders::l3::build_lisp_payload(ctx, spec, payload_bytes)
                 }
-                _ => crate::builders::l3::build_lisp_payload(
-                    ctx,
-                    &Default::default(),
-                    payload_bytes,
-                ),
+                _ => {
+                    crate::builders::l3::build_lisp_payload(ctx, &Default::default(), payload_bytes)
+                }
             };
             apply_builder_port_overrides(
                 &stmt.protocol,
-                dctx.src_is_server,
+                dispatch_ctx.src_is_server,
                 (stmt.src_port.is_some(), stmt.dst_port.is_some()),
                 (None, Some(dport)),
                 src_port,
@@ -705,11 +678,9 @@ fn build_l2_l3_or_sctp_inner(
                 Some(ProtocolSpec::Glbp(spec)) => {
                     crate::builders::l3::build_glbp_payload(ctx, spec, payload_bytes)
                 }
-                _ => crate::builders::l3::build_glbp_payload(
-                    ctx,
-                    &Default::default(),
-                    payload_bytes,
-                ),
+                _ => {
+                    crate::builders::l3::build_glbp_payload(ctx, &Default::default(), payload_bytes)
+                }
             };
             let effective_dst_ip = if dst_ip.is_unspecified() || dst_ip.is_multicast() {
                 target_ip
@@ -721,24 +692,28 @@ fn build_l2_l3_or_sctp_inner(
             } else {
                 derive_mac(None, stmt.l2.dst_mac, Some(effective_dst_ip), false)
             };
-            emit_udp(effective_dst_ip, effective_dst_mac, *src_port, *dst_port, &body)?
+            emit_udp(
+                effective_dst_ip,
+                effective_dst_mac,
+                *src_port,
+                *dst_port,
+                &body,
+            )?
         }
         Protocol::Gtpu => {
             let (body, _dport) = match &stmt.protocol_spec {
                 Some(ProtocolSpec::Gtpu(spec)) => {
                     crate::builders::l3::build_gtpu_payload(ctx, spec, payload_bytes)
                 }
-                _ => crate::builders::l3::build_gtpu_payload(
-                    ctx,
-                    &Default::default(),
-                    payload_bytes,
-                ),
+                _ => {
+                    crate::builders::l3::build_gtpu_payload(ctx, &Default::default(), payload_bytes)
+                }
             };
             emit_udp(dst_ip, dst_mac, *src_port, *dst_port, &body)?
         }
         Protocol::Eigrp => {
             let spec = match &stmt.protocol_spec {
-                Some(ProtocolSpec::Eigrp(s)) => s.clone(),
+                Some(ProtocolSpec::Eigrp(spec)) => spec.clone(),
                 _ => EigrpSpec::default(),
             };
             let (eigrp_body, target_ip, proto) =
@@ -753,14 +728,9 @@ fn build_l2_l3_or_sctp_inner(
             } else {
                 derive_mac(None, stmt.l2.dst_mac, Some(effective_dst_ip), false)
             };
-            let ip_pkt = build_ip_packet(
-                src_ip,
-                effective_dst_ip,
-                proto,
-                effective_l3,
-                &eigrp_body,
-            )
-            .map_err(err_msg)?;
+            let ip_pkt =
+                build_ip_packet(src_ip, effective_dst_ip, proto, effective_l3, &eigrp_body)
+                    .map_err(err_msg)?;
             build_ethernet_and_l2(
                 src_mac,
                 effective_dst_mac,
@@ -771,16 +741,15 @@ fn build_l2_l3_or_sctp_inner(
         }
         Protocol::Nhrp => {
             let spec = match &stmt.protocol_spec {
-                Some(ProtocolSpec::Nhrp(s)) => s.clone(),
+                Some(ProtocolSpec::Nhrp(spec)) => spec.clone(),
                 _ => NhrpSpec::default(),
             };
-            let (body, proto) =
-                crate::builders::l3::build_nhrp_payload(ctx, &spec, payload_bytes);
+            let (body, proto) = crate::builders::l3::build_nhrp_payload(ctx, &spec, payload_bytes);
             emit_raw_ip(&body, proto)?
         }
         Protocol::Babel => {
             let spec = match &stmt.protocol_spec {
-                Some(ProtocolSpec::Babel(s)) => s.clone(),
+                Some(ProtocolSpec::Babel(spec)) => spec.clone(),
                 _ => BabelSpec::default(),
             };
             let (body, target_ip, _dport) =
@@ -795,21 +764,26 @@ fn build_l2_l3_or_sctp_inner(
             } else {
                 derive_mac(None, stmt.l2.dst_mac, Some(effective_dst_ip), false)
             };
-            emit_udp(effective_dst_ip, effective_dst_mac, *src_port, *dst_port, &body)?
+            emit_udp(
+                effective_dst_ip,
+                effective_dst_mac,
+                *src_port,
+                *dst_port,
+                &body,
+            )?
         }
         Protocol::Capwap => {
             let (body, dport) = match &stmt.protocol_spec {
-                Some(ProtocolSpec::Capwap(s)) => {
-                    crate::builders::l3::build_capwap_payload(s, payload_bytes)
+                Some(ProtocolSpec::Capwap(spec)) => {
+                    crate::builders::l3::build_capwap_payload(spec, payload_bytes)
                 }
-                _ => crate::builders::l3::build_capwap_payload(
-                    &CapwapSpec::default(),
-                    payload_bytes,
-                ),
+                _ => {
+                    crate::builders::l3::build_capwap_payload(&CapwapSpec::default(), payload_bytes)
+                }
             };
             apply_builder_port_overrides(
                 &stmt.protocol,
-                dctx.src_is_server,
+                dispatch_ctx.src_is_server,
                 (stmt.src_port.is_some(), stmt.dst_port.is_some()),
                 (None, Some(dport)),
                 src_port,
@@ -826,7 +800,7 @@ fn build_l2_l3_or_sctp_inner(
         {
             emit_frag_udp(*src_port, *dst_port, &|| {
                 let spec = match &stmt.protocol_spec {
-                    Some(ProtocolSpec::Openvpn(s)) => s.clone(),
+                    Some(ProtocolSpec::Openvpn(spec)) => spec.clone(),
                     _ => OpenvpnSpec::default(),
                 };
                 crate::builders::l3::build_openvpn_payload(ctx, &spec, payload_bytes).0
@@ -834,14 +808,14 @@ fn build_l2_l3_or_sctp_inner(
         }
         Protocol::Lspping => emit_frag_udp(*src_port, *dst_port, &|| {
             let spec = match &stmt.protocol_spec {
-                Some(ProtocolSpec::Lspping(s)) => s.clone(),
+                Some(ProtocolSpec::Lspping(spec)) => spec.clone(),
                 _ => LsppingSpec::default(),
             };
             crate::builders::l3::build_lspping_payload(ctx, &spec, payload_bytes).0
         })?,
         Protocol::Teredo => emit_frag_udp(*src_port, *dst_port, &|| {
             let spec = match &stmt.protocol_spec {
-                Some(ProtocolSpec::Teredo(s)) => s.clone(),
+                Some(ProtocolSpec::Teredo(spec)) => spec.clone(),
                 _ => TeredoSpec::default(),
             };
             crate::builders::l3::build_teredo_payload(ctx, &spec, payload_bytes).0
@@ -855,25 +829,27 @@ fn build_l2_l3_or_sctp_inner(
                 ctx_ports.src_port = *src_port;
                 ctx_ports.dst_port = *dst_port;
                 let mut spec = match &stmt.protocol_spec {
-                    Some(ProtocolSpec::Sctp(s)) => s.clone(),
+                    Some(ProtocolSpec::Sctp(spec)) => spec.clone(),
                     _ => stmt.l4.sctp_params.clone().unwrap_or_default(),
                 };
                 if spec
                     .chunk
                     .as_deref()
-                    .is_some_and(|c| c.eq_ignore_ascii_case("data"))
+                    .is_some_and(|chunk_name| chunk_name.eq_ignore_ascii_case("data"))
                 {
                     let (assoc_key, is_assoc_forward) =
                         canonical_4tuple((src_ip, *src_port), (dst_ip, *dst_port));
-                    let assoc = sctp_associations.entry(assoc_key).or_insert(SctpAssocState {
-                        vtag: 0,
-                        tsn1: 1000,
-                        tsn2: 1000,
-                        sent1: false,
-                        sent2: false,
-                    });
-                    if let Some(v) = spec.vtag {
-                        assoc.vtag = v;
+                    let assoc = sctp_associations
+                        .entry(assoc_key)
+                        .or_insert(SctpAssocState {
+                            vtag: 0,
+                            tsn1: 1000,
+                            tsn2: 1000,
+                            sent1: false,
+                            sent2: false,
+                        });
+                    if let Some(vtag_override) = spec.vtag {
+                        assoc.vtag = vtag_override;
                     } else if assoc.vtag != 0 {
                         spec.vtag = Some(assoc.vtag);
                     }
@@ -882,20 +858,20 @@ fn build_l2_l3_or_sctp_inner(
                     } else {
                         (&mut assoc.tsn2, &mut assoc.sent2)
                     };
-                    let resolved_tsn = if let Some(t) = stmt.seq {
-                        let next_t = t.wrapping_add(1);
+                    let resolved_tsn = if let Some(explicit_tsn) = stmt.seq {
+                        let next_tsn = explicit_tsn.wrapping_add(1);
                         if !*sender_sent {
-                            *sender_tsn = next_t;
+                            *sender_tsn = next_tsn;
                             *sender_sent = true;
                         } else {
-                            *sender_tsn = modular_seq_max(*sender_tsn, next_t);
+                            *sender_tsn = modular_seq_max(*sender_tsn, next_tsn);
                         }
-                        t
+                        explicit_tsn
                     } else {
-                        let t = *sender_tsn;
-                        *sender_tsn = t.wrapping_add(1);
+                        let current_tsn = *sender_tsn;
+                        *sender_tsn = current_tsn.wrapping_add(1);
                         *sender_sent = true;
-                        t
+                        current_tsn
                     };
                     ctx_ports.seq = Some(resolved_tsn);
                 }
@@ -909,7 +885,7 @@ fn build_l2_l3_or_sctp_inner(
         // Layer 4 raw DCCP transport
         Protocol::Dccp => {
             let mut merged = match &stmt.protocol_spec {
-                Some(ProtocolSpec::Dccp(d)) => d.clone(),
+                Some(ProtocolSpec::Dccp(dccp_spec)) => dccp_spec.clone(),
                 _ => DccpSpec::default(),
             };
             if merged.seq.is_none() {
@@ -950,7 +926,9 @@ fn build_l2_l3_or_sctp_inner(
         // Layer 4 raw UDP-Lite transport
         Protocol::Udplite => {
             let coverage = match &stmt.protocol_spec {
-                Some(ProtocolSpec::Udplite(u)) => u.coverage.or(stmt.l4.coverage).unwrap_or(0),
+                Some(ProtocolSpec::Udplite(udplite_spec)) => {
+                    udplite_spec.coverage.or(stmt.l4.coverage).unwrap_or(0)
+                }
                 _ => stmt.l4.coverage.unwrap_or(0),
             };
             let l4_payload = if effective_l3.frag_offset.unwrap_or(0) > 0 {

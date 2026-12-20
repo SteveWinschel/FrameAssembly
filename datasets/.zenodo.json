@@ -1,0 +1,38 @@
+{
+  "upload_type": "dataset",
+  "access_right": "open",
+  "title": "FrameAssembly AI Dataset",
+  "description": "Deterministic, compiler-verified dataset for training and evaluating LLMs on FrameAssembly (.frasm) packet specifications, PCAPNG decompilation and five-category confidential redaction, DPO compiler repair pairs, and the held-out FrameAssembly-Eval benchmark across all 206 native L2-L7 protocols.",
+  "license": "MIT",
+  "version": "3.7.0",
+  "publication_date": "2026-12-20",
+  "creators": [
+    {
+      "name": "Winschel, Steve"
+    }
+  ],
+  "keywords": [
+    "frameassembly",
+    "frasm",
+    "pcap",
+    "pcapng",
+    "networking",
+    "cybersecurity",
+    "wireshark",
+    "packet-crafting",
+    "dpo",
+    "benchmark"
+  ],
+  "related_identifiers": [
+    {
+      "identifier": "https://github.com/SteveWinschel/FrameAssembly",
+      "relation": "isSupplementTo",
+      "scheme": "url"
+    },
+    {
+      "identifier": "https://frameassembly-lang.dev/",
+      "relation": "isDocumentedBy",
+      "scheme": "url"
+    }
+  ]
+}

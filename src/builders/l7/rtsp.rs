@@ -17,11 +17,7 @@ use alloc::vec::Vec;
 #[doc(alias = "RFC7826")]
 #[doc(alias = "RFC2326")]
 #[doc(alias = "TRANSPORT_HDR")]
-pub fn build_rtsp_payload(
-    _ctx: &WireContext,
-    spec: &RtspSpec,
-    payload_bytes: &[u8],
-) -> Vec<u8> {
+pub fn build_rtsp_payload(_ctx: &WireContext, spec: &RtspSpec, payload_bytes: &[u8]) -> Vec<u8> {
     let cseq = spec.cseq.unwrap_or(1);
     let mut out = String::new();
 

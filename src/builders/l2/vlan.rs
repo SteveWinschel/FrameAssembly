@@ -75,4 +75,3 @@ pub fn build_vlan_frame(
         &ip,
     ))
 }
-

@@ -66,8 +66,8 @@ pub fn build_llmnr_payload(
     is_tcp: bool,
 ) -> (Vec<u8>, Option<IpAddr>, u16) {
     let txid = spec.txid.unwrap_or(0x1234);
-    let is_resp = (spec.is_response || !spec.rdata_list.is_empty() || spec.rdata.is_some())
-        && !spec.is_query;
+    let is_resp =
+        (spec.is_response || !spec.rdata_list.is_empty() || spec.rdata.is_some()) && !spec.is_query;
     let mut flags = spec.flags.unwrap_or(if is_resp { 0x8000 } else { 0x0000 });
     if let Some(rcode) = spec.rcode {
         flags = (flags & 0xFFF0) | (u16::from(rcode) & 0x000F);

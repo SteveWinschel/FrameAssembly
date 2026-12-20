@@ -65,9 +65,8 @@ fn decode_rpc_operation(inner: &str) -> Option<&str> {
         "<close-session/>" => Some("close-session"),
         _ => {
             let trimmed = inner.strip_prefix('<')?.strip_suffix("/>")?;
-            (!trimmed.is_empty()
-                && !trimmed.contains(['<', '>', ' ', '"', '\\']))
-            .then_some(trimmed)
+            (!trimmed.is_empty() && !trimmed.contains(['<', '>', ' ', '"', '\\']))
+                .then_some(trimmed)
         }
     }
 }
@@ -130,7 +129,9 @@ pub(crate) fn dissect_netconf(payload: &[u8]) -> Option<ProtocolDissection> {
         }
     } else {
         let rest = xml
-            .strip_prefix("<notification xmlns=\"urn:ietf:params:xml:ns:netconf:notification:1.0\">")
+            .strip_prefix(
+                "<notification xmlns=\"urn:ietf:params:xml:ns:netconf:notification:1.0\">",
+            )
             .and_then(|s| s.strip_suffix("</notification>"))?;
         tokens.push_str(" notification");
         if rest != "<eventTime>2026-10-23T00:00:00Z</eventTime>" {

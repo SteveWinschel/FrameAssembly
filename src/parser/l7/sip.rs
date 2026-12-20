@@ -13,7 +13,7 @@ use winnow::prelude::*;
 
 use crate::ast::*;
 use crate::lexer::Token;
-use crate::parser::{parse_any_str, parse_str_val, parse_u32, tag, ParsedField, Stream};
+use crate::parser::{ParsedField, Stream, parse_any_str, parse_str_val, parse_u32, tag};
 
 /// Parses a SIP protocol declaration or message header field.
 pub(crate) fn parse_sip_field<'i, 'a>(input: &mut Stream<'i, 'a>) -> PResult<ParsedField<'a>> {
@@ -35,8 +35,9 @@ pub(crate) fn parse_sip_field<'i, 'a>(input: &mut Stream<'i, 'a>) -> PResult<Par
             (tag(Token::Method), cut_err(parse_any_str)).map(|((_, s), v)| {
                 ParsedField::L7StringField("METHOD", v, (s.start, s.end - s.start))
             }),
-            (tag(Token::Uri), cut_err(parse_str_val))
-                .map(|((_, s), v)| ParsedField::L7StringField("URI", v, (s.start, s.end - s.start))),
+            (tag(Token::Uri), cut_err(parse_str_val)).map(|((_, s), v)| {
+                ParsedField::L7StringField("URI", v, (s.start, s.end - s.start))
+            }),
         )),
         alt((
             (tag(Token::From), cut_err(parse_str_val)).map(|((_, s), v)| {
@@ -49,8 +50,9 @@ pub(crate) fn parse_sip_field<'i, 'a>(input: &mut Stream<'i, 'a>) -> PResult<Par
             }),
             (tag(Token::Cseq), cut_err(parse_u32))
                 .map(|((_, s), v)| ParsedField::L7U32Field("CSEQ", v, (s.start, s.end - s.start))),
-            (tag(Token::Via), cut_err(parse_str_val))
-                .map(|((_, s), v)| ParsedField::L7StringField("VIA", v, (s.start, s.end - s.start))),
+            (tag(Token::Via), cut_err(parse_str_val)).map(|((_, s), v)| {
+                ParsedField::L7StringField("VIA", v, (s.start, s.end - s.start))
+            }),
         )),
         alt((
             (tag(Token::Contact), cut_err(parse_str_val)).map(|((_, s), v)| {
@@ -59,17 +61,17 @@ pub(crate) fn parse_sip_field<'i, 'a>(input: &mut Stream<'i, 'a>) -> PResult<Par
             (tag(Token::ContentType), cut_err(parse_str_val)).map(|((_, s), v)| {
                 ParsedField::L7StringField("CONTENT_TYPE", v, (s.start, s.end - s.start))
             }),
-            (tag(Token::Status), parse_u32)
-                .map(|((_, s), v)| ParsedField::L7U32Field("STATUS", v, (s.start, s.end - s.start))),
+            (tag(Token::Status), parse_u32).map(|((_, s), v)| {
+                ParsedField::L7U32Field("STATUS", v, (s.start, s.end - s.start))
+            }),
             (tag(Token::Reason), cut_err(parse_str_val)).map(|((_, s), v)| {
                 ParsedField::L7StringField("REASON", v, (s.start, s.end - s.start))
             }),
             (tag(Token::Body), cut_err(parse_str_val)).map(|((_, s), v)| {
                 ParsedField::L7StringField("BODY", v, (s.start, s.end - s.start))
             }),
-            (tag(Token::Header), cut_err((parse_str_val, parse_str_val))).map(
-                |((_, s), (k, v))| ParsedField::L7Header(k, v, (s.start, s.end - s.start)),
-            ),
+            (tag(Token::Header), cut_err((parse_str_val, parse_str_val)))
+                .map(|((_, s), (k, v))| ParsedField::L7Header(k, v, (s.start, s.end - s.start))),
         )),
     ))
     .parse_next(input)

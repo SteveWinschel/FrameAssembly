@@ -149,10 +149,8 @@ pub(crate) fn dissect_http(
             }
         }
         let (host_key, host_v) = host_val?;
-        let can_elide_host = host_key == "Host"
-            && default_host
-                .as_deref()
-                .is_some_and(|def| def == host_v);
+        let can_elide_host =
+            host_key == "Host" && default_host.as_deref().is_some_and(|def| def == host_v);
         if !can_elide_host {
             push_str_mod(&mut tokens, "hosthdr", host_v);
         }

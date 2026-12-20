@@ -23,11 +23,7 @@ pub(crate) const DEFAULT_NTP_TX_TIMESTAMP: u64 = 0xE500_0000_4000_0001;
 #[doc(alias = "RFC5905")]
 #[doc(alias = "STRATUM")]
 #[doc(alias = "REFID")]
-pub fn build_ntp_payload(
-    _ctx: &WireContext,
-    spec: &NtpSpec,
-    payload_bytes: &[u8],
-) -> Vec<u8> {
+pub fn build_ntp_payload(_ctx: &WireContext, spec: &NtpSpec, payload_bytes: &[u8]) -> Vec<u8> {
     let mut pkt = [0u8; 48];
     let vn = (spec.vn.unwrap_or(4) & 0x07) << 3;
     let mode = spec.mode.unwrap_or(3) & 0x07; // 3 = Client

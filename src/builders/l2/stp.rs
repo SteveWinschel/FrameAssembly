@@ -34,7 +34,10 @@ fn encode_bridge_id(id_str: Option<&str>, default_mac: [u8; 6]) -> [u8; 8] {
         s.split_once(':')
             .filter(|(_, rest)| parse_mac_str(rest).is_some())
     }) {
-        let prio = if let Some(hex) = prio_part.strip_prefix("0x").or_else(|| prio_part.strip_prefix("0X")) {
+        let prio = if let Some(hex) = prio_part
+            .strip_prefix("0x")
+            .or_else(|| prio_part.strip_prefix("0X"))
+        {
             u16::from_str_radix(hex, 16).unwrap_or(0x8000)
         } else {
             prio_part.parse::<u16>().unwrap_or(0x8000)
@@ -51,7 +54,10 @@ fn encode_bridge_id(id_str: Option<&str>, default_mac: [u8; 6]) -> [u8; 8] {
         return out;
     }
 
-    let hex_candidate = s.strip_prefix("0x").or_else(|| s.strip_prefix("0X")).unwrap_or(s);
+    let hex_candidate = s
+        .strip_prefix("0x")
+        .or_else(|| s.strip_prefix("0X"))
+        .unwrap_or(s);
     if hex_candidate.len() <= 16
         && hex_candidate.chars().all(|c| c.is_ascii_hexdigit())
         && let Ok(val) = u64::from_str_radix(hex_candidate, 16)
@@ -159,16 +165,10 @@ pub fn build_stp_frame(
             "IEEE 802.3 STP LLC length ({llc_len} bytes) exceeds 1500-byte maximum"
         )));
     }
-    let dst_mac = ctx.l2.dst_mac.unwrap_or([0x01, 0x80, 0xc2, 0x00, 0x00, 0x00]);
+    let dst_mac = ctx
+        .l2
+        .dst_mac
+        .unwrap_or([0x01, 0x80, 0xc2, 0x00, 0x00, 0x00]);
 
-    build_ieee8023_llc_frame(
-        ctx.src_mac,
-        dst_mac,
-        ctx.l2,
-        0x42,
-        0x42,
-        0x03,
-        &bpdu,
-    )
+    build_ieee8023_llc_frame(ctx.src_mac, dst_mac, ctx.l2, 0x42, 0x42, 0x03, &bpdu)
 }
-

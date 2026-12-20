@@ -12,7 +12,7 @@ use winnow::prelude::*;
 
 use crate::ast::*;
 use crate::lexer::Token;
-use crate::parser::{parse_i8, parse_str_val, parse_u32, parse_u64, tag, ParsedField, Stream};
+use crate::parser::{ParsedField, Stream, parse_i8, parse_str_val, parse_u32, parse_u64, tag};
 
 /// Parses an NTP protocol declaration or time synchronization field.
 pub(crate) fn parse_ntp_field<'i, 'a>(input: &mut Stream<'i, 'a>) -> PResult<ParsedField<'a>> {

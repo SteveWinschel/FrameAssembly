@@ -1,19 +1,26 @@
 //! High-signal repository regression contracts: fail-closed documented `.frasm` block compilation,
-//! `llms*.txt` protocol/modifier parity against `frameassembly::ast::registry`, lexer/parser/TextMate
-//! keyword sync, 4-manifest version lockstep, and VS Code/MIME/NUL/`.gitignore` sanity.
+//! `llms*.txt` and `docs/protocols/*.md` parity against `frameassembly::ast::registry`, Docs7 /
+//! Context7 / `CITATION.cff` / `datasets/` validation, lexer/parser/TextMate keyword sync,
+//! 4-manifest version lockstep, and VS Code/MIME/NUL/`.gitignore` sanity.
 
 use std::collections::{HashMap, HashSet};
 use std::fs;
 use std::path::{Path, PathBuf};
 use std::process::Command;
 
+use frameassembly::ast::Protocol;
 use frameassembly::ast::registry::{
     ALL_PROTOCOLS, ProtocolMeta, SNMP_VALUE_KEYWORDS, STRUCTURAL_KEYWORDS, TIME_UNITS,
-    UNIVERSAL_MODIFIERS,
+    TransportClass, UNIVERSAL_MODIFIERS, protocol_meta,
 };
 use frameassembly::backend::compile_program;
 use frameassembly::lexer::{Token, lex};
 use frameassembly::parser::{parse_program, validate_semantics};
+
+/// Returns `true` when tests execute inside the full git checkout rather than an unpacked crate.
+fn is_in_git_repo() -> bool {
+    Path::new(".git").exists()
+}
 
 /// Recursively collects all files matching `extension` under `dir`.
 fn collect_files_with_ext(dir: &Path, extension: &str, results: &mut Vec<PathBuf>) {
@@ -52,8 +59,7 @@ fn verify_frasm_blocks_in_file(path: &Path) -> Result<usize, String> {
         };
         let trimmed = stripped.trim();
 
-        if !in_block
-            && (trimmed.starts_with("```frameassembly") || trimmed.starts_with("```frasm"))
+        if !in_block && (trimmed.starts_with("```frameassembly") || trimmed.starts_with("```frasm"))
         {
             in_block = true;
             current_block.clear();
@@ -127,30 +133,37 @@ fn normalize_bracket_placeholders(raw: &str) -> String {
     out
 }
 
-/// Compiles every standalone fenced ````frameassembly`/`frasm` block across tracked docs and `src/`.
+/// Compiles every standalone fenced ````frameassembly`/`frasm` block across tracked docs, `docs/`,
+/// `datasets/`, `contrib/datasets/`, and `src/`.
 #[test]
 fn test_documented_frasm_blocks_compile() {
-    let mut targets: Vec<PathBuf> = [
-        "README.md",
+    let in_git_repo = is_in_git_repo();
+    let mut targets: Vec<PathBuf> = vec![PathBuf::from("README.md")];
+    for excluded_doc in [
         "frameassembly-vscode/README.md",
         "frameassembly-wasm/README.md",
         "contrib/completions/README.md",
         "contrib/packaging/README.md",
+        "contrib/datasets/README.md",
+        "datasets/README.md",
         ".github/SECURITY.md",
         "llms.txt",
         "llms-full.txt",
-    ]
-    .into_iter()
-    .map(PathBuf::from)
-    .collect();
+    ] {
+        let excluded_path = PathBuf::from(excluded_doc);
+        if in_git_repo || excluded_path.is_file() {
+            targets.push(excluded_path);
+        }
+    }
+    collect_files_with_ext(Path::new("docs"), "md", &mut targets);
     collect_files_with_ext(Path::new("src"), "rs", &mut targets);
 
     let mut total_compiled = 0usize;
     let mut errors = Vec::new();
     for path in &targets {
         match verify_frasm_blocks_in_file(path) {
-            Ok(n) => total_compiled += n,
-            Err(e) => errors.push(e),
+            Ok(count) => total_compiled += count,
+            Err(error) => errors.push(error),
         }
     }
     assert!(
@@ -158,20 +171,239 @@ fn test_documented_frasm_blocks_compile() {
         "Documented .frasm code block compilation failures:\n{}",
         errors.join("\n")
     );
-    assert!(total_compiled >= 5, "Expected >= 5 compiled doc blocks, got {total_compiled}");
+    assert!(
+        total_compiled >= 5,
+        "Expected >= 5 compiled doc blocks, got {total_compiled}"
+    );
+}
+
+/// Parses numbered protocol signature lines (`. **\`<proto>\`** ...: \`<proto> [...]``) in
+/// `markdown` and records duplicate, unknown, or phantom-modifier violations against
+/// `meta_by_keyword`.
+fn check_protocol_registry_parity(
+    markdown: &str,
+    source_label: &str,
+    meta_by_keyword: &HashMap<&'static str, &'static ProtocolMeta>,
+    seen_protocols: &mut HashSet<&'static str>,
+    violations: &mut Vec<String>,
+) {
+    let valid_transports = ["tcp", "udp", "sctp", "dccp", "udplite"];
+
+    for line in markdown.lines() {
+        let trimmed = line.trim();
+        let Some((_, after_num)) = trimmed.split_once(". **`") else {
+            continue;
+        };
+        if !trimmed.chars().next().is_some_and(|ch| ch.is_ascii_digit()) {
+            continue;
+        }
+        let Some((protocol_name, after_bold)) = after_num.split_once("`**") else {
+            continue;
+        };
+        let Some(&meta) = meta_by_keyword.get(protocol_name) else {
+            violations.push(format!(
+                "{source_label}: Unknown protocol heading '{protocol_name}'"
+            ));
+            continue;
+        };
+        if !seen_protocols.insert(meta.keyword) {
+            violations.push(format!(
+                "{source_label}: Duplicate protocol heading '{protocol_name}'"
+            ));
+        }
+
+        let marker = format!(": `{protocol_name}");
+        let Some((_, after_protocol)) = after_bold.split_once(&marker) else {
+            violations.push(format!(
+                "{source_label}: Missing syntax template `{protocol_name} ...` for '{protocol_name}'"
+            ));
+            continue;
+        };
+        let Some((template_tail, _)) = after_protocol.split_once('`') else {
+            violations.push(format!(
+                "{source_label}: Unclosed syntax backtick for '{protocol_name}'"
+            ));
+            continue;
+        };
+
+        let normalized_tail = normalize_bracket_placeholders(template_tail).replace("<ARG>", " ");
+        let documented_modifiers: HashSet<&str> = normalized_tail
+            .split(|ch: char| !(ch.is_ascii_lowercase() || ch.is_ascii_digit()))
+            .filter(|word| !word.is_empty())
+            .collect();
+        for &modifier_keyword in meta.modifiers {
+            if !documented_modifiers.contains(modifier_keyword) {
+                violations.push(format!(
+                    "{source_label}: '{protocol_name}' missing registry modifier '{modifier_keyword}'"
+                ));
+            }
+        }
+
+        let mut scan = template_tail;
+        while let Some((_, after_open)) = scan.split_once('[') {
+            let Some((raw_group, rest)) = after_open.split_once(']') else {
+                violations.push(format!(
+                    "{source_label}: Unclosed '[' in '{protocol_name}' syntax template"
+                ));
+                break;
+            };
+            scan = rest;
+            let normalized = normalize_bracket_placeholders(raw_group);
+            let group = normalized.trim();
+            if let Some(carriers) = group.strip_prefix("transport ") {
+                assert!(UNIVERSAL_MODIFIERS.contains(&"transport"));
+                for carrier in carriers.split('|').map(str::trim) {
+                    if !valid_transports.contains(&carrier) {
+                        violations.push(format!(
+                            "{source_label}: Invalid transport '{carrier}' documented on '{protocol_name}'"
+                        ));
+                    }
+                }
+                continue;
+            }
+            if protocol_name == "snmp3"
+                && (group.starts_with("auth ") || group.starts_with("priv "))
+                && let Some((head, tail)) = group.split_once(' ')
+            {
+                if !meta.has_modifier(head) {
+                    violations.push(format!(
+                        "{source_label}: '{protocol_name}' missing modifier '{head}' in registry"
+                    ));
+                }
+                for algorithm in tail
+                    .replace("<ARG>", " ")
+                    .split(|ch: char| !(ch.is_ascii_lowercase() || ch.is_ascii_digit()))
+                    .filter(|word| !word.is_empty())
+                {
+                    if !SNMP_VALUE_KEYWORDS.contains(&algorithm) {
+                        violations.push(format!(
+                            "{source_label}: Unknown SNMPv3 algorithm '{algorithm}'"
+                        ));
+                    }
+                }
+                continue;
+            }
+            for alternative in group.split('|') {
+                let Some(first) = alternative.split_whitespace().next() else {
+                    continue;
+                };
+                let keyword = first.trim_end_matches('.');
+                if keyword.is_empty() || keyword == "<ARG>" {
+                    continue;
+                }
+                let known = meta.has_modifier(keyword)
+                    || UNIVERSAL_MODIFIERS.contains(&keyword)
+                    || (matches!(protocol_name, "snmp1" | "snmp2" | "snmp3")
+                        && SNMP_VALUE_KEYWORDS.contains(&keyword));
+                if !known {
+                    violations.push(format!(
+                        "{source_label}: phantom modifier '{keyword}' on '{protocol_name}'"
+                    ));
+                }
+            }
+        }
+    }
+}
+
+/// Checks whether a Markdown file starts with valid YAML frontmatter containing non-empty `title`
+/// and `description` entries before the closing `---` delimiter.
+fn verify_yaml_frontmatter(path: &Path) -> Result<(), String> {
+    let raw = fs::read_to_string(path)
+        .map_err(|err| format!("Failed to read {}: {err}", path.display()))?;
+    let normalized = raw.replace("\r\n", "\n");
+    let Some(after_open) = normalized.strip_prefix("---\n") else {
+        return Err(format!(
+            "{}: missing opening YAML frontmatter '---'",
+            path.display()
+        ));
+    };
+    let Some((frontmatter, _)) = after_open.split_once("\n---") else {
+        return Err(format!(
+            "{}: missing closing YAML frontmatter '---'",
+            path.display()
+        ));
+    };
+    for required_key in ["title:", "description:"] {
+        let value = frontmatter
+            .lines()
+            .find_map(|line| line.trim().strip_prefix(required_key))
+            .map(|val| val.trim().trim_matches('"').trim_matches('\'').trim());
+        if value.is_none_or(str::is_empty) {
+            return Err(format!(
+                "{}: YAML frontmatter missing non-empty '{required_key}'",
+                path.display()
+            ));
+        }
+    }
+    Ok(())
+}
+
+/// Verifies `Protocol::Mdns` uses UDP `5353` and all 206 `ALL_PROTOCOLS` entries agree on
+/// `TransportClass` versus `default_tcp`.
+#[test]
+fn test_registry_transport_class_consistency() {
+    let mdns_meta = protocol_meta(Protocol::Mdns);
+    assert_eq!(mdns_meta.transport, TransportClass::L7Udp);
+    assert!(!mdns_meta.default_tcp);
+    assert_eq!(mdns_meta.default_port, Some(5353));
+
+    for meta in ALL_PROTOCOLS {
+        match meta.transport {
+            TransportClass::L3Tcp | TransportClass::L7Tcp => {
+                assert!(
+                    meta.default_tcp,
+                    "Protocol '{}' ({:?}) must have default_tcp = true",
+                    meta.keyword, meta.transport
+                );
+            }
+            TransportClass::L2MacOnly
+            | TransportClass::L2OptionalUdp
+            | TransportClass::L3Raw
+            | TransportClass::L3Udp
+            | TransportClass::L3UdpOptional
+            | TransportClass::L7Udp
+            | TransportClass::L7Sctp => {
+                assert!(
+                    !meta.default_tcp,
+                    "Protocol '{}' ({:?}) must have default_tcp = false",
+                    meta.keyword, meta.transport
+                );
+            }
+            TransportClass::L4Native => {
+                assert_eq!(
+                    meta.default_tcp,
+                    meta.protocol == Protocol::Tcp,
+                    "L4 protocol '{}' default_tcp mismatch",
+                    meta.keyword
+                );
+            }
+            TransportClass::L3DualTcpUdp | TransportClass::L7DualTcpUdp => {}
+        }
+    }
 }
 
 /// Verifies `llms.txt` lists all 206 protocols and `llms-full.txt` Section 2 matches `registry.rs`.
 #[test]
 fn test_llms_protocol_and_modifier_registry_parity() {
-    assert_eq!(ALL_PROTOCOLS.len(), 206, "Expected 206 registered protocols");
-    let meta_by_kw: HashMap<&str, &ProtocolMeta> =
-        ALL_PROTOCOLS.iter().map(|m| (m.keyword, m)).collect();
+    assert_eq!(
+        ALL_PROTOCOLS.len(),
+        206,
+        "Expected 206 registered protocols"
+    );
+    if !is_in_git_repo()
+        && (!Path::new("llms.txt").is_file() || !Path::new("llms-full.txt").is_file())
+    {
+        return;
+    }
+    let meta_by_keyword: HashMap<&'static str, &'static ProtocolMeta> = ALL_PROTOCOLS
+        .iter()
+        .map(|meta| (meta.keyword, meta))
+        .collect();
 
     let llms_txt = fs::read_to_string("llms.txt").expect("Missing llms.txt");
     let llms_words: HashSet<&str> = llms_txt
-        .split(|c: char| !(c.is_ascii_lowercase() || c.is_ascii_digit()))
-        .filter(|w| !w.is_empty())
+        .split(|ch: char| !(ch.is_ascii_lowercase() || ch.is_ascii_digit()))
+        .filter(|word| !word.is_empty())
         .collect();
     for meta in ALL_PROTOCOLS {
         assert!(
@@ -182,104 +414,24 @@ fn test_llms_protocol_and_modifier_registry_parity() {
     }
 
     let llms_full = fs::read_to_string("llms-full.txt").expect("Missing llms-full.txt");
-    let sec2 = llms_full
+    let section_2 = llms_full
         .split_once("\n## 2.")
         .and_then(|(_, rest)| rest.split_once("\n## 3."))
-        .map(|(s2, _)| s2)
+        .map(|(body, _)| body)
         .expect("llms-full.txt must contain '## 2.' and '## 3.' sections");
 
-    let valid_transports = ["tcp", "udp", "sctp", "dccp", "udplite"];
-    let mut seen_protos = HashSet::new();
+    let mut seen_protocols = HashSet::new();
     let mut violations = Vec::new();
-
-    for line in sec2.lines() {
-        let trimmed = line.trim();
-        let Some((_, after_num)) = trimmed.split_once(". **`") else {
-            continue;
-        };
-        if !trimmed.chars().next().is_some_and(|c| c.is_ascii_digit()) {
-            continue;
-        }
-        let Some((proto, after_bold)) = after_num.split_once("`**") else {
-            continue;
-        };
-        let Some(&meta) = meta_by_kw.get(proto) else {
-            violations.push(format!("Unknown Section 2 protocol heading '{proto}'"));
-            continue;
-        };
-        if !seen_protos.insert(proto) {
-            violations.push(format!("Duplicate Section 2 protocol heading '{proto}'"));
-        }
-
-        let marker = format!(": `{proto}");
-        let Some((_, after_proto)) = after_bold.split_once(&marker) else {
-            violations.push(format!("Missing syntax template `{proto} ...` for '{proto}'"));
-            continue;
-        };
-        let Some((template_tail, _)) = after_proto.split_once('`') else {
-            violations.push(format!("Unclosed syntax backtick for '{proto}'"));
-            continue;
-        };
-
-        let mut scan = template_tail;
-        while let Some((_, after_open)) = scan.split_once('[') {
-            let Some((raw_group, rest)) = after_open.split_once(']') else {
-                violations.push(format!("Unclosed '[' in '{proto}' syntax template"));
-                break;
-            };
-            scan = rest;
-            let norm = normalize_bracket_placeholders(raw_group);
-            let group = norm.trim();
-            if let Some(carriers) = group.strip_prefix("transport ") {
-                assert!(UNIVERSAL_MODIFIERS.contains(&"transport"));
-                for tr in carriers.split('|').map(str::trim) {
-                    if !valid_transports.contains(&tr) {
-                        violations.push(format!("Invalid transport '{tr}' documented on '{proto}'"));
-                    }
-                }
-                continue;
-            }
-            if proto == "snmp3"
-                && (group.starts_with("auth ") || group.starts_with("priv "))
-                && let Some((head, tail)) = group.split_once(' ')
-            {
-                if !meta.has_modifier(head) {
-                    violations.push(format!("'{proto}' missing modifier '{head}' in registry"));
-                }
-                for alg in tail
-                    .replace("<ARG>", " ")
-                    .split(|c: char| !(c.is_ascii_lowercase() || c.is_ascii_digit()))
-                    .filter(|w| !w.is_empty())
-                {
-                    if !SNMP_VALUE_KEYWORDS.contains(&alg) {
-                        violations.push(format!("Unknown SNMPv3 algorithm '{alg}' in llms-full.txt"));
-                    }
-                }
-                continue;
-            }
-            for alt in group.split('|') {
-                let Some(first) = alt.split_whitespace().next() else {
-                    continue;
-                };
-                let kw = first.trim_end_matches('.');
-                if kw.is_empty() || kw == "<ARG>" {
-                    continue;
-                }
-                let known = meta.has_modifier(kw)
-                    || UNIVERSAL_MODIFIERS.contains(&kw)
-                    || (matches!(proto, "snmp1" | "snmp2" | "snmp3")
-                        && SNMP_VALUE_KEYWORDS.contains(&kw));
-                if !known {
-                    violations.push(format!(
-                        "llms-full.txt Section 2 documents phantom modifier '{kw}' on '{proto}'"
-                    ));
-                }
-            }
-        }
-    }
+    check_protocol_registry_parity(
+        section_2,
+        "llms-full.txt Section 2",
+        &meta_by_keyword,
+        &mut seen_protocols,
+        &mut violations,
+    );
 
     for meta in ALL_PROTOCOLS {
-        if !seen_protos.contains(meta.keyword) {
+        if !seen_protocols.contains(meta.keyword) {
             violations.push(format!(
                 "llms-full.txt Section 2 missing protocol '{}'",
                 meta.keyword
@@ -290,6 +442,186 @@ fn test_llms_protocol_and_modifier_registry_parity() {
         violations.is_empty(),
         "llms-full.txt Section 2 / registry.rs parity violations:\n{}",
         violations.join("\n")
+    );
+}
+
+/// Verifies `context7.json`, `docs/docs.json`, `CITATION.cff`, SVG assets, Docs7 page
+/// frontmatter, 1:1 `ALL_PROTOCOLS` parity across `docs/protocols/*.md`, and `contrib/datasets/`
+/// + `datasets/` contracts.
+#[test]
+fn test_docs7_context7_citation_and_datasets_contracts() {
+    if !is_in_git_repo()
+        && [
+            "context7.json",
+            "docs/docs.json",
+            "CITATION.cff",
+            "docs/protocols",
+            "contrib/datasets/Cargo.toml",
+            "contrib/datasets/verify_dataset.py",
+        ]
+        .iter()
+        .any(|required_path| !Path::new(required_path).exists())
+    {
+        return;
+    }
+    let context7_raw = fs::read_to_string("context7.json").expect("Missing context7.json");
+    let docs_json_raw = fs::read_to_string("docs/docs.json").expect("Missing docs/docs.json");
+    let citation_raw = fs::read_to_string("CITATION.cff").expect("Missing CITATION.cff");
+
+    let python_output = Command::new("python3")
+        .arg("-c")
+        .arg(concat!(
+            "import json, sys\n",
+            "ctx = json.load(open(sys.argv[1], encoding='utf-8'))\n",
+            "doc = json.load(open(sys.argv[2], encoding='utf-8'))\n",
+            "assert ctx.get('$schema') == 'https://context7.com/schema/context7.json', 'bad context7 $schema'\n",
+            "assert 'docs' in ctx.get('folders', []), 'context7.json must index docs/'\n",
+            "excluded_folders = ctx.get('excludeFolders', [])\n",
+            "for folder in ['datasets', 'contrib', 'node_modules', 'dist', 'wasm-dist', 'pkg', 'wasm']:\n",
+            "    assert folder in excluded_folders, f'context7.json must exclude folder {folder}'\n",
+            "excluded_files = ctx.get('excludeFiles', [])\n",
+            "for excluded_file in ['llms.txt', 'llms-full.txt', 'CITATION.cff']:\n",
+            "    assert excluded_file in excluded_files, f'context7.json must exclude file {excluded_file}'\n",
+            "assert doc.get('$schema') == 'https://context7.com/schema/docs7.json', 'bad docs7 $schema'\n",
+            "assert doc.get('colors', {}).get('primary') == '#FE5D02', 'bad docs7 primary color'\n",
+            "assert doc.get('favicon') == '/favicon.svg', 'docs.json favicon mismatch'\n",
+            "logo = doc.get('logo', {})\n",
+            "assert logo.get('light') == '/logo.svg' and logo.get('dark') == '/logo.svg', 'docs.json logo mismatch'\n",
+            "pages = []\n",
+            "for group in doc['navigation']['groups']:\n",
+            "    pages.extend(group['pages'])\n",
+            "assert len(pages) > 0, 'docs.json navigation must contain pages'\n",
+            "for slug in pages:\n",
+            "    print(slug)\n",
+        ))
+        .args(["context7.json", "docs/docs.json"])
+        .output()
+        .expect("invoke python3 to validate context7.json and docs/docs.json");
+    assert!(
+        python_output.status.success(),
+        "context7.json / docs/docs.json validation failed:\n{}",
+        String::from_utf8_lossy(&python_output.stderr)
+    );
+    assert!(
+        context7_raw.contains("https://context7.com/schema/context7.json")
+            && docs_json_raw.contains("https://context7.com/schema/docs7.json")
+    );
+    assert!(
+        Path::new("docs/favicon.svg").is_file(),
+        "Missing docs/favicon.svg"
+    );
+    assert!(
+        Path::new("docs/logo.svg").is_file(),
+        "Missing docs/logo.svg"
+    );
+
+    let expected_version = env!("CARGO_PKG_VERSION");
+    let citation_normalized = citation_raw.replace("\r\n", "\n");
+    assert!(
+        citation_normalized.contains("cff-version: 1.2.0"),
+        "CITATION.cff must declare cff-version: 1.2.0"
+    );
+    assert!(
+        citation_normalized.contains(&format!("version: \"{expected_version}\"")),
+        "CITATION.cff version must match Cargo.toml ({expected_version})"
+    );
+    assert!(
+        citation_normalized.contains("license: MIT"),
+        "CITATION.cff must declare license: MIT"
+    );
+
+    let slugs_stdout = String::from_utf8(python_output.stdout).expect("UTF-8 page slugs");
+    let mut frontmatter_errors = Vec::new();
+    for slug in slugs_stdout
+        .lines()
+        .map(str::trim)
+        .filter(|line| !line.is_empty())
+    {
+        let page_path = PathBuf::from(format!("docs/{slug}.md"));
+        if !page_path.is_file() {
+            frontmatter_errors.push(format!("Missing Docs7 page {}", page_path.display()));
+            continue;
+        }
+        if let Err(err) = verify_yaml_frontmatter(&page_path) {
+            frontmatter_errors.push(err);
+        }
+    }
+    assert!(
+        frontmatter_errors.is_empty(),
+        "Docs7 page existence / frontmatter errors:\n{}",
+        frontmatter_errors.join("\n")
+    );
+
+    let mut protocol_files = Vec::new();
+    collect_files_with_ext(Path::new("docs/protocols"), "md", &mut protocol_files);
+    protocol_files.sort();
+    assert!(
+        !protocol_files.is_empty(),
+        "Expected protocol markdown files under docs/protocols/"
+    );
+
+    let meta_by_keyword: HashMap<&'static str, &'static ProtocolMeta> = ALL_PROTOCOLS
+        .iter()
+        .map(|meta| (meta.keyword, meta))
+        .collect();
+    let mut seen_protocols = HashSet::new();
+    let mut violations = Vec::new();
+    for protocol_path in &protocol_files {
+        let content = fs::read_to_string(protocol_path)
+            .unwrap_or_else(|err| panic!("Failed to read {}: {err}", protocol_path.display()));
+        check_protocol_registry_parity(
+            &content,
+            &protocol_path.display().to_string(),
+            &meta_by_keyword,
+            &mut seen_protocols,
+            &mut violations,
+        );
+    }
+    for meta in ALL_PROTOCOLS {
+        if !seen_protocols.contains(meta.keyword) {
+            violations.push(format!(
+                "docs/protocols/*.md missing protocol '{}'",
+                meta.keyword
+            ));
+        }
+    }
+    assert!(
+        violations.is_empty(),
+        "docs/protocols/*.md / registry.rs parity violations:\n{}",
+        violations.join("\n")
+    );
+
+    let dataset_cargo = fs::read_to_string("contrib/datasets/Cargo.toml")
+        .expect("Missing contrib/datasets/Cargo.toml");
+    assert!(
+        dataset_cargo.contains(&format!("version = \"{expected_version}\""))
+            && dataset_cargo.contains(&format!(
+                "frameassembly = {{ path = \"../..\", version = \"{expected_version}\" }}"
+            )),
+        "contrib/datasets/Cargo.toml must lock version and path dependency to {expected_version}"
+    );
+
+    if cfg!(unix) {
+        let publish_syntax = Command::new("bash")
+            .args(["-n", "contrib/datasets/publish.sh"])
+            .output()
+            .expect("invoke bash -n on contrib/datasets/publish.sh");
+        assert!(
+            publish_syntax.status.success(),
+            "bash -n failed on contrib/datasets/publish.sh:\n{}",
+            String::from_utf8_lossy(&publish_syntax.stderr)
+        );
+    }
+
+    let verify_output = Command::new("python3")
+        .arg("contrib/datasets/verify_dataset.py")
+        .output()
+        .expect("invoke python3 contrib/datasets/verify_dataset.py");
+    assert!(
+        verify_output.status.success(),
+        "contrib/datasets/verify_dataset.py failed:\n{}\n{}",
+        String::from_utf8_lossy(&verify_output.stdout),
+        String::from_utf8_lossy(&verify_output.stderr)
     );
 }
 
@@ -316,7 +648,9 @@ fn test_lexer_parser_and_textmate_keyword_sync() {
                 assert!(
                     !tok.is_empty()
                         && tok.chars().next().unwrap().is_ascii_lowercase()
-                        && tok.chars().all(|c| c.is_ascii_lowercase() || c.is_ascii_digit())
+                        && tok
+                            .chars()
+                            .all(|c| c.is_ascii_lowercase() || c.is_ascii_digit())
                         && tok != "loop",
                     "Invalid lexer keyword '{tok}' in src/lexer/mod.rs"
                 );
@@ -331,7 +665,12 @@ fn test_lexer_parser_and_textmate_keyword_sync() {
             in_enum = false;
         } else if in_enum && !trimmed.starts_with("//") {
             let rhs = trimmed.rsplit_once(']').map_or(trimmed, |(_, r)| r.trim());
-            let name = rhs.split('(').next().unwrap_or("").trim_end_matches(',').trim();
+            let name = rhs
+                .split('(')
+                .next()
+                .unwrap_or("")
+                .trim_end_matches(',')
+                .trim();
             if name.chars().next().is_some_and(|c| c.is_ascii_uppercase()) {
                 variants.insert(name.to_string());
             }
@@ -347,13 +686,21 @@ fn test_lexer_parser_and_textmate_keyword_sync() {
         .join("\n");
     for variant in &variants {
         let pat = format!("Token::{variant}");
-        assert!(all_parser_src.contains(&pat), "src/parser/ missing wiring for {pat}");
+        assert!(
+            all_parser_src.contains(&pat),
+            "src/parser/ missing wiring for {pat}"
+        );
     }
 
-    let tm_json = fs::read_to_string("frameassembly-vscode/syntaxes/frameassembly.tmLanguage.json")
-        .expect("Missing frameassembly.tmLanguage.json");
-    for kw in &keywords {
-        assert!(tm_json.contains(kw.as_str()), "frameassembly.tmLanguage.json missing '{kw}'");
+    let tm_path = "frameassembly-vscode/syntaxes/frameassembly.tmLanguage.json";
+    if is_in_git_repo() || Path::new(tm_path).is_file() {
+        let tm_json = fs::read_to_string(tm_path).expect("Missing frameassembly.tmLanguage.json");
+        for keyword in &keywords {
+            assert!(
+                tm_json.contains(keyword.as_str()),
+                "frameassembly.tmLanguage.json missing '{keyword}'"
+            );
+        }
     }
     for reg_kw in STRUCTURAL_KEYWORDS
         .iter()
@@ -361,11 +708,16 @@ fn test_lexer_parser_and_textmate_keyword_sync() {
         .chain(UNIVERSAL_MODIFIERS.iter())
         .chain(SNMP_VALUE_KEYWORDS.iter())
         .copied()
-        .chain(ALL_PROTOCOLS.iter().flat_map(|m| {
-            core::iter::once(m.keyword).chain(m.modifiers.iter().copied())
-        }))
+        .chain(
+            ALL_PROTOCOLS
+                .iter()
+                .flat_map(|m| core::iter::once(m.keyword).chain(m.modifiers.iter().copied())),
+        )
     {
-        assert!(keywords.contains(reg_kw), "registry.rs keyword '{reg_kw}' missing from lexer");
+        assert!(
+            keywords.contains(reg_kw),
+            "registry.rs keyword '{reg_kw}' missing from lexer"
+        );
     }
 }
 
@@ -379,102 +731,171 @@ fn test_four_manifest_version_lockstep_and_cargo_keywords() {
         .lines()
         .find(|l| l.starts_with("keywords = "))
         .expect("Missing keywords in Cargo.toml");
-    let kws: Vec<&str> = kw_line.split('"').skip(1).step_by(2).collect();
+    let keywords: Vec<&str> = kw_line.split('"').skip(1).step_by(2).collect();
     assert!(
-        (1..=5).contains(&kws.len()) && kws.iter().all(|k| k.len() <= 20 && k.is_ascii()),
-        "Cargo.toml keywords must have 1..=5 ASCII items of <= 20 chars: {kws:?}"
+        (1..=5).contains(&keywords.len()) && keywords.iter().all(|k| k.len() <= 20 && k.is_ascii()),
+        "Cargo.toml keywords must have 1..=5 ASCII items of <= 20 chars: {keywords:?}"
     );
 
-    let root_lock = fs::read_to_string("Cargo.lock").expect("Missing Cargo.lock").replace("\r\n", "\n");
+    let root_lock = fs::read_to_string("Cargo.lock")
+        .expect("Missing Cargo.lock")
+        .replace("\r\n", "\n");
     assert!(root_lock.contains(&format!("name = \"frameassembly\"\nversion = \"{ver}\"\n")));
 
-    let wasm_cargo = fs::read_to_string("frameassembly-wasm/Cargo.toml").expect("Missing wasm Cargo.toml");
-    assert!(
-        wasm_cargo.contains(&format!("version = \"{ver}\""))
-            && wasm_cargo.contains(&format!("path = \"..\", version = \"{ver}\"")),
-        "frameassembly-wasm/Cargo.toml must lock version {ver}"
-    );
-    for pkg in ["frameassembly-wasm/package.json", "frameassembly-vscode/package.json"] {
-        let json = fs::read_to_string(pkg).unwrap_or_else(|e| panic!("Missing {pkg}: {e}"));
-        assert!(json.contains(&format!("\"version\": \"{ver}\"")), "{pkg} version mismatch");
+    let in_git_repo = is_in_git_repo();
+    let wasm_cargo_path = "frameassembly-wasm/Cargo.toml";
+    if in_git_repo || Path::new(wasm_cargo_path).is_file() {
+        let wasm_cargo = fs::read_to_string(wasm_cargo_path).expect("Missing wasm Cargo.toml");
+        assert!(
+            wasm_cargo.contains(&format!("version = \"{ver}\""))
+                && wasm_cargo.contains(&format!("path = \"..\", version = \"{ver}\"")),
+            "frameassembly-wasm/Cargo.toml must lock version {ver}"
+        );
+    }
+    for pkg in [
+        "frameassembly-wasm/package.json",
+        "frameassembly-vscode/package.json",
+    ] {
+        if in_git_repo || Path::new(pkg).is_file() {
+            let json = fs::read_to_string(pkg).unwrap_or_else(|err| panic!("Missing {pkg}: {err}"));
+            assert!(
+                json.contains(&format!("\"version\": \"{ver}\"")),
+                "{pkg} version mismatch"
+            );
+        }
     }
 }
 
 /// Verifies VS Code PNG/JSON/snippets, MIME XML `lex()`, NUL/link hygiene, `.gitignore`, and `bash -n`.
 #[test]
 fn test_vscode_mime_nul_and_gitignore_sanity() {
-    let icon = fs::read("frameassembly-vscode/icon.png").expect("Missing VS Code icon.png");
-    assert_eq!(&icon[..8], &[0x89, 0x50, 0x4E, 0x47, 0x0D, 0x0A, 0x1A, 0x0A]);
-    let w = u32::from_be_bytes([icon[16], icon[17], icon[18], icon[19]]);
-    let h = u32::from_be_bytes([icon[20], icon[21], icon[22], icon[23]]);
-    assert_eq!((w, h), (256, 256), "icon.png must be 256x256");
-
+    let in_git_repo = is_in_git_repo();
     let json_files = [
         "frameassembly-wasm/package.json",
         "frameassembly-vscode/package.json",
         "frameassembly-vscode/syntaxes/frameassembly.tmLanguage.json",
         "frameassembly-vscode/snippets/frameassembly.json",
     ];
-    for jf in json_files {
-        assert!(Path::new(jf).exists(), "Missing required JSON file {jf}");
-    }
-    let vscode_pkg = fs::read_to_string("frameassembly-vscode/package.json").unwrap();
-    assert!(
-        vscode_pkg.contains("\"snippets\"") && vscode_pkg.contains("snippets/frameassembly.json"),
-        "frameassembly-vscode/package.json must contribute snippets/frameassembly.json"
-    );
-    let py_status = Command::new("python3")
-        .arg("-c")
-        .arg("import json, sys, xml.etree.ElementTree as ET; [json.load(open(p, encoding='utf-8')) for p in sys.argv[1:-1]]; ET.parse(sys.argv[-1])")
-        .args(json_files)
-        .arg("contrib/mime/text-vnd.frameassembly.xml")
-        .status()
-        .expect("invoke python3 JSON/XML validator");
-    assert!(py_status.success(), "JSON or MIME XML schema parse failed");
+    let mime_xml_path = "contrib/mime/text-vnd.frameassembly.xml";
+    let has_excluded_ide_files = Path::new("frameassembly-vscode/icon.png").is_file()
+        && json_files.iter().all(|path| Path::new(path).is_file())
+        && Path::new(mime_xml_path).is_file();
 
-    let xml_text = fs::read_to_string("contrib/mime/text-vnd.frameassembly.xml").unwrap();
-    let mut magic_tokens = 0usize;
-    for line in xml_text.lines() {
-        if let Some((_, after)) = line.split_once("value=\"")
-            && let Some((val, _)) = after.split_once('"')
-        {
-            let tok = val.replace("&#x09;", "\t");
-            let lexed = lex(tok.trim()).expect("MIME magic token must lex");
-            assert!(lexed.len() == 1 && !matches!(lexed[0].0, Token::Ident(_)));
-            magic_tokens += 1;
+    if in_git_repo || has_excluded_ide_files {
+        let icon = fs::read("frameassembly-vscode/icon.png").expect("Missing VS Code icon.png");
+        assert_eq!(
+            &icon[..8],
+            &[0x89, 0x50, 0x4E, 0x47, 0x0D, 0x0A, 0x1A, 0x0A]
+        );
+        let width = u32::from_be_bytes([icon[16], icon[17], icon[18], icon[19]]);
+        let height = u32::from_be_bytes([icon[20], icon[21], icon[22], icon[23]]);
+        assert_eq!((width, height), (256, 256), "icon.png must be 256x256");
+
+        for json_file in json_files {
+            assert!(
+                Path::new(json_file).exists(),
+                "Missing required JSON file {json_file}"
+            );
         }
+        let vscode_pkg = fs::read_to_string("frameassembly-vscode/package.json").unwrap();
+        assert!(
+            vscode_pkg.contains("\"snippets\"")
+                && vscode_pkg.contains("snippets/frameassembly.json"),
+            "frameassembly-vscode/package.json must contribute snippets/frameassembly.json"
+        );
+        let python_status = Command::new("python3")
+            .arg("-c")
+            .arg("import json, sys, xml.etree.ElementTree as ET; [json.load(open(p, encoding='utf-8')) for p in sys.argv[1:-1]]; ET.parse(sys.argv[-1])")
+            .args(json_files)
+            .arg(mime_xml_path)
+            .status()
+            .expect("invoke python3 JSON/XML validator");
+        assert!(
+            python_status.success(),
+            "JSON or MIME XML schema parse failed"
+        );
+
+        let xml_text = fs::read_to_string(mime_xml_path).unwrap();
+        let mut magic_tokens = 0usize;
+        for line in xml_text.lines() {
+            if let Some((_, after)) = line.split_once("value=\"")
+                && let Some((val, _)) = after.split_once('"')
+            {
+                let token_text = val.replace("&#x09;", "\t");
+                let lexed = lex(token_text.trim()).expect("MIME magic token must lex");
+                assert!(lexed.len() == 1 && !matches!(lexed[0].0, Token::Ident(_)));
+                magic_tokens += 1;
+            }
+        }
+        assert!(
+            magic_tokens >= 12,
+            "Expected >= 12 MIME magic tokens, got {magic_tokens}"
+        );
     }
-    assert!(magic_tokens >= 12, "Expected >= 12 MIME magic tokens, got {magic_tokens}");
 
     let mut rs_files = Vec::new();
     for dir in ["src", "frameassembly-wasm/src", "tests"] {
         collect_files_with_ext(Path::new(dir), "rs", &mut rs_files);
     }
     for path in &rs_files {
-        assert!(!fs::read(path).unwrap().contains(&0), "NUL byte in {}", path.display());
+        assert!(
+            !fs::read(path).unwrap().contains(&0),
+            "NUL byte in {}",
+            path.display()
+        );
     }
-    for doc in [
-        "README.md",
+    let mut doc_targets: Vec<PathBuf> = vec![PathBuf::from("README.md")];
+    for excluded_doc in [
         "frameassembly-vscode/README.md",
         "frameassembly-wasm/README.md",
         "contrib/completions/README.md",
         "contrib/packaging/README.md",
+        "contrib/datasets/README.md",
+        "datasets/README.md",
         ".github/SECURITY.md",
         "llms.txt",
         "llms-full.txt",
+        "context7.json",
+        "docs/docs.json",
+        "CITATION.cff",
     ] {
-        let bytes = fs::read(doc).unwrap_or_else(|e| panic!("Missing {doc}: {e}"));
-        assert!(!bytes.contains(&0), "NUL byte in {doc}");
-        let text = String::from_utf8(bytes).expect("UTF-8 doc");
+        let excluded_path = PathBuf::from(excluded_doc);
+        if in_git_repo || excluded_path.is_file() {
+            doc_targets.push(excluded_path);
+        }
+    }
+    collect_files_with_ext(Path::new("docs"), "md", &mut doc_targets);
+    for doc in &doc_targets {
+        let bytes = fs::read(doc).unwrap_or_else(|err| panic!("Missing {}: {err}", doc.display()));
+        assert!(!bytes.contains(&0), "NUL byte in {}", doc.display());
+        let text = String::from_utf8(bytes)
+            .unwrap_or_else(|err| panic!("Non-UTF-8 doc {}: {err}", doc.display()));
         assert!(
-            !text.contains("](.agents/") && !text.contains("](../.agents/"),
-            "{doc} must not link gitignored .agents/"
+            !text.contains("](.agents/")
+                && !text.contains("](../.agents/")
+                && !text.contains("](../../.agents/"),
+            "{} must not link gitignored .agents/",
+            doc.display()
         );
     }
 
     let gitignore = fs::read_to_string(".gitignore").expect("Missing .gitignore");
-    for pat in [".agents/", "frameassembly-vscode/wasm/", "wasm-dist/", "*.vsix", "temp/", "*.pcap", "*.pcapng"] {
-        assert!(gitignore.lines().any(|l| l.trim() == pat), ".gitignore missing '{pat}'");
+    for pattern in [
+        ".agents/",
+        "frameassembly-vscode/wasm/",
+        "wasm-dist/",
+        "*.vsix",
+        "temp/",
+        "*.pcap",
+        "*.pcapng",
+        "contrib/datasets/target/",
+        "*.parquet",
+        "frameassembly-ai-dataset-*.zip",
+    ] {
+        assert!(
+            gitignore.lines().any(|line| line.trim() == pattern),
+            ".gitignore missing '{pattern}'"
+        );
     }
 
     if cfg!(unix) {
@@ -483,8 +904,14 @@ fn test_vscode_mime_nul_and_gitignore_sanity() {
             "contrib/packaging/apt/build-deb.sh",
             "contrib/packaging/update-checksums.sh",
         ] {
-            let out = Command::new("bash").arg("-n").arg(script).output().expect("run bash -n");
-            assert!(out.status.success(), "bash -n failed on {script}");
+            if in_git_repo || Path::new(script).is_file() {
+                let output = Command::new("bash")
+                    .arg("-n")
+                    .arg(script)
+                    .output()
+                    .expect("run bash -n");
+                assert!(output.status.success(), "bash -n failed on {script}");
+            }
         }
     }
 }

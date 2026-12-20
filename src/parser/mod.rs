@@ -37,8 +37,8 @@ pub(crate) mod validation;
 mod tests;
 
 pub(crate) use fields::ParsedField;
-pub(crate) use ident::{parse_any_str, parse_ident, parse_spanned_ident};
 pub use ident::unescape_string;
+pub(crate) use ident::{parse_any_str, parse_ident, parse_spanned_ident};
 pub(crate) use statement::parse_frame_statement;
 pub use validation::{protocol_requires_ip, validate_semantics};
 
@@ -96,9 +96,9 @@ pub(crate) fn parse_hex_payload<'i, 'a>(input: &mut Stream<'i, 'a>) -> PResult<V
     for pair in clean.as_bytes().as_chunks::<2>().0 {
         let pair_str = core::str::from_utf8(pair)
             .map_err(|_| winnow::error::ErrMode::Cut(ContextError::new()))?;
-        let b = u8::from_str_radix(pair_str, 16)
+        let byte = u8::from_str_radix(pair_str, 16)
             .map_err(|_| winnow::error::ErrMode::Cut(ContextError::new()))?;
-        bytes.push(b);
+        bytes.push(byte);
     }
     Ok(bytes)
 }
@@ -112,13 +112,13 @@ pub(crate) fn parse_str_val<'i, 'a>(input: &mut Stream<'i, 'a>) -> PResult<&'a s
 pub(crate) fn parse_hex_bytes<'i, 'a>(input: &mut Stream<'i, 'a>) -> PResult<Vec<u8>> {
     alt((
         parse_hex_payload,
-        parse_u64.map(|v| {
-            let b = v.to_be_bytes();
-            let leading = b.iter().take_while(|&&x| x == 0).count();
+        parse_u64.map(|value| {
+            let be_bytes = value.to_be_bytes();
+            let leading = be_bytes.iter().take_while(|&&octet| octet == 0).count();
             if leading == 8 {
                 alloc::vec![0]
             } else {
-                b[leading..].to_vec()
+                be_bytes[leading..].to_vec()
             }
         }),
     ))
@@ -129,13 +129,15 @@ pub(crate) fn parse_hex_bytes<'i, 'a>(input: &mut Stream<'i, 'a>) -> PResult<Vec
 pub(crate) fn parse_spanned_ip<'i, 'a>(
     input: &mut Stream<'i, 'a>,
 ) -> PResult<(IpAddr, (usize, usize))> {
-    any.verify_map(|(t, span, _): (Token<'a>, core::ops::Range<usize>, &'a str)| {
-        let ip = match t {
-            Token::IpAddress(s) | Token::OidStr(s) => IpAddr::from_str(s).ok(),
-            _ => None,
-        }?;
-        Some((ip, (span.start, span.end - span.start)))
-    })
+    any.verify_map(
+        |(t, span, _): (Token<'a>, core::ops::Range<usize>, &'a str)| {
+            let ip = match t {
+                Token::IpAddress(s) | Token::OidStr(s) => IpAddr::from_str(s).ok(),
+                _ => None,
+            }?;
+            Some((ip, (span.start, span.end - span.start)))
+        },
+    )
     .parse_next(input)
 }
 
@@ -226,18 +228,20 @@ pub(crate) fn parse_u16<'i, 'a>(input: &mut Stream<'i, 'a>) -> PResult<u16> {
 pub(crate) fn parse_spanned_u32<'i, 'a>(
     input: &mut Stream<'i, 'a>,
 ) -> PResult<(u32, (usize, usize))> {
-    any.verify_map(|(t, span, _): (Token<'a>, core::ops::Range<usize>, &'a str)| {
-        if let Token::Number(s) = t {
-            let val = if let Some(hex) = s.strip_prefix("0x").or_else(|| s.strip_prefix("0X")) {
-                u32::from_str_radix(hex, 16).ok()
+    any.verify_map(
+        |(t, span, _): (Token<'a>, core::ops::Range<usize>, &'a str)| {
+            if let Token::Number(s) = t {
+                let val = if let Some(hex) = s.strip_prefix("0x").or_else(|| s.strip_prefix("0X")) {
+                    u32::from_str_radix(hex, 16).ok()
+                } else {
+                    u32::from_str(s).ok()
+                }?;
+                Some((val, (span.start, span.end - span.start)))
             } else {
-                u32::from_str(s).ok()
-            }?;
-            Some((val, (span.start, span.end - span.start)))
-        } else {
-            None
-        }
-    })
+                None
+            }
+        },
+    )
     .parse_next(input)
 }
 
@@ -386,10 +390,9 @@ fn parse_flow_statement_depth<'i, 'a>(
         let (_, rep_span) = tag(Token::Repeat).parse_next(input)?;
         let count = cut_err(parse_u64).parse_next(input)?;
         let _ = cut_err(tag(Token::LBrace)).parse_next(input)?;
-        let body: Vec<FlowStatement<'a>> = cut_err(repeat(
-            0..,
-            move |i: &mut Stream<'i, 'a>| parse_flow_statement_depth(i, depth + 1),
-        ))
+        let body: Vec<FlowStatement<'a>> = cut_err(repeat(0.., move |i: &mut Stream<'i, 'a>| {
+            parse_flow_statement_depth(i, depth + 1)
+        }))
         .parse_next(input)?;
         let (_, rbrace_span) = cut_err(tag(Token::RBrace)).parse_next(input)?;
         Ok(FlowStatement::Repeat {
@@ -458,17 +461,12 @@ pub(crate) fn parse_template_invocation<'i, 'a>(
     Ok(TemplateInvocation {
         name: name_spanned.node,
         args,
-        span: (
-            name_spanned.span.0,
-            rparen_span.end - name_spanned.span.0,
-        ),
+        span: (name_spanned.span.0, rparen_span.end - name_spanned.span.0),
     })
 }
 
 /// Parses a statement inside the `compile` block (inline frame statement, flow invocation, or `repeat` block) with precision `cut_err`.
-pub(crate) fn parse_run_statement<'i, 'a>(
-    input: &mut Stream<'i, 'a>,
-) -> PResult<RunStatement<'a>> {
+pub(crate) fn parse_run_statement<'i, 'a>(input: &mut Stream<'i, 'a>) -> PResult<RunStatement<'a>> {
     parse_run_statement_depth(input, 0)
 }
 
@@ -484,10 +482,9 @@ fn parse_run_statement_depth<'i, 'a>(
         let (_, rep_span) = tag(Token::Repeat).parse_next(input)?;
         let count = cut_err(parse_u64).parse_next(input)?;
         let _ = cut_err(tag(Token::LBrace)).parse_next(input)?;
-        let body: Vec<RunStatement<'a>> = cut_err(repeat(
-            0..,
-            move |i: &mut Stream<'i, 'a>| parse_run_statement_depth(i, depth + 1),
-        ))
+        let body: Vec<RunStatement<'a>> = cut_err(repeat(0.., move |i: &mut Stream<'i, 'a>| {
+            parse_run_statement_depth(i, depth + 1)
+        }))
         .parse_next(input)?;
         let (_, rbrace_span) = cut_err(tag(Token::RBrace)).parse_next(input)?;
         Ok(RunStatement::Repeat {
@@ -612,8 +609,7 @@ fn is_universal_compatible_with(meta: &registry::ProtocolMeta, cand: &str) -> bo
     match cand {
         "srcport" | "dstport" | "dscp" | "ecn" | "ttl" | "flowlabel" | "ipid" | "df" | "mf"
         | "fragoffset" | "routeralert" | "badipchecksum" | "nextheader" | "badchecksum" => {
-            meta.requires_ip()
-                || matches!(meta.transport, registry::TransportClass::L2OptionalUdp)
+            meta.requires_ip() || matches!(meta.transport, registry::TransportClass::L2OptionalUdp)
         }
         "transport" => {
             meta.supports_transport(TransportProto::Tcp)
@@ -836,13 +832,13 @@ fn diagnose_parse_error<'a>(
     }
 
     if err_idx >= tokens.len() {
-        let eof_pos = tokens.last().map_or(input_str.len(), |t| t.1.end);
-        let msg = if enclosing == EnclosingBlock::None && compile_count == 0 {
+        let eof_pos = tokens.last().map_or(input_str.len(), |entry| entry.1.end);
+        let message = if enclosing == EnclosingBlock::None && compile_count == 0 {
             "Syntax error: missing 'compile { ... }' block at the end of the file. Every .frasm file must include a compile block to generate packets (for example: compile { my_flow(client, server) })".to_string()
         } else {
             "Syntax error: unexpected end of file (check for a missing closing '}' or incomplete packet statement)".to_string()
         };
-        return (msg, (eof_pos, 0));
+        return (message, (eof_pos, 0));
     }
 
     let (tok, span_range, raw_slice) = &tokens[err_idx];
@@ -921,14 +917,14 @@ fn diagnose_parse_error<'a>(
     } = enclosing
     {
         if *tok == Token::Ip || *tok == Token::Mac {
-            let mut j = err_idx;
+            let mut scan_idx = err_idx;
             let mut found_dup = false;
-            while j > 0 {
-                j -= 1;
-                if tokens[j].0 == Token::LBrace {
+            while scan_idx > 0 {
+                scan_idx -= 1;
+                if tokens[scan_idx].0 == Token::LBrace {
                     break;
                 }
-                if tokens[j].0 == *tok {
+                if tokens[scan_idx].0 == *tok {
                     found_dup = true;
                     break;
                 }
@@ -1286,17 +1282,13 @@ fn diagnose_parse_error<'a>(
             span,
         );
     }
-    if *tok == Token::Host
-        && matches!(enclosing, EnclosingBlock::Flow | EnclosingBlock::Compile)
-    {
+    if *tok == Token::Host && matches!(enclosing, EnclosingBlock::Flow | EnclosingBlock::Compile) {
         return (
             "Syntax error: unexpected 'host' inside a flow packet statement. Did you mean 'hosthdr \"<hostname>\"' for the HTTP Host header?".to_string(),
             span,
         );
     }
-    if *tok == Token::Wait
-        && matches!(enclosing, EnclosingBlock::Flow | EnclosingBlock::Compile)
-    {
+    if *tok == Token::Wait && matches!(enclosing, EnclosingBlock::Flow | EnclosingBlock::Compile) {
         return (
             "Syntax error: standalone 'wait' line is not supported. Place 'wait <duration>' at the end of a packet statement (for example: c -> s tcp syn wait 5ms)".to_string(),
             span,
@@ -1386,9 +1378,7 @@ fn diagnose_parse_error<'a>(
             ) && num_str.starts_with('-')
             {
                 return (
-                    alloc::format!(
-                        "{prev_kw} {raw_slice} out of range (-2147483648..=2147483647)"
-                    ),
+                    alloc::format!("{prev_kw} {raw_slice} out of range (-2147483648..=2147483647)"),
                     span,
                 );
             }
@@ -1409,9 +1399,9 @@ fn diagnose_parse_error<'a>(
                 Token::SrcPort | Token::DstPort => {
                     Some(alloc::format!("port {raw_slice} out of range (0..=65535)"))
                 }
-                Token::Vlan => {
-                    Some(alloc::format!("VLAN ID {raw_slice} out of range (0..=4095)"))
-                }
+                Token::Vlan => Some(alloc::format!(
+                    "VLAN ID {raw_slice} out of range (0..=4095)"
+                )),
                 Token::Qinq => Some(alloc::format!(
                     "QinQ VLAN ID {raw_slice} out of range (0..=4095)"
                 )),
@@ -1587,32 +1577,36 @@ fn diagnose_parse_error<'a>(
     {
         let mut active_proto: Option<&str> = None;
         let mut fallback_l2_tag: Option<&str> = None;
-        let mut j = err_idx;
-        while j > 0 {
-            j -= 1;
-            let (ptok, _pspan, pslice) = &tokens[j];
+        let mut scan_idx = err_idx;
+        while scan_idx > 0 {
+            scan_idx -= 1;
+            let (prev_token, _prev_span, prev_slice) = &tokens[scan_idx];
             if matches!(
-                ptok,
-                Token::RightArrow | Token::LeftArrow | Token::LBrace | Token::RBrace | Token::RParen
+                prev_token,
+                Token::RightArrow
+                    | Token::LeftArrow
+                    | Token::LBrace
+                    | Token::RBrace
+                    | Token::RParen
             ) {
                 break;
             }
-            if matches!(ptok, Token::Vlan | Token::Qinq | Token::Mpls) {
-                fallback_l2_tag.get_or_insert(*pslice);
+            if matches!(prev_token, Token::Vlan | Token::Qinq | Token::Mpls) {
+                fallback_l2_tag.get_or_insert(*prev_slice);
             }
-            let probe = &tokens[j..=j];
+            let probe = &tokens[scan_idx..=scan_idx];
             let mut probe_stream: Stream<'_, 'a> = probe;
             if fields::parse_protocol_keyword(&mut probe_stream).is_ok() {
-                active_proto = Some(*pslice);
+                active_proto = Some(*prev_slice);
             }
         }
         let from_l2_wrapper = active_proto.is_none() && fallback_l2_tag.is_some();
         if let Some(proto_kw) = active_proto.or(fallback_l2_tag) {
             if proto_kw.eq_ignore_ascii_case("coap")
                 && *tok == Token::Token
-                && tokens
-                    .get(err_idx + 1)
-                    .is_some_and(|(t, _, _)| matches!(t, Token::StringLit(_) | Token::Number(_) | Token::Ident(_)))
+                && tokens.get(err_idx + 1).is_some_and(|(t, _, _)| {
+                    matches!(t, Token::StringLit(_) | Token::Number(_) | Token::Ident(_))
+                })
             {
                 return (
                     "Syntax error: invalid CoAP token (expected 0..=8 bytes ASCII or valid hex literal)".to_string(),
@@ -1621,7 +1615,8 @@ fn diagnose_parse_error<'a>(
             }
             if proto_kw.eq_ignore_ascii_case("rip") && *tok == Token::Command {
                 return (
-                    "Syntax error: invalid RIP command (expected request/1 or response/2)".to_string(),
+                    "Syntax error: invalid RIP command (expected request/1 or response/2)"
+                        .to_string(),
                     span,
                 );
             }

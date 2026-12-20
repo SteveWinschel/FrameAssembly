@@ -75,11 +75,7 @@ pub(crate) fn default_gre_inner_packet(proto: u16) -> Vec<u8> {
 }
 
 /// Builds an RFC 2784 / RFC 2890 GRE tunnel payload and returns `(bytes, 47)` for IP encapsulation.
-pub fn build_gre_payload(
-    _ctx: &WireContext,
-    spec: &GreSpec,
-    payload: &[u8],
-) -> (Vec<u8>, u8) {
+pub fn build_gre_payload(_ctx: &WireContext, spec: &GreSpec, payload: &[u8]) -> (Vec<u8>, u8) {
     let mut flags: u16 = 0;
     if spec.checksum {
         flags |= 0x8000;
@@ -120,4 +116,3 @@ pub fn build_gre_payload(
 
     (gre, 47)
 }
-

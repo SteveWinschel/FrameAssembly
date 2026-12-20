@@ -61,15 +61,15 @@ fn push_fec_tlv(out: &mut Vec<u8>, prefix_opt: Option<&str>, prefer_v6: bool) {
 pub fn build_ldp_payload(ctx: &WireContext, spec: &LdpSpec, payload: &[u8]) -> (Vec<u8>, u16) {
     let is_v6 = ctx.src_ip.is_ipv6() || ctx.dst_ip.is_ipv6();
     let is_udp = ctx.transport == Some(TransportProto::Udp);
-    let msg_type = spec.msg_type.unwrap_or(
-        if spec.label.is_some() || spec.prefix.is_some() {
+    let msg_type = spec
+        .msg_type
+        .unwrap_or(if spec.label.is_some() || spec.prefix.is_some() {
             LdpType::LabelMapping
         } else if is_udp {
             LdpType::Hello
         } else {
             LdpType::Keepalive
-        },
-    );
+        });
 
     let lsr_id = match spec.lsr_id {
         Some(IpAddr::V4(v4)) => v4.octets(),

@@ -65,11 +65,7 @@ fn parse_ams_net_id(raw: &str, default: [u8; 6]) -> [u8; 6] {
 #[doc(alias = "AMS")]
 #[doc(alias = "ADS")]
 #[doc(alias = "48898")]
-pub fn build_ams_payload(
-    _ctx: &WireContext<'_>,
-    spec: &AmsSpec<'_>,
-    payload: &[u8],
-) -> Vec<u8> {
+pub fn build_ams_payload(_ctx: &WireContext<'_>, spec: &AmsSpec<'_>, payload: &[u8]) -> Vec<u8> {
     let cmd_name = spec.cmd.unwrap_or("read");
     let cmd_id: u16 = match cmd_name {
         "readdeviceinfo" => 1,
@@ -80,12 +76,12 @@ pub fn build_ams_payload(
         _ => 2,
     };
 
-    let target_net = spec
-        .target_net_id
-        .map_or(DEFAULT_TARGET_NET_ID, |s| parse_ams_net_id(s, DEFAULT_TARGET_NET_ID));
-    let src_net = spec
-        .src_net_id
-        .map_or(DEFAULT_SRC_NET_ID, |s| parse_ams_net_id(s, DEFAULT_SRC_NET_ID));
+    let target_net = spec.target_net_id.map_or(DEFAULT_TARGET_NET_ID, |s| {
+        parse_ams_net_id(s, DEFAULT_TARGET_NET_ID)
+    });
+    let src_net = spec.src_net_id.map_or(DEFAULT_SRC_NET_ID, |s| {
+        parse_ams_net_id(s, DEFAULT_SRC_NET_ID)
+    });
     let dst_ams_port = spec.dst_ams_port.unwrap_or(DEFAULT_DST_AMS_PORT);
     let src_ams_port = spec.src_ams_port.unwrap_or(DEFAULT_SRC_AMS_PORT);
     let index_group = spec.index_group.unwrap_or(DEFAULT_INDEX_GROUP);

@@ -13,7 +13,7 @@ use core::fmt::Write as _;
 use core::net::IpAddr;
 
 use crate::ast::Protocol;
-use crate::reverse::{be_u16, ProtocolDissection, sd};
+use crate::reverse::{ProtocolDissection, be_u16, sd};
 
 use super::dns::dissect_dns_or_mdns;
 use super::{push_str_mod, split_crlf_headers};

@@ -123,158 +123,165 @@ pub(crate) fn dissect_l3_ip_protocol(
 /// Dispatches Layer 3 routing, overlay tunnel, VPN, and SDN protocols encapsulated over TCP, UDP, or SCTP.
 pub(crate) fn dissect_l3_over_l4(
     transport: TransportProto,
-    sp: u16,
-    dp: u16,
-    p: &[u8],
+    src_port: u16,
+    dst_port: u16,
+    payload: &[u8],
     is_ipv6: bool,
     src_ip: Option<IpAddr>,
 ) -> Option<ProtocolDissection> {
-    if p.is_empty() {
+    if payload.is_empty() {
         return None;
     }
     match transport {
         TransportProto::Tcp => {
-            if (sp == 179 || dp == 179)
-                && let Some(d) = bgp::dissect_bgp(p, src_ip)
+            if (src_port == 179 || dst_port == 179)
+                && let Some(dissection) = bgp::dissect_bgp(payload, src_ip)
             {
-                return Some(d);
+                return Some(dissection);
             }
-            if (matches!(sp, 6653 | 6633) || matches!(dp, 6653 | 6633))
-                && let Some(d) = openflow::dissect_openflow(p)
+            if (matches!(src_port, 6653 | 6633) || matches!(dst_port, 6653 | 6633))
+                && let Some(dissection) = openflow::dissect_openflow(payload)
             {
-                return Some(d);
+                return Some(dissection);
             }
-            if (sp == 1790 || dp == 1790)
-                && let Some(d) = bmp::dissect_bmp(p, src_ip)
+            if (src_port == 1790 || dst_port == 1790)
+                && let Some(dissection) = bmp::dissect_bmp(payload, src_ip)
             {
-                return Some(d);
+                return Some(dissection);
             }
-            if (sp == 323 || dp == 323)
-                && let Some(d) = rpkirtr::dissect_rpkirtr(p)
+            if (src_port == 323 || dst_port == 323)
+                && let Some(dissection) = rpkirtr::dissect_rpkirtr(payload)
             {
-                return Some(d);
+                return Some(dissection);
             }
-            if (sp == 646 || dp == 646)
-                && let Some(d) = ldp::dissect_ldp(TransportProto::Tcp, is_ipv6, p, src_ip)
+            if (src_port == 646 || dst_port == 646)
+                && let Some(dissection) =
+                    ldp::dissect_ldp(TransportProto::Tcp, is_ipv6, payload, src_ip)
             {
-                return Some(d);
+                return Some(dissection);
             }
-            if (sp == 4189 || dp == 4189)
-                && let Some(d) = pcep::dissect_pcep(p)
+            if (src_port == 4189 || dst_port == 4189)
+                && let Some(dissection) = pcep::dissect_pcep(payload)
             {
-                return Some(d);
+                return Some(dissection);
             }
-            if (sp == 1194 || dp == 1194)
-                && let Some(d) = openvpn::dissect_openvpn(p, true)
+            if (src_port == 1194 || dst_port == 1194)
+                && let Some(dissection) = openvpn::dissect_openvpn(payload, true)
             {
-                return Some(d);
+                return Some(dissection);
             }
             None
         }
         TransportProto::Udp => {
-            if (sp == 4789 || dp == 4789)
-                && let Some(d) = vxlan::dissect_vxlan(p)
+            if (src_port == 4789 || dst_port == 4789)
+                && let Some(dissection) = vxlan::dissect_vxlan(payload)
             {
-                return Some(d);
+                return Some(dissection);
             }
-            if (sp == 6081 || dp == 6081)
-                && let Some(d) = geneve::dissect_geneve(p)
+            if (src_port == 6081 || dst_port == 6081)
+                && let Some(dissection) = geneve::dissect_geneve(payload)
             {
-                return Some(d);
+                return Some(dissection);
             }
-            if (matches!(sp, 500 | 4500) || matches!(dp, 500 | 4500))
-                && let Some(d) = ikev2::dissect_ikev2(p)
+            if (matches!(src_port, 500 | 4500) || matches!(dst_port, 500 | 4500))
+                && let Some(dissection) = ikev2::dissect_ikev2(payload)
             {
-                return Some(d);
+                return Some(dissection);
             }
-            if (sp == 51820 || dp == 51820)
-                && let Some(d) = wireguard::dissect_wireguard(p)
+            if (src_port == 51820 || dst_port == 51820)
+                && let Some(dissection) = wireguard::dissect_wireguard(payload)
             {
-                return Some(d);
+                return Some(dissection);
             }
-            if (matches!(sp, 520 | 521) || matches!(dp, 520 | 521))
-                && let Some(d) = rip::dissect_rip(p, is_ipv6)
+            if (matches!(src_port, 520 | 521) || matches!(dst_port, 520 | 521))
+                && let Some(dissection) = rip::dissect_rip(payload, is_ipv6)
             {
-                return Some(d);
+                return Some(dissection);
             }
-            if (matches!(sp, 1985 | 2029) || matches!(dp, 1985 | 2029))
-                && let Some(d) = hsrp::dissect_hsrp(p, src_ip)
+            if (matches!(src_port, 1985 | 2029) || matches!(dst_port, 1985 | 2029))
+                && let Some(dissection) = hsrp::dissect_hsrp(payload, src_ip)
             {
-                return Some(d);
+                return Some(dissection);
             }
-            if (matches!(sp, 3784 | 4784 | 6784 | 7784)
-                || matches!(dp, 3784 | 4784 | 6784 | 7784))
-                && let Some(d) = bfd::dissect_bfd(p, sp == 7784 || dp == 7784)
+            if (matches!(src_port, 3784 | 4784 | 6784 | 7784)
+                || matches!(dst_port, 3784 | 4784 | 6784 | 7784))
+                && let Some(dissection) =
+                    bfd::dissect_bfd(payload, src_port == 7784 || dst_port == 7784)
             {
-                return Some(d);
+                return Some(dissection);
             }
-            if (sp == 6696 || dp == 6696)
-                && let Some(d) = babel::dissect_babel(p, is_ipv6)
+            if (src_port == 6696 || dst_port == 6696)
+                && let Some(dissection) = babel::dissect_babel(payload, is_ipv6)
             {
-                return Some(d);
+                return Some(dissection);
             }
-            if (matches!(sp, 5246 | 5247) || matches!(dp, 5246 | 5247))
-                && let Some(d) = capwap::dissect_capwap(p, sp == 5247 || dp == 5247)
+            if (matches!(src_port, 5246 | 5247) || matches!(dst_port, 5246 | 5247))
+                && let Some(dissection) =
+                    capwap::dissect_capwap(payload, src_port == 5247 || dst_port == 5247)
             {
-                return Some(d);
+                return Some(dissection);
             }
-            if (sp == 1194 || dp == 1194)
-                && let Some(d) = openvpn::dissect_openvpn(p, false)
+            if (src_port == 1194 || dst_port == 1194)
+                && let Some(dissection) = openvpn::dissect_openvpn(payload, false)
             {
-                return Some(d);
+                return Some(dissection);
             }
-            if (sp == 646 || dp == 646)
-                && let Some(d) = ldp::dissect_ldp(TransportProto::Udp, is_ipv6, p, src_ip)
+            if (src_port == 646 || dst_port == 646)
+                && let Some(dissection) =
+                    ldp::dissect_ldp(TransportProto::Udp, is_ipv6, payload, src_ip)
             {
-                return Some(d);
+                return Some(dissection);
             }
-            if (sp == 1701 || dp == 1701)
-                && let Some(d) = l2tp::dissect_l2tp(p, false)
+            if (src_port == 1701 || dst_port == 1701)
+                && let Some(dissection) = l2tp::dissect_l2tp(payload, false)
             {
-                return Some(d);
+                return Some(dissection);
             }
-            if (matches!(sp, 4341 | 4342) || matches!(dp, 4341 | 4342))
-                && let Some(d) = lisp::dissect_lisp(p, sp, dp, src_ip)
+            if (matches!(src_port, 4341 | 4342) || matches!(dst_port, 4341 | 4342))
+                && let Some(dissection) = lisp::dissect_lisp(payload, src_port, dst_port, src_ip)
             {
-                return Some(d);
+                return Some(dissection);
             }
-            if (sp == 3222 || dp == 3222)
-                && let Some(d) = glbp::dissect_glbp(p, src_ip)
+            if (src_port == 3222 || dst_port == 3222)
+                && let Some(dissection) = glbp::dissect_glbp(payload, src_ip)
             {
-                return Some(d);
+                return Some(dissection);
             }
-            if (sp == 2152 || dp == 2152)
-                && let Some(d) = gtpu::dissect_gtpu(p, src_ip)
+            if (src_port == 2152 || dst_port == 2152)
+                && let Some(dissection) = gtpu::dissect_gtpu(payload, src_ip)
             {
-                return Some(d);
+                return Some(dissection);
             }
-            if (sp == 34964 || dp == 34964)
-                && let Some(d) = crate::reverse::l2::profinet::dissect_profinet_udp(p)
+            if (src_port == 34964 || dst_port == 34964)
+                && let Some(dissection) =
+                    crate::reverse::l2::profinet::dissect_profinet_udp(payload)
             {
-                return Some(d);
+                return Some(dissection);
             }
-            if (sp == 34980 || dp == 34980)
-                && let Some(d) = crate::reverse::l2::ethercat::dissect_ethercat(p, true)
+            if (src_port == 34980 || dst_port == 34980)
+                && let Some(dissection) =
+                    crate::reverse::l2::ethercat::dissect_ethercat(payload, true)
             {
-                return Some(d);
+                return Some(dissection);
             }
-            if (sp == 3503 || dp == 3503)
-                && let Some(d) = lspping::dissect_lspping(p)
+            if (src_port == 3503 || dst_port == 3503)
+                && let Some(dissection) = lspping::dissect_lspping(payload)
             {
-                return Some(d);
+                return Some(dissection);
             }
-            if (sp == 3544 || dp == 3544)
-                && let Some(d) = teredo::dissect_teredo(p)
+            if (src_port == 3544 || dst_port == 3544)
+                && let Some(dissection) = teredo::dissect_teredo(payload)
             {
-                return Some(d);
+                return Some(dissection);
             }
             None
         }
         TransportProto::Sctp => {
-            if (sp == 646 || dp == 646)
-                && let Some(d) = ldp::dissect_ldp(TransportProto::Sctp, is_ipv6, p, src_ip)
+            if (src_port == 646 || dst_port == 646)
+                && let Some(dissection) =
+                    ldp::dissect_ldp(TransportProto::Sctp, is_ipv6, payload, src_ip)
             {
-                return Some(d);
+                return Some(dissection);
             }
             None
         }

@@ -14,7 +14,9 @@ use alloc::vec::Vec;
 /// Parses a BSAP function name or numeric code into an 8-bit BSAP function byte.
 fn parse_bsap_func(raw: &str) -> u8 {
     let trimmed = raw.trim();
-    if let Some(hex) = trimmed.strip_prefix("0x").or_else(|| trimmed.strip_prefix("0X"))
+    if let Some(hex) = trimmed
+        .strip_prefix("0x")
+        .or_else(|| trimmed.strip_prefix("0X"))
         && let Ok(val) = u8::from_str_radix(hex, 16)
     {
         return val;
@@ -22,7 +24,11 @@ fn parse_bsap_func(raw: &str) -> u8 {
     if let Ok(val) = trimmed.parse::<u8>() {
         return val;
     }
-    match trimmed.to_ascii_uppercase().replace(['_', '-'], "").as_str() {
+    match trimmed
+        .to_ascii_uppercase()
+        .replace(['_', '-'], "")
+        .as_str()
+    {
         "READ" | "RDB" | "READDATABLOCK" => 0x01,
         "WRITE" | "WDB" | "WRITEDATABLOCK" => 0x02,
         "READLIST" | "RDLIST" => 0x03,
@@ -34,11 +40,7 @@ fn parse_bsap_func(raw: &str) -> u8 {
 }
 
 /// Builds an Emerson Bristol BSAP-IP UDP or TCP packet payload.
-pub fn build_bsap_payload(
-    _ctx: &WireContext,
-    spec: &BsapSpec,
-    payload_bytes: &[u8],
-) -> Vec<u8> {
+pub fn build_bsap_payload(_ctx: &WireContext, spec: &BsapSpec, payload_bytes: &[u8]) -> Vec<u8> {
     let dst = spec.dst.unwrap_or(1);
     let src = spec.src.unwrap_or(2);
     let func = parse_bsap_func(spec.func.unwrap_or("read"));

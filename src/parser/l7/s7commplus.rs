@@ -59,8 +59,9 @@ pub(crate) fn parse_s7commplus_field<'i, 'a>(
             }),
         )),
         alt((
-            (tag(Token::Func), parse_any_str)
-                .map(|((_, s), v)| ParsedField::L7StringField("FUNC", v, (s.start, s.end - s.start))),
+            (tag(Token::Func), parse_any_str).map(|((_, s), v)| {
+                ParsedField::L7StringField("FUNC", v, (s.start, s.end - s.start))
+            }),
             (tag(Token::SeqNum), cut_err(parse_u32)).map(|((_, s), v)| {
                 ParsedField::L7U32Field("S7PLUS_SEQ_NUM", v, (s.start, s.end - s.start))
             }),

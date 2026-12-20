@@ -58,16 +58,82 @@ fn test_adversarial_concurrent_multi_port_interleaved_streams() {
     let packets = compile_and_dissect_tcp(script);
     assert_eq!(packets.len(), 8);
 
-    assert_eq!((packets[0].src_port, packets[0].dst_port, packets[0].seq, packets[0].flags), (40001, 80, 1000, 0x02));
-    assert_eq!((packets[1].src_port, packets[1].dst_port, packets[1].seq, packets[1].flags), (40002, 443, 1000, 0x02));
-    assert_eq!((packets[2].src_port, packets[2].dst_port, packets[2].seq, packets[2].ack, packets[2].flags), (80, 40001, 1000, 1001, 0x12));
-    assert_eq!((packets[3].src_port, packets[3].dst_port, packets[3].seq, packets[3].ack, packets[3].flags), (443, 40002, 1000, 1001, 0x12));
-    assert_eq!((packets[4].src_port, packets[4].dst_port, packets[4].seq, packets[4].ack), (40001, 80, 1001, 1001));
+    assert_eq!(
+        (
+            packets[0].src_port,
+            packets[0].dst_port,
+            packets[0].seq,
+            packets[0].flags
+        ),
+        (40001, 80, 1000, 0x02)
+    );
+    assert_eq!(
+        (
+            packets[1].src_port,
+            packets[1].dst_port,
+            packets[1].seq,
+            packets[1].flags
+        ),
+        (40002, 443, 1000, 0x02)
+    );
+    assert_eq!(
+        (
+            packets[2].src_port,
+            packets[2].dst_port,
+            packets[2].seq,
+            packets[2].ack,
+            packets[2].flags
+        ),
+        (80, 40001, 1000, 1001, 0x12)
+    );
+    assert_eq!(
+        (
+            packets[3].src_port,
+            packets[3].dst_port,
+            packets[3].seq,
+            packets[3].ack,
+            packets[3].flags
+        ),
+        (443, 40002, 1000, 1001, 0x12)
+    );
+    assert_eq!(
+        (
+            packets[4].src_port,
+            packets[4].dst_port,
+            packets[4].seq,
+            packets[4].ack
+        ),
+        (40001, 80, 1001, 1001)
+    );
     assert_eq!(packets[4].payload, b"StreamA-Data-1");
-    assert_eq!((packets[5].src_port, packets[5].dst_port, packets[5].seq, packets[5].ack), (40002, 443, 1001, 1001));
+    assert_eq!(
+        (
+            packets[5].src_port,
+            packets[5].dst_port,
+            packets[5].seq,
+            packets[5].ack
+        ),
+        (40002, 443, 1001, 1001)
+    );
     assert_eq!(packets[5].payload, b"StreamB-Data-ABCDE");
-    assert_eq!((packets[6].src_port, packets[6].dst_port, packets[6].seq, packets[6].ack), (80, 40001, 1001, 1015));
-    assert_eq!((packets[7].src_port, packets[7].dst_port, packets[7].seq, packets[7].ack), (443, 40002, 1001, 1019));
+    assert_eq!(
+        (
+            packets[6].src_port,
+            packets[6].dst_port,
+            packets[6].seq,
+            packets[6].ack
+        ),
+        (80, 40001, 1001, 1015)
+    );
+    assert_eq!(
+        (
+            packets[7].src_port,
+            packets[7].dst_port,
+            packets[7].seq,
+            packets[7].ack
+        ),
+        (443, 40002, 1001, 1019)
+    );
 }
 
 /// Tests arrow direction reversals (`->` followed by `<-` followed by `->`) for port and SEQ/ACK state.
@@ -99,16 +165,91 @@ fn test_adversarial_arrow_direction_reversals_ports_and_sequence() {
     let ip_client = IpAddr::V4(Ipv4Addr::new(10, 1, 1, 5));
     let ip_server = IpAddr::V4(Ipv4Addr::new(10, 2, 2, 8));
 
-    assert_eq!((packets[0].src_ip, packets[0].dst_ip, packets[0].src_port, packets[0].dst_port, packets[0].seq, packets[0].flags), (ip_client, ip_server, 49152, 8080, 1000, 0x02));
-    assert_eq!((packets[1].src_ip, packets[1].dst_ip, packets[1].src_port, packets[1].dst_port, packets[1].seq, packets[1].ack, packets[1].flags), (ip_server, ip_client, 8080, 49152, 1000, 1001, 0x12));
-    assert_eq!((packets[2].src_ip, packets[2].dst_ip, packets[2].src_port, packets[2].dst_port, packets[2].seq, packets[2].ack, packets[2].flags), (ip_client, ip_server, 49152, 8080, 1001, 1001, 0x10));
-    assert_eq!((packets[3].src_port, packets[3].dst_port, packets[3].seq, packets[3].ack, packets[3].flags & 0x18), (49152, 8080, 1001, 1001, 0x18));
+    assert_eq!(
+        (
+            packets[0].src_ip,
+            packets[0].dst_ip,
+            packets[0].src_port,
+            packets[0].dst_port,
+            packets[0].seq,
+            packets[0].flags
+        ),
+        (ip_client, ip_server, 49152, 8080, 1000, 0x02)
+    );
+    assert_eq!(
+        (
+            packets[1].src_ip,
+            packets[1].dst_ip,
+            packets[1].src_port,
+            packets[1].dst_port,
+            packets[1].seq,
+            packets[1].ack,
+            packets[1].flags
+        ),
+        (ip_server, ip_client, 8080, 49152, 1000, 1001, 0x12)
+    );
+    assert_eq!(
+        (
+            packets[2].src_ip,
+            packets[2].dst_ip,
+            packets[2].src_port,
+            packets[2].dst_port,
+            packets[2].seq,
+            packets[2].ack,
+            packets[2].flags
+        ),
+        (ip_client, ip_server, 49152, 8080, 1001, 1001, 0x10)
+    );
+    assert_eq!(
+        (
+            packets[3].src_port,
+            packets[3].dst_port,
+            packets[3].seq,
+            packets[3].ack,
+            packets[3].flags & 0x18
+        ),
+        (49152, 8080, 1001, 1001, 0x18)
+    );
     assert_eq!(packets[3].payload, b"RequestPayload");
-    assert_eq!((packets[4].src_port, packets[4].dst_port, packets[4].seq, packets[4].ack, packets[4].flags & 0x18), (8080, 49152, 1001, 1015, 0x18));
+    assert_eq!(
+        (
+            packets[4].src_port,
+            packets[4].dst_port,
+            packets[4].seq,
+            packets[4].ack,
+            packets[4].flags & 0x18
+        ),
+        (8080, 49152, 1001, 1015, 0x18)
+    );
     assert_eq!(packets[4].payload, b"ResponsePayload12345");
-    assert_eq!((packets[5].src_port, packets[5].dst_port, packets[5].seq, packets[5].ack), (49152, 8080, 1015, 1021));
-    assert_eq!((packets[6].src_port, packets[6].dst_port, packets[6].seq, packets[6].ack, packets[6].flags), (8080, 49152, 1021, 1015, 0x11));
-    assert_eq!((packets[7].src_port, packets[7].dst_port, packets[7].seq, packets[7].ack), (49152, 8080, 1015, 1022));
+    assert_eq!(
+        (
+            packets[5].src_port,
+            packets[5].dst_port,
+            packets[5].seq,
+            packets[5].ack
+        ),
+        (49152, 8080, 1015, 1021)
+    );
+    assert_eq!(
+        (
+            packets[6].src_port,
+            packets[6].dst_port,
+            packets[6].seq,
+            packets[6].ack,
+            packets[6].flags
+        ),
+        (8080, 49152, 1021, 1015, 0x11)
+    );
+    assert_eq!(
+        (
+            packets[7].src_port,
+            packets[7].dst_port,
+            packets[7].seq,
+            packets[7].ack
+        ),
+        (49152, 8080, 1015, 1022)
+    );
 }
 
 /// Tests loopback pairs (`127.0.0.1` and `::1`) with concurrent multi-port isolation.
@@ -151,19 +292,81 @@ fn test_adversarial_loopback_isolation_v4_and_v6() {
     let ip_v4 = IpAddr::V4(Ipv4Addr::new(127, 0, 0, 1));
     let ip_v6 = IpAddr::V6(Ipv6Addr::new(0, 0, 0, 0, 0, 0, 0, 1));
 
-    assert_eq!((packets[0].src_ip, packets[0].dst_ip, packets[0].src_port, packets[0].dst_port, packets[0].seq), (ip_v4, ip_v4, 30001, 30002, 1000));
-    assert_eq!((packets[1].src_port, packets[1].dst_port, packets[1].seq, packets[1].ack), (30002, 30001, 1000, 1001));
-    assert_eq!((packets[2].src_port, packets[2].dst_port, packets[2].seq), (30001, 30002, 1001));
+    assert_eq!(
+        (
+            packets[0].src_ip,
+            packets[0].dst_ip,
+            packets[0].src_port,
+            packets[0].dst_port,
+            packets[0].seq
+        ),
+        (ip_v4, ip_v4, 30001, 30002, 1000)
+    );
+    assert_eq!(
+        (
+            packets[1].src_port,
+            packets[1].dst_port,
+            packets[1].seq,
+            packets[1].ack
+        ),
+        (30002, 30001, 1000, 1001)
+    );
+    assert_eq!(
+        (packets[2].src_port, packets[2].dst_port, packets[2].seq),
+        (30001, 30002, 1001)
+    );
     assert_eq!(packets[2].payload, b"Loop4-Conn1-Msg");
-    assert_eq!((packets[3].src_port, packets[3].dst_port, packets[3].seq), (30003, 30004, 1000));
-    assert_eq!((packets[4].src_port, packets[4].dst_port, packets[4].seq, packets[4].ack), (30004, 30003, 1000, 1001));
+    assert_eq!(
+        (packets[3].src_port, packets[3].dst_port, packets[3].seq),
+        (30003, 30004, 1000)
+    );
+    assert_eq!(
+        (
+            packets[4].src_port,
+            packets[4].dst_port,
+            packets[4].seq,
+            packets[4].ack
+        ),
+        (30004, 30003, 1000, 1001)
+    );
 
-    assert_eq!((packets[5].src_ip, packets[5].dst_ip, packets[5].src_port, packets[5].dst_port, packets[5].seq), (ip_v6, ip_v6, 50001, 50002, 1000));
-    assert_eq!((packets[6].src_port, packets[6].dst_port, packets[6].seq, packets[6].ack), (50002, 50001, 1000, 1001));
-    assert_eq!((packets[7].src_port, packets[7].dst_port, packets[7].seq), (50001, 50002, 1001));
+    assert_eq!(
+        (
+            packets[5].src_ip,
+            packets[5].dst_ip,
+            packets[5].src_port,
+            packets[5].dst_port,
+            packets[5].seq
+        ),
+        (ip_v6, ip_v6, 50001, 50002, 1000)
+    );
+    assert_eq!(
+        (
+            packets[6].src_port,
+            packets[6].dst_port,
+            packets[6].seq,
+            packets[6].ack
+        ),
+        (50002, 50001, 1000, 1001)
+    );
+    assert_eq!(
+        (packets[7].src_port, packets[7].dst_port, packets[7].seq),
+        (50001, 50002, 1001)
+    );
     assert_eq!(packets[7].payload, b"Loop6-Conn1-Msg");
-    assert_eq!((packets[8].src_port, packets[8].dst_port, packets[8].seq), (50003, 50004, 1000));
-    assert_eq!((packets[9].src_port, packets[9].dst_port, packets[9].seq, packets[9].ack), (50004, 50003, 1000, 1001));
+    assert_eq!(
+        (packets[8].src_port, packets[8].dst_port, packets[8].seq),
+        (50003, 50004, 1000)
+    );
+    assert_eq!(
+        (
+            packets[9].src_port,
+            packets[9].dst_port,
+            packets[9].seq,
+            packets[9].ack
+        ),
+        (50004, 50003, 1000, 1001)
+    );
 }
 
 /// Tests strict 1 statement = 1 frame rule with L7 `PSH ACK` emission and SEQ/ACK progression.
@@ -193,12 +396,18 @@ fn test_adversarial_l7_tcp_auto_emit_psh_ack_and_seq_advance() {
     assert!(p0_len > 0);
 
     let p1 = &packets[1];
-    assert_eq!((p1.src_port, p1.seq, p1.ack, p1.flags & 0x18), (80, 1000, 1000 + p0_len, 0x18));
+    assert_eq!(
+        (p1.src_port, p1.seq, p1.ack, p1.flags & 0x18),
+        (80, 1000, 1000 + p0_len, 0x18)
+    );
     let p1_len = p1.payload.len() as u32;
     assert!(p1_len > 0);
 
     let p2 = &packets[2];
-    assert_eq!((p2.dst_port, p2.seq, p2.ack, p2.flags & 0x18), (80, 1000 + p0_len, 1000 + p1_len, 0x18));
+    assert_eq!(
+        (p2.dst_port, p2.seq, p2.ack, p2.flags & 0x18),
+        (80, 1000 + p0_len, 1000 + p1_len, 0x18)
+    );
 }
 
 /// Tests that an explicit `srcport` override updates remembered endpoint state across reversals.
@@ -250,13 +459,27 @@ fn test_adversarial_extended_five_turn_conversation_sequence_integrity() {
 
     let packets = compile_and_dissect_tcp(script);
     assert_eq!(packets.len(), 5);
-    assert_eq!((packets[0].src_port, packets[0].dst_port, packets[0].seq), (50000, 9000, 1000));
-    assert_eq!((packets[1].src_port, packets[1].dst_port, packets[1].seq, packets[1].ack), (9000, 50000, 1000, 1001));
+    assert_eq!(
+        (packets[0].src_port, packets[0].dst_port, packets[0].seq),
+        (50000, 9000, 1000)
+    );
+    assert_eq!(
+        (
+            packets[1].src_port,
+            packets[1].dst_port,
+            packets[1].seq,
+            packets[1].ack
+        ),
+        (9000, 50000, 1000, 1001)
+    );
     let p2_len = packets[2].payload.len() as u32;
     assert_eq!((packets[2].seq, packets[2].ack), (1001, 1001));
     let p3_len = packets[3].payload.len() as u32;
     assert_eq!((packets[3].seq, packets[3].ack), (1001, 1001 + p2_len));
-    assert_eq!((packets[4].seq, packets[4].ack), (1001 + p2_len, 1001 + p3_len));
+    assert_eq!(
+        (packets[4].seq, packets[4].ack),
+        (1001 + p2_len, 1001 + p3_len)
+    );
 }
 
 /// Verifies that syntax errors do not create an output PCAP file on disk.
@@ -294,7 +517,10 @@ fn test_adversarial_delayed_pcap_preserves_preexisting_file_on_error() {
         host sentinel_h { ip 10.24.0.2 }
         compile {}"#;
     assert!(parse_program(dup_script).is_err());
-    assert_eq!(fs::read(&sentinel_path).expect("Read existing file content"), original_content);
+    assert_eq!(
+        fs::read(&sentinel_path).expect("Read existing file content"),
+        original_content
+    );
 }
 
 /// Verifies that `generate_pcap` creates a valid PCAP capture file when compilation succeeds.
@@ -303,13 +529,13 @@ fn test_adversarial_delayed_pcap_created_on_success() {
     let ok_path = TempPath::new("adv_ok", "pcap");
     assert!(!ok_path.as_path().exists());
 
-    let valid_fasm = r#"
+    let valid_frasm = r#"
         host ok_cli { ip 10.25.0.1 }
         host ok_srv { ip 10.25.0.2 }
         flow ok_flow(oc, os) { oc -> os udp payload "ValidPayload" }
         compile { ok_flow(ok_cli, ok_srv) }"#;
 
-    let program = parse_program(valid_fasm).expect("Parse valid script");
+    let program = parse_program(valid_frasm).expect("Parse valid script");
     generate_pcap(&program, ok_path.as_str()).expect("PCAP generation should succeed");
 
     assert!(ok_path.as_path().exists() && fs::metadata(&ok_path).expect("Read metadata").len() > 0);
@@ -331,8 +557,15 @@ fn test_tier1_l2_arp() {
             requester -> responder arp
             requester <- responder arp reply
         } compile { arp_resolution(arp_host_a, arp_host_b) }"#;
-    run_e2e_test(arp_script, |pkts| {
-        assert_eq!((pkts.len(), pkts[0].ethertype(), pkts[1].ethertype()), (2, Some(0x0806), Some(0x0806)));
+    run_e2e_test(arp_script, |packets| {
+        assert_eq!(
+            (
+                packets.len(),
+                packets[0].ethertype(),
+                packets[1].ethertype()
+            ),
+            (2, Some(0x0806), Some(0x0806))
+        );
     });
 }
 
@@ -345,8 +578,8 @@ fn test_tier1_l2_vlan() {
         flow vlan_tagged_flow(access_sw, trunk_sw) {
             access_sw -> trunk_sw vlan 100 udp payload "vlan100"
         } compile { vlan_tagged_flow(vlan_node_1, vlan_node_2) }"#;
-    run_e2e_test(vlan_script, |pkts| {
-        assert_eq!((pkts.len(), pkts[0].ethertype()), (1, Some(0x8100)));
+    run_e2e_test(vlan_script, |packets| {
+        assert_eq!((packets.len(), packets[0].ethertype()), (1, Some(0x8100)));
     });
 }
 
@@ -359,8 +592,8 @@ fn test_tier1_l2_qinq() {
         flow qinq_tunnel_flow(pe_ingress, pe_egress) {
             pe_ingress -> pe_egress qinq 200 innervlan 10 udp payload "qinq"
         } compile { qinq_tunnel_flow(metro_pe_1, metro_pe_2) }"#;
-    run_e2e_test(qinq_script, |pkts| {
-        assert_eq!((pkts.len(), pkts[0].ethertype()), (1, Some(0x88A8)));
+    run_e2e_test(qinq_script, |packets| {
+        assert_eq!((packets.len(), packets[0].ethertype()), (1, Some(0x88A8)));
     });
 }
 
@@ -373,8 +606,8 @@ fn test_tier1_l2_lldp() {
         flow lldp_announce(leaf_node, spine_node) {
             leaf_node -> spine_node lldp sysname "switch-leaf1"
         } compile { lldp_announce(leaf_sw_1, spine_sw_2) }"#;
-    run_e2e_test(lldp_script, |pkts| {
-        assert_eq!((pkts.len(), pkts[0].ethertype()), (1, Some(0x88CC)));
+    run_e2e_test(lldp_script, |packets| {
+        assert_eq!((packets.len(), packets[0].ethertype()), (1, Some(0x88CC)));
     });
 }
 
@@ -387,8 +620,11 @@ fn test_tier1_l2_stp() {
         flow stp_bpdu_flow(root_br, desig_br) {
             root_br -> desig_br stp
         } compile { stp_bpdu_flow(root_bridge, desig_bridge) }"#;
-    run_e2e_test(stp_script, |pkts| {
-        assert_eq!((pkts.len(), pkts[0].dst_mac()), (1, Some([0x01, 0x80, 0xc2, 0x00, 0x00, 0x00])));
+    run_e2e_test(stp_script, |packets| {
+        assert_eq!(
+            (packets.len(), packets[0].dst_mac()),
+            (1, Some([0x01, 0x80, 0xc2, 0x00, 0x00, 0x00]))
+        );
     });
 }
 
@@ -401,8 +637,11 @@ fn test_tier1_l2_lacp() {
         flow lacp_pdu_flow(actor_port, partner_port) {
             actor_port -> partner_port lacp
         } compile { lacp_pdu_flow(lag_actor, lag_partner) }"#;
-    run_e2e_test(lacp_script, |pkts| {
-        assert_eq!((pkts.len(), pkts[0].dst_mac()), (1, Some([0x01, 0x80, 0xc2, 0x00, 0x00, 0x02])));
+    run_e2e_test(lacp_script, |packets| {
+        assert_eq!(
+            (packets.len(), packets[0].dst_mac()),
+            (1, Some([0x01, 0x80, 0xc2, 0x00, 0x00, 0x02]))
+        );
     });
 }
 
@@ -415,8 +654,8 @@ fn test_tier1_l2_eapol() {
         flow eapol_start_flow(supp, auth_sw) {
             supp -> auth_sw eapol type start
         } compile { eapol_start_flow(supplicant_pc, auth_switch) }"#;
-    run_e2e_test(eapol_script, |pkts| {
-        assert_eq!((pkts.len(), pkts[0].ethertype()), (1, Some(0x888E)));
+    run_e2e_test(eapol_script, |packets| {
+        assert_eq!((packets.len(), packets[0].ethertype()), (1, Some(0x888E)));
     });
 }
 
@@ -429,8 +668,8 @@ fn test_tier1_l2_mpls() {
         flow mpls_lsp_flow(ler_in, ler_out) {
             ler_in -> ler_out mpls 10001 exp 3 bos 1 mplsttl 64 udp payload "mpls"
         } compile { mpls_lsp_flow(lsr_ingress, lsr_egress) }"#;
-    run_e2e_test(mpls_script, |pkts| {
-        assert_eq!((pkts.len(), pkts[0].ethertype()), (1, Some(0x8847)));
+    run_e2e_test(mpls_script, |packets| {
+        assert_eq!((packets.len(), packets[0].ethertype()), (1, Some(0x8847)));
     });
 }
 
@@ -444,8 +683,11 @@ fn test_tier1_l3_icmp() {
             pinger -> responder icmp echorequest
             pinger <- responder icmp echoreply
         } compile { icmp_echo_pair(ping_src_v4, ping_dst_v4) }"#;
-    run_e2e_test(icmp_script, |pkts| {
-        assert_eq!((pkts.len(), pkts[0].ethertype(), pkts[0].raw[23]), (2, Some(0x0800), 1));
+    run_e2e_test(icmp_script, |packets| {
+        assert_eq!(
+            (packets.len(), packets[0].ethertype(), packets[0].raw[23]),
+            (2, Some(0x0800), 1)
+        );
     });
 }
 
@@ -459,8 +701,11 @@ fn test_tier1_l3_ndp() {
             solicit_node -> target_node ndp neighborsolicit target 2001:db8:10::2
             solicit_node <- target_node ndp neighboradvert target 2001:db8:10::2
         } compile { ndp_resolve_flow(ndp_host_a, ndp_host_b) }"#;
-    run_e2e_test(ndp_script, |pkts| {
-        assert_eq!((pkts.len(), pkts[0].ethertype(), pkts[0].raw[20]), (2, Some(0x86DD), 58));
+    run_e2e_test(ndp_script, |packets| {
+        assert_eq!(
+            (packets.len(), packets[0].ethertype(), packets[0].raw[20]),
+            (2, Some(0x86DD), 58)
+        );
     });
 }
 
@@ -473,8 +718,11 @@ fn test_tier1_l3_igmp() {
         flow igmp_join_flow(host_member, mcast_grp) {
             host_member -> mcast_grp igmp report group 239.1.1.1
         } compile { igmp_join_flow(igmp_member, igmp_all_hosts) }"#;
-    run_e2e_test(igmp_script, |pkts| {
-        assert_eq!((pkts.len(), pkts[0].ethertype(), pkts[0].raw[23]), (1, Some(0x0800), 2));
+    run_e2e_test(igmp_script, |packets| {
+        assert_eq!(
+            (packets.len(), packets[0].ethertype(), packets[0].raw[23]),
+            (1, Some(0x0800), 2)
+        );
     });
 }
 
@@ -487,8 +735,8 @@ fn test_tier1_l3_mld() {
         flow mld_report_flow(listener_v6, mcast_v6) {
             listener_v6 -> mcast_v6 mld report multicastaddr ff02::1:2
         } compile { mld_report_flow(mld_listener, mld_all_nodes) }"#;
-    run_e2e_test(mld_script, |pkts| {
-        assert_eq!((pkts.len(), pkts[0].ethertype()), (1, Some(0x86DD)));
+    run_e2e_test(mld_script, |packets| {
+        assert_eq!((packets.len(), packets[0].ethertype()), (1, Some(0x86DD)));
     });
 }
 
@@ -501,8 +749,11 @@ fn test_tier1_l3_gre() {
         flow gre_tunnel_flow(tun_src, tun_dst) {
             tun_src -> tun_dst gre grekey 1234 payload "inner_ip"
         } compile { gre_tunnel_flow(gre_tun_a, gre_tun_b) }"#;
-    run_e2e_test(gre_script, |pkts| {
-        assert_eq!((pkts.len(), pkts[0].ethertype(), pkts[0].raw[23]), (1, Some(0x0800), 47));
+    run_e2e_test(gre_script, |packets| {
+        assert_eq!(
+            (packets.len(), packets[0].ethertype(), packets[0].raw[23]),
+            (1, Some(0x0800), 47)
+        );
     });
 }
 
@@ -515,8 +766,14 @@ fn test_tier1_l3_vxlan() {
         flow vxlan_overlay_flow(vtep_a, vtep_b) {
             vtep_a -> vtep_b vxlan vni 5000 payload "inner_eth"
         } compile { vxlan_overlay_flow(vxlan_vtep_1, vxlan_vtep_2) }"#;
-    run_e2e_test(vxlan_script, |pkts| {
-        assert_eq!((pkts.len(), u16::from_be_bytes([pkts[0].raw[36], pkts[0].raw[37]])), (1, 4789));
+    run_e2e_test(vxlan_script, |packets| {
+        assert_eq!(
+            (
+                packets.len(),
+                u16::from_be_bytes([packets[0].raw[36], packets[0].raw[37]])
+            ),
+            (1, 4789)
+        );
     });
 }
 
@@ -529,8 +786,14 @@ fn test_tier1_l3_geneve() {
         flow geneve_overlay_flow(nve_a, nve_b) {
             nve_a -> nve_b geneve vni 10000 payload "inner_payload"
         } compile { geneve_overlay_flow(geneve_nve_1, geneve_nve_2) }"#;
-    run_e2e_test(geneve_script, |pkts| {
-        assert_eq!((pkts.len(), u16::from_be_bytes([pkts[0].raw[36], pkts[0].raw[37]])), (1, 6081));
+    run_e2e_test(geneve_script, |packets| {
+        assert_eq!(
+            (
+                packets.len(),
+                u16::from_be_bytes([packets[0].raw[36], packets[0].raw[37]])
+            ),
+            (1, 6081)
+        );
     });
 }
 
@@ -543,8 +806,11 @@ fn test_tier1_l3_ipsec_esp() {
         flow ipsec_esp_flow(vpn_left, vpn_right) {
             vpn_left -> vpn_right esp spi 0x1000 seq 1 payload "ciphertext"
         } compile { ipsec_esp_flow(esp_vpn_gw1, esp_vpn_gw2) }"#;
-    run_e2e_test(esp_script, |pkts| {
-        assert_eq!((pkts.len(), pkts[0].ethertype(), pkts[0].raw[23]), (1, Some(0x0800), 50));
+    run_e2e_test(esp_script, |packets| {
+        assert_eq!(
+            (packets.len(), packets[0].ethertype(), packets[0].raw[23]),
+            (1, Some(0x0800), 50)
+        );
     });
 }
 
@@ -557,8 +823,11 @@ fn test_tier1_l3_ipsec_ah() {
         flow ipsec_ah_flow(ah_left, ah_right) {
             ah_left -> ah_right ah spi 0x2000 seq 1 payload "ah_payload"
         } compile { ipsec_ah_flow(ah_sec_gw1, ah_sec_gw2) }"#;
-    run_e2e_test(ah_script, |pkts| {
-        assert_eq!((pkts.len(), pkts[0].ethertype(), pkts[0].raw[23]), (1, Some(0x0800), 51));
+    run_e2e_test(ah_script, |packets| {
+        assert_eq!(
+            (packets.len(), packets[0].ethertype(), packets[0].raw[23]),
+            (1, Some(0x0800), 51)
+        );
     });
 }
 
@@ -571,8 +840,14 @@ fn test_tier1_l3_ikev2() {
         flow ikev2_init_flow(init_gw, resp_gw) {
             init_gw -> resp_gw ikev2 exchange sainit msgid 0
         } compile { ikev2_init_flow(ike_initiator, ike_responder) }"#;
-    run_e2e_test(ike_script, |pkts| {
-        assert_eq!((pkts.len(), u16::from_be_bytes([pkts[0].raw[36], pkts[0].raw[37]])), (1, 500));
+    run_e2e_test(ike_script, |packets| {
+        assert_eq!(
+            (
+                packets.len(),
+                u16::from_be_bytes([packets[0].raw[36], packets[0].raw[37]])
+            ),
+            (1, 500)
+        );
     });
 }
 
@@ -585,8 +860,14 @@ fn test_tier1_l3_wireguard() {
         flow wg_handshake_flow(peer_a, peer_b) {
             peer_a -> peer_b wireguard type initiation sender 0x11223344
         } compile { wg_handshake_flow(wg_peer_alpha, wg_peer_beta) }"#;
-    run_e2e_test(wg_script, |pkts| {
-        assert_eq!((pkts.len(), u16::from_be_bytes([pkts[0].raw[36], pkts[0].raw[37]])), (1, 51820));
+    run_e2e_test(wg_script, |packets| {
+        assert_eq!(
+            (
+                packets.len(),
+                u16::from_be_bytes([packets[0].raw[36], packets[0].raw[37]])
+            ),
+            (1, 51820)
+        );
     });
 }
 
@@ -599,8 +880,11 @@ fn test_tier1_l3_ospf() {
         flow ospf_hello_flow(dr_rtr, bdr_rtr) {
             dr_rtr -> bdr_rtr ospf hello routerid 10.40.0.1 areaid 0
         } compile { ospf_hello_flow(ospf_rtr_1, ospf_rtr_2) }"#;
-    run_e2e_test(ospf_script, |pkts| {
-        assert_eq!((pkts.len(), pkts[0].ethertype(), pkts[0].raw[23]), (1, Some(0x0800), 89));
+    run_e2e_test(ospf_script, |packets| {
+        assert_eq!(
+            (packets.len(), packets[0].ethertype(), packets[0].raw[23]),
+            (1, Some(0x0800), 89)
+        );
     });
 }
 
@@ -614,8 +898,14 @@ fn test_tier1_l3_bgp() {
             as65001 -> as65002 bgp open asn 65001 holdtime 180 bgpid 192.0.2.1
             as65001 <- as65002 bgp keepalive
         } compile { bgp_open_flow(bgp_ebgp_1, bgp_ebgp_2) }"#;
-    run_e2e_test(bgp_script, |pkts| {
-        assert_eq!((pkts.len(), u16::from_be_bytes([pkts[0].raw[36], pkts[0].raw[37]])), (2, 179));
+    run_e2e_test(bgp_script, |packets| {
+        assert_eq!(
+            (
+                packets.len(),
+                u16::from_be_bytes([packets[0].raw[36], packets[0].raw[37]])
+            ),
+            (2, 179)
+        );
     });
 }
 
@@ -628,8 +918,14 @@ fn test_tier1_l3_rip() {
         flow rip_update_flow(rip_rtr, rip_grp) {
             rip_rtr -> rip_grp rip response prefix 10.0.0.0 metric 1
         } compile { rip_update_flow(rip_sender, rip_mcast) }"#;
-    run_e2e_test(rip_script, |pkts| {
-        assert_eq!((pkts.len(), u16::from_be_bytes([pkts[0].raw[36], pkts[0].raw[37]])), (1, 520));
+    run_e2e_test(rip_script, |packets| {
+        assert_eq!(
+            (
+                packets.len(),
+                u16::from_be_bytes([packets[0].raw[36], packets[0].raw[37]])
+            ),
+            (1, 520)
+        );
     });
 }
 
@@ -642,8 +938,11 @@ fn test_tier1_l3_vrrp() {
         flow vrrp_advert_flow(master_rtr, vrrp_group) {
             master_rtr -> vrrp_group vrrp vrid 1 priority 100 vip 192.168.14.1
         } compile { vrrp_advert_flow(vrrp_master, vrrp_mcast) }"#;
-    run_e2e_test(vrrp_script, |pkts| {
-        assert_eq!((pkts.len(), pkts[0].ethertype(), pkts[0].raw[23]), (1, Some(0x0800), 112));
+    run_e2e_test(vrrp_script, |packets| {
+        assert_eq!(
+            (packets.len(), packets[0].ethertype(), packets[0].raw[23]),
+            (1, Some(0x0800), 112)
+        );
     });
 }
 
@@ -656,8 +955,14 @@ fn test_tier1_l3_hsrp() {
         flow hsrp_hello_flow(active_gw, all_routers) {
             active_gw -> all_routers hsrp group 1 priority 110 state 16 vip 192.168.15.1
         } compile { hsrp_hello_flow(hsrp_active, hsrp_all_rtrs) }"#;
-    run_e2e_test(hsrp_script, |pkts| {
-        assert_eq!((pkts.len(), u16::from_be_bytes([pkts[0].raw[36], pkts[0].raw[37]])), (1, 1985));
+    run_e2e_test(hsrp_script, |packets| {
+        assert_eq!(
+            (
+                packets.len(),
+                u16::from_be_bytes([packets[0].raw[36], packets[0].raw[37]])
+            ),
+            (1, 1985)
+        );
     });
 }
 
@@ -670,8 +975,11 @@ fn test_tier1_l3_pim() {
         flow pim_neighbor_flow(dr_node, pim_mcast) {
             dr_node -> pim_mcast pim hello
         } compile { pim_neighbor_flow(pim_dr, pim_routers) }"#;
-    run_e2e_test(pim_script, |pkts| {
-        assert_eq!((pkts.len(), pkts[0].ethertype(), pkts[0].raw[23]), (1, Some(0x0800), 103));
+    run_e2e_test(pim_script, |packets| {
+        assert_eq!(
+            (packets.len(), packets[0].ethertype(), packets[0].raw[23]),
+            (1, Some(0x0800), 103)
+        );
     });
 }
 
@@ -684,8 +992,14 @@ fn test_tier1_l3_bfd() {
         flow bfd_control_flow(bfd_a, bfd_b) {
             bfd_a -> bfd_b bfd state 3 mydisc 100 yourdisc 200
         } compile { bfd_control_flow(bfd_peer_1, bfd_peer_2) }"#;
-    run_e2e_test(bfd_script, |pkts| {
-        assert_eq!((pkts.len(), u16::from_be_bytes([pkts[0].raw[36], pkts[0].raw[37]])), (1, 3784));
+    run_e2e_test(bfd_script, |packets| {
+        assert_eq!(
+            (
+                packets.len(),
+                u16::from_be_bytes([packets[0].raw[36], packets[0].raw[37]])
+            ),
+            (1, 3784)
+        );
     });
 }
 
@@ -698,8 +1012,14 @@ fn test_tier1_l3_openflow() {
         flow openflow_hello_flow(ctrl, sw_dp) {
             ctrl -> sw_dp openflow type hello xid 1
         } compile { openflow_hello_flow(sdn_controller, ovs_datapath) }"#;
-    run_e2e_test(of_script, |pkts| {
-        assert_eq!((pkts.len(), u16::from_be_bytes([pkts[0].raw[36], pkts[0].raw[37]])), (1, 6653));
+    run_e2e_test(of_script, |packets| {
+        assert_eq!(
+            (
+                packets.len(),
+                u16::from_be_bytes([packets[0].raw[36], packets[0].raw[37]])
+            ),
+            (1, 6653)
+        );
     });
 }
 
@@ -714,8 +1034,11 @@ fn test_tier1_l4_tcp() {
             cli_ep <- srv_ep tcp syn ack
             cli_ep -> srv_ep tcp ack
         } compile { tcp_3whs_flow(tcp_cli, tcp_srv) }"#;
-    run_e2e_test(tcp_script, |pkts| {
-        assert_eq!((pkts.len(), pkts[0].ethertype(), pkts[0].raw[23]), (3, Some(0x0800), 6));
+    run_e2e_test(tcp_script, |packets| {
+        assert_eq!(
+            (packets.len(), packets[0].ethertype(), packets[0].raw[23]),
+            (3, Some(0x0800), 6)
+        );
     });
 }
 
@@ -728,8 +1051,11 @@ fn test_tier1_l4_udp() {
         flow udp_datagram_flow(u_src, u_dst) {
             u_src -> u_dst udp srcport 5000 dstport 9000 payload "hello_udp"
         } compile { udp_datagram_flow(udp_sender, udp_receiver) }"#;
-    run_e2e_test(udp_script, |pkts| {
-        assert_eq!((pkts.len(), pkts[0].ethertype(), pkts[0].raw[23]), (1, Some(0x0800), 17));
+    run_e2e_test(udp_script, |packets| {
+        assert_eq!(
+            (packets.len(), packets[0].ethertype(), packets[0].raw[23]),
+            (1, Some(0x0800), 17)
+        );
     });
 }
 
@@ -742,8 +1068,11 @@ fn test_tier1_l4_sctp() {
         flow sctp_init_flow(ep_1, ep_2) {
             ep_1 -> ep_2 sctp chunk init vtag 0 srcport 2905 dstport 2905
         } compile { sctp_init_flow(sctp_ep_a, sctp_ep_b) }"#;
-    run_e2e_test(sctp_script, |pkts| {
-        assert_eq!((pkts.len(), pkts[0].ethertype(), pkts[0].raw[23]), (1, Some(0x0800), 132));
+    run_e2e_test(sctp_script, |packets| {
+        assert_eq!(
+            (packets.len(), packets[0].ethertype(), packets[0].raw[23]),
+            (1, Some(0x0800), 132)
+        );
     });
 }
 
@@ -758,8 +1087,11 @@ fn test_tier1_dual_transport_tcp() {
             dt_c -> dt_s sip transport tcp register from "sip:bob@pbx"
             dt_c -> dt_s syslog transport tcp msg "Audit log over TCP"
         } compile { dual_transport_flow(dual_cli, dual_srv) }"#;
-    run_e2e_test(dual_tcp_script, |pkts| {
-        assert_eq!((pkts.len(), pkts[0].raw[23], pkts[2].raw[23]), (3, 6, 6));
+    run_e2e_test(dual_tcp_script, |packets| {
+        assert_eq!(
+            (packets.len(), packets[0].raw[23], packets[2].raw[23]),
+            (3, 6, 6)
+        );
     });
 }
 
@@ -773,8 +1105,15 @@ fn test_tier2_l2_vlan_pcp_dei_boundaries() {
             v_src -> v_dst vlan 1 pcp 0 dei 0 udp payload "vlan_min"
             v_src -> v_dst vlan 4094 pcp 7 dei 1 udp payload "vlan_max"
         } compile { vlan_bounds_flow(vb_h1, vb_h2) }"#;
-    run_e2e_test(vlan_bounds_script, |pkts| {
-        assert_eq!((pkts.len(), pkts[0].ethertype(), pkts[1].ethertype()), (2, Some(0x8100), Some(0x8100)));
+    run_e2e_test(vlan_bounds_script, |packets| {
+        assert_eq!(
+            (
+                packets.len(),
+                packets[0].ethertype(),
+                packets[1].ethertype()
+            ),
+            (2, Some(0x8100), Some(0x8100))
+        );
     });
 }
 
@@ -789,8 +1128,11 @@ fn test_tier2_l3_ttl_boundaries() {
             t_src -> t_dst ttl 1 udp payload "ttl1"
             t_src -> t_dst ttl 255 udp payload "ttl255"
         } compile { ttl_bounds_flow(ttl_h1, ttl_h2) }"#;
-    run_e2e_test(ttl_bounds_script, |pkts| {
-        assert_eq!((pkts.len(), pkts[0].raw[22], pkts[2].raw[22]), (3, 0, 255));
+    run_e2e_test(ttl_bounds_script, |packets| {
+        assert_eq!(
+            (packets.len(), packets[0].raw[22], packets[2].raw[22]),
+            (3, 0, 255)
+        );
     });
 }
 
@@ -804,8 +1146,11 @@ fn test_tier2_l3_dscp_and_ecn_boundaries() {
             q_src -> q_dst dscp 0 ecn 0 udp payload "dscp_min"
             q_src -> q_dst dscp 63 ecn 3 udp payload "dscp_max"
         } compile { qos_bounds_flow(qos_h1, qos_h2) }"#;
-    run_e2e_test(qos_bounds_script, |pkts| {
-        assert_eq!((pkts.len(), pkts[0].raw[15], pkts[1].raw[15]), (2, 0x00, 0xFF));
+    run_e2e_test(qos_bounds_script, |packets| {
+        assert_eq!(
+            (packets.len(), packets[0].raw[15], packets[1].raw[15]),
+            (2, 0x00, 0xFF)
+        );
     });
 }
 
@@ -819,8 +1164,8 @@ fn test_tier2_l3_flowlabel_boundaries() {
             fl_src -> fl_dst flowlabel 0 udp payload "flowlabel_0"
             fl_src -> fl_dst flowlabel 1048575 udp payload "flowlabel_max"
         } compile { flowlabel_bounds(fl_v6_a, fl_v6_b) }"#;
-    run_e2e_test(fl_bounds_script, |pkts| {
-        assert_eq!((pkts.len(), pkts[0].ethertype()), (2, Some(0x86DD)));
+    run_e2e_test(fl_bounds_script, |packets| {
+        assert_eq!((packets.len(), packets[0].ethertype()), (2, Some(0x86DD)));
     });
 }
 
@@ -834,8 +1179,11 @@ fn test_tier2_payload_escape_sequences_and_hex() {
             e_src -> e_dst udp payload "line1\r\nline2\t\"quoted\""
             e_src -> e_dst udp hexpayload "deadbeefcafebabe01020304"
         } compile { escape_and_hex_flow(esc_h1, esc_h2) }"#;
-    run_e2e_test(esc_script, |pkts| {
-        assert_eq!((pkts.len(), &pkts[1].raw[42..46]), (2, &[0xde, 0xad, 0xbe, 0xef][..]));
+    run_e2e_test(esc_script, |packets| {
+        assert_eq!(
+            (packets.len(), &packets[1].raw[42..46]),
+            (2, &[0xde, 0xad, 0xbe, 0xef][..])
+        );
     });
 }
 
@@ -848,8 +1196,8 @@ fn test_tier2_contextual_keywords_as_identifiers() {
         flow query(ms, s) {
             ms -> s udp payload "contextual_idents"
         } compile { query(dns, tcp) }"#;
-    run_e2e_test(ctx_ident_script, |pkts| {
-        assert_eq!((pkts.len(), pkts[0].ethertype()), (1, Some(0x0800)));
+    run_e2e_test(ctx_ident_script, |packets| {
+        assert_eq!((packets.len(), packets[0].ethertype()), (1, Some(0x0800)));
     });
 }
 
@@ -864,8 +1212,14 @@ fn test_tier2_two_stage_tcp_port_inheritance() {
             p_c <- p_s tcp syn ack
             p_c -> p_s tcp ack
         } compile { port_inherit_flow(pi_cli, pi_srv) }"#;
-    run_e2e_test(port_inh_script, |pkts| {
-        assert_eq!((pkts.len(), u16::from_be_bytes([pkts[1].raw[34], pkts[1].raw[35]])), (3, 8080));
+    run_e2e_test(port_inh_script, |packets| {
+        assert_eq!(
+            (
+                packets.len(),
+                u16::from_be_bytes([packets[1].raw[34], packets[1].raw[35]])
+            ),
+            (3, 8080)
+        );
     });
 }
 
@@ -879,8 +1233,14 @@ fn test_tier2_loopback_4tuple_tcp_tracking() {
             lo_a <- lo_b tcp syn ack
             lo_a -> lo_b tcp ack
         } compile { loopback_tcp_flow(loop_v4, loop_v4) }"#;
-    run_e2e_test(loop_script, |pkts| {
-        assert_eq!((pkts.len(), u16::from_be_bytes([pkts[1].raw[34], pkts[1].raw[35]])), (3, 10002));
+    run_e2e_test(loop_script, |packets| {
+        assert_eq!(
+            (
+                packets.len(),
+                u16::from_be_bytes([packets[1].raw[34], packets[1].raw[35]])
+            ),
+            (3, 10002)
+        );
     });
 }
 
@@ -896,12 +1256,12 @@ fn test_tier2_concurrent_multi_port_connections() {
             conn_a(mp_cli, mp_srv)
             conn_b(mp_cli, mp_srv)
         }"#;
-    run_e2e_test(multi_conn_script, |pkts| {
+    run_e2e_test(multi_conn_script, |packets| {
         assert_eq!(
             (
-                pkts.len(),
-                u16::from_be_bytes([pkts[0].raw[36], pkts[0].raw[37]]),
-                u16::from_be_bytes([pkts[1].raw[36], pkts[1].raw[37]])
+                packets.len(),
+                u16::from_be_bytes([packets[0].raw[36], packets[0].raw[37]]),
+                u16::from_be_bytes([packets[1].raw[36], packets[1].raw[37]])
             ),
             (2, 80, 443)
         );
@@ -918,8 +1278,8 @@ fn test_tier2_tcp_l7_strict_one_statement_one_frame() {
             hc -> hs http get uri "/"
             hc <- hs http status 200
         } compile { strict_http_frames(http_c, http_s) }"#;
-    run_e2e_test(one_to_one_script, |pkts| {
-        assert_eq!(pkts.len(), 2);
+    run_e2e_test(one_to_one_script, |packets| {
+        assert_eq!(packets.len(), 2);
     });
 }
 
@@ -938,8 +1298,15 @@ fn test_tier3_dual_stack_polymorphic_flow() {
             dual_ping_flow(client_v4, server_v4)
             dual_ping_flow(client_v6, server_v6)
         }"#;
-    run_e2e_test(poly_script, |pkts| {
-        assert_eq!((pkts.len(), pkts[0].ethertype(), pkts[2].ethertype()), (4, Some(0x0800), Some(0x86DD)));
+    run_e2e_test(poly_script, |packets| {
+        assert_eq!(
+            (
+                packets.len(),
+                packets[0].ethertype(),
+                packets[2].ethertype()
+            ),
+            (4, Some(0x0800), Some(0x86DD))
+        );
     });
 }
 
@@ -953,8 +1320,15 @@ fn test_tier3_vlan_stacked_with_transports() {
             sc -> ss vlan 100 tcp syn srcport 12345 dstport 80
             sc -> ss qinq 200 innervlan 10 udp srcport 53 dstport 53 payload "dns"
         } compile { stacked_vlan_l4(st_cli, st_srv) }"#;
-    run_e2e_test(stacked_script, |pkts| {
-        assert_eq!((pkts.len(), pkts[0].ethertype(), pkts[1].ethertype()), (2, Some(0x8100), Some(0x88A8)));
+    run_e2e_test(stacked_script, |packets| {
+        assert_eq!(
+            (
+                packets.len(),
+                packets[0].ethertype(),
+                packets[1].ethertype()
+            ),
+            (2, Some(0x8100), Some(0x88A8))
+        );
     });
 }
 
@@ -970,10 +1344,14 @@ fn test_tier3_multicast_mac_auto_derivation() {
             src4 -> dst4 udp payload "mcast_v4"
             src6 -> dst6 udp payload "mcast_v6"
         } compile { mcast_derive_flow(uni_v4, grp_v4, uni_v6, grp_v6) }"#;
-    run_e2e_test(mcast_auto_script, |pkts| {
+    run_e2e_test(mcast_auto_script, |packets| {
         assert_eq!(
-            (pkts.len(), pkts[0].dst_mac(), pkts[1].dst_mac()),
-            (2, Some([0x01, 0x00, 0x5e, 0x00, 0x00, 0x01]), Some([0x33, 0x33, 0x00, 0x00, 0x00, 0x01]))
+            (packets.len(), packets[0].dst_mac(), packets[1].dst_mac()),
+            (
+                2,
+                Some([0x01, 0x00, 0x5e, 0x00, 0x00, 0x01]),
+                Some([0x33, 0x33, 0x00, 0x00, 0x00, 0x01])
+            )
         );
     });
 }
@@ -987,8 +1365,11 @@ fn test_tier3_multicast_mac_explicit_override() {
         flow mcast_override_flow(os, om) {
             os -> om udp payload "override_mac"
         } compile { mcast_override_flow(ovr_src, ovr_mcast) }"#;
-    run_e2e_test(mcast_ovr_script, |pkts| {
-        assert_eq!((pkts.len(), pkts[0].dst_mac()), (1, Some([0x00, 0xaa, 0xbb, 0xcc, 0xdd, 0xee])));
+    run_e2e_test(mcast_ovr_script, |packets| {
+        assert_eq!(
+            (packets.len(), packets[0].dst_mac()),
+            (1, Some([0x00, 0xaa, 0xbb, 0xcc, 0xdd, 0xee]))
+        );
     });
 }
 
@@ -1001,8 +1382,11 @@ fn test_tier3_tcp_options_matrix() {
         flow tcp_opts_flow(oc, os) {
             oc -> os tcp syn srcport 12345 dstport 80 mss 1460 wscale 7 sackperm tsval 100 tsecr 0
         } compile { tcp_opts_flow(opt_cli, opt_srv) }"#;
-    run_e2e_test(tcp_opt_script, |pkts| {
-        assert!(pkts[0].raw.len() > 54, "TCP options must extend header beyond 20B");
+    run_e2e_test(tcp_opt_script, |packets| {
+        assert!(
+            packets[0].raw.len() > 54,
+            "TCP options must extend header beyond 20B"
+        );
     });
 }
 
@@ -1019,7 +1403,7 @@ fn test_tier3_timing_wait_units() {
             ts -> td udp payload "p4" wait 1s
             ts -> td udp payload "p5" wait 1m
         } compile { wait_units_flow(tm_h1, tm_h2) }"#;
-    run_e2e_test(wait_script, |pkts| assert_eq!(pkts.len(), 5));
+    run_e2e_test(wait_script, |packets| assert_eq!(packets.len(), 5));
 }
 
 /// Tests stress execution of bidirectional statements across 10 repeated flow calls.
@@ -1041,7 +1425,7 @@ fn test_tier3_repeated_flow_multi_protocol_stress() {
             ping_pong_loop(lp_c, lp_s)
             ping_pong_loop(lp_c, lp_s)
             ping_pong_loop(lp_c, lp_s) }"#;
-    run_e2e_test(loop_stress_script, |pkts| assert_eq!(pkts.len(), 20));
+    run_e2e_test(loop_stress_script, |packets| assert_eq!(packets.len(), 20));
 }
 
 /// Tests `generate_pcap` classic `.pcap` and `.pcapng` container creation on disk.
@@ -1075,16 +1459,87 @@ fn test_generate_pcap_classic_and_pcapng_containers() {
 #[test]
 fn test_zero_subkeyword_defaults_across_protocols() {
     let all_protocols = [
-        "arp", "vlan", "qinq", "lldp", "stp", "lacp", "eapol", "mpls",
-        "icmp", "ndp", "igmp", "mld", "gre", "vxlan", "geneve", "ipsec", "esp", "ah",
-        "ikev2", "wireguard", "ospf", "bgp", "rip", "vrrp", "hsrp", "pim", "bfd", "openflow",
-        "tcp", "udp", "sctp",
-        "snmp1", "snmp2", "snmp3", "dns", "mdns", "dhcp", "ntp", "ptp", "radius", "tacacs",
-        "syslog", "netflow", "ipfix", "sflow",
-        "tftp", "ftp", "ssh", "telnet", "http", "http2", "grpc", "websocket", "tls", "quic",
-        "stun", "sip", "rtp", "rtsp", "smtp", "imap", "pop3", "kerberos", "ldap", "smb",
-        "nfs", "redis", "memcached", "mysql", "postgres", "mqtt", "coap", "amqp", "ssdp", "whois",
-        "modbus", "bacnet", "dnp3", "s7comm", "ethernetip", "opcua",
+        "arp",
+        "vlan",
+        "qinq",
+        "lldp",
+        "stp",
+        "lacp",
+        "eapol",
+        "mpls",
+        "icmp",
+        "ndp",
+        "igmp",
+        "mld",
+        "gre",
+        "vxlan",
+        "geneve",
+        "ipsec",
+        "esp",
+        "ah",
+        "ikev2",
+        "wireguard",
+        "ospf",
+        "bgp",
+        "rip",
+        "vrrp",
+        "hsrp",
+        "pim",
+        "bfd",
+        "openflow",
+        "tcp",
+        "udp",
+        "sctp",
+        "snmp1",
+        "snmp2",
+        "snmp3",
+        "dns",
+        "mdns",
+        "dhcp",
+        "ntp",
+        "ptp",
+        "radius",
+        "tacacs",
+        "syslog",
+        "netflow",
+        "ipfix",
+        "sflow",
+        "tftp",
+        "ftp",
+        "ssh",
+        "telnet",
+        "http",
+        "http2",
+        "grpc",
+        "websocket",
+        "tls",
+        "quic",
+        "stun",
+        "sip",
+        "rtp",
+        "rtsp",
+        "smtp",
+        "imap",
+        "pop3",
+        "kerberos",
+        "ldap",
+        "smb",
+        "nfs",
+        "redis",
+        "memcached",
+        "mysql",
+        "postgres",
+        "mqtt",
+        "coap",
+        "amqp",
+        "ssdp",
+        "whois",
+        "modbus",
+        "bacnet",
+        "dnp3",
+        "s7comm",
+        "ethernetip",
+        "opcua",
     ];
 
     let mut failed = Vec::new();
@@ -1101,12 +1556,15 @@ fn test_zero_subkeyword_defaults_across_protocols() {
         };
 
         match try_compile_raw_frames(&dsl) {
-            Ok(pkts) => assert!(!pkts.is_empty(), "Protocol {proto} emitted 0 packets"),
+            Ok(packets) => assert!(!packets.is_empty(), "Protocol {proto} emitted 0 packets"),
             Err(e) => failed.push((proto, e)),
         }
     }
 
-    assert!(failed.is_empty(), "Protocols unexpectedly failed: {failed:?}");
+    assert!(
+        failed.is_empty(),
+        "Protocols unexpectedly failed: {failed:?}"
+    );
 }
 
 /// Verifies that `tcp`, `vlan`, `qinq`, and `mpls` compile cleanly with zero subkeywords.
@@ -1123,9 +1581,9 @@ fn test_zero_subkeyword_defects_documented() {
         let dsl = format!(
             "host d_h1 {{ ip 10.1.0.1 mac 00:00:00:00:00:01 }}\nhost d_h2 {{ ip 10.1.0.2 mac 00:00:00:00:00:02 }}\nflow df(a, b) {{ a -> b {proto} }}\ncompile {{ df(d_h1, d_h2) }}"
         );
-        let pkts = try_compile_raw_frames(&dsl)
+        let packets = try_compile_raw_frames(&dsl)
             .unwrap_or_else(|e| panic!("Expected {proto} to succeed ({reason}): {e}"));
-        assert!(!pkts.is_empty());
+        assert!(!packets.is_empty());
     }
 }
 
@@ -1173,7 +1631,10 @@ fn test_udp_pseudo_header_checksum_and_rfc8200_zero_mapping() {
     }
 
     let payload = ((!partial_sum) as u16).to_be_bytes();
-    assert_eq!(internet_checksum(&[&pseudo, &udp_hdr_zero, &payload]), 0x0000);
+    assert_eq!(
+        internet_checksum(&[&pseudo, &udp_hdr_zero, &payload]),
+        0x0000
+    );
 
     let dg_crafted = build_udp_datagram(src_v6, dst_v6, 1000, 2000, &payload).unwrap();
     assert_eq!(u16::from_be_bytes([dg_crafted[6], dg_crafted[7]]), 0xFFFF);
@@ -1210,20 +1671,20 @@ fn test_deterministic_mac_auto_derivation_invariants() {
         }
     "#;
 
-    let pkts = compile_raw_frames(dsl);
-    assert_eq!(pkts.len(), 10);
-    assert_eq!(&pkts[0][0..6], &[0x00, 0x00, 0x00, 0x00, 0x00, 0x02]);
-    assert_eq!(&pkts[0][6..12], &[0x00, 0x00, 0x00, 0x00, 0x00, 0x01]);
-    assert_eq!(&pkts[1][0..6], &[0x00, 0x00, 0x00, 0x00, 0x00, 0x04]);
-    assert_eq!(&pkts[1][6..12], &[0x00, 0x00, 0x00, 0x00, 0x00, 0x03]);
-    assert_eq!(&pkts[2][0..6], &[0x33, 0x33, 0x00, 0x00, 0x00, 0x01]);
-    assert_eq!(&pkts[3][0..6], &[0x33, 0x33, 0xff, 0xab, 0xcd, 0xef]);
-    assert_eq!(&pkts[4][0..6], &[0x01, 0x00, 0x5e, 0x00, 0x00, 0xfb]);
-    assert_eq!(&pkts[5][0..6], &[0x01, 0x00, 0x5e, 0x7f, 0xff, 0xfa]);
-    assert_eq!(&pkts[6][0..6], &[0x01, 0x80, 0xc2, 0x00, 0x00, 0x00]);
-    assert_eq!(&pkts[7][0..6], &[0x01, 0x80, 0xc2, 0x00, 0x00, 0x0e]);
-    assert_eq!(&pkts[8][0..6], &[0x01, 0x80, 0xc2, 0x00, 0x00, 0x02]);
-    assert_eq!(&pkts[9][0..6], &[0x01, 0x80, 0xc2, 0x00, 0x00, 0x03]);
+    let packets = compile_raw_frames(dsl);
+    assert_eq!(packets.len(), 10);
+    assert_eq!(&packets[0][0..6], &[0x00, 0x00, 0x00, 0x00, 0x00, 0x02]);
+    assert_eq!(&packets[0][6..12], &[0x00, 0x00, 0x00, 0x00, 0x00, 0x01]);
+    assert_eq!(&packets[1][0..6], &[0x00, 0x00, 0x00, 0x00, 0x00, 0x04]);
+    assert_eq!(&packets[1][6..12], &[0x00, 0x00, 0x00, 0x00, 0x00, 0x03]);
+    assert_eq!(&packets[2][0..6], &[0x33, 0x33, 0x00, 0x00, 0x00, 0x01]);
+    assert_eq!(&packets[3][0..6], &[0x33, 0x33, 0xff, 0xab, 0xcd, 0xef]);
+    assert_eq!(&packets[4][0..6], &[0x01, 0x00, 0x5e, 0x00, 0x00, 0xfb]);
+    assert_eq!(&packets[5][0..6], &[0x01, 0x00, 0x5e, 0x7f, 0xff, 0xfa]);
+    assert_eq!(&packets[6][0..6], &[0x01, 0x80, 0xc2, 0x00, 0x00, 0x00]);
+    assert_eq!(&packets[7][0..6], &[0x01, 0x80, 0xc2, 0x00, 0x00, 0x0e]);
+    assert_eq!(&packets[8][0..6], &[0x01, 0x80, 0xc2, 0x00, 0x00, 0x02]);
+    assert_eq!(&packets[9][0..6], &[0x01, 0x80, 0xc2, 0x00, 0x00, 0x03]);
 }
 
 /// Verifies SCTP chunk framing and RFC 9260 Castagnoli CRC32c checksum calculation.
@@ -1242,11 +1703,11 @@ fn test_sctp_transports_and_crc32c() {
             c -> s sctp srcport 5000 dstport 5000 vtag 0x11223344 chunk heartbeat payload "PING"
         } compile { sctp_flow(sctp_client, sctp_server) }"#;
 
-    let pkts = compile_raw_frames(sctp_dsl);
-    assert_eq!(pkts.len(), 4);
-    for (idx, pkt) in pkts.iter().enumerate() {
-        assert_eq!(pkt[23], 132);
-        let sctp_hdr = &pkt[34..];
+    let packets = compile_raw_frames(sctp_dsl);
+    assert_eq!(packets.len(), 4);
+    for (idx, packet) in packets.iter().enumerate() {
+        assert_eq!(packet[23], 132);
+        let sctp_hdr = &packet[34..];
         assert_eq!(&sctp_hdr[0..2], &5000u16.to_be_bytes());
         assert_eq!(&sctp_hdr[2..4], &5000u16.to_be_bytes());
         assert_eq!(&sctp_hdr[4..8], &0x11223344u32.to_be_bytes());
@@ -1275,43 +1736,43 @@ fn test_wire_header_correctness_all_60_protocols() {
         let dsl = format!(
             "host h1 {{ ip 10.7.1.1 mac 00:00:00:00:00:01 }}\nhost h2 {{ ip 10.7.1.2 mac 00:00:00:00:00:02 }}\nflow f_c1_v4(h1, h2) {{ {stmt} }}\ncompile {{ f_c1_v4(h1, h2) }}"
         );
-        let pkts = compile_raw_frames(&dsl);
-        let pkt = &pkts[0];
+        let packets = compile_raw_frames(&dsl);
+        let packet = &packets[0];
         match proto {
             "ARP" => {
-                assert_eq!(u16::from_be_bytes([pkt[12], pkt[13]]), 0x0806);
-                assert_eq!(&pkt[14..22], &[0x00, 0x01, 0x08, 0x00, 6, 4, 0x00, 0x01]);
+                assert_eq!(u16::from_be_bytes([packet[12], packet[13]]), 0x0806);
+                assert_eq!(&packet[14..22], &[0x00, 0x01, 0x08, 0x00, 6, 4, 0x00, 0x01]);
             }
             "VLAN" => {
-                assert_eq!(u16::from_be_bytes([pkt[12], pkt[13]]), 0x8100);
-                assert_eq!(u16::from_be_bytes([pkt[14], pkt[15]]) & 0x0FFF, 1);
+                assert_eq!(u16::from_be_bytes([packet[12], packet[13]]), 0x8100);
+                assert_eq!(u16::from_be_bytes([packet[14], packet[15]]) & 0x0FFF, 1);
             }
             "QINQ" => {
-                assert_eq!(u16::from_be_bytes([pkt[12], pkt[13]]), 0x88A8);
-                assert_eq!(u16::from_be_bytes([pkt[14], pkt[15]]) & 0x0FFF, 1);
-                assert_eq!(u16::from_be_bytes([pkt[16], pkt[17]]), 0x8100);
-                assert_eq!(u16::from_be_bytes([pkt[18], pkt[19]]) & 0x0FFF, 1);
-                assert_eq!(u16::from_be_bytes([pkt[20], pkt[21]]), 0x0800);
+                assert_eq!(u16::from_be_bytes([packet[12], packet[13]]), 0x88A8);
+                assert_eq!(u16::from_be_bytes([packet[14], packet[15]]) & 0x0FFF, 1);
+                assert_eq!(u16::from_be_bytes([packet[16], packet[17]]), 0x8100);
+                assert_eq!(u16::from_be_bytes([packet[18], packet[19]]) & 0x0FFF, 1);
+                assert_eq!(u16::from_be_bytes([packet[20], packet[21]]), 0x0800);
             }
             "LLDP" => {
-                assert_eq!(&pkt[0..6], &[0x01, 0x80, 0xc2, 0x00, 0x00, 0x0e]);
-                assert_eq!(u16::from_be_bytes([pkt[12], pkt[13]]), 0x88CC);
+                assert_eq!(&packet[0..6], &[0x01, 0x80, 0xc2, 0x00, 0x00, 0x0e]);
+                assert_eq!(u16::from_be_bytes([packet[12], packet[13]]), 0x88CC);
             }
             "STP" => {
-                assert_eq!(&pkt[0..6], &[0x01, 0x80, 0xc2, 0x00, 0x00, 0x00]);
-                assert_eq!(&pkt[14..19], &[0x42, 0x42, 0x03, 0x00, 0x00]);
+                assert_eq!(&packet[0..6], &[0x01, 0x80, 0xc2, 0x00, 0x00, 0x00]);
+                assert_eq!(&packet[14..19], &[0x42, 0x42, 0x03, 0x00, 0x00]);
             }
             "LACP" => {
-                assert_eq!(&pkt[0..6], &[0x01, 0x80, 0xc2, 0x00, 0x00, 0x02]);
-                assert_eq!(u16::from_be_bytes([pkt[12], pkt[13]]), 0x8809);
+                assert_eq!(&packet[0..6], &[0x01, 0x80, 0xc2, 0x00, 0x00, 0x02]);
+                assert_eq!(u16::from_be_bytes([packet[12], packet[13]]), 0x8809);
             }
             "EAPOL" => {
-                assert_eq!(&pkt[0..6], &[0x01, 0x80, 0xc2, 0x00, 0x00, 0x03]);
-                assert_eq!(u16::from_be_bytes([pkt[12], pkt[13]]), 0x888E);
+                assert_eq!(&packet[0..6], &[0x01, 0x80, 0xc2, 0x00, 0x00, 0x03]);
+                assert_eq!(u16::from_be_bytes([packet[12], packet[13]]), 0x888E);
             }
             "MPLS" => {
-                assert_eq!(u16::from_be_bytes([pkt[12], pkt[13]]), 0x8847);
-                assert_eq!(&pkt[14..18], &[0x00, 0x00, 0x01, 0x40]);
+                assert_eq!(u16::from_be_bytes([packet[12], packet[13]]), 0x8847);
+                assert_eq!(&packet[14..18], &[0x00, 0x00, 0x01, 0x40]);
             }
             _ => {}
         }
@@ -1341,30 +1802,46 @@ fn test_wire_header_correctness_all_60_protocols() {
         let dsl = format!(
             "host h1 {{ ip 10.7.2.1 mac 00:00:00:00:00:01 }}\nhost h2 {{ ip 10.7.2.2 mac 00:00:00:00:00:02 }}\nflow f_c2(h1, h2) {{ {stmt} }}\ncompile {{ f_c2(h1, h2) }}"
         );
-        let pkts = compile_raw_frames(&dsl);
-        let pkt = &pkts[0];
-        assert_eq!(pkt[23], expected_ip_proto, "{proto}: IP proto mismatch");
+        let packets = compile_raw_frames(&dsl);
+        let packet = &packets[0];
+        assert_eq!(packet[23], expected_ip_proto, "{proto}: IP proto mismatch");
         if let Some(port) = expected_port {
-            assert_eq!(u16::from_be_bytes([pkt[36], pkt[37]]), port, "{proto}: Dst port mismatch");
+            assert_eq!(
+                u16::from_be_bytes([packet[36], packet[37]]),
+                port,
+                "{proto}: Dst port mismatch"
+            );
         }
     }
 
-    for (proto, stmt, expected_next_hdr) in [("NDP", "h1 -> h2 ndp", 58u8), ("MLD", "h1 -> h2 mld", 58u8)] {
+    for (proto, stmt, expected_next_hdr) in
+        [("NDP", "h1 -> h2 ndp", 58u8), ("MLD", "h1 -> h2 mld", 58u8)]
+    {
         let dsl = format!(
             "host h1 {{ ip 2001:db8::10 mac 00:00:00:00:00:01 }}\nhost h2 {{ ip 2001:db8::20 mac 00:00:00:00:00:02 }}\nflow f_v6_only(h1, h2) {{ {stmt} }}\ncompile {{ f_v6_only(h1, h2) }}"
         );
-        let pkts = compile_raw_frames(&dsl);
-        assert_eq!(pkts[0][20], expected_next_hdr, "{proto}: IPv6 NextHeader mismatch");
+        let packets = compile_raw_frames(&dsl);
+        assert_eq!(
+            packets[0][20], expected_next_hdr,
+            "{proto}: IPv6 NextHeader mismatch"
+        );
     }
 
-    for (proto, stmt, expected_ip_proto) in [("TCP", "h1 -> h2 tcp", 6u8), ("UDP", "h1 -> h2 udp", 17u8), ("SCTP", "h1 -> h2 sctp", 132u8)] {
+    for (proto, stmt, expected_ip_proto) in [
+        ("TCP", "h1 -> h2 tcp", 6u8),
+        ("UDP", "h1 -> h2 udp", 17u8),
+        ("SCTP", "h1 -> h2 sctp", 132u8),
+    ] {
         let dsl = format!(
             "host h1 {{ ip 10.7.3.1 mac 00:00:00:00:00:01 }}\nhost h2 {{ ip 10.7.3.2 mac 00:00:00:00:00:02 }}\nflow f_c3(h1, h2) {{ {stmt} }}\ncompile {{ f_c3(h1, h2) }}"
         );
-        let pkts = compile_raw_frames(&dsl);
-        assert_eq!(pkts[0][23], expected_ip_proto, "{proto}: IP proto mismatch");
+        let packets = compile_raw_frames(&dsl);
+        assert_eq!(
+            packets[0][23], expected_ip_proto,
+            "{proto}: IP proto mismatch"
+        );
         if proto == "TCP" {
-            assert_eq!(pkts[0][47], 0x02);
+            assert_eq!(packets[0][47], 0x02);
         }
     }
 
@@ -1424,10 +1901,14 @@ fn test_wire_header_correctness_all_60_protocols() {
         let dsl = format!(
             "host h1 {{ ip 10.7.5.1 mac 00:00:00:00:00:01 }}\nhost h2 {{ ip 10.7.5.2 mac 00:00:00:00:00:02 }}\nflow f_l7(h1, h2) {{ {stmt} }}\ncompile {{ f_l7(h1, h2) }}"
         );
-        let pkts = compile_raw_frames(&dsl);
-        let pkt = &pkts[0];
-        assert_eq!(pkt[23], expected_ip_proto, "{proto}: IP proto mismatch");
-        assert_eq!(u16::from_be_bytes([pkt[36], pkt[37]]), expected_port, "{proto}: Dst port mismatch");
+        let packets = compile_raw_frames(&dsl);
+        let packet = &packets[0];
+        assert_eq!(packet[23], expected_ip_proto, "{proto}: IP proto mismatch");
+        assert_eq!(
+            u16::from_be_bytes([packet[36], packet[37]]),
+            expected_port,
+            "{proto}: Dst port mismatch"
+        );
     }
 }
 
@@ -1471,7 +1952,10 @@ fn test_udp_v4_zero_checksum_mapping_rfc768() {
     }
     let payload = ((!partial_sum) as u16).to_be_bytes();
 
-    assert_eq!(internet_checksum(&[&pseudo, &udp_hdr_zero, &payload]), 0x0000);
+    assert_eq!(
+        internet_checksum(&[&pseudo, &udp_hdr_zero, &payload]),
+        0x0000
+    );
     let dg_crafted = build_udp_datagram(src_v4, dst_v4, 1000, 2000, &payload).unwrap();
     assert_eq!(u16::from_be_bytes([dg_crafted[6], dg_crafted[7]]), 0xFFFF);
 }
@@ -1483,7 +1967,20 @@ fn test_tcp_pseudo_header_checksum_verification_v4_and_v6() {
 
     let src_v4: IpAddr = "192.168.1.10".parse().unwrap();
     let dst_v4: IpAddr = "192.168.1.20".parse().unwrap();
-    let segment_v4 = build_tcp_segment(src_v4, dst_v4, 4000, 80, &flags, Some(100), None, Some(65535), None, None, b"SYN_PAYLOAD").unwrap();
+    let segment_v4 = build_tcp_segment(
+        src_v4,
+        dst_v4,
+        4000,
+        80,
+        &flags,
+        Some(100),
+        None,
+        Some(65535),
+        None,
+        None,
+        b"SYN_PAYLOAD",
+    )
+    .unwrap();
     let tcp_len_v4 = segment_v4.len() as u32;
     let mut pseudo_v4 = Vec::with_capacity(12);
     if let (IpAddr::V4(s), IpAddr::V4(d)) = (src_v4, dst_v4) {
@@ -1497,7 +1994,20 @@ fn test_tcp_pseudo_header_checksum_verification_v4_and_v6() {
 
     let src_v6: IpAddr = "2001:db8::aaaa".parse().unwrap();
     let dst_v6: IpAddr = "2001:db8::bbbb".parse().unwrap();
-    let segment_v6 = build_tcp_segment(src_v6, dst_v6, 5000, 443, &flags, Some(200), None, Some(32768), None, None, b"TLS_CLIENT_HELLO").unwrap();
+    let segment_v6 = build_tcp_segment(
+        src_v6,
+        dst_v6,
+        5000,
+        443,
+        &flags,
+        Some(200),
+        None,
+        Some(32768),
+        None,
+        None,
+        b"TLS_CLIENT_HELLO",
+    )
+    .unwrap();
     let tcp_len_v6 = segment_v6.len() as u32;
     let mut pseudo_v6 = Vec::with_capacity(40);
     if let (IpAddr::V6(s), IpAddr::V6(d)) = (src_v6, dst_v6) {
@@ -1529,15 +2039,15 @@ fn test_extended_deterministic_mac_derivations() {
             c -> a4 udp payload "all_hosts"
             c -> v4 udp payload "vrrp"
         } compile { test_extended_macs(em_client, em_server, v6_c, v6_all_routers, v6_site_dhcp, v6_global, v4_all_hosts, v4_vrrp) }"#;
-    let pkts = compile_raw_frames(ext_mac_dsl);
-    assert_eq!(pkts.len(), 6);
-    assert_eq!(&pkts[0][0..6], &[0x00, 0x00, 0x00, 0x00, 0x00, 0x01]);
-    assert_eq!(&pkts[0][6..12], &[0x00, 0x00, 0x00, 0x00, 0x00, 0x02]);
-    assert_eq!(&pkts[1][0..6], &[0x33, 0x33, 0x00, 0x00, 0x00, 0x02]);
-    assert_eq!(&pkts[2][0..6], &[0x33, 0x33, 0x00, 0x01, 0x00, 0x03]);
-    assert_eq!(&pkts[3][0..6], &[0x33, 0x33, 0xde, 0xad, 0xbe, 0xef]);
-    assert_eq!(&pkts[4][0..6], &[0x01, 0x00, 0x5e, 0x00, 0x00, 0x01]);
-    assert_eq!(&pkts[5][0..6], &[0x01, 0x00, 0x5e, 0x00, 0x00, 0x12]);
+    let packets = compile_raw_frames(ext_mac_dsl);
+    assert_eq!(packets.len(), 6);
+    assert_eq!(&packets[0][0..6], &[0x00, 0x00, 0x00, 0x00, 0x00, 0x01]);
+    assert_eq!(&packets[0][6..12], &[0x00, 0x00, 0x00, 0x00, 0x00, 0x02]);
+    assert_eq!(&packets[1][0..6], &[0x33, 0x33, 0x00, 0x00, 0x00, 0x02]);
+    assert_eq!(&packets[2][0..6], &[0x33, 0x33, 0x00, 0x01, 0x00, 0x03]);
+    assert_eq!(&packets[3][0..6], &[0x33, 0x33, 0xde, 0xad, 0xbe, 0xef]);
+    assert_eq!(&packets[4][0..6], &[0x01, 0x00, 0x5e, 0x00, 0x00, 0x01]);
+    assert_eq!(&packets[5][0..6], &[0x01, 0x00, 0x5e, 0x00, 0x00, 0x12]);
 }
 
 /// Verifies all 10 RFC 9260 SCTP chunk types and little-endian CRC32c encoding.
@@ -1558,12 +2068,12 @@ fn test_sctp_all_chunk_types_and_little_endian_crc32c() {
             c -> s sctp srcport 5000 dstport 5000 vtag 0x12345678 chunk cookieecho payload "cookie"
             c -> s sctp srcport 5000 dstport 5000 vtag 0x12345678 chunk cookieack
         } compile { sctp_chunks(cm_client, cm_server) }"#;
-    let pkts = compile_raw_frames(chunk_matrix_dsl);
-    assert_eq!(pkts.len(), 10);
+    let packets = compile_raw_frames(chunk_matrix_dsl);
+    assert_eq!(packets.len(), 10);
 
     let expected_chunk_types = [0u8, 1, 2, 3, 4, 5, 6, 7, 10, 11];
-    for (idx, (pkt, expected_type)) in pkts.iter().zip(expected_chunk_types).enumerate() {
-        let sctp_hdr = &pkt[34..];
+    for (idx, (packet, expected_type)) in packets.iter().zip(expected_chunk_types).enumerate() {
+        let sctp_hdr = &packet[34..];
         assert_eq!(sctp_hdr[12], expected_type);
         let mut zeroed = sctp_hdr.to_vec();
         zeroed[8..12].copy_from_slice(&[0; 4]);
@@ -1580,7 +2090,8 @@ fn test_sctp_all_chunk_types_and_little_endian_crc32c() {
 /// Verifies default Hop Limit / TTL `255` on `ndp`, `vrrp`, and IPv6 `arp`.
 #[test]
 fn test_default_hop_limit_and_ttl_255_for_ndp_vrrp_and_ipv6_arp() {
-    let hop_frames = compile_raw_frames(r#"
+    let hop_frames = compile_raw_frames(
+        r#"
         host rtr_v6_a { ip fe80::a1 mac 00:10:94:00:01:01 }
         host rtr_v6_b { ip fe80::b2 mac 00:10:94:00:01:02 }
         host rtr_v4_a { ip 192.168.100.2 mac 00:10:94:00:02:01 }
@@ -1598,7 +2109,8 @@ fn test_default_hop_limit_and_ttl_255_for_ndp_vrrp_and_ipv6_arp() {
             l3_hop255_v6(rtr_v6_a, rtr_v6_b)
             l3_ttl255_v4(rtr_v4_a, rtr_v4_b)
         }
-    "#);
+    "#,
+    );
     assert_eq!(hop_frames.len(), 5);
     assert_eq!((hop_frames[0][21], hop_frames[0][54]), (255, 135));
     assert_eq!(hop_frames[1][21], 255);
@@ -1610,7 +2122,8 @@ fn test_default_hop_limit_and_ttl_255_for_ndp_vrrp_and_ipv6_arp() {
 /// Verifies `gre checksum` and `greseq`/`seq` wire encoding and RFC 1071 checksum validity.
 #[test]
 fn test_gre_checksum_and_sequence_number_wire_encoding() {
-    let gre_frames = compile_raw_frames(r#"
+    let gre_frames = compile_raw_frames(
+        r#"
         host tun_left  { ip 172.31.0.1 mac 00:16:3e:10:01:01 }
         host tun_right { ip 172.31.0.2 mac 00:16:3e:10:01:02 }
         flow gre_tunnel(a, b) {
@@ -1618,27 +2131,38 @@ fn test_gre_checksum_and_sequence_number_wire_encoding() {
             b -> a gre checksum key 0xAABBCCDD seq 77 payload "inner2" wait 1ms
         }
         compile { gre_tunnel(tun_left, tun_right) }
-    "#);
+    "#,
+    );
     assert_eq!(gre_frames.len(), 2);
     assert_eq!(gre_frames[0][23], 47);
     let gre0 = &gre_frames[0][34..];
     assert_eq!(&gre0[0..4], &[0x90, 0x00, 0x08, 0x00]);
     assert_ne!(u16::from_be_bytes([gre0[4], gre0[5]]), 0);
     assert_eq!(internet_checksum(&[gre0]), 0);
-    assert_eq!(u32::from_be_bytes([gre0[8], gre0[9], gre0[10], gre0[11]]), 99);
+    assert_eq!(
+        u32::from_be_bytes([gre0[8], gre0[9], gre0[10], gre0[11]]),
+        99
+    );
 
     let gre1 = &gre_frames[1][34..];
     assert_eq!(&gre1[0..4], &[0xB0, 0x00, 0x08, 0x00]);
     assert_ne!(u16::from_be_bytes([gre1[4], gre1[5]]), 0);
     assert_eq!(internet_checksum(&[gre1]), 0);
-    assert_eq!(u32::from_be_bytes([gre1[8], gre1[9], gre1[10], gre1[11]]), 0xAABB_CCDD);
-    assert_eq!(u32::from_be_bytes([gre1[12], gre1[13], gre1[14], gre1[15]]), 77);
+    assert_eq!(
+        u32::from_be_bytes([gre1[8], gre1[9], gre1[10], gre1[11]]),
+        0xAABB_CCDD
+    );
+    assert_eq!(
+        u32::from_be_bytes([gre1[12], gre1[13], gre1[14], gre1[15]]),
+        77
+    );
 }
 
 /// Verifies VRRPv3 RFC 5798 pseudo-header checksums (IPv4 and IPv6) vs VRRPv2 RFC 3768 checksum.
 #[test]
 fn test_vrrp_v3_and_v2_checksums_and_multicast_headers() {
-    let vrrp_frames = compile_raw_frames(r#"
+    let vrrp_frames = compile_raw_frames(
+        r#"
         host gw4_pri { ip 10.55.0.2 mac 00:00:5e:00:01:05 }
         host gw4_bak { ip 10.55.0.3 mac 00:00:5e:00:01:06 }
         host gw6_pri { ip fe80::55:2 mac 00:00:5e:00:02:05 }
@@ -1654,7 +2178,8 @@ fn test_vrrp_v3_and_v2_checksums_and_multicast_headers() {
             vrrp4_flow(gw4_pri, gw4_bak)
             vrrp6_flow(gw6_pri, gw6_bak)
         }
-    "#);
+    "#,
+    );
     assert_eq!(vrrp_frames.len(), 3);
     assert_eq!(&vrrp_frames[0][30..34], &[224, 0, 0, 18]);
     let vrrp_v3_4 = &vrrp_frames[0][34..];
@@ -1682,7 +2207,8 @@ fn test_vrrp_v3_and_v2_checksums_and_multicast_headers() {
 /// Verifies `geneve` minimum 50-byte inner frame envelope and `wireguard` 32-byte Type 4 AEAD envelope.
 #[test]
 fn test_geneve_and_wireguard_minimum_wire_envelopes() {
-    let tun_frames = compile_raw_frames(r#"
+    let tun_frames = compile_raw_frames(
+        r#"
         host nve_a { ip 10.77.0.1 mac 00:1b:21:77:00:01 }
         host nve_b { ip 10.77.0.2 mac 00:1b:21:77:00:02 }
         flow overlay_flow(a, b) {
@@ -1690,45 +2216,61 @@ fn test_geneve_and_wireguard_minimum_wire_envelopes() {
             a -> b wireguard data receiver 7 counter 42 wait 1ms
         }
         compile { overlay_flow(nve_a, nve_b) }
-    "#);
+    "#,
+    );
     assert_eq!(tun_frames.len(), 2);
     let (_, dport_gen, geneve) = ipv4_udp_parts(&tun_frames[0]);
     assert_eq!((dport_gen, geneve.len()), (6081, 50));
     assert_eq!(&geneve[2..4], &[0x65, 0x58]);
-    assert_eq!(u32::from_be_bytes([0, geneve[4], geneve[5], geneve[6]]), 5000);
+    assert_eq!(
+        u32::from_be_bytes([0, geneve[4], geneve[5], geneve[6]]),
+        5000
+    );
 
     let (_, dport_wg, wg) = ipv4_udp_parts(&tun_frames[1]);
     assert_eq!((dport_wg, wg[0]), (51820, 4));
     assert!(wg.len() >= 32);
     assert_eq!(u32::from_le_bytes([wg[4], wg[5], wg[6], wg[7]]), 7);
-    assert_eq!(u64::from_le_bytes([wg[8], wg[9], wg[10], wg[11], wg[12], wg[13], wg[14], wg[15]]), 42);
+    assert_eq!(
+        u64::from_le_bytes([wg[8], wg[9], wg[10], wg[11], wg[12], wg[13], wg[14], wg[15]]),
+        42
+    );
 }
 
 /// Verifies `stp rstp` emits a 36-byte BPDU and parses `"<priority>/<mac>"` bridge IDs.
 #[test]
 fn test_stp_rstp_36_byte_bpdu_and_bridge_id_parsing() {
-    let rstp_frames = compile_raw_frames(r#"
+    let rstp_frames = compile_raw_frames(
+        r#"
         host sw_root { ip 10.88.0.1 mac 00:11:22:33:44:55 }
         host sw_edge { ip 10.88.0.2 mac 00:aa:bb:cc:dd:ee }
         flow rstp_flow(a, b) {
             a -> b stp rstp rootid "4096/00:11:22:33:44:55" bridgeid "32768/00:aa:bb:cc:dd:ee" portid 0x8002 cost 2000 wait 1ms
         }
         compile { rstp_flow(sw_root, sw_edge) }
-    "#);
-    let pkt = &rstp_frames[0];
-    assert_eq!(&pkt[0..6], &[0x01, 0x80, 0xc2, 0x00, 0x00, 0x00]);
-    assert_eq!(u16::from_be_bytes([pkt[12], pkt[13]]), 39);
-    assert_eq!(&pkt[14..17], &[0x42, 0x42, 0x03]);
-    let bpdu = &pkt[17..];
+    "#,
+    );
+    let packet = &rstp_frames[0];
+    assert_eq!(&packet[0..6], &[0x01, 0x80, 0xc2, 0x00, 0x00, 0x00]);
+    assert_eq!(u16::from_be_bytes([packet[12], packet[13]]), 39);
+    assert_eq!(&packet[14..17], &[0x42, 0x42, 0x03]);
+    let bpdu = &packet[17..];
     assert_eq!((bpdu.len(), bpdu[2], bpdu[3], bpdu[35]), (36, 2, 2, 0x00));
-    assert_eq!(&bpdu[5..13], &[0x10, 0x00, 0x00, 0x11, 0x22, 0x33, 0x44, 0x55]);
-    assert_eq!(&bpdu[17..25], &[0x80, 0x00, 0x00, 0xaa, 0xbb, 0xcc, 0xdd, 0xee]);
+    assert_eq!(
+        &bpdu[5..13],
+        &[0x10, 0x00, 0x00, 0x11, 0x22, 0x33, 0x44, 0x55]
+    );
+    assert_eq!(
+        &bpdu[17..25],
+        &[0x80, 0x00, 0x00, 0xaa, 0xbb, 0xcc, 0xdd, 0xee]
+    );
 }
 
 /// Verifies `eapol` EAP-Success (`3`) and EAP-Failure (`4`) emit a strict 4-byte EAP body.
 #[test]
 fn test_eapol_success_and_failure_4_byte_eap_body() {
-    let eapol_frames = compile_raw_frames(r#"
+    let eapol_frames = compile_raw_frames(
+        r#"
         host auth_sw { ip 10.89.0.1 mac 00:1d:71:00:01:01 }
         host supp_pc { ip 10.89.0.2 mac 00:1d:71:00:01:02 }
         flow dot1x_result(s, c) {
@@ -1736,7 +2278,8 @@ fn test_eapol_success_and_failure_4_byte_eap_body() {
             s -> c eapol eapcode 4 eapid 8 wait 1ms
         }
         compile { dot1x_result(auth_sw, supp_pc) }
-    "#);
+    "#,
+    );
     for (idx, (code, id)) in [(3u8, 7u8), (4u8, 8u8)].into_iter().enumerate() {
         assert_eq!(&eapol_frames[idx][12..14], &[0x88, 0x8e]);
         let eapol = &eapol_frames[idx][14..];
@@ -1748,7 +2291,8 @@ fn test_eapol_success_and_failure_4_byte_eap_body() {
 /// Verifies L3 wired AST fields across `bgp`, `igmp`, `ipsec`/`esp`/`ah`, `openflow`, `ospf`, and `pim`.
 #[test]
 fn test_l3_routing_multicast_ipsec_and_openflow_wired_fields() {
-    let l3_frames = compile_raw_frames(r#"
+    let l3_frames = compile_raw_frames(
+        r#"
         host r_left  { ip 10.94.0.1 mac 00:1e:67:94:00:01 }
         host r_right { ip 10.94.0.2 mac 00:1e:67:94:00:02 }
         flow l3_matrix(a, b) {
@@ -1771,28 +2315,54 @@ fn test_l3_routing_multicast_ipsec_and_openflow_wired_fields() {
             a -> b pim register group 239.6.6.6 source 10.6.6.1 rp 10.6.6.254 wait 1ms
         }
         compile { l3_matrix(r_left, r_right) }
-    "#);
+    "#,
+    );
     assert_eq!(l3_frames.len(), 17);
     let (_, d_bgp, bgp) = ipv4_tcp_parts(&l3_frames[0]);
     assert_eq!((d_bgp, bgp[18]), (179, 2));
     assert!(contains_subslice(bgp, &[10, 0, 0, 254]));
     assert!(contains_subslice(bgp, &[24, 192, 168, 10]));
-    assert_eq!((l3_frames[1][34], l3_frames[2][34], l3_frames[3][34]), (0x12, 0x16, 0x22));
+    assert_eq!(
+        (l3_frames[1][34], l3_frames[2][34], l3_frames[3][34]),
+        (0x12, 0x16, 0x22)
+    );
 
     assert_eq!(l3_frames[4][23], 50);
     let esp0 = &l3_frames[4][34..];
-    assert_eq!(&esp0[0..16], &[0x11, 0x11, 0x22, 0x22, 0, 0, 0, 5, 1, 2, 3, 4, 5, 6, 7, 8]);
+    assert_eq!(
+        &esp0[0..16],
+        &[0x11, 0x11, 0x22, 0x22, 0, 0, 0, 5, 1, 2, 3, 4, 5, 6, 7, 8]
+    );
     assert_eq!(esp0[esp0.len() - 13], 6);
-    assert_eq!(&esp0[esp0.len() - 12..], &[0xaa, 0xbb, 0xcc, 0xdd, 0xee, 0xff, 0x00, 0x11, 0x22, 0x33, 0x44, 0x55]);
+    assert_eq!(
+        &esp0[esp0.len() - 12..],
+        &[
+            0xaa, 0xbb, 0xcc, 0xdd, 0xee, 0xff, 0x00, 0x11, 0x22, 0x33, 0x44, 0x55
+        ]
+    );
     assert_eq!(&l3_frames[5][34..38], &[0x33, 0x33, 0x44, 0x44]);
 
     assert_eq!(l3_frames[6][23], 51);
-    assert_eq!(&l3_frames[6][34..46], &[17, 4, 0, 0, 0x55, 0x55, 0x66, 0x66, 0, 0, 0, 7]);
+    assert_eq!(
+        &l3_frames[6][34..46],
+        &[17, 4, 0, 0, 0x55, 0x55, 0x66, 0x66, 0, 0, 0, 7]
+    );
 
     let (_, d_of, of_feat) = ipv4_tcp_parts(&l3_frames[7]);
-    assert_eq!((d_of, of_feat[1], of_feat.len(), of_feat[15], of_feat[20]), (6653, 6, 32, 0x99, 128));
+    assert_eq!(
+        (d_of, of_feat[1], of_feat.len(), of_feat[15], of_feat[20]),
+        (6653, 6, 32, 0x99, 128)
+    );
     let (_, _, of_mod) = ipv4_tcp_parts(&l3_frames[8]);
-    assert_eq!((of_mod[1], of_mod.len(), of_mod[24], u16::from_be_bytes([of_mod[30], of_mod[31]])), (14, 56, 3, 500));
+    assert_eq!(
+        (
+            of_mod[1],
+            of_mod.len(),
+            of_mod[24],
+            u16::from_be_bytes([of_mod[30], of_mod[31]])
+        ),
+        (14, 56, 3, 500)
+    );
 
     for (idx, code) in (1u8..=5u8).enumerate() {
         assert_eq!((l3_frames[9 + idx][23], l3_frames[9 + idx][35]), (89, code));
@@ -1809,7 +2379,8 @@ fn test_l3_routing_multicast_ipsec_and_openflow_wired_fields() {
 /// Verifies standalone and modifier 2-tag `qinq`, `vlan 0`/`4095`, post-packet `wait`, raw escapes, and reverse fidelity.
 #[test]
 fn test_v31_qinq_two_tags_post_wait_raw_escapes_and_roundtrip() {
-    let prog = parse_program(r#"
+    let prog = parse_program(
+        r#"
         host sw1 { ip 10.77.0.1 mac 00:1c:73:77:00:01 }
         host sw2 { ip 10.77.0.2 mac 00:1c:73:77:00:02 }
         compile {
@@ -1818,28 +2389,51 @@ fn test_v31_qinq_two_tags_post_wait_raw_escapes_and_roundtrip() {
             sw1 -> sw2 vlan 0 icmp echorequest id 1 seq 1 wait 5ms
             sw1 -> sw2 vlan 4095 icmp echoreply id 1 seq 1
         }
-    "#).expect("v3.1 qinq/vlan program must parse");
-    let pkts = compile_program(&prog).expect("v3.1 qinq/vlan program must compile");
-    assert_eq!(pkts.len(), 4);
-    let t0 = pkts[0].1;
-    assert_eq!((pkts[1].1 - t0, pkts[2].1 - t0, pkts[3].1 - t0), (25_000_000, 35_000_000, 40_000_000));
+    "#,
+    )
+    .expect("v3.1 qinq/vlan program must parse");
+    let packets = compile_program(&prog).expect("v3.1 qinq/vlan program must compile");
+    assert_eq!(packets.len(), 4);
+    let t0 = packets[0].1;
+    assert_eq!(
+        (packets[1].1 - t0, packets[2].1 - t0, packets[3].1 - t0),
+        (25_000_000, 35_000_000, 40_000_000)
+    );
 
-    assert_eq!(&pkts[0].0[12..22], &[0x88, 0xA8, 0x00, 100, 0x81, 0x00, 0x00, 1, 0x08, 0x00]);
-    assert_eq!(&pkts[1].0[12..22], &[0x88, 0xA8, 0xB0, 0xC8, 0x81, 0x00, 0x00, 50, 0x08, 0x00]);
-    assert_eq!(&pkts[1].0[pkts[1].0.len() - 4..], &[0xFF, 0x80, 0x00, 0xFE]);
-    assert_eq!(u16::from_be_bytes([pkts[2].0[14], pkts[2].0[15]]) & 0x0FFF, 0);
-    assert_eq!(u16::from_be_bytes([pkts[3].0[14], pkts[3].0[15]]) & 0x0FFF, 4095);
+    assert_eq!(
+        &packets[0].0[12..22],
+        &[0x88, 0xA8, 0x00, 100, 0x81, 0x00, 0x00, 1, 0x08, 0x00]
+    );
+    assert_eq!(
+        &packets[1].0[12..22],
+        &[0x88, 0xA8, 0xB0, 0xC8, 0x81, 0x00, 0x00, 50, 0x08, 0x00]
+    );
+    assert_eq!(
+        &packets[1].0[packets[1].0.len() - 4..],
+        &[0xFF, 0x80, 0x00, 0xFE]
+    );
+    assert_eq!(
+        u16::from_be_bytes([packets[2].0[14], packets[2].0[15]]) & 0x0FFF,
+        0
+    );
+    assert_eq!(
+        u16::from_be_bytes([packets[3].0[14], packets[3].0[15]]) & 0x0FFF,
+        4095
+    );
 
-    let pcap_bytes = frameassembly::pcap::serialize_classic_pcap(&pkts).expect("classic pcap");
+    let pcap_bytes = frameassembly::pcap::serialize_classic_pcap(&packets).expect("classic pcap");
     let reversed = reverse_pcap_bytes(&pcap_bytes).expect("reverse qinq");
-    assert!(reversed.fasm.contains("qinq 100") && !reversed.fasm.contains("qinq 100 innervlan 1"));
-    assert!(reversed.fasm.contains("pcp 5") && reversed.fasm.contains("dei 1"));
+    assert!(
+        reversed.frasm.contains("qinq 100") && !reversed.frasm.contains("qinq 100 innervlan 1")
+    );
+    assert!(reversed.frasm.contains("pcp 5") && reversed.frasm.contains("dei 1"));
 }
 
 /// Verifies PIM `register` checksum, OSPFv3 over IPv6 + Fletcher-16 `lsack`, and BGP 4-byte ASNs.
 #[test]
 fn test_v31_pim_register_ospfv3_fletcher16_and_bgp_4byte_asn() {
-    let frames = compile_raw_frames(r#"
+    let frames = compile_raw_frames(
+        r#"
         host r1 { ip 10.88.0.1 mac 00:1c:73:88:00:01 }
         host r2 { ip 10.88.0.2 mac 00:1c:73:88:00:02 }
         host r6a { ip 2001:db8:88::1 mac 00:1c:73:88:06:01 }
@@ -1852,7 +2446,8 @@ fn test_v31_pim_register_ospfv3_fletcher16_and_bgp_4byte_asn() {
             r1 -> r2 bgp open asn 4200000001 holdtime 90 bgpid 1.1.1.1
             r1 -> r2 bgp update asn 4200000001 nexthop 10.88.0.1 prefix "192.0.2.0/24"
         }
-    "#);
+    "#,
+    );
     assert_eq!(&frames[0][0..6], &[0x00, 0x1c, 0x73, 0x88, 0x00, 0x02]);
     assert_eq!(&frames[0][30..34], &[10, 6, 6, 254]);
     let pim = &frames[0][34..];
@@ -1873,8 +2468,12 @@ fn test_v31_pim_register_ospfv3_fletcher16_and_bgp_4byte_asn() {
 
     let pairs: Vec<(Vec<u8>, u64)> = frames.into_iter().map(|f| (f, 0)).collect();
     let pcap = frameassembly::pcap::serialize_classic_pcap(&pairs).expect("pcap");
-    let rev = reverse_pcap_bytes(&pcap).expect("reverse v3.1 l3");
-    assert!(rev.fasm.contains("4200000001") && rev.fasm.contains("ospf hello") && rev.fasm.contains("pim register"));
+    let reversed = reverse_pcap_bytes(&pcap).expect("reverse v3.1 l3");
+    assert!(
+        reversed.frasm.contains("4200000001")
+            && reversed.frasm.contains("ospf hello")
+            && reversed.frasm.contains("pim register")
+    );
 }
 
 /// Verifies `fcs`/`badfcs` CRC-32 trailers, PCAPNG `comment` round-tripping, IPv4/IPv6 `routeralert`,
@@ -1912,8 +2511,12 @@ fn test_fcs_comment_routeralert_badipchecksum_and_tcp_sctp_options() {
     )];
     let pcapng_with_comment =
         serialize_pcapng_with_metadata(&raw_meta, &hosts).expect("serialize pcapng with comment");
-    let rev_comment = reverse_pcap_bytes(&pcapng_with_comment).expect("reverse pcapng with comment");
-    assert!(rev_comment.fasm.contains("fcs") && rev_comment.fasm.contains("comment \"valid crc step\""));
+    let rev_comment =
+        reverse_pcap_bytes(&pcapng_with_comment).expect("reverse pcapng with comment");
+    assert!(
+        rev_comment.frasm.contains("fcs")
+            && rev_comment.frasm.contains("comment \"valid crc step\"")
+    );
 
     let f1 = &compiled[1].data;
     let crc1 = ieee8023_crc32(&f1[..f1.len() - 4]);
@@ -1924,7 +2527,7 @@ fn test_fcs_comment_routeralert_badipchecksum_and_tcp_sctp_options() {
         serialize_pcapng_with_metadata(&[(f1.clone(), compiled[1].timestamp_ns, None)], &hosts)
             .expect("serialize badfcs/routeralert pcapng");
     let rev_badfcs = reverse_pcap_bytes(&badfcs_pcapng).expect("reverse badfcs/routeralert");
-    assert!(rev_badfcs.fasm.contains("badfcs") && rev_badfcs.fasm.contains("routeralert"));
+    assert!(rev_badfcs.frasm.contains("badfcs") && rev_badfcs.frasm.contains("routeralert"));
 
     let f2 = &compiled[2].data;
     assert_eq!(f2[20], 0);
@@ -1936,13 +2539,21 @@ fn test_fcs_comment_routeralert_badipchecksum_and_tcp_sctp_options() {
     let opts3 = &f3[54..34 + tcp_doff3];
     assert!(opts3.windows(4).any(|w| w == [2, 4, 0x05, 0xB4]));
     assert!(opts3.windows(2).any(|w| w == [4, 2]));
-    assert!(opts3.windows(10).any(|w| w == [5, 10, 0, 0, 0, 100, 0, 0, 0, 200]));
+    assert!(
+        opts3
+            .windows(10)
+            .any(|w| w == [5, 10, 0, 0, 0, 100, 0, 0, 0, 200])
+    );
     assert!(opts3.windows(4).any(|w| w == [19, 18, 0x00, 0x11]));
 
     let f4 = &compiled[4].data;
     let tcp_doff4 = usize::from(f4[46] >> 4) * 4;
     let opts4 = &f4[54..34 + tcp_doff4];
-    assert!(opts4.windows(10).any(|w| w == [34, 10, 1, 2, 3, 4, 5, 6, 7, 8]));
+    assert!(
+        opts4
+            .windows(10)
+            .any(|w| w == [34, 10, 1, 2, 3, 4, 5, 6, 7, 8])
+    );
 
     let f5 = &compiled[5].data;
     assert_eq!((f5[23], f5[46]), (132, 3));
@@ -1981,7 +2592,10 @@ fn test_wave1_l2_cfm_and_l3_net_protocols_wire_ladder_and_roundtrip() {
     "#;
     let (cfm_frames, cfm_wire_ladder, cfm_ast_ladder) = compile_with_ladders(cfm_src);
     assert_eq!(cfm_frames.len(), 9);
-    assert_eq!(&cfm_frames[0].0[0..6], &[0x01, 0x80, 0xC2, 0x00, 0x00, 0x30]);
+    assert_eq!(
+        &cfm_frames[0].0[0..6],
+        &[0x01, 0x80, 0xC2, 0x00, 0x00, 0x30]
+    );
     assert_eq!(&cfm_frames[0].0[12..14], &[0x89, 0x02]);
     assert_eq!(cfm_frames[0].0.len(), 14 + 75);
     assert_eq!((cfm_frames[1].0[14] >> 5, cfm_frames[1].0[15]), (4, 1));
@@ -2034,7 +2648,10 @@ fn test_wave1_l2_cfm_and_l3_net_protocols_wire_ladder_and_roundtrip() {
     assert_eq!(dp_pcep, 4189);
     assert_ne!(sp_pcep, 0);
     assert_eq!((b_pcep[0], b_pcep[1]), (0x20, 1));
-    assert_eq!(usize::from(u16::from_be_bytes([b_pcep[2], b_pcep[3]])), b_pcep.len());
+    assert_eq!(
+        usize::from(u16::from_be_bytes([b_pcep[2], b_pcep[3]])),
+        b_pcep.len()
+    );
 
     let (p_nhrp_gre, _, b_nhrp_gre) = ipv4_l3_parts(&l3_frames[12].0);
     assert_eq!(p_nhrp_gre, 47);
@@ -2058,7 +2675,10 @@ fn test_wave1_l2_cfm_and_l3_net_protocols_wire_ladder_and_roundtrip() {
     assert_eq!((dp_ovpn_udp, b_ovpn_udp[0] >> 3), (1194, 7));
     let (_, dp_ovpn_tcp, b_ovpn_tcp) = ipv4_tcp_parts(&l3_frames[27].0);
     assert_eq!(dp_ovpn_tcp, 1194);
-    assert_eq!(2 + usize::from(u16::from_be_bytes([b_ovpn_tcp[0], b_ovpn_tcp[1]])), b_ovpn_tcp.len());
+    assert_eq!(
+        2 + usize::from(u16::from_be_bytes([b_ovpn_tcp[0], b_ovpn_tcp[1]])),
+        b_ovpn_tcp.len()
+    );
     assert_eq!(b_ovpn_tcp[2] >> 3, 9);
 
     for label in ["EIGRP", "PCEP", "NHRP", "BABEL", "CAPWAP", "OPENVPN"] {
@@ -2069,7 +2689,11 @@ fn test_wave1_l2_cfm_and_l3_net_protocols_wire_ladder_and_roundtrip() {
     let rev_v4 = assert_pcap_and_pcapng_roundtrip("l3_wave1_v4", l3_v4_src, false, true);
     assert!(rev_v4.contains("nhrp directip"));
     assert!(rev_v4.contains("capwap data"));
-    assert!(rev_v4.contains("openvpn datav2") && rev_v4.contains("peerid 404") && rev_v4.contains("transport tcp"));
+    assert!(
+        rev_v4.contains("openvpn datav2")
+            && rev_v4.contains("peerid 404")
+            && rev_v4.contains("transport tcp")
+    );
 
     let l3_v6_src = r#"
         host r1 { ip 2001:db8:40::1 mac 00:11:22:33:44:01 }
@@ -2123,10 +2747,16 @@ fn test_wave1_l4_dccp_and_udplite_wire_ladder_validation_and_roundtrip() {
     assert!(dccp_wire_ladder.contains("DCCP"));
 
     let rev_dccp = assert_pcap_and_pcapng_roundtrip("l4_dccp_all", dccp_src, true, true);
-    assert!(rev_dccp.contains("seq 5000000000") && rev_dccp.contains("seq 1099511627776") && rev_dccp.contains("resetcode 3"));
+    assert!(
+        rev_dccp.contains("seq 5000000000")
+            && rev_dccp.contains("seq 1099511627776")
+            && rev_dccp.contains("resetcode 3")
+    );
 
     let dns_query_wire = {
-        let dns_frames = compile_frames("host a { ip 10.44.1.1 }\nhost b { ip 10.44.1.2 }\ncompile { a -> b dns }\n");
+        let dns_frames = compile_frames(
+            "host a { ip 10.44.1.1 }\nhost b { ip 10.44.1.2 }\ncompile { a -> b dns }\n",
+        );
         let (_, _, payload) = ipv4_udp_parts(&dns_frames[0].0);
         let mut hex = String::with_capacity(payload.len() * 2);
         for b in payload {
@@ -2151,17 +2781,36 @@ fn test_wave1_l4_dccp_and_udplite_wire_ladder_validation_and_roundtrip() {
     assert_eq!((p0, u16::from_be_bytes([l4_ul0[4], l4_ul0[5]])), (136, 0));
     let (p2, _, l4_ul2) = ipv4_l3_parts(&ul_frames[2].0);
     assert_eq!((p2, u16::from_be_bytes([l4_ul2[4], l4_ul2[5]])), (136, 12));
-    assert!(ul_wire_ladder.contains("UDPLITE") && ul_wire_ladder.contains("Cov=12") && !ul_wire_ladder.contains("DNS"));
+    assert!(
+        ul_wire_ladder.contains("UDPLITE")
+            && ul_wire_ladder.contains("Cov=12")
+            && !ul_wire_ladder.contains("DNS")
+    );
     assert!(ul_ast_ladder.contains("UDPLITE"));
 
     let rev_ul = assert_pcap_and_pcapng_roundtrip("l4_udplite_stepdown", &udplite_src, true, true);
     assert!(rev_ul.contains("coverage 12") && !rev_ul.contains("dns"));
 
-    assert_rejected_with("host a { ip 10.0.0.1 }\nhost b { ip 10.0.0.2 }\ncompile { a -> b udplite coverage 4 }", "coverage 4");
-    assert_rejected_with("host a { ip 10.0.0.1 }\nhost b { ip 10.0.0.2 }\ncompile { a -> b udplite nochecksum }", "nochecksum");
-    assert_rejected_with("host a { ip 10.0.0.1 }\nhost b { ip 10.0.0.2 }\ncompile { a -> b dns transport udplite nochecksum }", "nochecksum");
-    assert_rejected_with("host a { ip 10.0.0.1 }\nhost b { ip 10.0.0.2 }\ncompile { a -> b dccp ccval 16 }", "ccval 16");
-    assert_rejected_with("host a { ip 10.0.0.1 }\nhost b { ip 10.0.0.2 }\ncompile { a -> b dccp seq 281474976710656 }", "48-bit limit");
+    assert_rejected_with(
+        "host a { ip 10.0.0.1 }\nhost b { ip 10.0.0.2 }\ncompile { a -> b udplite coverage 4 }",
+        "coverage 4",
+    );
+    assert_rejected_with(
+        "host a { ip 10.0.0.1 }\nhost b { ip 10.0.0.2 }\ncompile { a -> b udplite nochecksum }",
+        "nochecksum",
+    );
+    assert_rejected_with(
+        "host a { ip 10.0.0.1 }\nhost b { ip 10.0.0.2 }\ncompile { a -> b dns transport udplite nochecksum }",
+        "nochecksum",
+    );
+    assert_rejected_with(
+        "host a { ip 10.0.0.1 }\nhost b { ip 10.0.0.2 }\ncompile { a -> b dccp ccval 16 }",
+        "ccval 16",
+    );
+    assert_rejected_with(
+        "host a { ip 10.0.0.1 }\nhost b { ip 10.0.0.2 }\ncompile { a -> b dccp seq 281474976710656 }",
+        "48-bit limit",
+    );
 }
 
 /// Verifies Wave 1 upgrades (`tcpao`, `mptcp`, `bfd sbfd`, `twamp stamp`).
@@ -2193,11 +2842,22 @@ fn test_wave1_upgrades_tcp_ao_mptcp_sbfd_and_twamp_stamp() {
     let (_, _, l4_1) = ipv4_l3_parts(&frames[1].0);
     let tcp_doff1 = usize::from(l4_1[12] >> 4) * 4;
     let opts1 = &l4_1[20..tcp_doff1];
-    assert!(opts1.windows(7).any(|w| w == [29, 7, 0x02, 0x03, 0xaa, 0xbb, 0xcc]));
-    assert!(opts1.windows(12).any(|w| w == [30, 12, 0x10, 0x81, 1, 2, 3, 4, 5, 6, 7, 8]));
+    assert!(
+        opts1
+            .windows(7)
+            .any(|w| w == [29, 7, 0x02, 0x03, 0xaa, 0xbb, 0xcc])
+    );
+    assert!(
+        opts1
+            .windows(12)
+            .any(|w| w == [30, 12, 0x10, 0x81, 1, 2, 3, 4, 5, 6, 7, 8])
+    );
 
     let (_, dp_bfd, b_bfd) = ipv4_udp_parts(&frames[2].0);
-    assert_eq!((dp_bfd, b_bfd.len(), b_bfd[0], b_bfd[1], b_bfd[3]), (7784, 24, 0x20, 0xC8, 24));
+    assert_eq!(
+        (dp_bfd, b_bfd.len(), b_bfd[0], b_bfd[1], b_bfd[3]),
+        (7784, 24, 0x20, 0xC8, 24)
+    );
 
     let (_, dp_twamp, b_twamp) = ipv4_udp_parts(&frames[4].0);
     assert_eq!((dp_twamp, b_twamp.len()), (862, 52));
@@ -2209,16 +2869,25 @@ fn test_wave1_upgrades_tcp_ao_mptcp_sbfd_and_twamp_stamp() {
         assert!(wire_ladder.contains(label) && ast_ladder.contains(label));
     }
 
-    let rev = assert_pcap_and_pcapng_roundtrip("wave1_upgrades", upgrades_src, false, true);
-    assert!(rev.contains("tcpao \"\"") && rev.contains("mptcp \"\""));
-    assert!(rev.contains("tcpao \"0203aabbcc\"") && rev.contains("mptcp \"10810102030405060708\""));
-    assert!(rev.contains("bfd sbfd flags 8"));
-    assert!(rev.contains("twamp stamp ssid 42 tlvtype 1 tlvvalue \"01020304\""));
-    assert!(rev.contains("twamp stamp ssid 99 tlvflags 128 tlvtype 2 tlvvalue \"deadbeef\""));
-    assert!(rev.contains("twamp reflector stamp ssid 42 tlvtype 1 tlvvalue \"0a0b\""));
+    let reversed = assert_pcap_and_pcapng_roundtrip("wave1_upgrades", upgrades_src, false, true);
+    assert!(reversed.contains("tcpao \"\"") && reversed.contains("mptcp \"\""));
+    assert!(
+        reversed.contains("tcpao \"0203aabbcc\"")
+            && reversed.contains("mptcp \"10810102030405060708\"")
+    );
+    assert!(reversed.contains("bfd sbfd flags 8"));
+    assert!(reversed.contains("twamp stamp ssid 42 tlvtype 1 tlvvalue \"01020304\""));
+    assert!(reversed.contains("twamp stamp ssid 99 tlvflags 128 tlvtype 2 tlvvalue \"deadbeef\""));
+    assert!(reversed.contains("twamp reflector stamp ssid 42 tlvtype 1 tlvvalue \"0a0b\""));
 
-    assert_rejected_with("host a { ip 10.0.0.1 }\nhost b { ip 10.0.0.2 }\ncompile { a -> b udp tcpao \"0102\" }", "tcpao");
-    assert_rejected_with("host a { ip 10.0.0.1 }\nhost b { ip 10.0.0.2 }\ncompile { a -> b udp mptcp \"0102\" }", "mptcp");
+    assert_rejected_with(
+        "host a { ip 10.0.0.1 }\nhost b { ip 10.0.0.2 }\ncompile { a -> b udp tcpao \"0102\" }",
+        "tcpao",
+    );
+    assert_rejected_with(
+        "host a { ip 10.0.0.1 }\nhost b { ip 10.0.0.2 }\ncompile { a -> b udp mptcp \"0102\" }",
+        "mptcp",
+    );
 }
 
 /// Verifies on-disk `.pcap` and `.pcapng` serialization via `write_capture_file` and `reverse_pcap_file`.
@@ -2245,7 +2914,10 @@ fn test_wave1_guarded_disk_pcap_and_pcapng_file_roundtrip() {
     write_capture_file(&frames, pcapng_guard.as_str()).expect("write pcapng");
 
     let pcap_bytes = fs::read(&pcap_guard).expect("read disk pcap");
-    assert!(matches!(&pcap_bytes[0..4], [0xd4, 0xc3, 0xb2, 0xa1] | [0xa1, 0xb2, 0xc3, 0xd4]));
+    assert!(matches!(
+        &pcap_bytes[0..4],
+        [0xd4, 0xc3, 0xb2, 0xa1] | [0xa1, 0xb2, 0xc3, 0xd4]
+    ));
     let pcapng_bytes = fs::read(&pcapng_guard).expect("read disk pcapng");
     assert_eq!(&pcapng_bytes[0..4], &[0x0A, 0x0D, 0x0D, 0x0A]);
 
@@ -2253,7 +2925,7 @@ fn test_wave1_guarded_disk_pcap_and_pcapng_file_roundtrip() {
     let rev_pcapng = reverse_pcap_file(pcapng_guard.as_path()).expect("reverse disk pcapng");
     assert_eq!(rev_pcap.packet_count, 7);
     assert_eq!(rev_pcap, rev_pcapng);
-    assert!(!rev_pcap.fasm.contains("hexpayload") && !rev_pcap.fasm.contains("// ["));
+    assert!(!rev_pcap.frasm.contains("hexpayload") && !rev_pcap.frasm.contains("// ["));
 }
 
 /// Verifies all 15 Waves 2-3 MAC-only L2 protocols (`hsr` through `dtp`) wire framing, inspect, and roundtrip.
@@ -2283,27 +2955,94 @@ fn test_wave2_3_all_15_l2_protocols_mac_only_wire_and_inspect() {
     let (frames, wire_ladder, ast_ladder) = compile_with_ladders(src);
     assert_eq!(frames.len(), 15);
 
-    assert_eq!((&frames[0].0[0..6], &frames[0].0[12..14]), (&[0x00, 0x11, 0x22, 0x33, 0x44, 0x02][..], &[0x89, 0x2F][..]));
-    assert_eq!((&frames[1].0[0..6], &frames[1].0[12..14]), (&[0x01, 0x15, 0x4E, 0x00, 0x01, 0x00][..], &[0x88, 0xFB][..]));
-    assert_eq!((&frames[2].0[0..6], &frames[2].0[12..14]), (&[0x01, 0x15, 0x4E, 0x00, 0x00, 0x01][..], &[0x88, 0xE3][..]));
-    assert_eq!((&frames[3].0[0..6], &frames[3].0[12..14]), (&[0x01, 0x11, 0x1E, 0x00, 0x00, 0x01][..], &[0x88, 0xAB][..]));
-    assert_eq!((&frames[4].0[0..6], &frames[4].0[12..14]), (&[0x01, 0x80, 0xC2, 0x00, 0x00, 0x0E][..], &[0x88, 0xCD][..]));
-    assert_eq!((&frames[5].0[0..6], &frames[5].0[12..14], frames[5].0[14] & 0xF0), (&[0x01, 0x80, 0xC2, 0x00, 0x00, 0x0E][..], &[0x88, 0xF7][..], 0x10));
+    assert_eq!(
+        (&frames[0].0[0..6], &frames[0].0[12..14]),
+        (&[0x00, 0x11, 0x22, 0x33, 0x44, 0x02][..], &[0x89, 0x2F][..])
+    );
+    assert_eq!(
+        (&frames[1].0[0..6], &frames[1].0[12..14]),
+        (&[0x01, 0x15, 0x4E, 0x00, 0x01, 0x00][..], &[0x88, 0xFB][..])
+    );
+    assert_eq!(
+        (&frames[2].0[0..6], &frames[2].0[12..14]),
+        (&[0x01, 0x15, 0x4E, 0x00, 0x00, 0x01][..], &[0x88, 0xE3][..])
+    );
+    assert_eq!(
+        (&frames[3].0[0..6], &frames[3].0[12..14]),
+        (&[0x01, 0x11, 0x1E, 0x00, 0x00, 0x01][..], &[0x88, 0xAB][..])
+    );
+    assert_eq!(
+        (&frames[4].0[0..6], &frames[4].0[12..14]),
+        (&[0x01, 0x80, 0xC2, 0x00, 0x00, 0x0E][..], &[0x88, 0xCD][..])
+    );
+    assert_eq!(
+        (
+            &frames[5].0[0..6],
+            &frames[5].0[12..14],
+            frames[5].0[14] & 0xF0
+        ),
+        (
+            &[0x01, 0x80, 0xC2, 0x00, 0x00, 0x0E][..],
+            &[0x88, 0xF7][..],
+            0x10
+        )
+    );
     assert_eq!(&frames[6].0[12..14], &[0xF1, 0xC1]);
-    assert_eq!((&frames[7].0[0..6], &frames[7].0[12..14]), (&[0x91, 0xE0, 0xF0, 0x01, 0x00, 0x00][..], &[0x22, 0xF0][..]));
-    assert_eq!((&frames[8].0[0..6], &frames[8].0[12..16]), (&[0x01, 0x80, 0xC2, 0x00, 0x00, 0x03][..], &[0x88, 0x8E, 0x03, 0x05][..]));
-    assert_eq!((&frames[9].0[0..6], &frames[9].0[12..15]), (&[0x01, 0x80, 0xC2, 0x00, 0x00, 0x02][..], &[0x88, 0x09, 0x03][..]));
-    assert_eq!((&frames[10].0[0..6], &frames[10].0[12..14]), (&[0x0E, 0xFC, 0x00, 0x11, 0x22, 0x33][..], &[0x89, 0x06][..]));
-    assert_eq!((&frames[11].0[0..6], &frames[11].0[12..14]), (&[0x01, 0x10, 0x18, 0x01, 0x00, 0x01][..], &[0x89, 0x14][..]));
+    assert_eq!(
+        (&frames[7].0[0..6], &frames[7].0[12..14]),
+        (&[0x91, 0xE0, 0xF0, 0x01, 0x00, 0x00][..], &[0x22, 0xF0][..])
+    );
+    assert_eq!(
+        (&frames[8].0[0..6], &frames[8].0[12..16]),
+        (
+            &[0x01, 0x80, 0xC2, 0x00, 0x00, 0x03][..],
+            &[0x88, 0x8E, 0x03, 0x05][..]
+        )
+    );
+    assert_eq!(
+        (&frames[9].0[0..6], &frames[9].0[12..15]),
+        (
+            &[0x01, 0x80, 0xC2, 0x00, 0x00, 0x02][..],
+            &[0x88, 0x09, 0x03][..]
+        )
+    );
+    assert_eq!(
+        (&frames[10].0[0..6], &frames[10].0[12..14]),
+        (&[0x0E, 0xFC, 0x00, 0x11, 0x22, 0x33][..], &[0x89, 0x06][..])
+    );
+    assert_eq!(
+        (&frames[11].0[0..6], &frames[11].0[12..14]),
+        (&[0x01, 0x10, 0x18, 0x01, 0x00, 0x01][..], &[0x89, 0x14][..])
+    );
 
-    for (idx, pid_hi, pid_lo) in [(12usize, 0x01u8, 0x11u8), (13, 0x20, 0x03), (14, 0x20, 0x04)] {
+    for (idx, pid_hi, pid_lo) in [
+        (12usize, 0x01u8, 0x11u8),
+        (13, 0x20, 0x03),
+        (14, 0x20, 0x04),
+    ] {
         assert_eq!(&frames[idx].0[0..6], &[0x01, 0x00, 0x0C, 0xCC, 0xCC, 0xCC]);
-        assert_eq!(&frames[idx].0[14..22], &[0xAA, 0xAA, 0x03, 0x00, 0x00, 0x0C, pid_hi, pid_lo]);
+        assert_eq!(
+            &frames[idx].0[14..22],
+            &[0xAA, 0xAA, 0x03, 0x00, 0x00, 0x0C, pid_hi, pid_lo]
+        );
     }
 
     let expected_labels = [
-        "HSR", "PRP", "MRP", "EPL", "SERCOSIII", "GPTP", "RTAG", "AVTP", "MKA", "EFMOAM",
-        "FCOE", "FIP", "UDLD", "VTP", "DTP",
+        "HSR",
+        "PRP",
+        "MRP",
+        "EPL",
+        "SERCOSIII",
+        "GPTP",
+        "RTAG",
+        "AVTP",
+        "MKA",
+        "EFMOAM",
+        "FCOE",
+        "FIP",
+        "UDLD",
+        "VTP",
+        "DTP",
     ];
     for (idx, expected) in expected_labels.iter().enumerate() {
         assert_eq!(inspect_frame(&frames[idx].0).protocol, *expected);
@@ -2332,7 +3071,10 @@ fn test_wave3_l3_lspping_and_teredo_wire_and_dual_stack() {
     assert_eq!((p0, dp0, &b0[0..2]), (17, 3503, &[0x00, 0x01][..]));
 
     let (p2, _, dp2, b2) = ipv4_transport_parts(&frames[2].0);
-    assert_eq!((p2, dp2, &b2[0..2], &b2[13..15]), (17, 3544, &[0x00, 0x01][..], &[0x00, 0x00][..]));
+    assert_eq!(
+        (p2, dp2, &b2[0..2], &b2[13..15]),
+        (17, 3544, &[0x00, 0x01][..], &[0x00, 0x00][..])
+    );
 
     assert!(wire_ladder.contains("LSPPING") && wire_ladder.contains("TEREDO"));
     assert_pcap_and_pcapng_roundtrip("w3_l3", src, false, true);
@@ -2364,7 +3106,7 @@ fn test_waves2_4_guarded_disk_pcap_and_pcapng_roundtrip() {
     let rev_pcapng = reverse_pcap_file(pcapng_guard.as_path()).expect("reverse pcapng");
     assert_eq!(rev_pcap.packet_count, 6);
     assert_eq!(rev_pcap, rev_pcapng);
-    assert!(!rev_pcap.fasm.contains("hexpayload"));
+    assert!(!rev_pcap.frasm.contains("hexpayload"));
 }
 
 /// Verifies RFC 1982 32-bit modular arithmetic wraparound for auto-tracked TCP `seq` and SCTP `tsn`.
@@ -2386,7 +3128,10 @@ fn test_rfc1982_tcp_seq_and_sctp_tsn_u32_wraparound() {
 
     let (_, _, tcp0_bytes) = ipv4_l3_parts(&frames[0]);
     let (_, _, tcp1_bytes) = ipv4_l3_parts(&frames[1]);
-    assert_eq!(u32::from_be_bytes(tcp0_bytes[4..8].try_into().unwrap()), 0xFFFF_FFF0);
+    assert_eq!(
+        u32::from_be_bytes(tcp0_bytes[4..8].try_into().unwrap()),
+        0xFFFF_FFF0
+    );
     assert_eq!(
         u32::from_be_bytes(tcp1_bytes[4..8].try_into().unwrap()),
         4,
@@ -2396,8 +3141,14 @@ fn test_rfc1982_tcp_seq_and_sctp_tsn_u32_wraparound() {
     let (_, _, sctp0) = ipv4_l3_parts(&frames[2]);
     let (_, _, sctp1) = ipv4_l3_parts(&frames[3]);
     let (_, _, sctp2) = ipv4_l3_parts(&frames[4]);
-    assert_eq!(u32::from_be_bytes(sctp0[16..20].try_into().unwrap()), 0xFFFF_FFFE);
-    assert_eq!(u32::from_be_bytes(sctp1[16..20].try_into().unwrap()), 0xFFFF_FFFF);
+    assert_eq!(
+        u32::from_be_bytes(sctp0[16..20].try_into().unwrap()),
+        0xFFFF_FFFE
+    );
+    assert_eq!(
+        u32::from_be_bytes(sctp1[16..20].try_into().unwrap()),
+        0xFFFF_FFFF
+    );
     assert_eq!(
         u32::from_be_bytes(sctp2[16..20].try_into().unwrap()),
         0,
@@ -2422,11 +3173,22 @@ fn test_lldp_management_addr_and_bgp_withdraw_community_roundtrip() {
     let frames = compile_raw_frames(src);
     assert_eq!(frames.len(), 3);
     assert!(contains_subslice(&frames[0], &[10, 254, 0, 100]));
-    assert!(contains_subslice(&frames[1], &Ipv6Addr::new(0x2001, 0xdb8, 0, 0, 0, 0, 0, 0x254).octets()));
+    assert!(contains_subslice(
+        &frames[1],
+        &Ipv6Addr::new(0x2001, 0xdb8, 0, 0, 0, 0, 0, 0x254).octets()
+    ));
     let (_, _, bgp_pdu) = ipv4_tcp_parts(&frames[2]);
     assert!(contains_subslice(bgp_pdu, &[16, 10, 99]));
-    assert!(contains_subslice(bgp_pdu, &[0xFD, 0xE9, 0x00, 0x64, 0xFD, 0xE9, 0x00, 0xC8]));
+    assert!(contains_subslice(
+        bgp_pdu,
+        &[0xFD, 0xE9, 0x00, 0x64, 0xFD, 0xE9, 0x00, 0xC8]
+    ));
 
-    let rev = assert_pcap_and_pcapng_roundtrip("lldp_addr_bgp_withdraw_community", src, false, true);
-    assert!(rev.contains("addr 10.254.0.100") && rev.contains("withdraw") && rev.contains("community"));
+    let reversed =
+        assert_pcap_and_pcapng_roundtrip("lldp_addr_bgp_withdraw_community", src, false, true);
+    assert!(
+        reversed.contains("addr 10.254.0.100")
+            && reversed.contains("withdraw")
+            && reversed.contains("community")
+    );
 }

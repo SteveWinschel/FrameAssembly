@@ -11,13 +11,12 @@ use winnow::prelude::*;
 
 use crate::ast::*;
 use crate::lexer::Token;
-use crate::parser::{parse_u32, tag, ParsedField, Stream};
+use crate::parser::{ParsedField, Stream, parse_u32, tag};
 
 /// Parses an HTTP/2 protocol declaration or frame field.
 pub(crate) fn parse_http2_field<'i, 'a>(input: &mut Stream<'i, 'a>) -> PResult<ParsedField<'a>> {
     alt((
-        tag(Token::Http2)
-            .map(|(_, s)| ParsedField::Protocol(Protocol::Http2, (s.start, s.len()))),
+        tag(Token::Http2).map(|(_, s)| ParsedField::Protocol(Protocol::Http2, (s.start, s.len()))),
         tag(Token::Preface).map(|(_, s)| ParsedField::L7Flag("PREFACE", (s.start, s.len()))),
         tag(Token::Settings).map(|(_, s)| ParsedField::L7Flag("SETTINGS", (s.start, s.len()))),
         tag(Token::Headers).map(|(_, s)| ParsedField::L7Flag("HEADERS", (s.start, s.len()))),

@@ -15,9 +15,12 @@ use winnow::prelude::*;
 use crate::parser::{ParsedField, Stream};
 
 pub(crate) mod ah;
+pub(crate) mod babel;
 pub(crate) mod bfd;
 pub(crate) mod bgp;
 pub(crate) mod bmp;
+pub(crate) mod capwap;
+pub(crate) mod eigrp;
 pub(crate) mod erspan;
 pub(crate) mod esp;
 pub(crate) mod geneve;
@@ -33,31 +36,31 @@ pub(crate) mod ipsec;
 pub(crate) mod l2tp;
 pub(crate) mod ldp;
 pub(crate) mod lisp;
+pub(crate) mod lspping;
 pub(crate) mod mld;
 pub(crate) mod ndp;
+pub(crate) mod nhrp;
 pub(crate) mod openflow;
+pub(crate) mod openvpn;
 pub(crate) mod ospf;
+pub(crate) mod pcep;
 pub(crate) mod pim;
 pub(crate) mod rip;
 pub(crate) mod rpkirtr;
 pub(crate) mod rsvp;
 pub(crate) mod srv6;
+pub(crate) mod teredo;
 pub(crate) mod vrrp;
 pub(crate) mod vxlan;
 pub(crate) mod wireguard;
-pub(crate) mod babel;
-pub(crate) mod capwap;
-pub(crate) mod eigrp;
-pub(crate) mod lspping;
-pub(crate) mod nhrp;
-pub(crate) mod openvpn;
-pub(crate) mod pcep;
-pub(crate) mod teredo;
 
 pub(crate) use ah::*;
+pub(crate) use babel::*;
 pub(crate) use bfd::*;
 pub(crate) use bgp::*;
 pub(crate) use bmp::*;
+pub(crate) use capwap::*;
+pub(crate) use eigrp::*;
 pub(crate) use erspan::*;
 pub(crate) use esp::*;
 pub(crate) use geneve::*;
@@ -73,29 +76,28 @@ pub(crate) use ipsec::*;
 pub(crate) use l2tp::*;
 pub(crate) use ldp::*;
 pub(crate) use lisp::*;
+pub(crate) use lspping::*;
 pub(crate) use mld::*;
 pub(crate) use ndp::*;
+pub(crate) use nhrp::*;
 pub(crate) use openflow::*;
+pub(crate) use openvpn::*;
 pub(crate) use ospf::*;
+pub(crate) use pcep::*;
 pub(crate) use pim::*;
 pub(crate) use rip::*;
 pub(crate) use rpkirtr::*;
 pub(crate) use rsvp::*;
 pub(crate) use srv6::*;
+pub(crate) use teredo::*;
 pub(crate) use vrrp::*;
 pub(crate) use vxlan::*;
 pub(crate) use wireguard::*;
-pub(crate) use eigrp::*;
-pub(crate) use pcep::*;
-pub(crate) use nhrp::*;
-pub(crate) use babel::*;
-pub(crate) use capwap::*;
-pub(crate) use openvpn::*;
-pub(crate) use lspping::*;
-pub(crate) use teredo::*;
 
 /// Parses core Layer 3 protocol fields (`<= 8` `alt` arms; universal L3 headers run first).
-pub(crate) fn parse_legacy_l3_field<'i, 'a>(input: &mut Stream<'i, 'a>) -> PResult<ParsedField<'a>> {
+pub(crate) fn parse_legacy_l3_field<'i, 'a>(
+    input: &mut Stream<'i, 'a>,
+) -> PResult<ParsedField<'a>> {
     alt((
         alt((
             parse_icmp_field,

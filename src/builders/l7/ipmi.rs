@@ -87,7 +87,11 @@ fn build_ipmb_frame(
     status: u8,
     payload_bytes: &[u8],
 ) -> Vec<u8> {
-    let (rs_addr, rq_addr) = if is_resp { (0x81u8, 0x20u8) } else { (0x20u8, 0x81u8) };
+    let (rs_addr, rq_addr) = if is_resp {
+        (0x81u8, 0x20u8)
+    } else {
+        (0x20u8, 0x81u8)
+    };
     let netfn_lun = ((netfn & 0x3F) << 2) | (lun & 0x03);
     let chk1 = 0u8.wrapping_sub(rs_addr.wrapping_add(netfn_lun));
     let rqseq_lun = ((rqseq & 0x3F) << 2) | (lun & 0x03);
@@ -119,11 +123,7 @@ fn build_ipmb_frame(
 #[doc(alias = "IPMI")]
 #[doc(alias = "RMCP")]
 #[doc(alias = "ASF")]
-pub fn build_ipmi_payload(
-    _ctx: &WireContext,
-    spec: &IpmiSpec,
-    payload_bytes: &[u8],
-) -> Vec<u8> {
+pub fn build_ipmi_payload(_ctx: &WireContext, spec: &IpmiSpec, payload_bytes: &[u8]) -> Vec<u8> {
     let mtype = spec
         .msg_type
         .unwrap_or("ipmi")

@@ -61,7 +61,11 @@ pub fn build_websocket_payload(
     };
 
     let is_unmasked_server_reply = spec.mask_key.is_none() && is_websocket_server_src(ctx);
-    let mask_bit = if is_unmasked_server_reply { 0x00u8 } else { 0x80u8 };
+    let mask_bit = if is_unmasked_server_reply {
+        0x00u8
+    } else {
+        0x80u8
+    };
     let mask_key = spec.mask_key.unwrap_or(0x12345678);
     let mask_bytes = mask_key.to_be_bytes();
 

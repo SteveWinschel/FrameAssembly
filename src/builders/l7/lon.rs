@@ -56,15 +56,7 @@ pub fn build_lon_payload(ctx: &WireContext<'_>, spec: &LonSpec<'_>, payload: &[u
 
     let mut body = Vec::with_capacity(16 + payload.len());
     if pkt_type == CNIP_PKT_DATA {
-        body.extend_from_slice(&[
-            0x00,
-            LONTALK_NPDU_CTRL,
-            subnet,
-            0x81,
-            subnet,
-            node,
-            0x00,
-        ]);
+        body.extend_from_slice(&[0x00, LONTALK_NPDU_CTRL, subnet, 0x81, subnet, node, 0x00]);
         if payload.is_empty() {
             body.push(0x00);
         } else {

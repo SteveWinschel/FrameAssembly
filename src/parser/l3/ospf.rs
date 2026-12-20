@@ -18,12 +18,15 @@ use crate::parser::{ParsedField, Stream, parse_ip, parse_u16, parse_u32, tag};
 pub(crate) fn parse_ospf_field<'i, 'a>(input: &mut Stream<'i, 'a>) -> PResult<ParsedField<'a>> {
     alt((
         alt((
-            tag(Token::Ospf).map(|(_, s)| ParsedField::Protocol(Protocol::Ospf, (s.start, s.len()))),
-            tag(Token::Hello).map(|(_, s)| ParsedField::OspfType(OspfType::Hello, (s.start, s.len()))),
+            tag(Token::Ospf)
+                .map(|(_, s)| ParsedField::Protocol(Protocol::Ospf, (s.start, s.len()))),
+            tag(Token::Hello)
+                .map(|(_, s)| ParsedField::OspfType(OspfType::Hello, (s.start, s.len()))),
             tag(Token::Dbd).map(|(_, s)| ParsedField::OspfType(OspfType::Dbd, (s.start, s.len()))),
             tag(Token::Lsr).map(|(_, s)| ParsedField::OspfType(OspfType::Lsr, (s.start, s.len()))),
             tag(Token::Lsu).map(|(_, s)| ParsedField::OspfType(OspfType::Lsu, (s.start, s.len()))),
-            tag(Token::LsAck).map(|(_, s)| ParsedField::OspfType(OspfType::LsAck, (s.start, s.len()))),
+            tag(Token::LsAck)
+                .map(|(_, s)| ParsedField::OspfType(OspfType::LsAck, (s.start, s.len()))),
         )),
         alt((
             (tag(Token::RouterId), cut_err(parse_ip))

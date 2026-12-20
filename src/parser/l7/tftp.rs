@@ -13,7 +13,7 @@ use winnow::prelude::*;
 
 use crate::ast::*;
 use crate::lexer::Token;
-use crate::parser::{parse_str_val, parse_u32, tag, ParsedField, Stream};
+use crate::parser::{ParsedField, Stream, parse_str_val, parse_u32, tag};
 
 /// Parses a TFTP protocol declaration or transfer parameter field.
 pub(crate) fn parse_tftp_field<'i, 'a>(input: &mut Stream<'i, 'a>) -> PResult<ParsedField<'a>> {
@@ -32,8 +32,9 @@ pub(crate) fn parse_tftp_field<'i, 'a>(input: &mut Stream<'i, 'a>) -> PResult<Pa
             (tag(Token::Filename), cut_err(parse_str_val)).map(|((_, s), v)| {
                 ParsedField::L7StringField("FILENAME", v, (s.start, s.end - s.start))
             }),
-            (tag(Token::Mode), parse_str_val)
-                .map(|((_, s), v)| ParsedField::L7StringField("MODE", v, (s.start, s.end - s.start))),
+            (tag(Token::Mode), parse_str_val).map(|((_, s), v)| {
+                ParsedField::L7StringField("MODE", v, (s.start, s.end - s.start))
+            }),
             (tag(Token::Block), cut_err(parse_u32))
                 .map(|((_, s), v)| ParsedField::L7U32Field("BLOCK", v, (s.start, s.end - s.start))),
             (tag(Token::ErrCode), cut_err(parse_u32)).map(|((_, s), v)| {

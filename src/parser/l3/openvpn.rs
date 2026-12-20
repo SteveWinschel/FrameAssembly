@@ -43,8 +43,9 @@ pub(crate) fn parse_openvpn_field<'i, 'a>(input: &mut Stream<'i, 'a>) -> PResult
             (tag(Token::Keyid), cut_err(parse_u32)).map(|((_, s), v)| {
                 ParsedField::L7U32Field("OPENVPN_KEYID", v, (s.start, s.end - s.start))
             }),
-            (tag(Token::SessionId), cut_err(parse_u64))
-                .map(|((_, s), v)| ParsedField::L7U64Field("OPENVPN_SESSIONID", v, (s.start, s.len()))),
+            (tag(Token::SessionId), cut_err(parse_u64)).map(|((_, s), v)| {
+                ParsedField::L7U64Field("OPENVPN_SESSIONID", v, (s.start, s.len()))
+            }),
             (tag(Token::PktId), cut_err(parse_u32)).map(|((_, s), v)| {
                 ParsedField::L7U32Field("OPENVPN_PKTID", v, (s.start, s.end - s.start))
             }),

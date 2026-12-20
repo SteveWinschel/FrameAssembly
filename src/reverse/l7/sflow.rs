@@ -55,7 +55,9 @@ pub(crate) fn dissect_sflow(payload: &[u8], sp: u16, dp: u16) -> Option<Protocol
         let flow_rec_len = match num_flow_records {
             0 => 0usize,
             1 => {
-                if sample_len < 96 || be_u32(payload, pos + 40) != 4 || be_u32(payload, pos + 44) != 56
+                if sample_len < 96
+                    || be_u32(payload, pos + 40) != 4
+                    || be_u32(payload, pos + 44) != 56
                 {
                     return None;
                 }

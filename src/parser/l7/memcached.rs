@@ -12,7 +12,7 @@ use winnow::prelude::*;
 
 use crate::ast::*;
 use crate::lexer::Token;
-use crate::parser::{parse_any_str, parse_str_val, parse_u32, parse_u64, tag, ParsedField, Stream};
+use crate::parser::{ParsedField, Stream, parse_any_str, parse_str_val, parse_u32, parse_u64, tag};
 
 /// Parses a Memcached protocol declaration or binary/text command field.
 pub(crate) fn parse_memcached_field<'i, 'a>(
@@ -26,10 +26,12 @@ pub(crate) fn parse_memcached_field<'i, 'a>(
                 .map(|(_, s)| ParsedField::L7StringField("CMD", "GET", (s.start, s.len()))),
             tag(Token::Set)
                 .map(|(_, s)| ParsedField::L7StringField("CMD", "SET", (s.start, s.len()))),
-            (tag(Token::Cmd), cut_err(parse_any_str))
-                .map(|((_, s), v)| ParsedField::L7StringField("CMD", v, (s.start, s.end - s.start))),
-            (tag(Token::Key), cut_err(parse_str_val))
-                .map(|((_, s), v)| ParsedField::L7StringField("KEY", v, (s.start, s.end - s.start))),
+            (tag(Token::Cmd), cut_err(parse_any_str)).map(|((_, s), v)| {
+                ParsedField::L7StringField("CMD", v, (s.start, s.end - s.start))
+            }),
+            (tag(Token::Key), cut_err(parse_str_val)).map(|((_, s), v)| {
+                ParsedField::L7StringField("KEY", v, (s.start, s.end - s.start))
+            }),
         )),
         alt((
             (tag(Token::Value), parse_str_val).map(|((_, s), v)| {

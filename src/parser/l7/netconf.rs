@@ -12,9 +12,7 @@ use winnow::prelude::*;
 
 use crate::ast::*;
 use crate::lexer::Token;
-use crate::parser::{
-    ParsedField, Stream, parse_any_str, parse_str_val, parse_u64, tag,
-};
+use crate::parser::{ParsedField, Stream, parse_any_str, parse_str_val, parse_u64, tag};
 
 /// Parses a NETCONF protocol declaration or RFC 6241/6242 XML framing field.
 pub(crate) fn parse_netconf_field<'i, 'a>(input: &mut Stream<'i, 'a>) -> PResult<ParsedField<'a>> {
@@ -22,9 +20,8 @@ pub(crate) fn parse_netconf_field<'i, 'a>(input: &mut Stream<'i, 'a>) -> PResult
         alt((
             tag(Token::Netconf)
                 .map(|(_, s)| ParsedField::Protocol(Protocol::Netconf, (s.start, s.len()))),
-            tag(Token::Hello).map(|(_, s)| {
-                ParsedField::L7StringField("MSG_TYPE", "HELLO", (s.start, s.len()))
-            }),
+            tag(Token::Hello)
+                .map(|(_, s)| ParsedField::L7StringField("MSG_TYPE", "HELLO", (s.start, s.len()))),
             tag(Token::Rpc)
                 .map(|(_, s)| ParsedField::L7StringField("MSG_TYPE", "RPC", (s.start, s.len()))),
             tag(Token::Rpcreply).map(|(_, s)| {
@@ -53,8 +50,7 @@ pub(crate) fn parse_netconf_field<'i, 'a>(input: &mut Stream<'i, 'a>) -> PResult
             (tag(Token::Capability), cut_err(parse_str_val)).map(|((_, s), v)| {
                 ParsedField::L7StringField("CAPABILITY", v, (s.start, s.end - s.start))
             }),
-            tag(Token::Chunked)
-                .map(|(_, s)| ParsedField::L7Flag("CHUNKED", (s.start, s.len()))),
+            tag(Token::Chunked).map(|(_, s)| ParsedField::L7Flag("CHUNKED", (s.start, s.len()))),
             (tag(Token::Body), cut_err(parse_str_val)).map(|((_, s), v)| {
                 ParsedField::L7StringField("BODY", v, (s.start, s.end - s.start))
             }),

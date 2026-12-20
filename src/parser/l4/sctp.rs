@@ -33,11 +33,14 @@ pub(crate) fn parse_sctp_field<'i, 'a>(input: &mut Stream<'i, 'a>) -> PResult<Pa
         (tag(Token::Chunk), cut_err(parse_any_str))
             .map(|((_, s), v)| ParsedField::Chunk(v.to_string(), (s.start, s.end - s.start))),
         alt((
-            tag(Token::Data).map(|(_, s)| ParsedField::Chunk("DATA".to_string(), (s.start, s.len()))),
-            tag(Token::Init).map(|(_, s)| ParsedField::Chunk("INIT".to_string(), (s.start, s.len()))),
+            tag(Token::Data)
+                .map(|(_, s)| ParsedField::Chunk("DATA".to_string(), (s.start, s.len()))),
+            tag(Token::Init)
+                .map(|(_, s)| ParsedField::Chunk("INIT".to_string(), (s.start, s.len()))),
             tag(Token::InitAck)
                 .map(|(_, s)| ParsedField::Chunk("INIT_ACK".to_string(), (s.start, s.len()))),
-            tag(Token::Sack).map(|(_, s)| ParsedField::Chunk("SACK".to_string(), (s.start, s.len()))),
+            tag(Token::Sack)
+                .map(|(_, s)| ParsedField::Chunk("SACK".to_string(), (s.start, s.len()))),
             tag(Token::Heartbeat)
                 .map(|(_, s)| ParsedField::Chunk("HEARTBEAT".to_string(), (s.start, s.len()))),
         )),

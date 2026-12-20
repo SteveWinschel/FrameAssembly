@@ -12,7 +12,7 @@ use winnow::prelude::*;
 
 use crate::ast::*;
 use crate::lexer::Token;
-use crate::parser::{parse_any_str, parse_str_val, tag, ParsedField, Stream};
+use crate::parser::{ParsedField, Stream, parse_any_str, parse_str_val, tag};
 
 /// Parses a WS-Discovery protocol declaration or SOAP discovery field.
 pub(crate) fn parse_wsdiscovery_field<'i, 'a>(

@@ -18,11 +18,7 @@ use crate::builders::WireContext;
 use super::nbss::encode_netbios_first_level;
 
 /// Builds an RFC 1001 / RFC 1002 NetBIOS Datagram Service (`nbdgm`) Layer 7 payload.
-pub fn build_nbdgm_payload(
-    ctx: &WireContext,
-    spec: &NbdgmSpec,
-    payload_bytes: &[u8],
-) -> Vec<u8> {
+pub fn build_nbdgm_payload(ctx: &WireContext, spec: &NbdgmSpec, payload_bytes: &[u8]) -> Vec<u8> {
     let mode = spec.msg_type.unwrap_or("directunique");
     let dgm_id = spec.dgm_id.unwrap_or(1);
     let src_name = spec.src_name.unwrap_or("WORKSTATION");
@@ -62,7 +58,8 @@ pub fn build_nbdgm_payload(
             }
         }
         _ => {
-            let dgm_len = (68usize.saturating_add(payload_bytes.len())).min(usize::from(u16::MAX)) as u16;
+            let dgm_len =
+                (68usize.saturating_add(payload_bytes.len())).min(usize::from(u16::MAX)) as u16;
             out.extend_from_slice(&dgm_len.to_be_bytes());
             out.extend_from_slice(&0_u16.to_be_bytes()); // Packet Offset
             out.extend_from_slice(&encode_netbios_first_level(src_name, 0x20));

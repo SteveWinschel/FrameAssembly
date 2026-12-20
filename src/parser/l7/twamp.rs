@@ -25,9 +25,8 @@ pub(crate) fn parse_twamp_field<'i, 'a>(input: &mut Stream<'i, 'a>) -> PResult<P
         alt((
             tag(Token::Twamp)
                 .map(|(_, s)| ParsedField::Protocol(Protocol::Twamp, (s.start, s.len()))),
-            tag(Token::Sender).map(|(_, s)| {
-                ParsedField::L7StringField("MSG_TYPE", "SENDER", (s.start, s.len()))
-            }),
+            tag(Token::Sender)
+                .map(|(_, s)| ParsedField::L7StringField("MSG_TYPE", "SENDER", (s.start, s.len()))),
             tag(Token::Reflector).map(|(_, s)| {
                 ParsedField::L7StringField("MSG_TYPE", "REFLECTOR", (s.start, s.len()))
             }),
@@ -83,16 +82,14 @@ pub(crate) fn parse_twamp_field<'i, 'a>(input: &mut Stream<'i, 'a>) -> PResult<P
             (tag(Token::Status), cut_err(parse_u32)).map(|((_, s), v)| {
                 ParsedField::L7U32Field("STATUS", v, (s.start, s.end - s.start))
             }),
-            (tag(Token::Port), cut_err(parse_u32)).map(|((_, s), v)| {
-                ParsedField::L7U32Field("PORT", v, (s.start, s.end - s.start))
-            }),
+            (tag(Token::Port), cut_err(parse_u32))
+                .map(|((_, s), v)| ParsedField::L7U32Field("PORT", v, (s.start, s.end - s.start))),
             (tag(Token::Padding), cut_err(parse_u32)).map(|((_, s), v)| {
                 ParsedField::L7U32Field("PADDING", v, (s.start, s.end - s.start))
             }),
         )),
         alt((
-            tag(Token::Stamp)
-                .map(|(_, s)| ParsedField::L7Flag("TWAMP_STAMP", (s.start, s.len()))),
+            tag(Token::Stamp).map(|(_, s)| ParsedField::L7Flag("TWAMP_STAMP", (s.start, s.len()))),
             (tag(Token::Ssid), cut_err(parse_u32)).map(|((_, s), v)| {
                 ParsedField::L7U32Field("TWAMP_SSID", v, (s.start, s.end - s.start))
             }),

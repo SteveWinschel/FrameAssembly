@@ -51,7 +51,9 @@ pub(crate) fn dissect_capwap(b: &[u8], is_data_port: bool) -> Option<ProtocolDis
             _ => break,
         };
         if etype == 45 && wtp_name.is_none() {
-            wtp_name = b.get(pos + 4..next).and_then(|s| core::str::from_utf8(s).ok());
+            wtp_name = b
+                .get(pos + 4..next)
+                .and_then(|s| core::str::from_utf8(s).ok());
         }
         pos = next;
     }

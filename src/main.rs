@@ -2,15 +2,20 @@
 //!
 //! Compiling `.frasm` network traffic code to `.pcap` / `.pcapng` is the default root command,
 //! paired with five subcommands across **206 native Layer 2 through Layer 7 protocols**:
-//! - `frameassembly <input.frasm|-> [output.pcap|-]` validates `.frasm` code (or `stdin`) and
-//!   writes a nanosecond-precision `.pcap` / `PCAPNG` capture file (or streams `PCAPNG` to `stdout`).
+//! - `frameassembly <input.frasm|-> [output.pcap|-]` (or `-o`/`--output <FILE>`) validates `.frasm`
+//!   code (or `stdin`) and writes a nanosecond-precision `.pcap` / `PCAPNG` capture file (or
+//!   streams `PCAPNG` to `stdout`).
 //! - `frameassembly show <input.frasm|capture.pcap|capture.pcapng|->` displays a relative-timestamp
 //!   packet ladder table to standard output without writing a capture file to disk.
-//! - `frameassembly reverse <input.pcap|-> [output.frasm|-]` reverses a `.pcap` or `.pcapng`
-//!   capture stream into `.frasm` code (defaulting to `<input_stem>.frasm`, or `stdout` for `-`).
+//! - `frameassembly reverse [-c|--confidential] <input.pcap|-> [output.frasm|-]` (or
+//!   `-o`/`--output <FILE>`) reverses a `.pcap` or `.pcapng` capture stream into `.frasm` code
+//!   (defaulting to `<input_stem>.frasm`, or `stdout` for `-`), with optional interactive
+//!   confidential redaction.
 //! - `frameassembly update` checks for a newer release and updates the installed binary.
 //! - `frameassembly version` prints the active `frameassembly` binary version.
 //! - `frameassembly help [subcommand]` displays command usage and subcommand reference text.
+//!
+//! Global flags `-h`/`--help` and `-V`/`--version` are available at the root and on subcommands.
 
 mod updater;
 
@@ -21,13 +26,15 @@ use frameassembly::backend::{CompiledFrame, compile_program_with_metadata};
 use frameassembly::inspect::format_packet_ladder;
 use frameassembly::parser::parse_program;
 use frameassembly::pcap::{serialize_pcapng_with_metadata, write_capture_file_with_metadata};
-use frameassembly::reverse::{
-    read_capture_bytes_for_show, reverse_pcap_file, reverse_pcap_reader,
+use frameassembly::reverse::confidential::{
+    ConfidentialInventory, ConfidentialOptions, apply_confidential_redaction,
+    scan_confidential_inventory,
 };
+use frameassembly::reverse::{read_capture_bytes_for_show, reverse_pcap_file, reverse_pcap_reader};
 use miette::{IntoDiagnostic, NamedSource, Result};
 use std::ffi::{OsStr, OsString};
 use std::fs::{self, File};
-use std::io::{self, Read as _, Write as _};
+use std::io::{self, IsTerminal as _, Read as _, Write as _};
 use std::path::{Path, PathBuf};
 
 /// Maximum `.frasm` source byte size read by the CLI (`64 MiB`).
@@ -50,19 +57,23 @@ fn is_capture_magic(bytes: &[u8]) -> bool {
     )
 }
 
+/// Flag instructing Windows `BCryptGenRandom` to use the system-preferred CSPRNG.
+#[cfg(windows)]
+const BCRYPT_USE_SYSTEM_PREFERRED_RNG: u32 = 0x0000_0002;
+
 /// Reads at most `max_bytes` from `reader`, returning an error if the stream exceeds `max_bytes`.
 fn read_bounded_stream<R: io::Read>(reader: R, max_bytes: u64, label: &str) -> Result<Vec<u8>> {
-    let mut buf = Vec::new();
+    let mut buffer = Vec::new();
     reader
         .take(max_bytes.saturating_add(1))
-        .read_to_end(&mut buf)
+        .read_to_end(&mut buffer)
         .into_diagnostic()?;
-    if (buf.len() as u64) > max_bytes {
+    if (buffer.len() as u64) > max_bytes {
         return Err(miette::miette!(
             "Input '{label}' exceeds maximum supported size of {max_bytes} bytes"
         ));
     }
-    Ok(buf)
+    Ok(buffer)
 }
 
 /// Reads at most `max_bytes` from `stdin` (when `is_stdin` is `true`) or from `path` on disk.
@@ -71,8 +82,8 @@ fn read_bounded_input(path: &Path, is_stdin: bool, max_bytes: u64) -> Result<Vec
         read_bounded_stream(io::stdin().lock(), max_bytes, "<stdin>")
     } else {
         let label = path.display().to_string();
-        let file = File::open(path).into_diagnostic()?;
-        read_bounded_stream(file, max_bytes, &label)
+        let input_file = File::open(path).into_diagnostic()?;
+        read_bounded_stream(input_file, max_bytes, &label)
     }
 }
 
@@ -80,27 +91,27 @@ fn read_bounded_input(path: &Path, is_stdin: bool, max_bytes: u64) -> Result<Vec
 /// invocations (`frameassembly show ... | head`) exit `0` cleanly instead of aborting.
 fn write_stdout_checked(bytes: &[u8]) -> Result<bool> {
     let mut stdout = io::stdout().lock();
-    if let Err(err) = stdout.write_all(bytes).and_then(|()| stdout.flush()) {
-        if err.kind() == io::ErrorKind::BrokenPipe {
+    if let Err(io_error) = stdout.write_all(bytes).and_then(|()| stdout.flush()) {
+        if io_error.kind() == io::ErrorKind::BrokenPipe {
             return Ok(false);
         }
-        return Err(err).into_diagnostic();
+        return Err(io_error).into_diagnostic();
     }
     Ok(true)
 }
 
 /// Writes a single newline-terminated line to `stdout`, returning `Ok(false)` on `BrokenPipe`.
 fn println_stdout_checked(line: &str) -> Result<bool> {
-    let mut buf = String::with_capacity(line.len() + 1);
-    buf.push_str(line);
-    buf.push('\n');
-    write_stdout_checked(buf.as_bytes())
+    let mut line_buffer = String::with_capacity(line.len() + 1);
+    line_buffer.push_str(line);
+    line_buffer.push('\n');
+    write_stdout_checked(line_buffer.as_bytes())
 }
 
 /// Strips untrusted C0/C1 control characters (preserving `\n` and `\t`) to prevent ANSI escape injection.
 fn sanitize_terminal_text(text: &str) -> String {
     text.chars()
-        .filter(|&ch| ch == '\n' || ch == '\t' || !ch.is_control())
+        .filter(|&character| character == '\n' || character == '\t' || !character.is_control())
         .collect()
 }
 
@@ -113,12 +124,202 @@ fn count_hexpayload_frames(frasm: &str) -> usize {
         .count()
 }
 
-/// Returns `true` when `a` and `b` refer to the same path or existing underlying filesystem entry.
-fn paths_refer_to_same_file(a: &Path, b: &Path) -> bool {
-    if a == b {
+/// Returns `true` when `left` and `right` refer to the same path or existing underlying filesystem entry.
+fn paths_refer_to_same_file(left: &Path, right: &Path) -> bool {
+    if left == right {
         return true;
     }
-    matches!((fs::canonicalize(a), fs::canonicalize(b)), (Ok(ca), Ok(cb)) if ca == cb)
+    matches!(
+        (fs::canonicalize(left), fs::canonicalize(right)),
+        (Ok(left_canonical), Ok(right_canonical)) if left_canonical == right_canonical
+    )
+}
+
+/// Opens the controlling terminal input device (`/dev/tty` on Unix, `CONIN$` on Windows).
+fn open_controlling_terminal() -> io::Result<File> {
+    #[cfg(unix)]
+    {
+        File::open("/dev/tty")
+    }
+    #[cfg(windows)]
+    {
+        File::open("CONIN$")
+    }
+    #[cfg(not(any(unix, windows)))]
+    {
+        Err(io::Error::new(
+            io::ErrorKind::Unsupported,
+            "controlling terminal device is unsupported on this platform",
+        ))
+    }
+}
+
+/// Verifies that an interactive terminal is attached for `reverse -c`/`--confidential`
+/// confirmation prompts before generating `.frasm` output.
+fn ensure_interactive_terminal(input_is_stdin: bool) -> Result<()> {
+    if !io::stderr().is_terminal() {
+        return Err(miette::miette!(
+            "Flag '-c'/'--confidential' requires an interactive terminal (TTY) on stderr for confirmation prompts."
+        ));
+    }
+    if input_is_stdin {
+        let tty_is_attached =
+            open_controlling_terminal().is_ok_and(|terminal_file| terminal_file.is_terminal());
+        if !tty_is_attached {
+            return Err(miette::miette!(
+                "Flag '-c'/'--confidential' with stdin ('-') requires an interactive controlling terminal to read confirmation prompts."
+            ));
+        }
+    } else if !io::stdin().is_terminal() {
+        return Err(miette::miette!(
+            "Flag '-c'/'--confidential' requires an interactive terminal (TTY) on stdin and stderr for confirmation prompts."
+        ));
+    }
+    Ok(())
+}
+
+/// Generates a fresh 32-byte cryptographically secure random key from the OS CSPRNG.
+fn generate_os_random_key() -> Result<[u8; 32]> {
+    #[cfg(unix)]
+    {
+        let mut key = [0u8; 32];
+        let mut urandom_file = File::open("/dev/urandom").into_diagnostic()?;
+        urandom_file.read_exact(&mut key).into_diagnostic()?;
+        Ok(key)
+    }
+    #[cfg(windows)]
+    {
+        #[link(name = "bcrypt")]
+        unsafe extern "system" {
+            fn BCryptGenRandom(
+                algorithm_handle: *mut std::ffi::c_void,
+                buffer: *mut u8,
+                buffer_len: u32,
+                flags: u32,
+            ) -> i32;
+        }
+        let mut key = [0u8; 32];
+        let key_len = u32::try_from(key.len()).expect("key length fits in u32");
+        // SAFETY: Passing a null algorithm handle with `BCRYPT_USE_SYSTEM_PREFERRED_RNG`
+        // directs Windows CNG to fill the valid mutable stack buffer `key` with `key_len`
+        // cryptographically secure random bytes.
+        let nt_status = unsafe {
+            BCryptGenRandom(
+                std::ptr::null_mut(),
+                key.as_mut_ptr(),
+                key_len,
+                BCRYPT_USE_SYSTEM_PREFERRED_RNG,
+            )
+        };
+        if nt_status != 0 {
+            return Err(miette::miette!(
+                "OS CSPRNG (BCryptGenRandom) failed with NTSTATUS 0x{nt_status:08X}"
+            ));
+        }
+        Ok(key)
+    }
+    #[cfg(not(any(unix, windows)))]
+    {
+        Err(miette::miette!(
+            "No supported OS CSPRNG available on this platform for '-c'/'--confidential'."
+        ))
+    }
+}
+
+/// Prompts a single `[Y/n]` confirmation question when `item_count > 0`, defaulting empty input
+/// to `true` (`Y`), re-prompting on unrecognized input, and aborting cleanly on EOF.
+fn prompt_yes_no_category<R: io::BufRead, W: io::Write>(
+    item_count: usize,
+    question: &str,
+    reader: &mut R,
+    writer: &mut W,
+) -> Result<bool> {
+    if item_count == 0 {
+        return Ok(false);
+    }
+    let safe_question = sanitize_terminal_text(question);
+    let mut response_line = String::new();
+    loop {
+        write!(writer, "{safe_question} [Y/n] ").into_diagnostic()?;
+        writer.flush().into_diagnostic()?;
+        response_line.clear();
+        let bytes_read = reader.read_line(&mut response_line).into_diagnostic()?;
+        if bytes_read == 0 {
+            return Err(miette::miette!(
+                "Aborted: end of input while awaiting confirmation."
+            ));
+        }
+        match response_line.trim().to_ascii_lowercase().as_str() {
+            "" | "y" | "yes" => return Ok(true),
+            "n" | "no" => return Ok(false),
+            _ => {
+                writeln!(writer, "Please enter 'y' (yes) or 'n' (no).").into_diagnostic()?;
+            }
+        }
+    }
+}
+
+/// Interactively prompts on `writer` for every non-zero confidential category in `inventory`,
+/// reading `[Y/n]` replies from `reader`, and returns the resulting [`ConfidentialOptions`].
+fn prompt_confidential_options<R: io::BufRead, W: io::Write>(
+    inventory: &ConfidentialInventory,
+    key: [u8; 32],
+    reader: &mut R,
+    writer: &mut W,
+) -> Result<ConfidentialOptions> {
+    let obfuscate_ips = prompt_yes_no_category(
+        inventory.ip_count,
+        &format!(
+            "Obfuscate {} IP address/subnet occurrence(s) with Crypto-PAn?",
+            inventory.ip_count
+        ),
+        reader,
+        writer,
+    )?;
+    let obfuscate_macs_and_l2 = prompt_yes_no_category(
+        inventory.mac_and_l2_count,
+        &format!(
+            "Obfuscate {} MAC address/L2 discovery field(s)?",
+            inventory.mac_and_l2_count
+        ),
+        reader,
+        writer,
+    )?;
+    let obfuscate_names_and_ids = prompt_yes_no_category(
+        inventory.names_and_ids_count,
+        &format!(
+            "Pseudonymize {} hostname, domain, URI, or subscriber ID field(s)?",
+            inventory.names_and_ids_count
+        ),
+        reader,
+        writer,
+    )?;
+    let redact_credentials = prompt_yes_no_category(
+        inventory.credentials_count,
+        &format!(
+            "Redact {} credential or authentication field(s)?",
+            inventory.credentials_count
+        ),
+        reader,
+        writer,
+    )?;
+    let cut_payloads_and_bodies = prompt_yes_no_category(
+        inventory.payloads_and_bodies_count,
+        &format!(
+            "Cut {} free-text body, comment, or raw payload modifier(s)?",
+            inventory.payloads_and_bodies_count
+        ),
+        reader,
+        writer,
+    )?;
+    Ok(ConfidentialOptions {
+        key,
+        obfuscate_ips,
+        obfuscate_macs_and_l2,
+        obfuscate_names_and_ids,
+        redact_credentials,
+        cut_payloads_and_bodies,
+    })
 }
 
 /// Nine-role `anstyle` terminal color palette used by `clap` help and usage diagnostics.
@@ -141,10 +342,10 @@ fn is_standalone_windows_console() -> bool {
     unsafe extern "system" {
         fn GetConsoleProcessList(lpdw_list: *mut u32, dw_process_count: u32) -> u32;
     }
-    let mut pids = [0u32; 2];
-    // SAFETY: `pids` points to a valid stack-allocated array of 2 `u32` values matching `dw_process_count = 2`.
-    let count = unsafe { GetConsoleProcessList(pids.as_mut_ptr(), 2) };
-    count == 1
+    let mut process_ids = [0u32; 2];
+    // SAFETY: `process_ids` points to a valid stack-allocated array of 2 `u32` values matching `dw_process_count = 2`.
+    let process_count = unsafe { GetConsoleProcessList(process_ids.as_mut_ptr(), 2) };
+    process_count == 1
 }
 
 /// Non-Windows targets never run inside a transient Windows Explorer console window.
@@ -171,20 +372,20 @@ const SUBCOMMANDS: [&str; 5] = ["show", "reverse", "update", "version", "help"];
 fn derive_default_output_path(input: &Path, default_ext: &str) -> PathBuf {
     let has_same_ext = input
         .extension()
-        .and_then(|e| e.to_str())
-        .is_some_and(|e| e.eq_ignore_ascii_case(default_ext));
+        .and_then(|extension| extension.to_str())
+        .is_some_and(|extension| extension.eq_ignore_ascii_case(default_ext));
     if has_same_ext {
-        let mut os = input.as_os_str().to_os_string();
-        os.push(".");
-        os.push(default_ext);
-        PathBuf::from(os)
+        let mut path_os = input.as_os_str().to_os_string();
+        path_os.push(".");
+        path_os.push(default_ext);
+        PathBuf::from(path_os)
     } else {
         let candidate = input.with_extension(default_ext);
         if candidate == input {
-            let mut os = input.as_os_str().to_os_string();
-            os.push(".");
-            os.push(default_ext);
-            PathBuf::from(os)
+            let mut path_os = input.as_os_str().to_os_string();
+            path_os.push(".");
+            path_os.push(default_ext);
+            PathBuf::from(path_os)
         } else {
             candidate
         }
@@ -192,41 +393,69 @@ fn derive_default_output_path(input: &Path, default_ext: &str) -> PathBuf {
 }
 
 /// Guards root compilation against passing a bare `.pcap`/`.pcapng` capture or overwriting a
-/// `.frasm` source file as the positional output path.
+/// `.frasm` source file via positional output or `-o`/`--output`.
 fn check_cli_safety_guards<I, T>(args: I) -> std::result::Result<(), String>
 where
     I: IntoIterator<Item = T>,
     T: AsRef<OsStr>,
 {
     let mut positional: Vec<String> = Vec::new();
+    let mut flag_output: Option<String> = None;
     let mut after_double_dash = false;
-    for arg in args.into_iter().skip(1) {
-        let s = arg.as_ref().to_string_lossy();
-        if !after_double_dash && s == "--" {
+    let mut arg_iter = args.into_iter().skip(1);
+    while let Some(raw_arg) = arg_iter.next() {
+        let arg_text = raw_arg.as_ref().to_string_lossy();
+        if !after_double_dash && arg_text == "--" {
             after_double_dash = true;
             continue;
         }
-        if !after_double_dash && s != "-" && s.starts_with('-') {
-            return Ok(());
+        if !after_double_dash {
+            if arg_text == "-o" || arg_text == "--output" {
+                let Some(next_value) = arg_iter.next() else {
+                    return Ok(());
+                };
+                flag_output = Some(next_value.as_ref().to_string_lossy().into_owned());
+                continue;
+            }
+            if let Some(inline_output) = arg_text.strip_prefix("--output=") {
+                flag_output = Some(inline_output.to_owned());
+                continue;
+            }
+            if let Some(inline_output) = arg_text.strip_prefix("-o")
+                && !inline_output.is_empty()
+            {
+                flag_output = Some(inline_output.to_owned());
+                continue;
+            }
+            if arg_text == "-c" || arg_text == "--confidential" {
+                if positional.first().is_some_and(|first| first == "reverse") {
+                    continue;
+                }
+                return Ok(());
+            }
+            if arg_text != "-" && arg_text.starts_with('-') {
+                return Ok(());
+            }
         }
-        positional.push(s.into_owned());
+        positional.push(arg_text.into_owned());
     }
-    let Some(arg1) = positional.first() else {
+    let Some(first_positional) = positional.first() else {
         return Ok(());
     };
-    if after_double_dash || !SUBCOMMANDS.contains(&arg1.as_str()) {
-        if arg1.to_ascii_lowercase().ends_with(".pcap")
-            || arg1.to_ascii_lowercase().ends_with(".pcapng")
-        {
+    if after_double_dash || !SUBCOMMANDS.contains(&first_positional.as_str()) {
+        let lower_input = first_positional.to_ascii_lowercase();
+        if lower_input.ends_with(".pcap") || lower_input.ends_with(".pcapng") {
             return Err(format!(
-                "Direct capture invocation is not supported; use the 'reverse' subcommand instead:\n  frameassembly reverse {arg1}"
+                "Direct capture invocation is not supported; use the 'reverse' subcommand instead:\n  frameassembly reverse {first_positional}"
             ));
         }
-        if let Some(arg2) = positional.get(1)
-            && arg2.to_ascii_lowercase().ends_with(".frasm")
+        if let Some(output_arg) = flag_output
+            .as_deref()
+            .or_else(|| positional.get(1).map(String::as_str))
+            && output_arg.to_ascii_lowercase().ends_with(".frasm")
         {
             return Err(format!(
-                "Refusing to write binary PCAP output to source file '{arg2}'; specify a '.pcap' or '.pcapng' output path instead:\n  frameassembly {arg1} [out.pcap]"
+                "Refusing to write binary PCAP output to source file '{output_arg}'; specify a '.pcap' or '.pcapng' output path instead:\n  frameassembly {first_positional} [out.pcap]"
             ));
         }
     }
@@ -237,6 +466,7 @@ where
 fn build_cli() -> Command {
     Command::new("frameassembly")
         .version(env!("CARGO_PKG_VERSION"))
+        .propagate_version(true)
         .about("Compile .frasm network traffic code to .pcap/.pcapng and reverse captures back to .frasm")
         .after_help(
             "Examples:\n  frameassembly demo.frasm\n  frameassembly show demo.frasm\n  frameassembly reverse capture.pcap\n\nLearn & docs: https://frameassembly-lang.dev/learn\nFeedback & protocol requests: https://github.com/SteveWinschel/FrameAssembly/issues",
@@ -253,14 +483,15 @@ fn build_cli() -> Command {
                 .long("help")
                 .action(ArgAction::Help)
                 .global(true)
-                .hide(true),
+                .help("Print help"),
         )
         .arg(
             Arg::new("version")
                 .short('V')
                 .long("version")
                 .action(ArgAction::Version)
-                .hide(true),
+                .global(true)
+                .help("Print version"),
         )
         .arg(
             Arg::new("input")
@@ -279,10 +510,21 @@ fn build_cli() -> Command {
                 .value_hint(ValueHint::FilePath)
                 .value_parser(PathBufValueParser::new()),
         )
+        .arg(
+            Arg::new("output_flag")
+                .short('o')
+                .long("output")
+                .value_name("FILE")
+                .help("Output .pcap/.pcapng path (or '-' for stdout PCAPNG)")
+                .conflicts_with("output")
+                .value_hint(ValueHint::FilePath)
+                .value_parser(PathBufValueParser::new()),
+        )
         .subcommand(
             Command::new("show")
                 .about("Validate a .frasm file or inspect a .pcap/.pcapng capture (or '-' for stdin) without writing a file")
                 .disable_help_flag(true)
+                .disable_version_flag(true)
                 .arg(
                     Arg::new("input")
                         .value_name("INPUT.frasm")
@@ -297,6 +539,7 @@ fn build_cli() -> Command {
             Command::new("reverse")
                 .about("Reverse a .pcap or .pcapng capture file into .frasm code")
                 .disable_help_flag(true)
+                .disable_version_flag(true)
                 .arg(
                     Arg::new("input")
                         .value_name("INPUT.pcap")
@@ -313,17 +556,36 @@ fn build_cli() -> Command {
                         .index(2)
                         .value_hint(ValueHint::FilePath)
                         .value_parser(PathBufValueParser::new()),
+                )
+                .arg(
+                    Arg::new("output_flag")
+                        .short('o')
+                        .long("output")
+                        .value_name("FILE")
+                        .help("Output .frasm path (or '-' for stdout)")
+                        .conflicts_with("output")
+                        .value_hint(ValueHint::FilePath)
+                        .value_parser(PathBufValueParser::new()),
+                )
+                .arg(
+                    Arg::new("confidential")
+                        .short('c')
+                        .long("confidential")
+                        .help("Interactively select confidential categories to obfuscate or cut [Y/n]")
+                        .action(ArgAction::SetTrue),
                 ),
         )
         .subcommand(
             Command::new("update")
                 .about("Update frameassembly to the newest release")
-                .disable_help_flag(true),
+                .disable_help_flag(true)
+                .disable_version_flag(true),
         )
         .subcommand(
             Command::new("version")
                 .about("Print the FrameAssembly version")
-                .disable_help_flag(true),
+                .disable_help_flag(true)
+                .disable_version_flag(true),
         )
 }
 
@@ -334,19 +596,26 @@ fn run_cli(raw_args: Vec<OsString>) -> Result<()> {
     }
 
     let mut matches = match build_cli().try_get_matches_from(raw_args) {
-        Ok(m) => m,
-        Err(err) => {
+        Ok(parsed_matches) => parsed_matches,
+        Err(clap_error) => {
+            if clap_error.kind() == clap::error::ErrorKind::DisplayVersion {
+                let _ = println_stdout_checked(&format!(
+                    "frameassembly {}",
+                    env!("CARGO_PKG_VERSION")
+                ))?;
+                return Ok(());
+            }
             #[cfg(windows)]
             if is_standalone_windows_console() {
-                let _ = err.print();
+                let _ = clap_error.print();
                 pause_windows_console();
-                std::process::exit(err.exit_code());
+                std::process::exit(clap_error.exit_code());
             }
-            err.exit();
+            clap_error.exit();
         }
     };
     match matches.remove_subcommand() {
-        Some((sub_name, mut sub_matches)) => match sub_name.as_str() {
+        Some((subcommand_name, mut subcommand_matches)) => match subcommand_name.as_str() {
             "update" => updater::run_update(),
             "version" => {
                 let _ = println_stdout_checked(&format!(
@@ -356,13 +625,16 @@ fn run_cli(raw_args: Vec<OsString>) -> Result<()> {
                 Ok(())
             }
             "reverse" => {
-                let input_path = sub_matches
+                let input_path = subcommand_matches
                     .remove_one::<PathBuf>("input")
                     .ok_or_else(|| miette::miette!("Missing input .pcap / .pcapng file"))?;
                 let input_is_stdin = input_path == Path::new("-");
-                let output_path = sub_matches.remove_one::<PathBuf>("output");
+                let positional_output = subcommand_matches.remove_one::<PathBuf>("output");
+                let flag_output = subcommand_matches.remove_one::<PathBuf>("output_flag");
+                let output_path = flag_output.or(positional_output);
+                let confidential_mode = subcommand_matches.get_flag("confidential");
                 let output_is_stdout = match &output_path {
-                    Some(p) => p == Path::new("-"),
+                    Some(path) => path == Path::new("-"),
                     None => input_is_stdin,
                 };
                 let resolved_out_file = if output_is_stdout {
@@ -372,9 +644,10 @@ fn run_cli(raw_args: Vec<OsString>) -> Result<()> {
                         .unwrap_or_else(|| derive_default_output_path(&input_path, "frasm"));
                     if candidate
                         .extension()
-                        .and_then(|e| e.to_str())
-                        .is_some_and(|e| {
-                            e.eq_ignore_ascii_case("pcap") || e.eq_ignore_ascii_case("pcapng")
+                        .and_then(|extension| extension.to_str())
+                        .is_some_and(|extension| {
+                            extension.eq_ignore_ascii_case("pcap")
+                                || extension.eq_ignore_ascii_case("pcapng")
                         })
                     {
                         return Err(miette::miette!(
@@ -391,37 +664,84 @@ fn run_cli(raw_args: Vec<OsString>) -> Result<()> {
                     Some(candidate)
                 };
 
-                let res = if input_is_stdin {
+                if confidential_mode {
+                    ensure_interactive_terminal(input_is_stdin)?;
+                }
+
+                let reverse_output = if input_is_stdin {
                     let stdin = io::stdin();
-                    reverse_pcap_reader(stdin.lock())
-                        .map_err(|e| miette::miette!("reverse error: {}", e))?
+                    reverse_pcap_reader(stdin.lock()).map_err(|reverse_error| {
+                        miette::miette!("reverse error: {reverse_error}")
+                    })?
                 } else {
-                    reverse_pcap_file(&input_path)
-                        .map_err(|e| miette::miette!("reverse error: {}", e))?
+                    reverse_pcap_file(&input_path).map_err(|reverse_error| {
+                        miette::miette!("reverse error: {reverse_error}")
+                    })?
                 };
-                for warning in &res.warnings {
+                for warning in &reverse_output.warnings {
                     eprintln!("Warning: {}", sanitize_terminal_text(warning));
                 }
-                let hex_frames = count_hexpayload_frames(&res.fasm);
-                if hex_frames > 0 {
+
+                let frasm_output = if confidential_mode {
+                    let inventory = scan_confidential_inventory(&reverse_output.frasm).map_err(
+                        |scan_error| miette::miette!("confidential scan error: {scan_error}"),
+                    )?;
+                    if !inventory.has_any() {
+                        eprintln!(
+                            "Note: 0 confidential address, identity, credential, or payload items detected."
+                        );
+                        reverse_output.frasm
+                    } else {
+                        let key = generate_os_random_key()?;
+                        let mut stderr = io::stderr().lock();
+                        let confidential_options = if input_is_stdin {
+                            let terminal_file = open_controlling_terminal().into_diagnostic()?;
+                            let mut terminal_reader = io::BufReader::new(terminal_file);
+                            prompt_confidential_options(
+                                &inventory,
+                                key,
+                                &mut terminal_reader,
+                                &mut stderr,
+                            )?
+                        } else {
+                            let mut stdin_reader = io::stdin().lock();
+                            prompt_confidential_options(
+                                &inventory,
+                                key,
+                                &mut stdin_reader,
+                                &mut stderr,
+                            )?
+                        };
+                        drop(stderr);
+                        apply_confidential_redaction(&reverse_output.frasm, &confidential_options)
+                            .map_err(|redact_error| {
+                            miette::miette!("confidential redaction error: {redact_error}")
+                        })?
+                    }
+                } else {
+                    reverse_output.frasm
+                };
+
+                let hexpayload_frames = count_hexpayload_frames(&frasm_output);
+                if hexpayload_frames > 0 {
                     eprintln!(
-                        "Note: {hex_frames} reversed packet(s) contain raw 'hexpayload' bytes — inspect hex payloads if redacting confidential data."
+                        "Note: {hexpayload_frames} reversed packet(s) contain raw 'hexpayload' bytes — inspect hex payloads if redacting confidential data."
                     );
                 }
                 if let Some(out_file) = resolved_out_file {
-                    fs::write(&out_file, &res.fasm).into_diagnostic()?;
+                    fs::write(&out_file, &frasm_output).into_diagnostic()?;
                     let _ = println_stdout_checked(&format!(
                         "Wrote {} ({} host(s), {} packet(s) reversed from {})",
                         out_file.display(),
-                        res.host_count,
-                        res.packet_count,
+                        reverse_output.host_count,
+                        reverse_output.packet_count,
                         input_path.display(),
                     ))?;
-                } else if write_stdout_checked(res.fasm.as_bytes())? {
+                } else if write_stdout_checked(frasm_output.as_bytes())? {
                     eprintln!(
                         "Wrote <stdout> ({} host(s), {} packet(s) reversed from {})",
-                        res.host_count,
-                        res.packet_count,
+                        reverse_output.host_count,
+                        reverse_output.packet_count,
                         if input_is_stdin {
                             String::from("<stdin>")
                         } else {
@@ -432,30 +752,31 @@ fn run_cli(raw_args: Vec<OsString>) -> Result<()> {
                 Ok(())
             }
             "show" => {
-                let file_path = sub_matches
+                let file_path = subcommand_matches
                     .remove_one::<PathBuf>("input")
                     .ok_or_else(|| miette::miette!("Missing input .frasm or capture file"))?;
                 let is_stdin = file_path == Path::new("-");
                 let raw_bytes = read_bounded_input(&file_path, is_stdin, MAX_CLI_SHOW_BYTES)?;
-                let ext_is_capture = !is_stdin
+                let extension_is_capture = !is_stdin
                     && file_path
                         .extension()
-                        .and_then(|e| e.to_str())
-                        .is_some_and(|e| {
-                            e.eq_ignore_ascii_case("pcap") || e.eq_ignore_ascii_case("pcapng")
+                        .and_then(|extension| extension.to_str())
+                        .is_some_and(|extension| {
+                            extension.eq_ignore_ascii_case("pcap")
+                                || extension.eq_ignore_ascii_case("pcapng")
                         });
-                if ext_is_capture || is_capture_magic(&raw_bytes) {
-                    let (pkts, warnings) = read_capture_bytes_for_show(&raw_bytes)
-                        .map_err(|e| miette::miette!("show error: {}", e))?;
+                if extension_is_capture || is_capture_magic(&raw_bytes) {
+                    let (packets, warnings) = read_capture_bytes_for_show(&raw_bytes)
+                        .map_err(|show_error| miette::miette!("show error: {show_error}"))?;
                     for warning in &warnings {
                         eprintln!("Warning: {}", sanitize_terminal_text(warning));
                     }
-                    if pkts.is_empty() {
+                    if packets.is_empty() {
                         eprintln!("Warning: capture contains 0 frames.");
                     }
-                    let frames: Vec<(Vec<u8>, u64)> = pkts
+                    let frames: Vec<(Vec<u8>, u64)> = packets
                         .into_iter()
-                        .map(|p| (p.raw_eth_frame, p.timestamp_ns))
+                        .map(|packet| (packet.raw_eth_frame, packet.timestamp_ns))
                         .collect();
                     let ladder = sanitize_terminal_text(&format_packet_ladder(&frames, &[]));
                     let _ = write_stdout_checked(ladder.as_bytes())?;
@@ -472,17 +793,17 @@ fn run_cli(raw_args: Vec<OsString>) -> Result<()> {
                         "Input '{file_display}' exceeds maximum supported .frasm size of {MAX_CLI_FRASM_BYTES} bytes"
                     ));
                 }
-                let code = String::from_utf8(raw_bytes).into_diagnostic()?;
-                let program = parse_program(&code).map_err(|e| {
-                    miette::Report::new(e)
-                        .with_source_code(NamedSource::new(file_display, code.clone()))
+                let source_code = String::from_utf8(raw_bytes).into_diagnostic()?;
+                let program = parse_program(&source_code).map_err(|parse_error| {
+                    miette::Report::new(parse_error)
+                        .with_source_code(NamedSource::new(file_display, source_code.clone()))
                 })?;
                 let ast_protocols = program.emitted_protocols();
-                let (compiled, _) = compile_program_with_metadata(&program)
-                    .map_err(|e| miette::miette!("compile error: {}", e))?;
-                let frames: Vec<(Vec<u8>, u64)> = compiled
+                let (compiled_frames, _) = compile_program_with_metadata(&program)
+                    .map_err(|compile_error| miette::miette!("compile error: {compile_error}"))?;
+                let frames: Vec<(Vec<u8>, u64)> = compiled_frames
                     .into_iter()
-                    .map(|f| (f.data, f.timestamp_ns))
+                    .map(|frame| (frame.data, frame.timestamp_ns))
                     .collect();
                 if frames.is_empty() {
                     eprintln!(
@@ -500,7 +821,9 @@ fn run_cli(raw_args: Vec<OsString>) -> Result<()> {
                 .remove_one::<PathBuf>("input")
                 .ok_or_else(|| miette::miette!("Missing input .frasm file"))?;
             let input_is_stdin = file_path == Path::new("-");
-            let output_pcap = matches.remove_one::<PathBuf>("output").unwrap_or_else(|| {
+            let positional_output = matches.remove_one::<PathBuf>("output");
+            let flag_output = matches.remove_one::<PathBuf>("output_flag");
+            let output_pcap = flag_output.or(positional_output).unwrap_or_else(|| {
                 if input_is_stdin {
                     PathBuf::from("-")
                 } else {
@@ -511,8 +834,8 @@ fn run_cli(raw_args: Vec<OsString>) -> Result<()> {
             if !output_is_stdout
                 && output_pcap
                     .extension()
-                    .and_then(|e| e.to_str())
-                    .is_some_and(|e| e.eq_ignore_ascii_case("frasm"))
+                    .and_then(|extension| extension.to_str())
+                    .is_some_and(|extension| extension.eq_ignore_ascii_case("frasm"))
             {
                 return Err(miette::miette!(
                     "Refusing to write binary PCAP output to source file '{}'; specify a '.pcap' or '.pcapng' output path instead",
@@ -540,17 +863,17 @@ fn run_cli(raw_args: Vec<OsString>) -> Result<()> {
                     "Direct capture invocation is not supported for binary capture '{file_display}'; use 'frameassembly reverse {file_display}' or 'frameassembly show {file_display}' instead"
                 ));
             }
-            let code = String::from_utf8(raw_bytes).into_diagnostic()?;
-            let program = parse_program(&code).map_err(|e| {
-                miette::Report::new(e)
-                    .with_source_code(NamedSource::new(file_display, code.clone()))
+            let source_code = String::from_utf8(raw_bytes).into_diagnostic()?;
+            let program = parse_program(&source_code).map_err(|parse_error| {
+                miette::Report::new(parse_error)
+                    .with_source_code(NamedSource::new(file_display, source_code.clone()))
             })?;
-            let (compiled, hosts) = compile_program_with_metadata(&program)
-                .map_err(|e| miette::miette!("compile error: {}", e))?;
-            let packet_count = compiled.len();
-            let raw_meta: Vec<(Vec<u8>, u64, Option<String>)> = compiled
+            let (compiled_frames, hosts) = compile_program_with_metadata(&program)
+                .map_err(|compile_error| miette::miette!("compile error: {compile_error}"))?;
+            let packet_count = compiled_frames.len();
+            let frame_records: Vec<(Vec<u8>, u64, Option<String>)> = compiled_frames
                 .into_iter()
-                .map(|f: CompiledFrame| (f.data, f.timestamp_ns, f.comment))
+                .map(|frame: CompiledFrame| (frame.data, frame.timestamp_ns, frame.comment))
                 .collect();
 
             let parsed_banner = if program.flows.is_empty() {
@@ -564,18 +887,18 @@ fn run_cli(raw_args: Vec<OsString>) -> Result<()> {
             };
 
             if output_is_stdout {
-                let bytes = serialize_pcapng_with_metadata(&raw_meta, &hosts)
-                    .map_err(|e| miette::miette!("compile error: {}", e))?;
+                let pcapng_bytes = serialize_pcapng_with_metadata(&frame_records, &hosts)
+                    .map_err(|compile_error| miette::miette!("compile error: {compile_error}"))?;
                 eprintln!("{parsed_banner}");
                 if packet_count == 0 {
                     eprintln!("Warning: 0 packets emitted — capture contains header only.");
                 }
-                if write_stdout_checked(&bytes)? {
+                if write_stdout_checked(&pcapng_bytes)? {
                     eprintln!("Wrote <stdout> ({packet_count} packet(s), pcapng)");
                 }
             } else {
                 let output_pcap_str = output_pcap.to_string_lossy();
-                let fmt_label = if output_pcap_str.len() >= 5
+                let format_label = if output_pcap_str.len() >= 5
                     && output_pcap_str.as_bytes()[output_pcap_str.len() - 5..]
                         .eq_ignore_ascii_case(b".pcap")
                 {
@@ -583,14 +906,14 @@ fn run_cli(raw_args: Vec<OsString>) -> Result<()> {
                 } else {
                     "pcapng"
                 };
-                write_capture_file_with_metadata(&raw_meta, &hosts, &output_pcap_str)
-                    .map_err(|e| miette::miette!("compile error: {}", e))?;
+                write_capture_file_with_metadata(&frame_records, &hosts, &output_pcap_str)
+                    .map_err(|compile_error| miette::miette!("compile error: {compile_error}"))?;
                 if packet_count == 0 {
                     eprintln!("Warning: 0 packets emitted — capture contains header only.");
                 }
                 if println_stdout_checked(&parsed_banner)? {
                     let _ = println_stdout_checked(&format!(
-                        "Wrote {output_pcap_str} ({packet_count} packet(s), {fmt_label})"
+                        "Wrote {output_pcap_str} ({packet_count} packet(s), {format_label})"
                     ))?;
                 }
             }
@@ -625,8 +948,8 @@ fn main() -> Result<()> {
             return Ok(());
         }
         let result = if raw_args.len() == 2 {
-            let arg1 = raw_args[1].to_string_lossy().to_ascii_lowercase();
-            if arg1.ends_with(".pcap") || arg1.ends_with(".pcapng") {
+            let first_arg = raw_args[1].to_string_lossy().to_ascii_lowercase();
+            if first_arg.ends_with(".pcap") || first_arg.ends_with(".pcapng") {
                 run_cli(vec![
                     raw_args[0].clone(),
                     OsString::from("reverse"),
@@ -643,8 +966,8 @@ fn main() -> Result<()> {
                 pause_windows_console();
                 return Ok(());
             }
-            Err(err) => {
-                eprintln!("{err:?}");
+            Err(run_error) => {
+                eprintln!("{run_error:?}");
                 pause_windows_console();
                 std::process::exit(1);
             }
@@ -654,9 +977,9 @@ fn main() -> Result<()> {
     run_cli(raw_args)
 }
 
-/// Unit tests for default root compilation and five subcommands (`show`, `reverse`, `update`,
-/// `version`, `help`), hidden script compatibility flags, CLI safety guards, and packet ladder
-/// formatting.
+/// Unit tests for default root compilation, five subcommands (`show`, `reverse`, `update`,
+/// `version`, `help`), visible global flags, `-o`/`--output`, `-c`/`--confidential` prompting,
+/// CLI safety guards, and packet ladder formatting.
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -698,14 +1021,14 @@ mod tests {
     }
 
     /// Verifies that default root `.frasm` compilation and the five subcommands (`show`,
-    /// `reverse`, `update`, `version`, `help`) parse positional arguments cleanly and hide
-    /// `-h`/`--help` and `-V`/`--version` from rendered help text while keeping `--help` and
-    /// `--version` functional for scripts.
+    /// `reverse`, `update`, `version`, `help`) advertise visible `-h`/`--help`, `-V`/`--version`,
+    /// `-o`/`--output` (root and `reverse` only), and `-c`/`--confidential` (`reverse` only), and
+    /// enforce `conflicts_with` between `-o`/`--output` and positional output paths.
     #[test]
-    fn test_cli_default_compile_four_subcommands_and_hidden_flags() {
-        let mut cmd = build_cli();
-        assert_eq!(cmd.get_version(), Some(env!("CARGO_PKG_VERSION")));
-        let help_text = cmd.render_help().to_string();
+    fn test_cli_default_compile_subcommands_and_visible_flags() {
+        let mut command = build_cli();
+        assert_eq!(command.get_version(), Some(env!("CARGO_PKG_VERSION")));
+        let help_text = command.render_help().to_string();
         assert!(
             help_text.contains("<INPUT.frasm>") && help_text.contains("[OUTPUT.pcap]"),
             "root help text should advertise positional <INPUT.frasm> [OUTPUT.pcap]:\n{help_text}"
@@ -717,49 +1040,94 @@ mod tests {
                 && help_text.contains("frameassembly reverse capture.pcap"),
             "root help text should include copy-paste examples:\n{help_text}"
         );
-        for sub in SUBCOMMANDS {
+        for subcommand_name in SUBCOMMANDS {
             assert!(
-                help_text.contains(sub),
-                "root help text should list subcommand '{sub}':\n{help_text}"
+                help_text.contains(subcommand_name),
+                "root help text should list subcommand '{subcommand_name}':\n{help_text}"
             );
         }
-        for hidden in ["--help", "--version", "-o", "--output", "DSL", ".fasm"] {
+        for visible_flag in ["-h", "--help", "-V", "--version", "-o", "--output"] {
             assert!(
-                !help_text.contains(hidden),
-                "root help text must not expose '{hidden}':\n{help_text}"
+                help_text.contains(visible_flag),
+                "root help text must advertise '{visible_flag}':\n{help_text}"
+            );
+        }
+        for omitted in ["-c", "--confidential", "DSL", ".fasm"] {
+            assert!(
+                !help_text.contains(omitted),
+                "root help text must not expose '{omitted}':\n{help_text}"
             );
         }
         assert!(help_text.contains("https://frameassembly-lang.dev/learn"));
         assert!(help_text.contains("https://github.com/SteveWinschel/FrameAssembly/issues"));
 
-        for sub_name in ["show", "reverse", "update", "version"] {
-            let sub_help = cmd
-                .find_subcommand_mut(sub_name)
+        for subcommand_name in ["show", "reverse", "update", "version"] {
+            let subcommand_help = command
+                .find_subcommand_mut(subcommand_name)
                 .expect("subcommand exists")
                 .render_help()
                 .to_string();
-            assert!(
-                !sub_help.contains("--help") && !sub_help.contains("--output"),
-                "subcommand '{sub_name}' help must hide --help and omit --output:\n{sub_help}"
+            for visible_flag in ["-h", "--help", "-V", "--version"] {
+                assert!(
+                    subcommand_help.contains(visible_flag),
+                    "subcommand '{subcommand_name}' help must show '{visible_flag}':\n{subcommand_help}"
+                );
+            }
+            if subcommand_name == "reverse" {
+                for reverse_flag in ["-o", "--output", "-c", "--confidential"] {
+                    assert!(
+                        subcommand_help.contains(reverse_flag),
+                        "reverse help must show '{reverse_flag}':\n{subcommand_help}"
+                    );
+                }
+            } else {
+                for disallowed_flag in ["--output", "--confidential"] {
+                    assert!(
+                        !subcommand_help.contains(disallowed_flag),
+                        "subcommand '{subcommand_name}' help must omit '{disallowed_flag}':\n{subcommand_help}"
+                    );
+                }
+            }
+        }
+
+        // Global `-h`/`--help` and `-V`/`--version` on root and subcommands
+        for help_args in [
+            ["frameassembly", "-h"].as_slice(),
+            ["frameassembly", "--help"].as_slice(),
+            ["frameassembly", "show", "-h"].as_slice(),
+            ["frameassembly", "reverse", "--help"].as_slice(),
+            ["frameassembly", "update", "-h"].as_slice(),
+            ["frameassembly", "version", "--help"].as_slice(),
+        ] {
+            let help_error = build_cli()
+                .try_get_matches_from(help_args.iter().copied())
+                .expect_err("help flag exits via DisplayHelp");
+            assert_eq!(help_error.kind(), ErrorKind::DisplayHelp, "{help_args:?}");
+        }
+
+        for version_args in [
+            ["frameassembly", "-V"].as_slice(),
+            ["frameassembly", "--version"].as_slice(),
+            ["frameassembly", "show", "-V"].as_slice(),
+            ["frameassembly", "reverse", "--version"].as_slice(),
+            ["frameassembly", "update", "-V"].as_slice(),
+            ["frameassembly", "version", "-V"].as_slice(),
+        ] {
+            let version_error = build_cli()
+                .try_get_matches_from(version_args.iter().copied())
+                .expect_err("version flag exits via DisplayVersion");
+            assert_eq!(
+                version_error.kind(),
+                ErrorKind::DisplayVersion,
+                "{version_args:?}"
             );
         }
 
-        // Silent compatibility for shell/CI scripts invoking --help or --version
-        let help_err = build_cli()
-            .try_get_matches_from(["frameassembly", "--help"])
-            .expect_err("--help exits via DisplayHelp");
-        assert_eq!(help_err.kind(), ErrorKind::DisplayHelp);
-
-        let ver_err = build_cli()
-            .try_get_matches_from(["frameassembly", "--version"])
-            .expect_err("--version exits via DisplayVersion");
-        assert_eq!(ver_err.kind(), ErrorKind::DisplayVersion);
-
-        let no_args_err = build_cli()
+        let no_args_error = build_cli()
             .try_get_matches_from(["frameassembly"])
             .expect_err("zero args should render help");
         assert_eq!(
-            no_args_err.kind(),
+            no_args_error.kind(),
             ErrorKind::DisplayHelpOnMissingArgumentOrSubcommand
         );
 
@@ -772,11 +1140,11 @@ mod tests {
             Some(&PathBuf::from("demo.frasm"))
         );
         assert_eq!(root_default.get_one::<PathBuf>("output"), None);
+        assert_eq!(root_default.get_one::<PathBuf>("output_flag"), None);
 
         let root_explicit = build_cli()
             .try_get_matches_from(["frameassembly", "demo.frasm", "custom.pcap"])
             .expect("default root compile with 2 positional args should parse");
-        assert!(root_explicit.subcommand_name().is_none());
         assert_eq!(
             root_explicit.get_one::<PathBuf>("input"),
             Some(&PathBuf::from("demo.frasm"))
@@ -786,50 +1154,122 @@ mod tests {
             Some(&PathBuf::from("custom.pcap"))
         );
 
+        // `-o` / `--output` / `--output=` before and after input, plus `-o -`
+        for (argv, expected_output) in [
+            (
+                ["frameassembly", "demo.frasm", "-o", "flag.pcap"].as_slice(),
+                "flag.pcap",
+            ),
+            (
+                ["frameassembly", "-o", "before.pcap", "demo.frasm"].as_slice(),
+                "before.pcap",
+            ),
+            (
+                ["frameassembly", "demo.frasm", "--output=eq.pcapng"].as_slice(),
+                "eq.pcapng",
+            ),
+            (["frameassembly", "demo.frasm", "-o", "-"].as_slice(), "-"),
+        ] {
+            let parsed = build_cli()
+                .try_get_matches_from(argv.iter().copied())
+                .expect("root -o/--output should parse");
+            assert_eq!(
+                parsed.get_one::<PathBuf>("input"),
+                Some(&PathBuf::from("demo.frasm"))
+            );
+            assert_eq!(
+                parsed.get_one::<PathBuf>("output_flag"),
+                Some(&PathBuf::from(expected_output))
+            );
+        }
+
+        // `conflicts_with`: `-o`/`--output` + positional output must conflict
+        for conflict_argv in [
+            ["frameassembly", "demo.frasm", "pos.pcap", "-o", "flag.pcap"].as_slice(),
+            [
+                "frameassembly",
+                "reverse",
+                "cap.pcap",
+                "pos.frasm",
+                "--output=flag.frasm",
+            ]
+            .as_slice(),
+        ] {
+            let conflict_error = build_cli()
+                .try_get_matches_from(conflict_argv.iter().copied())
+                .expect_err("-o/--output must conflict with positional output");
+            assert_eq!(
+                conflict_error.kind(),
+                ErrorKind::ArgumentConflict,
+                "{conflict_argv:?}"
+            );
+        }
+
         let show_matches = build_cli()
             .try_get_matches_from(["frameassembly", "show", "demo.frasm"])
             .expect("show subcommand should parse");
         assert_eq!(
             show_matches
                 .subcommand_matches("show")
-                .and_then(|m| m.get_one::<PathBuf>("input")),
+                .and_then(|sub_matches| sub_matches.get_one::<PathBuf>("input")),
             Some(&PathBuf::from("demo.frasm"))
         );
 
-        let rev_matches = build_cli()
+        let reverse_matches = build_cli()
+            .try_get_matches_from([
+                "frameassembly",
+                "reverse",
+                "-c",
+                "traces/cap.pcapng",
+                "--output=traces/cap.frasm",
+            ])
+            .expect("reverse subcommand with -c and --output should parse");
+        let reverse_sub = reverse_matches
+            .subcommand_matches("reverse")
+            .expect("reverse matched");
+        assert!(reverse_sub.get_flag("confidential"));
+        assert_eq!(
+            reverse_sub.get_one::<PathBuf>("input"),
+            Some(&PathBuf::from("traces/cap.pcapng"))
+        );
+        assert_eq!(
+            reverse_sub.get_one::<PathBuf>("output_flag"),
+            Some(&PathBuf::from("traces/cap.frasm"))
+        );
+
+        let reverse_long_flag = build_cli()
             .try_get_matches_from([
                 "frameassembly",
                 "reverse",
                 "traces/cap.pcapng",
                 "traces/cap.frasm",
+                "--confidential",
             ])
-            .expect("reverse subcommand should parse");
-        let rev_sub = rev_matches
+            .expect("reverse subcommand with positional output and --confidential should parse");
+        let reverse_long_sub = reverse_long_flag
             .subcommand_matches("reverse")
             .expect("reverse matched");
+        assert!(reverse_long_sub.get_flag("confidential"));
         assert_eq!(
-            rev_sub.get_one::<PathBuf>("input"),
-            Some(&PathBuf::from("traces/cap.pcapng"))
-        );
-        assert_eq!(
-            rev_sub.get_one::<PathBuf>("output"),
+            reverse_long_sub.get_one::<PathBuf>("output"),
             Some(&PathBuf::from("traces/cap.frasm"))
         );
 
-        let upd_sub = build_cli()
+        let update_matches = build_cli()
             .try_get_matches_from(["frameassembly", "update"])
             .expect("update subcommand should parse");
-        assert!(upd_sub.subcommand_matches("update").is_some());
+        assert!(update_matches.subcommand_matches("update").is_some());
 
-        let ver_sub = build_cli()
+        let version_matches = build_cli()
             .try_get_matches_from(["frameassembly", "version"])
             .expect("version subcommand should parse");
-        assert!(ver_sub.subcommand_matches("version").is_some());
+        assert!(version_matches.subcommand_matches("version").is_some());
     }
 
     /// Verifies that CLI safety guards reject bare `.pcap`/`.pcapng` root invocations and `.frasm`
-    /// output paths while permitting valid root and subcommand invocations, and verifies `clap`
-    /// rejects unknown flags (`-o`, `--output`, `--show`, `--reverse`) naturally.
+    /// output paths (positional and via `-o`/`--output`/`--output=`), while permitting valid root
+    /// and subcommand invocations and letting `clap` reject unknown flags (`-c` outside `reverse`,
+    /// `--show`, `--reverse`).
     #[test]
     fn test_cli_safety_guards_and_clap_flag_rejection() {
         let bare_pcap = check_cli_safety_guards(["frameassembly", "trace.pcap"])
@@ -839,6 +1279,11 @@ mod tests {
             "Direct capture invocation is not supported; use the 'reverse' subcommand instead:\n  frameassembly reverse trace.pcap"
         );
 
+        let bare_pcap_with_output =
+            check_cli_safety_guards(["frameassembly", "-o", "out.pcap", "trace.pcap"])
+                .expect_err(".pcap with leading -o should still trigger reverse hint");
+        assert!(bare_pcap_with_output.contains("frameassembly reverse trace.pcap"));
+
         let bare_pcapng = check_cli_safety_guards(["frameassembly", "trace.pcapng"])
             .expect_err("bare .pcapng should trigger reverse hint");
         assert_eq!(
@@ -846,33 +1291,70 @@ mod tests {
             "Direct capture invocation is not supported; use the 'reverse' subcommand instead:\n  frameassembly reverse trace.pcapng"
         );
 
-        let frasm_as_output = check_cli_safety_guards(["frameassembly", "a.frasm", "b.frasm"])
-            .expect_err(".frasm second positional arg should be rejected to protect source file");
-        assert_eq!(
-            frasm_as_output,
-            "Refusing to write binary PCAP output to source file 'b.frasm'; specify a '.pcap' or '.pcapng' output path instead:\n  frameassembly a.frasm [out.pcap]"
-        );
+        for frasm_out_args in [
+            ["frameassembly", "a.frasm", "b.frasm"].as_slice(),
+            ["frameassembly", "a.frasm", "-o", "b.frasm"].as_slice(),
+            ["frameassembly", "-o", "b.frasm", "a.frasm"].as_slice(),
+            ["frameassembly", "a.frasm", "--output", "b.frasm"].as_slice(),
+            ["frameassembly", "a.frasm", "--output=b.frasm"].as_slice(),
+            ["frameassembly", "--output=b.frasm", "a.frasm"].as_slice(),
+            ["frameassembly", "-ob.frasm", "a.frasm"].as_slice(),
+        ] {
+            let guard_message = check_cli_safety_guards(frasm_out_args.iter().copied())
+                .expect_err(".frasm output should be rejected to protect source file");
+            assert_eq!(
+                guard_message,
+                "Refusing to write binary PCAP output to source file 'b.frasm'; specify a '.pcap' or '.pcapng' output path instead:\n  frameassembly a.frasm [out.pcap]",
+                "{frasm_out_args:?}"
+            );
+        }
 
         let stdin_bad_out = check_cli_safety_guards(["frameassembly", "-", "b.frasm"])
             .expect_err("- input with .frasm output should be rejected");
         assert!(stdin_bad_out.contains("b.frasm"));
 
+        let stdin_bad_flag_out = check_cli_safety_guards(["frameassembly", "-o", "b.frasm", "-"])
+            .expect_err("- input with -o b.frasm should be rejected");
+        assert!(stdin_bad_flag_out.contains("b.frasm"));
+
         for flag_invocation in [
-            ["frameassembly", "demo.frasm", "-o", "a.pcap"].as_slice(),
-            ["frameassembly", "reverse", "a.pcap", "--output=a.frasm"].as_slice(),
+            ["frameassembly", "-c", "demo.frasm"].as_slice(),
+            ["frameassembly", "--confidential", "demo.frasm"].as_slice(),
+            ["frameassembly", "show", "-o", "out.txt", "demo.frasm"].as_slice(),
+            ["frameassembly", "show", "-c", "demo.frasm"].as_slice(),
             ["frameassembly", "--show", "demo.frasm"].as_slice(),
             ["frameassembly", "--reverse", "trace.pcap"].as_slice(),
         ] {
             assert!(check_cli_safety_guards(flag_invocation.iter().copied()).is_ok());
-            let err = build_cli()
+            let clap_error = build_cli()
                 .try_get_matches_from(flag_invocation.iter().copied())
                 .expect_err("clap should reject unknown flag");
-            assert_eq!(err.kind(), ErrorKind::UnknownArgument);
+            assert_eq!(
+                clap_error.kind(),
+                ErrorKind::UnknownArgument,
+                "{flag_invocation:?}"
+            );
         }
 
         assert!(check_cli_safety_guards(["frameassembly", "demo.frasm"]).is_ok());
         assert!(check_cli_safety_guards(["frameassembly", "demo.frasm", "out.pcap"]).is_ok());
+        assert!(check_cli_safety_guards(["frameassembly", "demo.frasm", "-o", "out.pcap"]).is_ok());
+        assert!(check_cli_safety_guards(["frameassembly", "-o", "-", "demo.frasm"]).is_ok());
         assert!(check_cli_safety_guards(["frameassembly", "reverse", "a.pcap", "a.frasm"]).is_ok());
+        assert!(
+            check_cli_safety_guards(["frameassembly", "reverse", "-c", "a.pcap", "-o", "a.frasm"])
+                .is_ok()
+        );
+        assert!(
+            check_cli_safety_guards([
+                "frameassembly",
+                "reverse",
+                "a.pcap",
+                "--output=a.frasm",
+                "--confidential"
+            ])
+            .is_ok()
+        );
         assert!(check_cli_safety_guards(["frameassembly", "--version"]).is_ok());
         assert!(check_cli_safety_guards(["frameassembly", "-"]).is_ok());
         assert!(check_cli_safety_guards(["frameassembly", "-", "-"]).is_ok());
@@ -880,15 +1362,101 @@ mod tests {
         assert!(check_cli_safety_guards(["frameassembly", "reverse", "-", "-"]).is_ok());
     }
 
+    /// Verifies `prompt_confidential_options` over in-memory `io::Cursor` streams: default Enter
+    /// to `Y`, case-insensitive `y`/`yes`/`n`/`no`, re-prompting on unrecognized input, skipping
+    /// zero-count categories, and aborting cleanly on unexpected EOF.
+    #[test]
+    fn test_prompt_confidential_options_interactive_flows() {
+        let test_key = [0x42u8; 32];
+        let full_inventory = ConfidentialInventory {
+            ip_count: 4,
+            mac_and_l2_count: 2,
+            names_and_ids_count: 3,
+            credentials_count: 1,
+            payloads_and_bodies_count: 5,
+        };
+        // Enter (Y), "NO" (n), "maybe" (re-prompt) + "yes" (Y), "n" (n), "Y" (Y)
+        let mut input_stream = io::Cursor::new(b"\nNO\nmaybe\nyes\nn\nY\n".as_slice());
+        let mut prompt_output = Vec::new();
+        let selected = prompt_confidential_options(
+            &full_inventory,
+            test_key,
+            &mut input_stream,
+            &mut prompt_output,
+        )
+        .expect("interactive prompt sequence should succeed");
+        assert_eq!(selected.key, test_key);
+        assert!(selected.obfuscate_ips);
+        assert!(!selected.obfuscate_macs_and_l2);
+        assert!(selected.obfuscate_names_and_ids);
+        assert!(!selected.redact_credentials);
+        assert!(selected.cut_payloads_and_bodies);
+        let rendered_prompts = String::from_utf8(prompt_output).expect("valid UTF-8 prompts");
+        assert!(rendered_prompts.contains("4 IP address/subnet occurrence(s)"));
+        assert!(rendered_prompts.contains("2 MAC address/L2 discovery field(s)"));
+        assert!(rendered_prompts.contains("Please enter 'y' (yes) or 'n' (no)."));
+
+        // Zero-count categories must be skipped without prompting.
+        let partial_inventory = ConfidentialInventory {
+            ip_count: 0,
+            mac_and_l2_count: 0,
+            names_and_ids_count: 2,
+            credentials_count: 0,
+            payloads_and_bodies_count: 0,
+        };
+        let mut partial_input = io::Cursor::new(b"n\n".as_slice());
+        let mut partial_output = Vec::new();
+        let partial_selected = prompt_confidential_options(
+            &partial_inventory,
+            test_key,
+            &mut partial_input,
+            &mut partial_output,
+        )
+        .expect("partial prompt should succeed");
+        assert!(!partial_selected.obfuscate_ips);
+        assert!(!partial_selected.obfuscate_macs_and_l2);
+        assert!(!partial_selected.obfuscate_names_and_ids);
+        assert!(!partial_selected.redact_credentials);
+        assert!(!partial_selected.cut_payloads_and_bodies);
+        let partial_rendered = String::from_utf8(partial_output).expect("valid UTF-8");
+        assert!(!partial_rendered.contains("IP address"));
+        assert!(partial_rendered.contains("2 hostname, domain, URI, or subscriber ID field(s)"));
+
+        // Unexpected EOF must abort cleanly.
+        let mut eof_input = io::Cursor::new(b"".as_slice());
+        let mut eof_output = Vec::new();
+        let eof_error = prompt_confidential_options(
+            &partial_inventory,
+            test_key,
+            &mut eof_input,
+            &mut eof_output,
+        )
+        .expect_err("EOF must abort confirmation");
+        assert!(
+            eof_error
+                .to_string()
+                .contains("Aborted: end of input while awaiting confirmation.")
+        );
+    }
+
+    /// Verifies `generate_os_random_key` succeeds and produces distinct 32-byte CSPRNG outputs.
+    #[test]
+    fn test_generate_os_random_key_returns_distinct_keys() {
+        let first_key = generate_os_random_key().expect("first OS CSPRNG key");
+        let second_key = generate_os_random_key().expect("second OS CSPRNG key");
+        assert_ne!(first_key, second_key);
+    }
+
     /// Verifies packet ladder rendering and binary capture `show` ladder inspection.
     #[test]
     fn test_packet_ladder_strict_lowercase_frasm() {
         let sample = "host a { ip 10.0.0.1 }\nhost b { ip 10.0.0.2 }\nflow f(c, s) {\n    c -> s tcp srcport 50000 dstport 443 syn wait 5ms\n    c <- s tcp syn ack wait 5ms\n}\ncompile { f(a, b) }";
         let program = parse_program(sample).expect("sample should parse");
-        let (compiled, _) = compile_program_with_metadata(&program).expect("sample should compile");
-        let frames: Vec<(Vec<u8>, u64)> = compiled
+        let (compiled_frames, _) =
+            compile_program_with_metadata(&program).expect("sample should compile");
+        let frames: Vec<(Vec<u8>, u64)> = compiled_frames
             .into_iter()
-            .map(|f| (f.data, f.timestamp_ns))
+            .map(|frame| (frame.data, frame.timestamp_ns))
             .collect();
         let ladder = format_packet_ladder(&frames, &program.emitted_protocols());
         assert!(ladder.contains("Source -> Destination"));
@@ -898,16 +1466,16 @@ mod tests {
         assert!(ladder.contains("5.000"));
 
         let pcapng = frameassembly::pcap::serialize_pcapng(&frames).expect("serialize pcapng");
-        let (show_pkts, warnings) =
+        let (show_packets, warnings) =
             read_capture_bytes_for_show(&pcapng).expect("show capture decode");
         assert!(warnings.is_empty());
-        assert_eq!(show_pkts.len(), 2);
-        let raw_frames: Vec<(Vec<u8>, u64)> = show_pkts
+        assert_eq!(show_packets.len(), 2);
+        let raw_frames: Vec<(Vec<u8>, u64)> = show_packets
             .into_iter()
-            .map(|p| (p.raw_eth_frame, p.timestamp_ns))
+            .map(|packet| (packet.raw_eth_frame, packet.timestamp_ns))
             .collect();
-        let cap_ladder = format_packet_ladder(&raw_frames, &[]);
-        assert!(cap_ladder.contains("10.0.0.1 -> 10.0.0.2"));
+        let capture_ladder = format_packet_ladder(&raw_frames, &[]);
+        assert!(capture_ladder.contains("10.0.0.1 -> 10.0.0.2"));
     }
 
     /// Verifies terminal C0/C1 control-character sanitization, `hexpayload` frame counting, and bounded stream reads.

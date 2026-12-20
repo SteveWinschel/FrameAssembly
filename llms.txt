@@ -1,6 +1,6 @@
 # FrameAssembly
 
-> FrameAssembly (`frameassembly` v3.6.0, MIT, https://frameassembly-lang.dev/) is a rootless,
+> FrameAssembly (`frameassembly` v3.7.0, MIT, https://frameassembly-lang.dev/) is a rootless,
 > offline `.frasm`-to-PCAP/PCAPNG compiler and PCAP/PCAPNG-to-`.frasm` decompiler. Author
 > strict-lowercase `.frasm` (`text/vnd.frameassembly`) code to compile `.pcap` and `.pcapng`
 > captures, or run `frameassembly reverse` to turn existing captures back into `.frasm` code for
@@ -11,7 +11,7 @@
 ## Format & Ecosystem Role
 
 - **Index vs. Prompt Bundle**: [`llms.txt`](https://frameassembly-lang.dev/llms.txt) is the compact
-  AI discovery index for FrameAssembly `3.6.0`. To inject the complete 206-protocol modifier
+  AI discovery index for FrameAssembly `3.7.0`. To inject the complete 206-protocol modifier
   specification, defaults, bounds, PCAP anonymization guide, and container/transport rules into an
   LLM context window, fetch [`llms-full.txt`](https://frameassembly-lang.dev/llms-full.txt).
 - **`.frasm` vs. `.fasm` Disambiguation**: FrameAssembly `.frasm` (`text/vnd.frameassembly`) uses
@@ -30,14 +30,16 @@
 - **Windows PowerShell (No Admin)**: `irm https://raw.githubusercontent.com/SteveWinschel/FrameAssembly/main/install.ps1 | iex`
 - **VS Code Extension**: `code --install-extension SteveWinschel.frameassembly-vscode` ([Marketplace](https://marketplace.visualstudio.com/items?itemName=SteveWinschel.frameassembly-vscode))
 
-CLI commands (`v3.6.0`: default root compile plus 5 subcommands `show`, `reverse`, `update`, `help`, `version`; zero `compile` subcommand and zero `-o`/`--output` flags):
+CLI commands (`v3.7.0`: default root compile plus 5 subcommands `show`, `reverse`, `update`, `help`, `version`; zero `compile` or `confidential` subcommands; supports `-o`/`--output <FILE>` mutually exclusive with positional `[OUTPUT]`, `-c`/`--confidential` on `reverse`, and visible global `-h`/`--help` and `-V`/`--version`):
 
 ```bash
-frameassembly demo.frasm [output.pcap|output.pcapng|-]   # defaults to <stem>.pcap; '-' streams PCAPNG to stdout
+frameassembly demo.frasm [out.pcap|out.pcapng|-]         # defaults to <stem>.pcap; supports -o/--output <FILE>
 frameassembly show <demo.frasm|capture.pcap|->            # print packet ladder without disk writes
 frameassembly reverse <capture.pcap|-> [out.frasm|-]     # decompile 8 linktypes into host1/host2 + compile {}
+frameassembly reverse -c <capture.pcap|-> -o out.frasm   # interactive [Y/n] redaction to .frasm (TTY required)
 frameassembly update                                      # zero-flag Cargo or SHA-256 GitHub Release update
 frameassembly - < demo.frasm | tshark -r -                # stream stdin to stdout directly into tshark
+frameassembly -h | frameassembly -V                       # visible help / version flags on root and subcommands
 ```
 
 ## Language Rules & Examples
@@ -122,7 +124,7 @@ compile {
 ## Core Documentation
 
 - [Website & Browser Playground](https://frameassembly-lang.dev/): Compile `.frasm` code and decompile `.pcap`/`.pcapng` captures locally in WebAssembly.
-- [Full Prompt-Injection Reference (`llms-full.txt`)](https://frameassembly-lang.dev/llms-full.txt): Complete `.frasm` v3.6.0 reference covering all 206 protocol modifier signatures, bounds, defaults, recipes, PCAP anonymization rules, and transport matrices.
+- [Full Prompt-Injection Reference (`llms-full.txt`)](https://frameassembly-lang.dev/llms-full.txt): Complete `.frasm` v3.7.0 reference covering all 206 protocol modifier signatures, bounds, defaults, recipes, PCAP anonymization rules, and transport matrices.
 - [Learn FrameAssembly (`frameassembly-lang.dev/learn`)](https://frameassembly-lang.dev/learn): Five-Minute Quickstart, The FrameAssembly Book, interactive browser Debugging Labs, and FrameAssembly by Example.
 - [206-Protocol Reference (`frameassembly-lang.dev/docs`)](https://frameassembly-lang.dev/docs): Field-by-field guide for L2 (`34`), L3 (`39`), L4 (`5`), and L7 (`128`) protocols and transport overrides.
 - [Use Cases & Recipes (`frameassembly-lang.dev/use-cases`)](https://frameassembly-lang.dev/use-cases): Recipes for SNMPv3 USM, Shadow IT/NDR, VLAN/QinQ, OT/SCADA, 5G core, and PCAP anonymization.

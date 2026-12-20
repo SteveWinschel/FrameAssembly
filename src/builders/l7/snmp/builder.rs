@@ -412,7 +412,9 @@ pub(crate) fn build_snmp3_payload_with_cache(
         return Err("SNMPv3 privacy password cannot be empty".to_string());
     }
     if eff_auth.is_none() && eff_priv.is_some() {
-        return Err("SNMPv3 does not support privacy without authentication (noAuthPriv)".to_string());
+        return Err(
+            "SNMPv3 does not support privacy without authentication (noAuthPriv)".to_string(),
+        );
     }
 
     let mut flags = 0u8;
@@ -791,9 +793,9 @@ fn build_v2_pdus(stmt: &FrameStatement) -> Result<PdusV2, String> {
         let report_oid = parse_oid(stmt.oid.unwrap_or("1.3.6.1.6.3.15.1.1.4.0"))?;
         vec![VarBind {
             name: report_oid,
-            value: VarBindValue::Value(ObjectSyntax::ApplicationWide(
-                ApplicationSyntax::Counter(rasn_smi::v1::Counter(1)),
-            )),
+            value: VarBindValue::Value(ObjectSyntax::ApplicationWide(ApplicationSyntax::Counter(
+                rasn_smi::v1::Counter(1),
+            ))),
         }]
     } else if let Some(oid_str) = stmt.oid {
         let oid = parse_oid(oid_str)?;
@@ -845,9 +847,7 @@ fn build_v2_pdus(stmt: &FrameStatement) -> Result<PdusV2, String> {
                 SnmpPduType::Get => Ok(PdusV2::GetRequest(rasn_snmp::v2::GetRequest(pdu))),
                 SnmpPduType::Set => Ok(PdusV2::SetRequest(rasn_snmp::v2::SetRequest(pdu))),
                 SnmpPduType::Response => Ok(PdusV2::Response(rasn_snmp::v2::Response(pdu))),
-                SnmpPduType::Inform => {
-                    Ok(PdusV2::InformRequest(rasn_snmp::v2::InformRequest(pdu)))
-                }
+                SnmpPduType::Inform => Ok(PdusV2::InformRequest(rasn_snmp::v2::InformRequest(pdu))),
                 SnmpPduType::GetNext => {
                     Ok(PdusV2::GetNextRequest(rasn_snmp::v2::GetNextRequest(pdu)))
                 }

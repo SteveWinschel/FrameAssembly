@@ -17,9 +17,7 @@ use crate::reverse::{ProtocolDissection, sd};
 use super::{checked_be_u16, checked_be_u32, is_valid_raw_string_body, push_str_mod};
 
 /// Standard 16-byte RFC 6143 §7.4 TrueColor pixel format emitted by `build_vnc_payload`.
-const DEFAULT_PIXEL_FORMAT: [u8; 16] = [
-    32, 24, 0, 1, 0, 255, 0, 255, 0, 255, 16, 8, 0, 0, 0, 0,
-];
+const DEFAULT_PIXEL_FORMAT: [u8; 16] = [32, 24, 0, 1, 0, 255, 0, 255, 0, 255, 16, 8, 0, 0, 0, 0];
 
 /// Returns `true` when `(src_port, dst_port)` identifies a VNC server display endpoint.
 fn is_vnc_server_src(src_port: u16, dst_port: u16) -> bool {
@@ -65,8 +63,8 @@ pub(crate) fn dissect_vnc(
 
     // 2. ServerInit (width + height + 16B TrueColor pixel format + name_len + name)
     if payload.len() >= 24 && payload.get(4..20) == Some(&DEFAULT_PIXEL_FORMAT) {
-        let w = checked_be_u16(payload, 0)?;
-        let h = checked_be_u16(payload, 2)?;
+        let width = checked_be_u16(payload, 0)?;
+        let height = checked_be_u16(payload, 2)?;
         let name_len = usize::try_from(checked_be_u32(payload, 20)?).ok()?;
         let name_end = 24usize.checked_add(name_len)?;
         let name_bytes = payload.get(24..name_end)?;
@@ -75,11 +73,11 @@ pub(crate) fn dissect_vnc(
             return None;
         }
         let mut tokens = String::from("vnc msgtype \"serverinit\"");
-        if w != 1024 {
-            let _ = write!(tokens, " width {w}");
+        if width != 1024 {
+            let _ = write!(tokens, " width {width}");
         }
-        if h != 768 {
-            let _ = write!(tokens, " height {h}");
+        if height != 768 {
+            let _ = write!(tokens, " height {height}");
         }
         if name != "FrameAssembly" {
             push_str_mod(&mut tokens, "desktop", name);
@@ -93,8 +91,7 @@ pub(crate) fn dissect_vnc(
             && payload[0] == 2
             && payload[1] == 0
             && checked_be_u16(payload, 2) == Some(4)
-            && payload.get(4..20)
-                == Some(&[0, 0, 0, 0, 0, 0, 0, 1, 0, 0, 0, 5, 0, 0, 0, 16])
+            && payload.get(4..20) == Some(&[0, 0, 0, 0, 0, 0, 0, 1, 0, 0, 0, 5, 0, 0, 0, 16])
         {
             return Some(sd(
                 Protocol::Vnc,
@@ -105,29 +102,29 @@ pub(crate) fn dissect_vnc(
         if payload.len() >= 10
             && payload[0] == 3
             && payload[1] <= 1
-            && checked_be_u16(payload, 6).is_some_and(|w| w > 0)
-            && checked_be_u16(payload, 8).is_some_and(|h| h > 0)
+            && checked_be_u16(payload, 6).is_some_and(|width| width > 0)
+            && checked_be_u16(payload, 8).is_some_and(|height| height > 0)
         {
-            let inc = payload[1];
-            let x = checked_be_u16(payload, 2)?;
-            let y = checked_be_u16(payload, 4)?;
-            let w = checked_be_u16(payload, 6)?;
-            let h = checked_be_u16(payload, 8)?;
+            let incremental = payload[1];
+            let xpos = checked_be_u16(payload, 2)?;
+            let ypos = checked_be_u16(payload, 4)?;
+            let width = checked_be_u16(payload, 6)?;
+            let height = checked_be_u16(payload, 8)?;
             let mut tokens = String::from("vnc msgtype \"fbupdatereq\"");
-            if inc != 0 {
-                let _ = write!(tokens, " flags {inc}");
+            if incremental != 0 {
+                let _ = write!(tokens, " flags {incremental}");
             }
-            if x != 0 {
-                let _ = write!(tokens, " xpos {x}");
+            if xpos != 0 {
+                let _ = write!(tokens, " xpos {xpos}");
             }
-            if y != 0 {
-                let _ = write!(tokens, " ypos {y}");
+            if ypos != 0 {
+                let _ = write!(tokens, " ypos {ypos}");
             }
-            if w != 1024 {
-                let _ = write!(tokens, " width {w}");
+            if width != 1024 {
+                let _ = write!(tokens, " width {width}");
             }
-            if h != 768 {
-                let _ = write!(tokens, " height {h}");
+            if height != 768 {
+                let _ = write!(tokens, " height {height}");
             }
             return Some(sd(Protocol::Vnc, tokens, payload.get(10..)?.to_vec()));
         }
@@ -145,17 +142,17 @@ pub(crate) fn dissect_vnc(
         }
         if payload.len() >= 6 && payload[0] == 5 {
             let mask = payload[1];
-            let x = checked_be_u16(payload, 2)?;
-            let y = checked_be_u16(payload, 4)?;
+            let xpos = checked_be_u16(payload, 2)?;
+            let ypos = checked_be_u16(payload, 4)?;
             let mut tokens = String::from("vnc msgtype \"pointerevent\"");
             if mask != 0 {
                 let _ = write!(tokens, " flags {mask}");
             }
-            if x != 0 {
-                let _ = write!(tokens, " xpos {x}");
+            if xpos != 0 {
+                let _ = write!(tokens, " xpos {xpos}");
             }
-            if y != 0 {
-                let _ = write!(tokens, " ypos {y}");
+            if ypos != 0 {
+                let _ = write!(tokens, " ypos {ypos}");
             }
             return Some(sd(Protocol::Vnc, tokens, payload.get(6..)?.to_vec()));
         }
@@ -183,10 +180,10 @@ pub(crate) fn dissect_vnc(
             return Some(sd(Protocol::Vnc, tokens, Vec::new()));
         }
         if payload.len() == 4 && matches!(checked_be_u32(payload, 0), Some(0 | 1)) {
-            let res = checked_be_u32(payload, 0)?;
+            let result = checked_be_u32(payload, 0)?;
             let mut tokens = String::from("vnc msgtype \"securityresult\"");
-            if res != 0 {
-                let _ = write!(tokens, " flags {res}");
+            if result != 0 {
+                let _ = write!(tokens, " flags {result}");
             }
             return Some(sd(Protocol::Vnc, tokens, Vec::new()));
         }

@@ -17,8 +17,7 @@ use crate::parser::{ParsedField, Stream, parse_str_val, parse_u32, tag};
 pub(crate) fn parse_cfm_field<'i, 'a>(input: &mut Stream<'i, 'a>) -> PResult<ParsedField<'a>> {
     alt((
         alt((
-            tag(Token::Cfm)
-                .map(|(_, s)| ParsedField::Protocol(Protocol::Cfm, (s.start, s.len()))),
+            tag(Token::Cfm).map(|(_, s)| ParsedField::Protocol(Protocol::Cfm, (s.start, s.len()))),
             tag(Token::Ccm)
                 .map(|(_, s)| ParsedField::L7StringField("CFM_TYPE", "ccm", (s.start, s.len()))),
             tag(Token::Lbm)

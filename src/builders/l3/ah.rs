@@ -36,4 +36,3 @@ pub fn build_ipsec_ah_payload(spec: &AhSpec, payload: &[u8]) -> (Vec<u8>, u8) {
 
     (ah, 51)
 }
-

@@ -12,7 +12,7 @@ use winnow::prelude::*;
 
 use crate::ast::*;
 use crate::lexer::Token;
-use crate::parser::{parse_str_val, parse_u32, tag, ParsedField, Stream};
+use crate::parser::{ParsedField, Stream, parse_str_val, parse_u32, tag};
 
 /// Parses an SSDP protocol declaration or service discovery field.
 pub(crate) fn parse_ssdp_field<'i, 'a>(input: &mut Stream<'i, 'a>) -> PResult<ParsedField<'a>> {
@@ -25,8 +25,9 @@ pub(crate) fn parse_ssdp_field<'i, 'a>(input: &mut Stream<'i, 'a>) -> PResult<Pa
             (tag(Token::HostHdr), cut_err(parse_str_val)).map(|((_, s), v)| {
                 ParsedField::L7StringField("HOST_HDR", v, (s.start, s.end - s.start))
             }),
-            (tag(Token::Man), cut_err(parse_str_val))
-                .map(|((_, s), v)| ParsedField::L7StringField("MAN", v, (s.start, s.end - s.start))),
+            (tag(Token::Man), cut_err(parse_str_val)).map(|((_, s), v)| {
+                ParsedField::L7StringField("MAN", v, (s.start, s.end - s.start))
+            }),
         )),
         alt((
             (tag(Token::Mx), cut_err(parse_u32))
@@ -35,10 +36,12 @@ pub(crate) fn parse_ssdp_field<'i, 'a>(input: &mut Stream<'i, 'a>) -> PResult<Pa
                 .map(|((_, s), v)| ParsedField::L7StringField("ST", v, (s.start, s.end - s.start))),
             (tag(Token::Nt), cut_err(parse_str_val))
                 .map(|((_, s), v)| ParsedField::L7StringField("NT", v, (s.start, s.end - s.start))),
-            (tag(Token::Nts), cut_err(parse_str_val))
-                .map(|((_, s), v)| ParsedField::L7StringField("NTS", v, (s.start, s.end - s.start))),
-            (tag(Token::Usn), cut_err(parse_str_val))
-                .map(|((_, s), v)| ParsedField::L7StringField("USN", v, (s.start, s.end - s.start))),
+            (tag(Token::Nts), cut_err(parse_str_val)).map(|((_, s), v)| {
+                ParsedField::L7StringField("NTS", v, (s.start, s.end - s.start))
+            }),
+            (tag(Token::Usn), cut_err(parse_str_val)).map(|((_, s), v)| {
+                ParsedField::L7StringField("USN", v, (s.start, s.end - s.start))
+            }),
             (tag(Token::Location), cut_err(parse_str_val)).map(|((_, s), v)| {
                 ParsedField::L7StringField("LOCATION", v, (s.start, s.end - s.start))
             }),

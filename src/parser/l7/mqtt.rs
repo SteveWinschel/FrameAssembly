@@ -13,7 +13,7 @@ use winnow::prelude::*;
 
 use crate::ast::*;
 use crate::lexer::Token;
-use crate::parser::{parse_any_str, parse_str_val, parse_u32, tag, ParsedField, Stream};
+use crate::parser::{ParsedField, Stream, parse_any_str, parse_str_val, parse_u32, tag};
 
 /// Parses an MQTT protocol declaration or publish/subscribe field.
 pub(crate) fn parse_mqtt_field<'i, 'a>(input: &mut Stream<'i, 'a>) -> PResult<ParsedField<'a>> {
@@ -21,12 +21,15 @@ pub(crate) fn parse_mqtt_field<'i, 'a>(input: &mut Stream<'i, 'a>) -> PResult<Pa
         alt((
             tag(Token::Mqtt)
                 .map(|(_, s)| ParsedField::Protocol(Protocol::Mqtt, (s.start, s.len()))),
-            tag(Token::Connect)
-                .map(|(_, s)| ParsedField::L7StringField("PKT_TYPE", "CONNECT", (s.start, s.len()))),
-            tag(Token::Connack)
-                .map(|(_, s)| ParsedField::L7StringField("PKT_TYPE", "CONNACK", (s.start, s.len()))),
-            tag(Token::Publish)
-                .map(|(_, s)| ParsedField::L7StringField("PKT_TYPE", "PUBLISH", (s.start, s.len()))),
+            tag(Token::Connect).map(|(_, s)| {
+                ParsedField::L7StringField("PKT_TYPE", "CONNECT", (s.start, s.len()))
+            }),
+            tag(Token::Connack).map(|(_, s)| {
+                ParsedField::L7StringField("PKT_TYPE", "CONNACK", (s.start, s.len()))
+            }),
+            tag(Token::Publish).map(|(_, s)| {
+                ParsedField::L7StringField("PKT_TYPE", "PUBLISH", (s.start, s.len()))
+            }),
             tag(Token::Puback)
                 .map(|(_, s)| ParsedField::L7StringField("PKT_TYPE", "PUBACK", (s.start, s.len()))),
         )),
@@ -36,8 +39,9 @@ pub(crate) fn parse_mqtt_field<'i, 'a>(input: &mut Stream<'i, 'a>) -> PResult<Pa
             }),
             tag(Token::Suback)
                 .map(|(_, s)| ParsedField::L7StringField("PKT_TYPE", "SUBACK", (s.start, s.len()))),
-            tag(Token::Pingreq)
-                .map(|(_, s)| ParsedField::L7StringField("PKT_TYPE", "PINGREQ", (s.start, s.len()))),
+            tag(Token::Pingreq).map(|(_, s)| {
+                ParsedField::L7StringField("PKT_TYPE", "PINGREQ", (s.start, s.len()))
+            }),
             tag(Token::Pingresp).map(|(_, s)| {
                 ParsedField::L7StringField("PKT_TYPE", "PINGRESP", (s.start, s.len()))
             }),

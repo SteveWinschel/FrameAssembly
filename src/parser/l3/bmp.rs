@@ -22,13 +22,15 @@ pub(crate) fn parse_bmp_field<'i, 'a>(input: &mut Stream<'i, 'a>) -> PResult<Par
     alt((
         alt((
             tag(Token::Bmp).map(|(_, s)| ParsedField::Protocol(Protocol::Bmp, (s.start, s.len()))),
-            tag(Token::Routemon)
-                .map(|(_, s)| ParsedField::L7StringField("BMP_TYPE", "ROUTEMON", (s.start, s.len()))),
+            tag(Token::Routemon).map(|(_, s)| {
+                ParsedField::L7StringField("BMP_TYPE", "ROUTEMON", (s.start, s.len()))
+            }),
             tag(Token::StatsReport).map(|(_, s)| {
                 ParsedField::L7StringField("BMP_TYPE", "STATSREPORT", (s.start, s.len()))
             }),
-            tag(Token::PeerDown)
-                .map(|(_, s)| ParsedField::L7StringField("BMP_TYPE", "PEERDOWN", (s.start, s.len()))),
+            tag(Token::PeerDown).map(|(_, s)| {
+                ParsedField::L7StringField("BMP_TYPE", "PEERDOWN", (s.start, s.len()))
+            }),
             tag(Token::PeerUp)
                 .map(|(_, s)| ParsedField::L7StringField("BMP_TYPE", "PEERUP", (s.start, s.len()))),
             tag(Token::Initiation).map(|(_, s)| {
@@ -46,8 +48,9 @@ pub(crate) fn parse_bmp_field<'i, 'a>(input: &mut Stream<'i, 'a>) -> PResult<Par
             }),
             (tag(Token::Flags), parse_u8)
                 .map(|((_, s), v)| ParsedField::FlagsByte(v, (s.start, s.end - s.start))),
-            (tag(Token::PeerIp), cut_err(parse_ip))
-                .map(|((_, s), v)| ParsedField::L7IpField("BMP_PEER_IP", v, (s.start, s.end - s.start))),
+            (tag(Token::PeerIp), cut_err(parse_ip)).map(|((_, s), v)| {
+                ParsedField::L7IpField("BMP_PEER_IP", v, (s.start, s.end - s.start))
+            }),
             (tag(Token::Asn), parse_u32)
                 .map(|((_, s), v)| ParsedField::Asn(v, (s.start, s.end - s.start))),
         )),

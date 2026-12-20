@@ -14,7 +14,7 @@ use core::fmt::Write as _;
 use core::net::Ipv4Addr;
 
 use crate::ast::{Protocol, TransportProto};
-use crate::reverse::{ipv4_at, ipv6_at, ProtocolDissection, sd_tp};
+use crate::reverse::{ProtocolDissection, ipv4_at, ipv6_at, sd_tp};
 
 use super::{checked_be_u16, is_valid_raw_string_body, push_str_mod};
 
@@ -139,7 +139,8 @@ pub(crate) fn dissect_socks(
             return None;
         }
         let mut pdu_end = user_end.checked_add(1)?;
-        let is_socks4a = ip_bytes[0] == 0 && ip_bytes[1] == 0 && ip_bytes[2] == 0 && ip_bytes[3] != 0;
+        let is_socks4a =
+            ip_bytes[0] == 0 && ip_bytes[1] == 0 && ip_bytes[2] == 0 && ip_bytes[3] != 0;
         let addr_str = if is_socks4a {
             let dom_rel_end = payload.get(pdu_end..)?.iter().position(|&b| b == 0)?;
             let dom_end = pdu_end.checked_add(dom_rel_end)?;
@@ -287,21 +288,31 @@ compile {
             Ok(b) => b,
             Err(e) => panic!("pcapng failed: {e}"),
         };
-        let rev = match reverse_pcap_bytes(&pcapng) {
-            Ok(r) => r,
-            Err(e) => panic!("reverse failed: {e:?}"),
+        let reversed = match reverse_pcap_bytes(&pcapng) {
+            Ok(output) => output,
+            Err(err) => panic!("reverse failed: {err:?}"),
         };
-        assert!(!rev.fasm.contains("// ["), "fallback in:\n{}", rev.fasm);
-        let prog2 = match parse_program(&rev.fasm) {
-            Ok(p) => p,
-            Err(e) => panic!("reparse: {e:?}\n{}", rev.fasm),
+        assert!(
+            !reversed.frasm.contains("// ["),
+            "fallback in:\n{}",
+            reversed.frasm
+        );
+        let reparsed_program = match parse_program(&reversed.frasm) {
+            Ok(program) => program,
+            Err(err) => panic!("reparse: {err:?}\n{}", reversed.frasm),
         };
-        let frames2 = match compile_program(&prog2) {
-            Ok(f) => f,
-            Err(e) => panic!("recompile: {e}"),
+        let recompiled_frames = match compile_program(&reparsed_program) {
+            Ok(frames) => frames,
+            Err(err) => panic!("recompile: {err}"),
         };
-        for (i, ((a, _), (b, _))) in frames.iter().zip(frames2.iter()).enumerate() {
-            assert_eq!(a, b, "frame {i} mismatch\nreversed:\n{}", rev.fasm);
+        for (idx, ((expected, _), (actual, _))) in
+            frames.iter().zip(recompiled_frames.iter()).enumerate()
+        {
+            assert_eq!(
+                expected, actual,
+                "frame {idx} mismatch\nreversed:\n{}",
+                reversed.frasm
+            );
         }
     }
 }

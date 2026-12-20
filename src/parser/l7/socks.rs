@@ -13,7 +13,7 @@ use winnow::prelude::*;
 
 use crate::ast::*;
 use crate::lexer::Token;
-use crate::parser::{parse_any_str, parse_str_val, parse_u32, tag, ParsedField, Stream};
+use crate::parser::{ParsedField, Stream, parse_any_str, parse_str_val, parse_u32, tag};
 
 /// Parses a SOCKS5 protocol declaration or proxy negotiation field.
 pub(crate) fn parse_socks_field<'i, 'a>(input: &mut Stream<'i, 'a>) -> PResult<ParsedField<'a>> {
@@ -21,10 +21,8 @@ pub(crate) fn parse_socks_field<'i, 'a>(input: &mut Stream<'i, 'a>) -> PResult<P
         alt((
             tag(Token::Socks)
                 .map(|(_, s)| ParsedField::Protocol(Protocol::Socks, (s.start, s.len()))),
-            tag(Token::Greeting)
-                .map(|(_, s)| ParsedField::L7Flag("GREETING", (s.start, s.len()))),
-            tag(Token::Reply)
-                .map(|(_, s)| ParsedField::L7Flag("SOCKS_REPLY", (s.start, s.len()))),
+            tag(Token::Greeting).map(|(_, s)| ParsedField::L7Flag("GREETING", (s.start, s.len()))),
+            tag(Token::Reply).map(|(_, s)| ParsedField::L7Flag("SOCKS_REPLY", (s.start, s.len()))),
             tag(Token::Connect)
                 .map(|(_, s)| ParsedField::L7StringField("CMD", "CONNECT", (s.start, s.len()))),
             tag(Token::Bind)
@@ -32,8 +30,9 @@ pub(crate) fn parse_socks_field<'i, 'a>(input: &mut Stream<'i, 'a>) -> PResult<P
             tag(Token::Udpassociate).map(|(_, s)| {
                 ParsedField::L7StringField("CMD", "UDPASSOCIATE", (s.start, s.len()))
             }),
-            (tag(Token::Cmd), cut_err(parse_any_str))
-                .map(|((_, s), v)| ParsedField::L7StringField("CMD", v, (s.start, s.end - s.start))),
+            (tag(Token::Cmd), cut_err(parse_any_str)).map(|((_, s), v)| {
+                ParsedField::L7StringField("CMD", v, (s.start, s.end - s.start))
+            }),
         )),
         alt((
             (tag(Token::Version), cut_err(parse_u32)).map(|((_, s), v)| {

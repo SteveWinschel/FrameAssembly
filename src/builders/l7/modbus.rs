@@ -25,7 +25,11 @@ fn parse_modbus_func(raw: &str) -> u8 {
     if let Ok(val) = trimmed.parse::<u8>() {
         return val;
     }
-    match trimmed.to_ascii_uppercase().replace(['_', '-'], "").as_str() {
+    match trimmed
+        .to_ascii_uppercase()
+        .replace(['_', '-'], "")
+        .as_str()
+    {
         "READCOILS" => 1,
         "READDISCRETEINPUTS" => 2,
         "READHOLDINGREGISTERS" => 3,

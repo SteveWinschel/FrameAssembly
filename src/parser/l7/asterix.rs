@@ -18,12 +18,15 @@ pub(crate) fn parse_asterix_field<'i, 'a>(input: &mut Stream<'i, 'a>) -> PResult
     alt((
         tag(Token::Asterix)
             .map(|(_, s)| ParsedField::Protocol(Protocol::Asterix, (s.start, s.len()))),
-        (tag(Token::Cat), cut_err(parse_u32))
-            .map(|((_, s), v)| ParsedField::L7U32Field("ASTERIX_CAT", v, (s.start, s.end - s.start))),
-        (tag(Token::Sac), cut_err(parse_u32))
-            .map(|((_, s), v)| ParsedField::L7U32Field("ASTERIX_SAC", v, (s.start, s.end - s.start))),
-        (tag(Token::Sic), cut_err(parse_u32))
-            .map(|((_, s), v)| ParsedField::L7U32Field("ASTERIX_SIC", v, (s.start, s.end - s.start))),
+        (tag(Token::Cat), cut_err(parse_u32)).map(|((_, s), v)| {
+            ParsedField::L7U32Field("ASTERIX_CAT", v, (s.start, s.end - s.start))
+        }),
+        (tag(Token::Sac), cut_err(parse_u32)).map(|((_, s), v)| {
+            ParsedField::L7U32Field("ASTERIX_SAC", v, (s.start, s.end - s.start))
+        }),
+        (tag(Token::Sic), cut_err(parse_u32)).map(|((_, s), v)| {
+            ParsedField::L7U32Field("ASTERIX_SIC", v, (s.start, s.end - s.start))
+        }),
     ))
     .parse_next(input)
 }

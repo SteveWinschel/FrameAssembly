@@ -60,9 +60,7 @@ fn build_tls_extensions(
                 0x00, 0x0d, 0x00, 0x08, 0x00, 0x06, 0x04, 0x03, 0x08, 0x04, 0x04, 0x01,
             ]);
             // key_share (0x0033): client_shares x25519 (0x001d), 32-byte key_exchange
-            exts.extend_from_slice(&[
-                0x00, 0x33, 0x00, 0x26, 0x00, 0x24, 0x00, 0x1d, 0x00, 0x20,
-            ]);
+            exts.extend_from_slice(&[0x00, 0x33, 0x00, 0x26, 0x00, 0x24, 0x00, 0x1d, 0x00, 0x20]);
             exts.extend_from_slice(&[0x42; 32]);
         } else if hs_type == 2 {
             // supported_versions (0x002b): ServerHello selected_version = TLS 1.3 (0x0304)
@@ -124,11 +122,7 @@ pub(crate) fn build_tls_client_hello_handshake(
 #[doc(alias = "SNI")]
 #[doc(alias = "ALPN")]
 #[doc(alias = "CIPHERSUITE")]
-pub fn build_tls_payload(
-    _ctx: &WireContext,
-    spec: &TlsSpec,
-    payload_bytes: &[u8],
-) -> Vec<u8> {
+pub fn build_tls_payload(_ctx: &WireContext, spec: &TlsSpec, payload_bytes: &[u8]) -> Vec<u8> {
     let rec_version = spec.record_version.unwrap_or(0x0303); // TLS 1.2 compatibility layer
     let hs_version = spec
         .handshake_version

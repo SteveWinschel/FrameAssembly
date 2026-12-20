@@ -162,14 +162,11 @@ fn resolve_turn_msg_type(spec: &TurnSpec) -> u16 {
 #[doc(alias = "RFC8656")]
 #[doc(alias = "RFC5766")]
 #[doc(alias = "CHANNELDATA")]
-pub fn build_turn_payload(
-    ctx: &WireContext,
-    spec: &TurnSpec,
-    payload_bytes: &[u8],
-) -> Vec<u8> {
-    let is_channel_data = spec
-        .msg_type
-        .is_some_and(|m| m.replace(['_', '-'], "").eq_ignore_ascii_case("channeldata"));
+pub fn build_turn_payload(ctx: &WireContext, spec: &TurnSpec, payload_bytes: &[u8]) -> Vec<u8> {
+    let is_channel_data = spec.msg_type.is_some_and(|m| {
+        m.replace(['_', '-'], "")
+            .eq_ignore_ascii_case("channeldata")
+    });
 
     if is_channel_data {
         let ch = (spec.channel.unwrap_or(0x4000) & 0x3FFF) | 0x4000;

@@ -27,8 +27,9 @@ pub(crate) fn parse_bsap_field<'i, 'a>(input: &mut Stream<'i, 'a>) -> PResult<Pa
                 .map(|(_, s)| ParsedField::L7StringField("FUNC", "write", (s.start, s.len()))),
             tag(Token::Poll)
                 .map(|(_, s)| ParsedField::L7StringField("FUNC", "poll", (s.start, s.len()))),
-            (tag(Token::Func), cut_err(parse_any_str))
-                .map(|((_, s), v)| ParsedField::L7StringField("FUNC", v, (s.start, s.end - s.start))),
+            (tag(Token::Func), cut_err(parse_any_str)).map(|((_, s), v)| {
+                ParsedField::L7StringField("FUNC", v, (s.start, s.end - s.start))
+            }),
             (tag(Token::Dst), cut_err(parse_u32))
                 .map(|((_, s), v)| ParsedField::L7U32Field("DST", v, (s.start, s.end - s.start))),
         )),

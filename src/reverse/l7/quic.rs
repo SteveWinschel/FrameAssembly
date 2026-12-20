@@ -108,8 +108,7 @@ fn extract_initial_crypto_sni_alpn(body: &[u8]) -> Option<(Option<&str>, Option<
     if tls_ch.len() < 39 || tls_ch[0] != 1 {
         return None;
     }
-    let hs_len =
-        ((tls_ch[1] as usize) << 16) | ((tls_ch[2] as usize) << 8) | (tls_ch[3] as usize);
+    let hs_len = ((tls_ch[1] as usize) << 16) | ((tls_ch[2] as usize) << 8) | (tls_ch[3] as usize);
     if 4usize.checked_add(hs_len)? != tls_ch.len() {
         return None;
     }

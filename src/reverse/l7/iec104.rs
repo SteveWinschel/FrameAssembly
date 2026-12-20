@@ -101,7 +101,8 @@ pub(crate) fn dissect_iec104(
     let type_id = payload[6];
     let cot = payload[8] & 0x3F;
     let ca = u16::from_le_bytes([payload[10], payload[11]]);
-    let ioa = u32::from(payload[12]) | (u32::from(payload[13]) << 8) | (u32::from(payload[14]) << 16);
+    let ioa =
+        u32::from(payload[12]) | (u32::from(payload[13]) << 8) | (u32::from(payload[14]) << 16);
     if type_id == 0 {
         return None;
     }

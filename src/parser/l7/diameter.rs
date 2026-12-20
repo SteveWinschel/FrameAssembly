@@ -27,14 +27,16 @@ fn parse_cmd_num_str<'i, 'a>(input: &mut Stream<'i, 'a>) -> PResult<&'a str> {
 /// Parses Diameter protocol header flags and command shorthands (`<= 8` `alt` arms).
 fn parse_diameter_head<'i, 'a>(input: &mut Stream<'i, 'a>) -> PResult<ParsedField<'a>> {
     alt((
-        tag(Token::Diameter).map(|(_, s)| ParsedField::Protocol(Protocol::Diameter, (s.start, s.end - s.start))),
+        tag(Token::Diameter)
+            .map(|(_, s)| ParsedField::Protocol(Protocol::Diameter, (s.start, s.end - s.start))),
         tag(Token::Cer).map(|(_, s)| ParsedField::L7Flag("cer", (s.start, s.end - s.start))),
         tag(Token::Cea).map(|(_, s)| ParsedField::L7Flag("cea", (s.start, s.end - s.start))),
         tag(Token::Dwr).map(|(_, s)| ParsedField::L7Flag("dwr", (s.start, s.end - s.start))),
         tag(Token::Dwa).map(|(_, s)| ParsedField::L7Flag("dwa", (s.start, s.end - s.start))),
         tag(Token::Ccr).map(|(_, s)| ParsedField::L7Flag("ccr", (s.start, s.end - s.start))),
         tag(Token::Cca).map(|(_, s)| ParsedField::L7Flag("cca", (s.start, s.end - s.start))),
-        tag(Token::Request).map(|(_, s)| ParsedField::L7Flag("request", (s.start, s.end - s.start))),
+        tag(Token::Request)
+            .map(|(_, s)| ParsedField::L7Flag("request", (s.start, s.end - s.start))),
     ))
     .parse_next(input)
 }
@@ -42,14 +44,13 @@ fn parse_diameter_head<'i, 'a>(input: &mut Stream<'i, 'a>) -> PResult<ParsedFiel
 /// Parses Diameter header numeric and command modifiers (`<= 8` `alt` arms).
 fn parse_diameter_header_mods<'i, 'a>(input: &mut Stream<'i, 'a>) -> PResult<ParsedField<'a>> {
     alt((
-        tag(Token::Response).map(|(_, s)| ParsedField::L7Flag("response", (s.start, s.end - s.start))),
+        tag(Token::Response)
+            .map(|(_, s)| ParsedField::L7Flag("response", (s.start, s.end - s.start))),
         (
             alt((tag(Token::Cmd), tag(Token::Command))),
             cut_err(alt((parse_cmd_num_str, parse_any_str))),
         )
-            .map(|((_, s), v)| {
-                ParsedField::L7StringField("cmd", v, (s.start, s.end - s.start))
-            }),
+            .map(|((_, s), v)| ParsedField::L7StringField("cmd", v, (s.start, s.end - s.start))),
         (tag(Token::Flags), cut_err(parse_u8))
             .map(|((_, s), v)| ParsedField::FlagsByte(v, (s.start, s.end - s.start))),
         (tag(Token::AppId), cut_err(parse_u32))
@@ -65,18 +66,24 @@ fn parse_diameter_header_mods<'i, 'a>(input: &mut Stream<'i, 'a>) -> PResult<Par
 /// Parses Diameter AVP string and unsigned integer modifiers (`<= 8` `alt` arms).
 fn parse_diameter_avp_mods<'i, 'a>(input: &mut Stream<'i, 'a>) -> PResult<ParsedField<'a>> {
     alt((
-        (tag(Token::OriginHost), cut_err(parse_any_str))
-            .map(|((_, s), v)| ParsedField::L7StringField("origin_host", v, (s.start, s.end - s.start))),
-        (tag(Token::Realm), cut_err(parse_any_str))
-            .map(|((_, s), v)| ParsedField::L7StringField("origin_realm", v, (s.start, s.end - s.start))),
-        (tag(Token::DstHost), cut_err(parse_any_str))
-            .map(|((_, s), v)| ParsedField::L7StringField("dst_host", v, (s.start, s.end - s.start))),
-        (tag(Token::DstRealm), cut_err(parse_any_str))
-            .map(|((_, s), v)| ParsedField::L7StringField("dst_realm", v, (s.start, s.end - s.start))),
-        (tag(Token::SessionId), cut_err(parse_any_str))
-            .map(|((_, s), v)| ParsedField::L7StringField("session_id", v, (s.start, s.end - s.start))),
-        (tag(Token::ResultCode), cut_err(parse_u32))
-            .map(|((_, s), v)| ParsedField::L7U32Field("result_code", v, (s.start, s.end - s.start))),
+        (tag(Token::OriginHost), cut_err(parse_any_str)).map(|((_, s), v)| {
+            ParsedField::L7StringField("origin_host", v, (s.start, s.end - s.start))
+        }),
+        (tag(Token::Realm), cut_err(parse_any_str)).map(|((_, s), v)| {
+            ParsedField::L7StringField("origin_realm", v, (s.start, s.end - s.start))
+        }),
+        (tag(Token::DstHost), cut_err(parse_any_str)).map(|((_, s), v)| {
+            ParsedField::L7StringField("dst_host", v, (s.start, s.end - s.start))
+        }),
+        (tag(Token::DstRealm), cut_err(parse_any_str)).map(|((_, s), v)| {
+            ParsedField::L7StringField("dst_realm", v, (s.start, s.end - s.start))
+        }),
+        (tag(Token::SessionId), cut_err(parse_any_str)).map(|((_, s), v)| {
+            ParsedField::L7StringField("session_id", v, (s.start, s.end - s.start))
+        }),
+        (tag(Token::ResultCode), cut_err(parse_u32)).map(|((_, s), v)| {
+            ParsedField::L7U32Field("result_code", v, (s.start, s.end - s.start))
+        }),
         (tag(Token::User), cut_err(parse_any_str))
             .map(|((_, s), v)| ParsedField::User(v, (s.start, s.end - s.start))),
     ))

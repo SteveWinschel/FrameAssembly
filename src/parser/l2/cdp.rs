@@ -45,11 +45,7 @@ pub(crate) fn parse_cdp_field<'i, 'a>(input: &mut Stream<'i, 'a>) -> PResult<Par
                 ParsedField::L7StringField("CDP_PLATFORM", v, (s.start, s.end - s.start))
             }),
             (tag(Token::NativeVlan), cut_err(parse_u16)).map(|((_, s), v)| {
-                ParsedField::L7U32Field(
-                    "CDP_NATIVE_VLAN",
-                    u32::from(v),
-                    (s.start, s.end - s.start),
-                )
+                ParsedField::L7U32Field("CDP_NATIVE_VLAN", u32::from(v), (s.start, s.end - s.start))
             }),
         )),
     ))

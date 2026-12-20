@@ -32,11 +32,7 @@ fn default_mgcp_reason(status: u16) -> &'static str {
 /// Syntax mapping: `mgcp [crcx | mdcx | dlcx | rqnt | ntfy | auep | aucx | rsip | method <str>] [txid <u32>] [endpoint <str>] [status <u16>] [reason <str>] [callid <str>] [connid <str>] [localopts <str>] [mode <str>] [body <str>]`
 #[doc(alias = "MGCP")]
 #[doc(alias = "RFC3435")]
-pub fn build_mgcp_payload(
-    _ctx: &WireContext,
-    spec: &MgcpSpec,
-    payload_bytes: &[u8],
-) -> Vec<u8> {
+pub fn build_mgcp_payload(_ctx: &WireContext, spec: &MgcpSpec, payload_bytes: &[u8]) -> Vec<u8> {
     let txid = spec.txid.unwrap_or(1);
     let mut out = String::new();
     let body_slice = spec.body.map(str::as_bytes).unwrap_or(&[]);

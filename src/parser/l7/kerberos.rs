@@ -12,12 +12,10 @@ use winnow::prelude::*;
 
 use crate::ast::*;
 use crate::lexer::Token;
-use crate::parser::{parse_i32, parse_str_val, tag, ParsedField, Stream};
+use crate::parser::{ParsedField, Stream, parse_i32, parse_str_val, tag};
 
 /// Parses a Kerberos protocol declaration or ticket field.
-pub(crate) fn parse_kerberos_field<'i, 'a>(
-    input: &mut Stream<'i, 'a>,
-) -> PResult<ParsedField<'a>> {
+pub(crate) fn parse_kerberos_field<'i, 'a>(input: &mut Stream<'i, 'a>) -> PResult<ParsedField<'a>> {
     alt((
         alt((
             tag(Token::Kerberos)
@@ -28,14 +26,16 @@ pub(crate) fn parse_kerberos_field<'i, 'a>(
             tag(Token::TgsRep).map(|(_, s)| ParsedField::L7Flag("TGS_REP", (s.start, s.len()))),
         )),
         alt((
-            tag(Token::KrbError)
-                .map(|(_, s)| ParsedField::L7Flag("KRB_ERROR", (s.start, s.len()))),
-            (tag(Token::Realm), cut_err(parse_str_val))
-                .map(|((_, s), v)| ParsedField::L7StringField("REALM", v, (s.start, s.end - s.start))),
-            (tag(Token::Cname), cut_err(parse_str_val))
-                .map(|((_, s), v)| ParsedField::L7StringField("CNAME", v, (s.start, s.end - s.start))),
-            (tag(Token::Sname), cut_err(parse_str_val))
-                .map(|((_, s), v)| ParsedField::L7StringField("SNAME", v, (s.start, s.end - s.start))),
+            tag(Token::KrbError).map(|(_, s)| ParsedField::L7Flag("KRB_ERROR", (s.start, s.len()))),
+            (tag(Token::Realm), cut_err(parse_str_val)).map(|((_, s), v)| {
+                ParsedField::L7StringField("REALM", v, (s.start, s.end - s.start))
+            }),
+            (tag(Token::Cname), cut_err(parse_str_val)).map(|((_, s), v)| {
+                ParsedField::L7StringField("CNAME", v, (s.start, s.end - s.start))
+            }),
+            (tag(Token::Sname), cut_err(parse_str_val)).map(|((_, s), v)| {
+                ParsedField::L7StringField("SNAME", v, (s.start, s.end - s.start))
+            }),
             (tag(Token::Etype), cut_err(parse_i32))
                 .map(|((_, s), v)| ParsedField::L7I32Field("ETYPE", v, (s.start, s.end - s.start))),
         )),

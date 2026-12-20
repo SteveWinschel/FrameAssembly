@@ -36,18 +36,19 @@ fn ecat_cmd_name(cmd: u8) -> Option<&'static str> {
 }
 
 /// Decompiles an EtherCAT Layer 2 (`0x88A4`) or UDP (`34980`) payload into a [`ProtocolDissection`].
-pub(crate) fn dissect_ethercat(b: &[u8], is_udp: bool) -> Option<ProtocolDissection> {
-    if b.len() < 14 {
+pub(crate) fn dissect_ethercat(bytes: &[u8], is_udp: bool) -> Option<ProtocolDissection> {
+    if bytes.len() < 14 {
         return None;
     }
-    let frame_hdr = u16::from_le_bytes([b[0], b[1]]);
+    let frame_hdr = u16::from_le_bytes([bytes[0], bytes[1]]);
     let frame_type = (frame_hdr >> 12) & 0x0F;
     let total_dgram_len = usize::from(frame_hdr & 0x07FF);
-    if frame_type != 1 || total_dgram_len < 12 || 2usize.checked_add(total_dgram_len)? > b.len() {
+    if frame_type != 1 || total_dgram_len < 12 || 2usize.checked_add(total_dgram_len)? > bytes.len()
+    {
         return None;
     }
 
-    let dgram = b.get(2..2 + total_dgram_len)?;
+    let dgram = bytes.get(2..2 + total_dgram_len)?;
     let cmd = *dgram.first()?;
     let idx = *dgram.get(1)?;
     let adp = u16::from_le_bytes([*dgram.get(2)?, *dgram.get(3)?]);
@@ -66,33 +67,37 @@ pub(crate) fn dissect_ethercat(b: &[u8], is_udp: bool) -> Option<ProtocolDissect
     let wkc = u16::from_le_bytes([*dgram.get(wkc_off)?, *dgram.get(wkc_off + 1)?]);
 
     // Ensure no unexpected non-zero bytes follow the EtherCAT frame
-    if b.get(2 + total_dgram_len..)?.iter().any(|&x| x != 0) {
+    if bytes
+        .get(2 + total_dgram_len..)?
+        .iter()
+        .any(|&byte| byte != 0)
+    {
         return None;
     }
 
-    let mut t = String::from("ethercat");
+    let mut tokens = String::from("ethercat");
     if cmd != 1 {
         if let Some(name) = ecat_cmd_name(cmd) {
-            let _ = write!(t, " cmd \"{name}\"");
+            let _ = write!(tokens, " cmd \"{name}\"");
         } else {
-            let _ = write!(t, " cmd {cmd}");
+            let _ = write!(tokens, " cmd {cmd}");
         }
     }
-    push_if(&mut t, "idx", idx, 0);
-    push_hex(&mut t, "adp", u64::from(adp), 0, 4);
-    push_hex(&mut t, "ado", u64::from(ado), 0, 4);
-    push_hex(&mut t, "irq", u64::from(irq), 0, 4);
-    push_if(&mut t, "wkc", wkc, 0);
+    push_if(&mut tokens, "idx", idx, 0);
+    push_hex(&mut tokens, "adp", u64::from(adp), 0, 4);
+    push_hex(&mut tokens, "ado", u64::from(ado), 0, 4);
+    push_hex(&mut tokens, "irq", u64::from(irq), 0, 4);
+    push_if(&mut tokens, "wkc", wkc, 0);
 
-    let res = if data == [0x00, 0x00] {
+    let residual = if data == [0x00, 0x00] {
         Vec::new()
     } else {
         data.to_vec()
     };
 
     Some(if is_udp {
-        sd_tp(Protocol::Ethercat, t, res, TransportProto::Udp)
+        sd_tp(Protocol::Ethercat, tokens, residual, TransportProto::Udp)
     } else {
-        sd(Protocol::Ethercat, t, res)
+        sd(Protocol::Ethercat, tokens, residual)
     })
 }

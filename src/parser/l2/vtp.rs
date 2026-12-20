@@ -17,9 +17,8 @@ use crate::parser::{ParsedField, Stream, parse_str_val, parse_u32, tag};
 pub(crate) fn parse_vtp_field<'i, 'a>(input: &mut Stream<'i, 'a>) -> PResult<ParsedField<'a>> {
     alt((
         tag(Token::Vtp).map(|(_, s)| ParsedField::Protocol(Protocol::Vtp, (s.start, s.len()))),
-        tag(Token::SummaryAdv).map(|(_, s)| {
-            ParsedField::L7StringField("VTP_CODE", "summaryadv", (s.start, s.len()))
-        }),
+        tag(Token::SummaryAdv)
+            .map(|(_, s)| ParsedField::L7StringField("VTP_CODE", "summaryadv", (s.start, s.len()))),
         tag(Token::SubsetAdv)
             .map(|(_, s)| ParsedField::L7StringField("VTP_CODE", "subsetadv", (s.start, s.len()))),
         tag(Token::AdvReq)

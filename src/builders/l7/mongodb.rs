@@ -73,7 +73,14 @@ fn push_bson_doc_elem(buf: &mut Vec<u8>, key: &str, build_inner: impl FnOnce(&mu
 fn is_collection_command(cmd_lower: &str) -> bool {
     matches!(
         cmd_lower,
-        "find" | "insert" | "update" | "delete" | "aggregate" | "count" | "distinct" | "findandmodify"
+        "find"
+            | "insert"
+            | "update"
+            | "delete"
+            | "aggregate"
+            | "count"
+            | "distinct"
+            | "findandmodify"
     )
 }
 
@@ -125,8 +132,8 @@ pub fn build_mongodb_payload(
     doc[0..4].copy_from_slice(&doc_len.to_le_bytes());
 
     let has_checksum = (flag_bits & 0x0000_0001) != 0;
-    let msg_len = i32::try_from(21usize + doc.len() + if has_checksum { 4 } else { 0 })
-        .unwrap_or(i32::MAX);
+    let msg_len =
+        i32::try_from(21usize + doc.len() + if has_checksum { 4 } else { 0 }).unwrap_or(i32::MAX);
 
     let mut pkt = Vec::with_capacity(msg_len as usize);
     pkt.extend_from_slice(&msg_len.to_le_bytes());

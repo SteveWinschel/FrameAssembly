@@ -46,15 +46,10 @@ fn push_fins_items(out: &mut Vec<u8>, area: u8, count: u16, val: u16) {
 }
 
 /// Builds an Omron FINS UDP or FINS/TCP application-layer payload from [`FinsSpec`].
-pub fn build_fins_payload(
-    ctx: &WireContext,
-    spec: &FinsSpec,
-    payload_bytes: &[u8],
-) -> Vec<u8> {
+pub fn build_fins_payload(ctx: &WireContext, spec: &FinsSpec, payload_bytes: &[u8]) -> Vec<u8> {
     let cmd_code = parse_fins_cmd(spec.cmd.unwrap_or("read"));
-    let is_resp = spec.is_response
-        || spec.errcode.is_some()
-        || spec.icf.is_some_and(|v| (v & 0x40) != 0);
+    let is_resp =
+        spec.is_response || spec.errcode.is_some() || spec.icf.is_some_and(|v| (v & 0x40) != 0);
     let icf = spec.icf.unwrap_or(if is_resp { 0xC0 } else { 0x80 });
     let area = spec.area.unwrap_or(0x82);
     let addr = spec.addr.unwrap_or(0);

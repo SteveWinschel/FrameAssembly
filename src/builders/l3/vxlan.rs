@@ -32,4 +32,3 @@ pub fn build_vxlan_payload(spec: &VxlanSpec, payload: &[u8]) -> (Vec<u8>, u16) {
 
     (vxlan, 4789)
 }
-

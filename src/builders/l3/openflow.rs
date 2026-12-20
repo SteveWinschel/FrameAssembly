@@ -93,4 +93,3 @@ pub fn build_openflow_payload(spec: &OpenflowSpec, payload: &[u8]) -> (Vec<u8>, 
 
     (of, 6653)
 }
-

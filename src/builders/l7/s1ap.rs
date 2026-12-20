@@ -41,20 +41,14 @@ fn encode_plmn(plmn: Option<&str>) -> [u8; 3] {
     let raw = plmn.unwrap_or("00101");
     let digits: Vec<u8> = raw
         .bytes()
-        .filter(|b| b.is_ascii_digit())
-        .map(|b| b - b'0')
+        .filter(|byte| byte.is_ascii_digit())
+        .map(|byte| byte - b'0')
         .collect();
     match digits.as_slice() {
-        [mcc1, mcc2, mcc3, mnc1, mnc2] => [
-            (mcc2 << 4) | mcc1,
-            0xF0 | mcc3,
-            (mnc2 << 4) | mnc1,
-        ],
-        [mcc1, mcc2, mcc3, mnc1, mnc2, mnc3] => [
-            (mcc2 << 4) | mcc1,
-            (mnc3 << 4) | mcc3,
-            (mnc2 << 4) | mnc1,
-        ],
+        [mcc1, mcc2, mcc3, mnc1, mnc2] => [(mcc2 << 4) | mcc1, 0xF0 | mcc3, (mnc2 << 4) | mnc1],
+        [mcc1, mcc2, mcc3, mnc1, mnc2, mnc3] => {
+            [(mcc2 << 4) | mcc1, (mnc3 << 4) | mcc3, (mnc2 << 4) | mnc1]
+        }
         _ => [0x00, 0xF1, 0x10],
     }
 }
@@ -95,7 +89,9 @@ fn encode_s1ap_name(name: &str) -> Vec<u8> {
 /// Encodes IE 59 `Global-ENB-ID` with 20-bit `macroENB-ID`.
 fn encode_global_enb_id(plmn: [u8; 3], enb_id: u32) -> [u8; 8] {
     let shifted = ((enb_id & 0x000F_FFFF) << 4).to_be_bytes();
-    [0x00, plmn[0], plmn[1], plmn[2], 0x00, shifted[1], shifted[2], shifted[3]]
+    [
+        0x00, plmn[0], plmn[1], plmn[2], 0x00, shifted[1], shifted[2], shifted[3],
+    ]
 }
 
 /// Encodes IE 64 `SupportedTAs` (single item, unaligned 2-byte `tAC` per X.691 §17.5 + 3-byte PLMN).
@@ -132,33 +128,33 @@ fn scan_raw_ies(raw: &[u8]) -> Option<Vec<(u16, &[u8])>> {
         return None;
     }
     let mut out = Vec::new();
-    let mut pos = 0usize;
-    while pos < raw.len() {
-        if raw.len() - pos < 4 {
+    let mut offset = 0usize;
+    while offset < raw.len() {
+        if raw.len() - offset < 4 {
             return None;
         }
-        let id = u16::from_be_bytes([raw[pos], raw[pos + 1]]);
-        let crit = raw[pos + 2];
+        let id = u16::from_be_bytes([raw[offset], raw[offset + 1]]);
+        let crit = raw[offset + 2];
         if !matches!(crit, 0x00 | 0x40 | 0x80) {
             return None;
         }
-        let b0 = raw[pos + 3];
-        let (val_len, hdr_len) = if (b0 & 0x80) == 0 {
-            (b0 as usize, 4usize)
-        } else if (b0 & 0xC0) == 0x80 && raw.len() - pos >= 5 {
+        let len_first = raw[offset + 3];
+        let (val_len, hdr_len) = if (len_first & 0x80) == 0 {
+            (len_first as usize, 4usize)
+        } else if (len_first & 0xC0) == 0x80 && raw.len() - offset >= 5 {
             (
-                (u16::from_be_bytes([b0 & 0x3F, raw[pos + 4]])) as usize,
+                (u16::from_be_bytes([len_first & 0x3F, raw[offset + 4]])) as usize,
                 5usize,
             )
         } else {
             return None;
         };
         let total = hdr_len.checked_add(val_len)?;
-        if pos + total > raw.len() {
+        if offset + total > raw.len() {
             return None;
         }
-        out.push((id, &raw[pos..pos + total]));
-        pos += total;
+        out.push((id, &raw[offset..offset + total]));
+        offset += total;
     }
     Some(out)
 }

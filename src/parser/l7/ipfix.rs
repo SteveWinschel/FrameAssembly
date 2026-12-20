@@ -12,13 +12,12 @@ use winnow::prelude::*;
 
 use crate::ast::*;
 use crate::lexer::Token;
-use crate::parser::{parse_ip, parse_u32, tag, ParsedField, Stream};
+use crate::parser::{ParsedField, Stream, parse_ip, parse_u32, tag};
 
 /// Parses an IPFIX protocol declaration or telemetry export field.
 pub(crate) fn parse_ipfix_field<'i, 'a>(input: &mut Stream<'i, 'a>) -> PResult<ParsedField<'a>> {
     alt((
-        tag(Token::Ipfix)
-            .map(|(_, s)| ParsedField::Protocol(Protocol::Ipfix, (s.start, s.len()))),
+        tag(Token::Ipfix).map(|(_, s)| ParsedField::Protocol(Protocol::Ipfix, (s.start, s.len()))),
         (tag(Token::SrcIp), cut_err(parse_ip))
             .map(|((_, s), v)| ParsedField::L7IpField("SRCIP", v, (s.start, s.end - s.start))),
         (tag(Token::DstIp), cut_err(parse_ip))

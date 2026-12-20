@@ -22,11 +22,7 @@ use alloc::vec::Vec;
 #[doc(alias = "RFC6587")]
 #[doc(alias = "FACILITY")]
 #[doc(alias = "SEVERITY")]
-pub fn build_syslog_payload(
-    ctx: &WireContext,
-    spec: &SyslogSpec,
-    payload_bytes: &[u8],
-) -> Vec<u8> {
+pub fn build_syslog_payload(ctx: &WireContext, spec: &SyslogSpec, payload_bytes: &[u8]) -> Vec<u8> {
     let pri = if let Some(p) = spec.pri {
         p
     } else {

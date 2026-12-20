@@ -59,7 +59,11 @@ pub(crate) fn dissect_erspan(b: &[u8]) -> Option<ProtocolDissection> {
         let sid = w1 & 0x03FF;
         let dir = ((w3 >> 3) & 1) as u8;
         let has_opt = (w3 & 1) != 0;
-        let hdr_len = if has_opt && pos + 20 <= b.len() { 20 } else { 12 };
+        let hdr_len = if has_opt && pos + 20 <= b.len() {
+            20
+        } else {
+            12
+        };
         t.push_str(" v3");
         push_if(&mut t, "sessionid", sid, 1);
         push_if(&mut t, "vid", vid, 0);

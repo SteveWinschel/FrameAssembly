@@ -22,7 +22,8 @@ use crate::parser::{
 pub(crate) fn parse_glbp_field<'i, 'a>(input: &mut Stream<'i, 'a>) -> PResult<ParsedField<'a>> {
     alt((
         alt((
-            tag(Token::Glbp).map(|(_, s)| ParsedField::Protocol(Protocol::Glbp, (s.start, s.len()))),
+            tag(Token::Glbp)
+                .map(|(_, s)| ParsedField::Protocol(Protocol::Glbp, (s.start, s.len()))),
             tag(Token::Hello)
                 .map(|(_, s)| ParsedField::L7StringField("GLBP_TYPE", "HELLO", (s.start, s.len()))),
             tag(Token::Request).map(|(_, s)| {

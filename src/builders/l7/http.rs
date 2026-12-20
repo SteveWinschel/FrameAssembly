@@ -49,10 +49,7 @@ fn finalize_http_message(
         .iter()
         .any(|(k, _)| k.eq_ignore_ascii_case("Content-Length"));
 
-    if !forbid_content_length
-        && !has_cl_header
-        && (total_len > 0 || !omit_zero_content_length)
-    {
+    if !forbid_content_length && !has_cl_header && (total_len > 0 || !omit_zero_content_length) {
         out.push_str(&format!("Content-Length: {total_len}\r\n"));
     }
     out.push_str("\r\n");
@@ -74,11 +71,7 @@ fn finalize_http_message(
 #[doc(alias = "RFC9110")]
 #[doc(alias = "RFC9112")]
 #[doc(alias = "USER_AGENT")]
-pub fn build_http_payload(
-    ctx: &WireContext,
-    spec: &HttpSpec,
-    payload_bytes: &[u8],
-) -> Vec<u8> {
+pub fn build_http_payload(ctx: &WireContext, spec: &HttpSpec, payload_bytes: &[u8]) -> Vec<u8> {
     let mut out = String::new();
     let version = spec.version.unwrap_or("1.1");
 
@@ -102,7 +95,9 @@ pub fn build_http_payload(
         let uri = spec.uri.unwrap_or("/");
         let host = format_http_host(ctx, spec.host_hdr);
 
-        out.push_str(&format!("{method} {uri} HTTP/{version}\r\nHost: {host}\r\n"));
+        out.push_str(&format!(
+            "{method} {uri} HTTP/{version}\r\nHost: {host}\r\n"
+        ));
         let has_ua_header = spec
             .headers
             .iter()

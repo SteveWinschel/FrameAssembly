@@ -2,6 +2,11 @@
 
 All notable changes to the `frameassembly-vscode` extension are documented in this file.
 
+## [3.7.0] - 2026-12-20
+- Added standard `-o` / `--output <FILE>` output flags (mutually exclusive with positional `[OUTPUT]`) on root compile and `frameassembly reverse`, plus visible global `-h` / `--help` and `-V` / `--version` flags across the CLI and shell completions.
+- Added interactive `frameassembly reverse -c` / `--confidential` `[Y/n]` category-by-category redaction (Crypto-PAn prefix-preserving IPv4/IPv6 obfuscation, HMAC MAC OUI scrubbing and L2 discovery pseudonymization, L7 hostname/URI/subscriber pseudonymization, credential masking, and free-text body/comment/`payload`/`hexpayload` stripping), strictly emitting auditable `.frasm` code and requiring an interactive TTY.
+- Renamed `ReverseOutput::fasm` to `ReverseOutput::frasm` (while keeping WASM JS/TS `ReversePcapResult.frasm` stable), refactored internal Rust variable and helper naming for readability, and bundled the unified `frameassembly-wasm` (`3.7.0`) engine.
+
 ## [3.6.0] - 2026-12-18
 - Added declarative `.frasm` structural snippets (`host`, `flow`, `compile`, `repeat`) in `snippets/frameassembly.json` alongside in-memory Hover documentation cards, Document Outline (`Ctrl+Shift+O` / `Cmd+Shift+O`), Go-to-Definition (`F12`), and context-aware protocol, modifier, transport, and `wait` unit completions powered by the compiler registry.
 - Upgraded `extension.js` to asynchronous `WebAssembly` instantiation (`mod.default`) for Web Extension Host (`vscode.dev`) compatibility, `doc.version` / `doc.isClosed` race guards, case-insensitive Quick Fix matching (including `#` to `//` comment repair), and UTF-16 astral surrogate range clamping.

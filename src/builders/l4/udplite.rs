@@ -3,7 +3,7 @@
 //! Encodes the 8-byte RFC 3828 UDP-Lite header (`src_port`, `dst_port`, `coverage`, `checksum`)
 //! plus application payload over IP protocol number `136`. Under RFC 3828 Section 3.1, the
 //! pseudo-header upper-layer length always equals the full datagram length (`8 + payload.len()`)
-//! while the internet checksum itself sums only `&pkt[..cov]` (or the whole datagram when
+//! while the internet checksum itself sums only `&packet[..cov_bytes]` (or the whole datagram when
 //! `coverage == 0`), mapping a computed zero sum to `0xFFFF` before `badchecksum` XOR inversion.
 
 use alloc::format;
@@ -46,31 +46,31 @@ pub fn build_udplite_payload(
         )));
     }
 
-    let mut pkt = Vec::with_capacity(total_len);
-    pkt.extend_from_slice(&src_port.to_be_bytes());
-    pkt.extend_from_slice(&dst_port.to_be_bytes());
-    pkt.extend_from_slice(&coverage.to_be_bytes());
-    pkt.extend_from_slice(&[0, 0]);
-    pkt.extend_from_slice(payload);
+    let mut packet = Vec::with_capacity(total_len);
+    packet.extend_from_slice(&src_port.to_be_bytes());
+    packet.extend_from_slice(&dst_port.to_be_bytes());
+    packet.extend_from_slice(&coverage.to_be_bytes());
+    packet.extend_from_slice(&[0, 0]);
+    packet.extend_from_slice(payload);
 
     let cov_bytes = if coverage == 0 {
-        pkt.len()
+        packet.len()
     } else {
-        pkt.len().min(usize::from(coverage))
+        packet.len().min(usize::from(coverage))
     };
     let raw_sum = l4_pseudo_checksum(
         src_ip,
         dst_ip,
         UDPLITE_IP_PROTO,
-        pkt.len(),
-        &[&pkt[..cov_bytes]],
+        packet.len(),
+        &[&packet[..cov_bytes]],
     );
-    let mut csum = if raw_sum == 0 { 0xFFFF } else { raw_sum };
+    let mut checksum = if raw_sum == 0 { 0xFFFF } else { raw_sum };
     if bad_checksum {
-        csum ^= 0xFFFF;
+        checksum ^= 0xFFFF;
     }
-    pkt[6..8].copy_from_slice(&csum.to_be_bytes());
-    Ok(pkt)
+    packet[6..8].copy_from_slice(&checksum.to_be_bytes());
+    Ok(packet)
 }
 
 #[cfg(test)]
@@ -131,16 +131,48 @@ compile {
 }";
         assert!(parse_program(src).is_ok());
         let pcap = compile_to_pcap(src);
-        let rev = reverse_pcap_bytes(&pcap).expect("reverse udplite and tcp options");
-        assert!(rev.fasm.contains("udplite"), "expected udplite in:\n{}", rev.fasm);
-        assert!(rev.fasm.contains("coverage 8"), "expected coverage 8 in:\n{}", rev.fasm);
-        assert!(rev.fasm.contains("dns"), "expected dns in:\n{}", rev.fasm);
-        assert!(rev.fasm.contains("coap"), "expected coap in:\n{}", rev.fasm);
-        assert!(rev.fasm.contains("transport udplite"), "expected transport udplite in:\n{}", rev.fasm);
-        assert!(rev.fasm.contains("tcpao \"\""), "expected tcpao \"\" in:\n{}", rev.fasm);
-        assert!(rev.fasm.contains("mptcp \"\""), "expected mptcp \"\" in:\n{}", rev.fasm);
-        assert!(rev.fasm.contains("tcpao \"0203aabbcc\""), "expected explicit tcpao in:\n{}", rev.fasm);
-        let _ = compile_to_pcap(&rev.fasm);
+        let reversed = reverse_pcap_bytes(&pcap).expect("reverse udplite and tcp options");
+        assert!(
+            reversed.frasm.contains("udplite"),
+            "expected udplite in:\n{}",
+            reversed.frasm
+        );
+        assert!(
+            reversed.frasm.contains("coverage 8"),
+            "expected coverage 8 in:\n{}",
+            reversed.frasm
+        );
+        assert!(
+            reversed.frasm.contains("dns"),
+            "expected dns in:\n{}",
+            reversed.frasm
+        );
+        assert!(
+            reversed.frasm.contains("coap"),
+            "expected coap in:\n{}",
+            reversed.frasm
+        );
+        assert!(
+            reversed.frasm.contains("transport udplite"),
+            "expected transport udplite in:\n{}",
+            reversed.frasm
+        );
+        assert!(
+            reversed.frasm.contains("tcpao \"\""),
+            "expected tcpao \"\" in:\n{}",
+            reversed.frasm
+        );
+        assert!(
+            reversed.frasm.contains("mptcp \"\""),
+            "expected mptcp \"\" in:\n{}",
+            reversed.frasm
+        );
+        assert!(
+            reversed.frasm.contains("tcpao \"0203aabbcc\""),
+            "expected explicit tcpao in:\n{}",
+            reversed.frasm
+        );
+        let _ = compile_to_pcap(&reversed.frasm);
 
         for bad in [
             "host a { ip 10.0.0.1 }\nhost b { ip 10.0.0.2 }\ncompile { a -> b udplite coverage 1 }",
@@ -149,7 +181,10 @@ compile {
             "host a { ip 10.0.0.1 }\nhost b { ip 10.0.0.2 }\ncompile { a -> b dns transport udplite nochecksum }",
             "host a { ip 10.0.0.1 }\nhost b { ip 10.0.0.2 }\ncompile { a -> b dns transport udplite seq 42 }",
         ] {
-            assert!(parse_program(bad).is_err(), "expected validation failure for:\n{bad}");
+            assert!(
+                parse_program(bad).is_err(),
+                "expected validation failure for:\n{bad}"
+            );
         }
     }
 }

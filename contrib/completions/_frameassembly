@@ -4,7 +4,10 @@
 
 _frameassembly() {
     local ret=1
-    local -a subcommands stdio_stdin stdio_stdout
+    local -a subcommands global_flags output_flags reverse_flags stdio_stdin stdio_stdout
+    local subcmd="" word prev=""
+    local integer index pos_count=0 skip_next=0 has_output_flag=0
+
     subcommands=(
         'show:Inspect a .frasm file or .pcap/.pcapng capture (or - for stdin) as a packet ladder'
         'reverse:Reverse a .pcap or .pcapng capture (or - for stdin) into .frasm code'
@@ -12,61 +15,152 @@ _frameassembly() {
         'version:Print the FrameAssembly version'
         'help:Print help for FrameAssembly or a subcommand'
     )
+    global_flags=(
+        '-h:Print help'
+        '--help:Print help'
+        '-V:Print version'
+        '--version:Print version'
+    )
+    output_flags=(
+        '-o:Output file path'
+        '--output:Output file path'
+    )
+    reverse_flags=(
+        '-c:Interactively select confidential categories to obfuscate or cut [Y/n]'
+        '--confidential:Interactively select confidential categories to obfuscate or cut [Y/n]'
+    )
     stdio_stdin=('-:Read input stream from stdin')
     stdio_stdout=('-:Write output stream to stdout')
 
-    if (( CURRENT == 2 )); then
-        _describe -t commands 'frameassembly subcommand' subcommands && ret=0
-        _files -g '*.(frasm|FRASM)' && ret=0
+    if (( CURRENT > 2 )); then
+        prev="${words[CURRENT - 1]}"
+    fi
+
+    for (( index = 2; index < CURRENT; index++ )); do
+        word="${words[index]}"
+        if (( skip_next )); then
+            skip_next=0
+            continue
+        fi
+        case "$word" in
+            -o|--output)
+                has_output_flag=1
+                skip_next=1
+                ;;
+            --output=*|-o?*)
+                has_output_flag=1
+                ;;
+            -h|--help|-V|--version|-c|--confidential|-?*)
+                ;;
+            *)
+                [[ -z "$subcmd" ]] && subcmd="$word"
+                (( pos_count++ ))
+                ;;
+        esac
+    done
+
+    if [[ "$prev" == "-o" || "$prev" == "--output" ]]; then
+        if [[ "$subcmd" == "reverse" ]]; then
+            _files -g '*.(frasm|FRASM)' && ret=0
+        else
+            _files -g '*.(pcap|pcapng|PCAP|PCAPNG)' && ret=0
+        fi
+        if [[ "$PREFIX" == - ]]; then
+            _describe -t stdio 'standard output' stdio_stdout && ret=0
+        fi
+        return ret
+    fi
+
+    if [[ "$PREFIX" == --output=* ]]; then
+        compset -P '--output='
+        if [[ "$subcmd" == "reverse" ]]; then
+            _files -g '*.(frasm|FRASM)' && ret=0
+        elif [[ -z "$subcmd" || ( "$subcmd" != "show" && "$subcmd" != "update" && "$subcmd" != "version" && "$subcmd" != "help" ) ]]; then
+            _files -g '*.(pcap|pcapng|PCAP|PCAPNG)' && ret=0
+        fi
+        if [[ "$PREFIX" == - ]]; then
+            _describe -t stdio 'standard output' stdio_stdout && ret=0
+        fi
+        return ret
+    fi
+
+    if [[ -z "$subcmd" ]]; then
+        _describe -t options 'frameassembly options' global_flags && ret=0
+        if (( ! has_output_flag )); then
+            _describe -t output-options 'output options' output_flags && ret=0
+        fi
+        if [[ "$PREFIX" != -?* ]]; then
+            if (( ! has_output_flag )); then
+                _describe -t commands 'frameassembly subcommand' subcommands && ret=0
+            fi
+            _files -g '*.(frasm|FRASM)' && ret=0
+        fi
         if [[ "$PREFIX" == - ]]; then
             _describe -t stdio 'standard input' stdio_stdin && ret=0
         fi
         return ret
     fi
 
-    case "${words[2]}" in
+    case "$subcmd" in
         show)
-            if (( CURRENT == 3 )); then
+            _describe -t options 'frameassembly options' global_flags && ret=0
+            if (( pos_count == 1 )) && [[ "$PREFIX" != -?* ]]; then
                 _files -g '*.(frasm|FRASM|pcap|PCAP|pcapng|PCAPNG)' && ret=0
                 if [[ "$PREFIX" == - ]]; then
                     _describe -t stdio 'standard input' stdio_stdin && ret=0
                 fi
-                return ret
             fi
+            return ret
             ;;
         reverse)
-            case "$CURRENT" in
-                3)
-                    _files -g '*.(pcap|pcapng|PCAP|PCAPNG)' && ret=0
-                    if [[ "$PREFIX" == - ]]; then
-                        _describe -t stdio 'standard input' stdio_stdin && ret=0
-                    fi
-                    return ret
-                    ;;
-                4)
-                    _files -g '*.(frasm|FRASM)' && ret=0
-                    if [[ "$PREFIX" == - ]]; then
-                        _describe -t stdio 'standard output' stdio_stdout && ret=0
-                    fi
-                    return ret
-                    ;;
-            esac
+            _describe -t options 'frameassembly options' global_flags && ret=0
+            _describe -t reverse-options 'reverse options' reverse_flags && ret=0
+            if (( ! has_output_flag )); then
+                _describe -t output-options 'output options' output_flags && ret=0
+            fi
+            if [[ "$PREFIX" != -?* ]]; then
+                case "$pos_count" in
+                    1)
+                        _files -g '*.(pcap|pcapng|PCAP|PCAPNG)' && ret=0
+                        if [[ "$PREFIX" == - ]]; then
+                            _describe -t stdio 'standard input' stdio_stdin && ret=0
+                        fi
+                        ;;
+                    2)
+                        if (( ! has_output_flag )); then
+                            _files -g '*.(frasm|FRASM)' && ret=0
+                            if [[ "$PREFIX" == - ]]; then
+                                _describe -t stdio 'standard output' stdio_stdout && ret=0
+                            fi
+                        fi
+                        ;;
+                esac
+            fi
+            return ret
             ;;
         help)
-            if (( CURRENT == 3 )); then
-                _describe -t commands 'subcommand' subcommands
+            _describe -t options 'frameassembly options' global_flags && ret=0
+            if (( pos_count == 1 )) && [[ "$PREFIX" != -?* ]]; then
+                _describe -t commands 'subcommand' subcommands && ret=0
             fi
+            return ret
             ;;
-        update|version|-?*)
+        update|version)
+            _describe -t options 'frameassembly options' global_flags && ret=0
+            return ret
             ;;
         *)
-            if (( CURRENT == 3 )); then
+            _describe -t options 'frameassembly options' global_flags && ret=0
+            if (( ! has_output_flag )); then
+                _describe -t output-options 'output options' output_flags && ret=0
+            fi
+            if (( pos_count == 1 && ! has_output_flag )) && [[ "$PREFIX" != -?* ]]; then
                 _files -g '*.(pcap|pcapng|PCAP|PCAPNG)' && ret=0
                 if [[ "$PREFIX" == - ]]; then
                     _describe -t stdio 'standard output' stdio_stdout && ret=0
                 fi
-                return ret
             fi
+            return ret
             ;;
     esac
 }

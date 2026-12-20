@@ -16,7 +16,11 @@ use alloc::vec::Vec;
 use core::net::{IpAddr, Ipv4Addr, Ipv6Addr};
 
 /// Builds a Cisco GLBP payload over UDP port `3222` and returns `(bytes, target_ip, 3222)`.
-pub fn build_glbp_payload(ctx: &WireContext, spec: &GlbpSpec, payload: &[u8]) -> (Vec<u8>, IpAddr, u16) {
+pub fn build_glbp_payload(
+    ctx: &WireContext,
+    spec: &GlbpSpec,
+    payload: &[u8],
+) -> (Vec<u8>, IpAddr, u16) {
     let is_v6 = ctx.src_ip.is_ipv6() || matches!(spec.vip, Some(IpAddr::V6(_)));
     let group = spec.group.unwrap_or(1) & 0x03FF;
     let owner_id = spec.owner_id.unwrap_or(ctx.src_mac);

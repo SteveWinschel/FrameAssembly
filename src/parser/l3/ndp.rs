@@ -30,8 +30,9 @@ pub(crate) fn parse_ndp_field<'i, 'a>(input: &mut Stream<'i, 'a>) -> PResult<Par
                 .map(|(_, s)| ParsedField::NdpType(NdpType::Redirect, (s.start, s.len()))),
         )),
         alt((
-            (tag(Token::Target), cut_err(parse_ip))
-                .map(|((_, s), v)| ParsedField::TargetVal(Some(v), None, (s.start, s.end - s.start))),
+            (tag(Token::Target), cut_err(parse_ip)).map(|((_, s), v)| {
+                ParsedField::TargetVal(Some(v), None, (s.start, s.end - s.start))
+            }),
             (tag(Token::Slla), cut_err(parse_mac))
                 .map(|((_, s), v)| ParsedField::Slla(v, (s.start, s.end - s.start))),
             (tag(Token::Tlla), cut_err(parse_mac))

@@ -13,7 +13,7 @@ use winnow::prelude::*;
 
 use crate::ast::*;
 use crate::lexer::Token;
-use crate::parser::{parse_str_val, parse_u32, tag, ParsedField, Stream};
+use crate::parser::{ParsedField, Stream, parse_str_val, parse_u32, tag};
 
 /// Parses a TLS protocol declaration or handshake/record field.
 pub(crate) fn parse_tls_field<'i, 'a>(input: &mut Stream<'i, 'a>) -> PResult<ParsedField<'a>> {
@@ -37,8 +37,9 @@ pub(crate) fn parse_tls_field<'i, 'a>(input: &mut Stream<'i, 'a>) -> PResult<Par
             (tag(Token::HandshakeVersion), cut_err(parse_u32)).map(|((_, s), v)| {
                 ParsedField::L7U32Field("HANDSHAKE_VERSION", v, (s.start, s.end - s.start))
             }),
-            (tag(Token::Sni), cut_err(parse_str_val))
-                .map(|((_, s), v)| ParsedField::L7StringField("SNI", v, (s.start, s.end - s.start))),
+            (tag(Token::Sni), cut_err(parse_str_val)).map(|((_, s), v)| {
+                ParsedField::L7StringField("SNI", v, (s.start, s.end - s.start))
+            }),
             (tag(Token::Ciphersuite), cut_err(parse_u32)).map(|((_, s), v)| {
                 ParsedField::L7U32Field("CIPHERSUITE", v, (s.start, s.end - s.start))
             }),

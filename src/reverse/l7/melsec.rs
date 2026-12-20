@@ -38,7 +38,11 @@ pub(crate) fn dissect_melsec(
     if payload.len() < 11
         || !matches!(
             transport,
-            TransportProto::Tcp | TransportProto::Udp | TransportProto::Sctp | TransportProto::Dccp | TransportProto::Udplite
+            TransportProto::Tcp
+                | TransportProto::Udp
+                | TransportProto::Sctp
+                | TransportProto::Dccp
+                | TransportProto::Udplite
         )
     {
         return None;

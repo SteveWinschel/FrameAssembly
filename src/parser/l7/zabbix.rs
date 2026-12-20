@@ -26,9 +26,8 @@ pub(crate) fn parse_zabbix_field<'i, 'a>(input: &mut Stream<'i, 'a>) -> PResult<
         tag(Token::ActiveChecks).map(|(_, s)| {
             ParsedField::L7StringField("MSG_TYPE", "activechecks", (s.start, s.len()))
         }),
-        tag(Token::SenderData).map(|(_, s)| {
-            ParsedField::L7StringField("MSG_TYPE", "senderdata", (s.start, s.len()))
-        }),
+        tag(Token::SenderData)
+            .map(|(_, s)| ParsedField::L7StringField("MSG_TYPE", "senderdata", (s.start, s.len()))),
         (tag(Token::Key), cut_err(parse_any_str))
             .map(|((_, s), v)| ParsedField::L7StringField("KEY", v, (s.start, s.end - s.start))),
         (tag(Token::Hostname), cut_err(parse_any_str)).map(|((_, s), v)| {

@@ -21,8 +21,8 @@ pub(crate) fn dissect_gptp(b: &[u8]) -> Option<ProtocolDissection> {
     let (kw, fixed_len): (&str, usize) = match msg_code {
         0x00 => ("", 44),
         0x08 => {
-            let has_fup_tlv = b.len() >= 76
-                && b.get(44..54) == Some(GPTP_FOLLOWUP_TLV_PREFIX.as_slice());
+            let has_fup_tlv =
+                b.len() >= 76 && b.get(44..54) == Some(GPTP_FOLLOWUP_TLV_PREFIX.as_slice());
             (" followup", if has_fup_tlv { 76 } else { 44 })
         }
         0x02 => (" pdelayreq", 54),

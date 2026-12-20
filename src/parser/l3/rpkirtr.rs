@@ -65,7 +65,11 @@ pub(crate) fn parse_rpkirtr_field<'i, 'a>(input: &mut Stream<'i, 'a>) -> PResult
             (tag(Token::Version), parse_u8)
                 .map(|((_, s), v)| ParsedField::VersionByte(v, (s.start, s.end - s.start))),
             (tag(Token::SessionId), parse_u16).map(|((_, s), v)| {
-                ParsedField::L7U32Field("RPKIRTR_SESSION_ID", u32::from(v), (s.start, s.end - s.start))
+                ParsedField::L7U32Field(
+                    "RPKIRTR_SESSION_ID",
+                    u32::from(v),
+                    (s.start, s.end - s.start),
+                )
             }),
             (tag(Token::Serial), cut_err(parse_u32)).map(|((_, s), v)| {
                 ParsedField::L7U32Field("RPKIRTR_SERIAL", v, (s.start, s.end - s.start))
@@ -76,8 +80,9 @@ pub(crate) fn parse_rpkirtr_field<'i, 'a>(input: &mut Stream<'i, 'a>) -> PResult
         alt((
             (tag(Token::Flags), parse_u8)
                 .map(|((_, s), v)| ParsedField::FlagsByte(v, (s.start, s.end - s.start))),
-            (tag(Token::Prefix), parse_any_str)
-                .map(|((_, s), v)| ParsedField::PrefixVal(None, Some(v), (s.start, s.end - s.start))),
+            (tag(Token::Prefix), parse_any_str).map(|((_, s), v)| {
+                ParsedField::PrefixVal(None, Some(v), (s.start, s.end - s.start))
+            }),
             (tag(Token::MaxLen), cut_err(parse_u8)).map(|((_, s), v)| {
                 ParsedField::L7U32Field("RPKIRTR_MAX_LEN", u32::from(v), (s.start, s.end - s.start))
             }),
@@ -97,8 +102,9 @@ pub(crate) fn parse_rpkirtr_field<'i, 'a>(input: &mut Stream<'i, 'a>) -> PResult
             (tag(Token::ErrCode), parse_u16).map(|((_, s), v)| {
                 ParsedField::L7U32Field("ERRCODE", u32::from(v), (s.start, s.end - s.start))
             }),
-            (tag(Token::ErrMsg), parse_str_val)
-                .map(|((_, s), v)| ParsedField::L7StringField("ERRMSG", v, (s.start, s.end - s.start))),
+            (tag(Token::ErrMsg), parse_str_val).map(|((_, s), v)| {
+                ParsedField::L7StringField("ERRMSG", v, (s.start, s.end - s.start))
+            }),
         )),
     ))
     .parse_next(input)

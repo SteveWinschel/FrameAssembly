@@ -13,7 +13,7 @@
 use crate::ast::*;
 use crate::builders::WireContext;
 use crate::error::CompilerError;
-use crate::packet::{internet_checksum, build_ieee8023_llc_frame};
+use crate::packet::{build_ieee8023_llc_frame, internet_checksum};
 use alloc::format;
 use alloc::vec::Vec;
 use core::net::IpAddr;
@@ -91,7 +91,11 @@ pub fn build_cdp_frame(
     pdu.push(ttl);
     pdu.extend_from_slice(&[0x00, 0x00]); // Checksum placeholder
 
-    push_cdp_tlv(&mut pdu, 0x0001, spec.device_id.unwrap_or("switch1").as_bytes())?;
+    push_cdp_tlv(
+        &mut pdu,
+        0x0001,
+        spec.device_id.unwrap_or("switch1").as_bytes(),
+    )?;
     let addr_val = encode_cdp_addresses(spec.addr, ctx.src_ip);
     push_cdp_tlv(&mut pdu, 0x0002, &addr_val)?;
     push_cdp_tlv(
@@ -133,7 +137,10 @@ pub fn build_cdp_frame(
         )));
     }
 
-    let dst_mac = ctx.l2.dst_mac.unwrap_or([0x01, 0x00, 0x0c, 0xcc, 0xcc, 0xcc]);
+    let dst_mac = ctx
+        .l2
+        .dst_mac
+        .unwrap_or([0x01, 0x00, 0x0c, 0xcc, 0xcc, 0xcc]);
     build_ieee8023_llc_frame(
         ctx.src_mac,
         dst_mac,

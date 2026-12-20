@@ -41,8 +41,7 @@ pub(crate) fn parse_nsh_field<'i, 'a>(input: &mut Stream<'i, 'a>) -> PResult<Par
             (tag(Token::Version), cut_err(parse_u32)).map(|((_, s), v)| {
                 ParsedField::L7U32Field("NSH_VERSION", v, (s.start, s.end - s.start))
             }),
-            tag(Token::Oam)
-                .map(|(_, s)| ParsedField::L7Flag("NSH_OAM", (s.start, s.len()))),
+            tag(Token::Oam).map(|(_, s)| ParsedField::L7Flag("NSH_OAM", (s.start, s.len()))),
             (tag(Token::MdType), cut_err(parse_u32)).map(|((_, s), v)| {
                 ParsedField::L7U32Field("NSH_MD_TYPE", v, (s.start, s.end - s.start))
             }),
@@ -63,8 +62,9 @@ pub(crate) fn parse_nsh_field<'i, 'a>(input: &mut Stream<'i, 'a>) -> PResult<Par
             (tag(Token::Spi), cut_err(parse_u32)).map(|((_, s), v)| {
                 ParsedField::L7U32Field("NSH_SPI", v, (s.start, s.end - s.start))
             }),
-            (tag(Token::Si), cut_err(parse_u32))
-                .map(|((_, s), v)| ParsedField::L7U32Field("NSH_SI", v, (s.start, s.end - s.start))),
+            (tag(Token::Si), cut_err(parse_u32)).map(|((_, s), v)| {
+                ParsedField::L7U32Field("NSH_SI", v, (s.start, s.end - s.start))
+            }),
             (tag(Token::ContextVal), cut_err(parse_hex_bytes)).map(|((_, s), b)| {
                 ParsedField::L7BytesField("NSH_CONTEXT", b, (s.start, s.end - s.start))
             }),

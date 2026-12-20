@@ -14,77 +14,79 @@ use winnow::prelude::*;
 use crate::parser::{ParsedField, Stream};
 
 pub(crate) mod arp;
+pub(crate) mod avtp;
 pub(crate) mod cdp;
+pub(crate) mod cfm;
+pub(crate) mod dtp;
 pub(crate) mod eapol;
+pub(crate) mod efmoam;
+pub(crate) mod epl;
 pub(crate) mod ethercat;
+pub(crate) mod fcoe;
+pub(crate) mod fip;
 pub(crate) mod goose;
+pub(crate) mod gptp;
+pub(crate) mod hsr;
 pub(crate) mod isis;
 pub(crate) mod lacp;
 pub(crate) mod lldp;
 pub(crate) mod macsec;
+pub(crate) mod mka;
 pub(crate) mod mpls;
+pub(crate) mod mrp;
 pub(crate) mod nsh;
 pub(crate) mod pfc;
 pub(crate) mod pppoe;
 pub(crate) mod profinet;
+pub(crate) mod prp;
 pub(crate) mod qinq;
+pub(crate) mod rtag;
+pub(crate) mod sercosiii;
 pub(crate) mod stp;
 pub(crate) mod sv;
-pub(crate) mod vlan;
-pub(crate) mod cfm;
-pub(crate) mod hsr;
-pub(crate) mod prp;
-pub(crate) mod mrp;
-pub(crate) mod epl;
-pub(crate) mod sercosiii;
-pub(crate) mod gptp;
-pub(crate) mod rtag;
-pub(crate) mod avtp;
-pub(crate) mod mka;
-pub(crate) mod efmoam;
-pub(crate) mod fcoe;
-pub(crate) mod fip;
 pub(crate) mod udld;
+pub(crate) mod vlan;
 pub(crate) mod vtp;
-pub(crate) mod dtp;
 
 pub(crate) use arp::*;
+pub(crate) use avtp::*;
 pub(crate) use cdp::*;
+pub(crate) use cfm::*;
+pub(crate) use dtp::*;
 pub(crate) use eapol::*;
+pub(crate) use efmoam::*;
+pub(crate) use epl::*;
 pub(crate) use ethercat::*;
+pub(crate) use fcoe::*;
+pub(crate) use fip::*;
 pub(crate) use goose::*;
+pub(crate) use gptp::*;
+pub(crate) use hsr::*;
 pub(crate) use isis::*;
 pub(crate) use lacp::*;
 pub(crate) use lldp::*;
 pub(crate) use macsec::*;
+pub(crate) use mka::*;
 pub(crate) use mpls::*;
+pub(crate) use mrp::*;
 pub(crate) use nsh::*;
 pub(crate) use pfc::*;
 pub(crate) use pppoe::*;
 pub(crate) use profinet::*;
+pub(crate) use prp::*;
 pub(crate) use qinq::*;
+pub(crate) use rtag::*;
+pub(crate) use sercosiii::*;
 pub(crate) use stp::*;
 pub(crate) use sv::*;
-pub(crate) use vlan::*;
-pub(crate) use cfm::*;
-pub(crate) use hsr::*;
-pub(crate) use prp::*;
-pub(crate) use mrp::*;
-pub(crate) use epl::*;
-pub(crate) use sercosiii::*;
-pub(crate) use gptp::*;
-pub(crate) use rtag::*;
-pub(crate) use avtp::*;
-pub(crate) use mka::*;
-pub(crate) use efmoam::*;
-pub(crate) use fcoe::*;
-pub(crate) use fip::*;
 pub(crate) use udld::*;
+pub(crate) use vlan::*;
 pub(crate) use vtp::*;
-pub(crate) use dtp::*;
 
 /// Parses core Layer 2 protocol fields (`<= 8` `alt` arms; universal L2 headers run first).
-pub(crate) fn parse_legacy_l2_field<'i, 'a>(input: &mut Stream<'i, 'a>) -> PResult<ParsedField<'a>> {
+pub(crate) fn parse_legacy_l2_field<'i, 'a>(
+    input: &mut Stream<'i, 'a>,
+) -> PResult<ParsedField<'a>> {
     alt((
         parse_arp_field,
         parse_vlan_field,

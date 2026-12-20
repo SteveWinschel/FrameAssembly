@@ -125,8 +125,8 @@ pub fn build_synchrophasor_payload(
         }
     }
 
-    let frame_size = u16::try_from(14usize.saturating_add(body.len()).saturating_add(2))
-        .unwrap_or(u16::MAX);
+    let frame_size =
+        u16::try_from(14usize.saturating_add(body.len()).saturating_add(2)).unwrap_or(u16::MAX);
     let sync = 0xAA00u16 | (u16::from(frame_type & 0x07) << 4) | u16::from(version);
 
     let mut pkt = Vec::with_capacity(usize::from(frame_size));

@@ -46,11 +46,7 @@ fn parse_someip_sd_type(raw: &str) -> u8 {
 }
 
 /// Builds an AUTOSAR SOME/IP or SOME/IP-SD application payload from [`SomeipSpec`].
-pub fn build_someip_payload(
-    ctx: &WireContext,
-    spec: &SomeipSpec,
-    payload_bytes: &[u8],
-) -> Vec<u8> {
+pub fn build_someip_payload(ctx: &WireContext, spec: &SomeipSpec, payload_bytes: &[u8]) -> Vec<u8> {
     let has_sd_fields = spec.sd_type.is_some()
         || spec.sd_flags.is_some()
         || spec.sd_service.is_some()

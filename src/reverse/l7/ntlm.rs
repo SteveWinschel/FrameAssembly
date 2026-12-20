@@ -128,8 +128,7 @@ fn parse_target_info(mut bytes: &[u8]) -> (Option<String>, Option<String>) {
 
 /// Checks whether `payload` carries an HTTP `Authorization: NTLM` or `WWW-Authenticate: NTLM` header.
 pub(crate) fn is_ntlm_http_signature(payload: &[u8]) -> bool {
-    find_subslice(payload, b": NTLM ").is_some()
-        || find_subslice(payload, b": ntlm ").is_some()
+    find_subslice(payload, b": NTLM ").is_some() || find_subslice(payload, b": ntlm ").is_some()
 }
 
 /// Dissects an HTTP-wrapped MS-NLMP (`ntlm`) authentication request or challenge response.

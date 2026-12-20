@@ -12,20 +12,19 @@ use winnow::prelude::*;
 
 use crate::ast::*;
 use crate::lexer::Token;
-use crate::parser::{parse_str_val, tag, ParsedField, Stream};
+use crate::parser::{ParsedField, Stream, parse_str_val, tag};
 
 /// Parses a PostgreSQL protocol declaration or frontend/backend message field.
-pub(crate) fn parse_postgres_field<'i, 'a>(
-    input: &mut Stream<'i, 'a>,
-) -> PResult<ParsedField<'a>> {
+pub(crate) fn parse_postgres_field<'i, 'a>(input: &mut Stream<'i, 'a>) -> PResult<ParsedField<'a>> {
     alt((
         alt((
             tag(Token::Postgres)
                 .map(|(_, s)| ParsedField::Protocol(Protocol::Postgres, (s.start, s.len()))),
             tag(Token::Startup).map(|(_, s)| ParsedField::L7Flag("STARTUP", (s.start, s.len()))),
             tag(Token::Query).map(|(_, s)| ParsedField::L7Flag("QUERY", (s.start, s.len()))),
-            (tag(Token::Sql), cut_err(parse_str_val))
-                .map(|((_, s), v)| ParsedField::L7StringField("SQL", v, (s.start, s.end - s.start))),
+            (tag(Token::Sql), cut_err(parse_str_val)).map(|((_, s), v)| {
+                ParsedField::L7StringField("SQL", v, (s.start, s.end - s.start))
+            }),
             tag(Token::ReadyForQuery)
                 .map(|(_, s)| ParsedField::L7Flag("READY_FOR_QUERY", (s.start, s.len()))),
         )),

@@ -14,9 +14,7 @@ use winnow::prelude::*;
 
 use crate::ast::*;
 use crate::lexer::Token;
-use crate::parser::{
-    ParsedField, Stream, parse_any_str, parse_u32, parse_u64, tag,
-};
+use crate::parser::{ParsedField, Stream, parse_any_str, parse_u32, parse_u64, tag};
 
 /// Parses a PFCP protocol declaration or N4/Sx control-plane field.
 pub(crate) fn parse_pfcp_field<'i, 'a>(input: &mut Stream<'i, 'a>) -> PResult<ParsedField<'a>> {
@@ -31,10 +29,18 @@ pub(crate) fn parse_pfcp_field<'i, 'a>(input: &mut Stream<'i, 'a>) -> PResult<Pa
                 ParsedField::L7StringField("MSG_TYPE", "HEARTBEATRESPONSE", (s.start, s.len()))
             }),
             tag(Token::AssociationSetupRequest).map(|(_, s)| {
-                ParsedField::L7StringField("MSG_TYPE", "ASSOCIATIONSETUPREQUEST", (s.start, s.len()))
+                ParsedField::L7StringField(
+                    "MSG_TYPE",
+                    "ASSOCIATIONSETUPREQUEST",
+                    (s.start, s.len()),
+                )
             }),
             tag(Token::AssociationSetupResponse).map(|(_, s)| {
-                ParsedField::L7StringField("MSG_TYPE", "ASSOCIATIONSETUPRESPONSE", (s.start, s.len()))
+                ParsedField::L7StringField(
+                    "MSG_TYPE",
+                    "ASSOCIATIONSETUPRESPONSE",
+                    (s.start, s.len()),
+                )
             }),
             tag(Token::SessionEstablishmentRequest).map(|(_, s)| {
                 ParsedField::L7StringField(
@@ -67,11 +73,7 @@ pub(crate) fn parse_pfcp_field<'i, 'a>(input: &mut Stream<'i, 'a>) -> PResult<Pa
                 )
             }),
             tag(Token::SessionDeletionRequest).map(|(_, s)| {
-                ParsedField::L7StringField(
-                    "MSG_TYPE",
-                    "SESSIONDELETIONREQUEST",
-                    (s.start, s.len()),
-                )
+                ParsedField::L7StringField("MSG_TYPE", "SESSIONDELETIONREQUEST", (s.start, s.len()))
             }),
             tag(Token::SessionDeletionResponse).map(|(_, s)| {
                 ParsedField::L7StringField(
@@ -90,9 +92,8 @@ pub(crate) fn parse_pfcp_field<'i, 'a>(input: &mut Stream<'i, 'a>) -> PResult<Pa
             (tag(Token::SeqNum), cut_err(parse_u32)).map(|((_, s), v)| {
                 ParsedField::L7U32Field("SEQ_NUM", v, (s.start, s.end - s.start))
             }),
-            (tag(Token::Cause), cut_err(parse_u32)).map(|((_, s), v)| {
-                ParsedField::L7U32Field("CAUSE", v, (s.start, s.end - s.start))
-            }),
+            (tag(Token::Cause), cut_err(parse_u32))
+                .map(|((_, s), v)| ParsedField::L7U32Field("CAUSE", v, (s.start, s.end - s.start))),
             (tag(Token::NodeId), cut_err(parse_any_str)).map(|((_, s), v)| {
                 ParsedField::L7StringField("NODE_ID", v, (s.start, s.end - s.start))
             }),

@@ -48,7 +48,11 @@ pub(crate) fn dissect_fins(
 ) -> Option<ProtocolDissection> {
     if !matches!(
         transport,
-        TransportProto::Udp | TransportProto::Tcp | TransportProto::Sctp | TransportProto::Dccp | TransportProto::Udplite
+        TransportProto::Udp
+            | TransportProto::Tcp
+            | TransportProto::Sctp
+            | TransportProto::Dccp
+            | TransportProto::Udplite
     ) {
         return None;
     }

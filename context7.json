@@ -1,0 +1,40 @@
+{
+  "$schema": "https://context7.com/schema/context7.json",
+  "projectTitle": "FrameAssembly",
+  "description": "FrameAssembly v3.7.0 is an offline, rootless compiler and reverse decompiler between strict-lowercase .frasm network traffic code and .pcap/.pcapng captures across 206 native L2-L7 protocols (34 L2, 39 L3, 5 L4, 128 L7).",
+  "folders": [
+    "docs"
+  ],
+  "excludeFolders": [
+    ".agents",
+    ".github",
+    "src",
+    "tests",
+    "contrib",
+    "datasets",
+    "frameassembly-vscode",
+    "frameassembly-wasm",
+    "target",
+    "temp",
+    "assets",
+    "node_modules",
+    "dist",
+    "wasm-dist",
+    "pkg",
+    "wasm"
+  ],
+  "excludeFiles": [
+    "Cargo.lock",
+    "CITATION.cff",
+    "llms.txt",
+    "llms-full.txt",
+    "frameassembly-vscode/CHANGELOG.md"
+  ],
+  "rules": [
+    "Zero mandatory modifiers: every one of the 206 native protocols compiles as `a -> b <proto>` with RFC defaults, lengths, and checksums; MAC-only hosts work for all 34 L2 protocols, while L3/L4/L7 statements require matching IPv4 or IPv6 hosts.",
+    "Strict-lowercase `[a-z0-9]+` built-ins and structure: keywords, modifiers, flags, and duration units (`ns`, `us`, `ms`, `s`, `m`) contain no underscores or hyphens (`echorequest`, `innervlan`, `hosthdr`, `transporthdr`, `acknum`, `sackperm`). Every file requires `host` block(s) and one `compile { ... }` block; `flow <id>(...) { ... }` is optional and always parameterized; use `repeat <count> { ... }` (never `loop`), `//` comments, and double-quoted strings.",
+    "Lean v3.7.0 CLI surface: root default compile (`frameassembly <in.frasm|-> [out.pcap|.pcapng|-]` or `-o`/`--output <FILE>`) plus 5 subcommands (`show`, `reverse`, `update`, `version`, `help`) and visible global `-h`/`--help` and `-V`/`--version`. Never invent `compile` or `confidential` subcommands or `-q`/`-v`/`--color`/`--json` flags.",
+    "Format disambiguation: FrameAssembly `.frasm` (`text/vnd.frameassembly`) compiles packet captures and is unrelated to x86 Flat Assembler (`.fasm`, `;` comments) or FPGA FASM (`#` comments).",
+    "PCAP confidentiality hygiene: run `frameassembly reverse -c` (`--confidential`) in an interactive TTY for `[Y/n]` category redaction into auditable `.frasm`, manually review embedded L2-L7 strings and any `hexpayload` bytes, and prefer recompiling to classic `.pcap` over `.pcapng` to strip NRB host labels and `opt_comment` metadata."
+  ]
+}

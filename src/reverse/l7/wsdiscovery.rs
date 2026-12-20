@@ -78,7 +78,9 @@ pub(crate) fn dissect_wsdiscovery(
 
     let env_end = find_subslice(payload, b"</s:Envelope>")
         .map(|i| i + "</s:Envelope>".len())
-        .or_else(|| find_subslice(payload, b"</soap:Envelope>").map(|i| i + "</soap:Envelope>".len()))
+        .or_else(|| {
+            find_subslice(payload, b"</soap:Envelope>").map(|i| i + "</soap:Envelope>".len())
+        })
         .or_else(|| find_subslice(payload, b"</Envelope>").map(|i| i + "</Envelope>".len()))?;
 
     let xml = core::str::from_utf8(payload.get(..env_end)?).ok()?;

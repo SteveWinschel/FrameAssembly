@@ -26,51 +26,51 @@ fn push_session_obj(
 ) {
     match (is_v6, tunnel_id) {
         (false, Some(tid)) => {
-            let d = match dst {
+            let dst_octets = match dst {
                 IpAddr::V4(v4) => v4.octets(),
                 _ => [10, 0, 0, 2],
             };
-            let s = match src {
+            let src_octets = match src {
                 IpAddr::V4(v4) => v4.octets(),
                 _ => [10, 0, 0, 1],
             };
             out.extend_from_slice(&[0, 16, 1, 7]);
-            out.extend_from_slice(&d);
+            out.extend_from_slice(&dst_octets);
             out.extend_from_slice(&[0, 0]);
             out.extend_from_slice(&tid.to_be_bytes());
-            out.extend_from_slice(&s);
+            out.extend_from_slice(&src_octets);
         }
         (false, None) => {
-            let d = match dst {
+            let dst_octets = match dst {
                 IpAddr::V4(v4) => v4.octets(),
                 _ => [10, 0, 0, 2],
             };
             out.extend_from_slice(&[0, 12, 1, 1]);
-            out.extend_from_slice(&d);
+            out.extend_from_slice(&dst_octets);
             out.extend_from_slice(&[0, 0, 0, 0]);
         }
         (true, Some(tid)) => {
-            let d = match dst {
+            let dst_octets = match dst {
                 IpAddr::V6(v6) => v6.octets(),
                 _ => [0x20, 0x01, 0x0d, 0xb8, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 2],
             };
-            let s = match src {
+            let src_octets = match src {
                 IpAddr::V6(v6) => v6.octets(),
                 _ => [0x20, 0x01, 0x0d, 0xb8, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 1],
             };
             out.extend_from_slice(&[0, 40, 1, 8]);
-            out.extend_from_slice(&d);
+            out.extend_from_slice(&dst_octets);
             out.extend_from_slice(&[0, 0]);
             out.extend_from_slice(&tid.to_be_bytes());
-            out.extend_from_slice(&s);
+            out.extend_from_slice(&src_octets);
         }
         (true, None) => {
-            let d = match dst {
+            let dst_octets = match dst {
                 IpAddr::V6(v6) => v6.octets(),
                 _ => [0x20, 0x01, 0x0d, 0xb8, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 2],
             };
             out.extend_from_slice(&[0, 24, 1, 2]);
-            out.extend_from_slice(&d);
+            out.extend_from_slice(&dst_octets);
             out.extend_from_slice(&[0, 0, 0, 0]);
         }
     }
@@ -79,20 +79,20 @@ fn push_session_obj(
 /// Appends an RSVP `RSVP_HOP` object (Class `3`, C-Type `1` IPv4 or `2` IPv6).
 fn push_hop_obj(out: &mut Vec<u8>, is_v6: bool, hop: IpAddr) {
     if is_v6 {
-        let h = match hop {
+        let hop_octets = match hop {
             IpAddr::V6(v6) => v6.octets(),
             _ => [0x20, 0x01, 0x0d, 0xb8, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 1],
         };
         out.extend_from_slice(&[0, 24, 3, 2]);
-        out.extend_from_slice(&h);
+        out.extend_from_slice(&hop_octets);
         out.extend_from_slice(&1_u32.to_be_bytes());
     } else {
-        let h = match hop {
+        let hop_octets = match hop {
             IpAddr::V4(v4) => v4.octets(),
             _ => [10, 0, 0, 1],
         };
         out.extend_from_slice(&[0, 12, 3, 1]);
-        out.extend_from_slice(&h);
+        out.extend_from_slice(&hop_octets);
         out.extend_from_slice(&1_u32.to_be_bytes());
     }
 }
@@ -113,21 +113,21 @@ fn push_sender_or_filter_obj(
     };
     let tail = lsp_id.unwrap_or(0);
     if is_v6 {
-        let s = match src {
+        let src_octets = match src {
             IpAddr::V6(v6) => v6.octets(),
             _ => [0x20, 0x01, 0x0d, 0xb8, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 1],
         };
         out.extend_from_slice(&[0, 24, class, ctype]);
-        out.extend_from_slice(&s);
+        out.extend_from_slice(&src_octets);
         out.extend_from_slice(&[0, 0]);
         out.extend_from_slice(&tail.to_be_bytes());
     } else {
-        let s = match src {
+        let src_octets = match src {
             IpAddr::V4(v4) => v4.octets(),
             _ => [10, 0, 0, 1],
         };
         out.extend_from_slice(&[0, 12, class, ctype]);
-        out.extend_from_slice(&s);
+        out.extend_from_slice(&src_octets);
         out.extend_from_slice(&[0, 0]);
         out.extend_from_slice(&tail.to_be_bytes());
     }
@@ -136,20 +136,20 @@ fn push_sender_or_filter_obj(
 /// Appends an RSVP `ERROR_SPEC` object (Class `6`, C-Type `1` IPv4 or `2` IPv6).
 fn push_error_spec_obj(out: &mut Vec<u8>, is_v6: bool, node: IpAddr, err_code: u8) {
     if is_v6 {
-        let n = match node {
+        let node_octets = match node {
             IpAddr::V6(v6) => v6.octets(),
             _ => [0x20, 0x01, 0x0d, 0xb8, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 1],
         };
         out.extend_from_slice(&[0, 24, 6, 2]);
-        out.extend_from_slice(&n);
+        out.extend_from_slice(&node_octets);
         out.extend_from_slice(&[0, err_code, 0, 0]);
     } else {
-        let n = match node {
+        let node_octets = match node {
             IpAddr::V4(v4) => v4.octets(),
             _ => [10, 0, 0, 1],
         };
         out.extend_from_slice(&[0, 12, 6, 1]);
-        out.extend_from_slice(&n);
+        out.extend_from_slice(&node_octets);
         out.extend_from_slice(&[0, err_code, 0, 0]);
     }
 }
@@ -250,19 +250,19 @@ pub fn build_rsvp_payload(ctx: &WireContext, spec: &RsvpSpec, payload: &[u8]) ->
             push_session_obj(&mut rsvp, is_v6, eff_dst, eff_src, spec.tunnel_id);
             push_error_spec_obj(&mut rsvp, is_v6, eff_src, err_code);
             if is_v6 {
-                let d = match eff_dst {
+                let dst_octets = match eff_dst {
                     IpAddr::V6(v6) => v6.octets(),
                     _ => [0x20, 0x01, 0x0d, 0xb8, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 2],
                 };
                 rsvp.extend_from_slice(&[0, 20, 15, 2]);
-                rsvp.extend_from_slice(&d);
+                rsvp.extend_from_slice(&dst_octets);
             } else {
-                let d = match eff_dst {
+                let dst_octets = match eff_dst {
                     IpAddr::V4(v4) => v4.octets(),
                     _ => [10, 0, 0, 2],
                 };
                 rsvp.extend_from_slice(&[0, 8, 15, 1]);
-                rsvp.extend_from_slice(&d);
+                rsvp.extend_from_slice(&dst_octets);
             }
         }
     }
@@ -271,8 +271,8 @@ pub fn build_rsvp_payload(ctx: &WireContext, spec: &RsvpSpec, payload: &[u8]) ->
     rsvp[6..8].copy_from_slice(&rsvp_len.to_be_bytes());
     rsvp.extend_from_slice(payload);
 
-    let csum = internet_checksum(&[&rsvp[..usize::from(rsvp_len)]]);
-    rsvp[2..4].copy_from_slice(&csum.to_be_bytes());
+    let checksum = internet_checksum(&[&rsvp[..usize::from(rsvp_len)]]);
+    rsvp[2..4].copy_from_slice(&checksum.to_be_bytes());
 
     (rsvp, 46)
 }

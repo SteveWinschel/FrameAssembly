@@ -74,7 +74,8 @@ pub fn build_avtp_payload(spec: &AvtpSpec<'_>, payload: &[u8]) -> Vec<u8> {
             } else {
                 payload
             };
-            let stream_data_len = 8usize.saturating_add(body.len()).min(usize::from(u16::MAX)) as u16;
+            let stream_data_len =
+                8usize.saturating_add(body.len()).min(usize::from(u16::MAX)) as u16;
             let mut out = Vec::with_capacity(32 + body.len());
             out.extend_from_slice(&[0x00, 0x81, seq_num, 0x00]);
             out.extend_from_slice(&stream_id.to_be_bytes());
@@ -92,7 +93,8 @@ pub fn build_avtp_payload(spec: &AvtpSpec<'_>, payload: &[u8]) -> Vec<u8> {
             } else {
                 payload
             };
-            let stream_data_len = 8usize.saturating_add(body.len()).min(usize::from(u16::MAX)) as u16;
+            let stream_data_len =
+                8usize.saturating_add(body.len()).min(usize::from(u16::MAX)) as u16;
             let mut out = Vec::with_capacity(32 + body.len());
             out.extend_from_slice(&[0x03, 0x81, seq_num, 0x00]);
             out.extend_from_slice(&stream_id.to_be_bytes());

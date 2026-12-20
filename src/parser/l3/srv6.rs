@@ -25,12 +25,10 @@ pub(crate) fn parse_srv6_field<'i, 'a>(input: &mut Stream<'i, 'a>) -> PResult<Pa
         (tag(Token::Flags), cut_err(parse_u32)).map(|((_, s), v)| {
             ParsedField::L7U32Field("SRV6_FLAGS", v, (s.start, s.end - s.start))
         }),
-        (tag(Token::Tag), cut_err(parse_u32)).map(|((_, s), v)| {
-            ParsedField::L7U32Field("SRV6_TAG", v, (s.start, s.end - s.start))
-        }),
-        (tag(Token::Sid), cut_err(parse_ip)).map(|((_, s), v)| {
-            ParsedField::L7IpField("SRV6_SID", v, (s.start, s.end - s.start))
-        }),
+        (tag(Token::Tag), cut_err(parse_u32))
+            .map(|((_, s), v)| ParsedField::L7U32Field("SRV6_TAG", v, (s.start, s.end - s.start))),
+        (tag(Token::Sid), cut_err(parse_ip))
+            .map(|((_, s), v)| ParsedField::L7IpField("SRV6_SID", v, (s.start, s.end - s.start))),
     ))
     .parse_next(input)
 }

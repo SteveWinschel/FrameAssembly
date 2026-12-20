@@ -41,26 +41,21 @@ pub(crate) fn parse_pcep_field<'i, 'a>(input: &mut Stream<'i, 'a>) -> PResult<Pa
             tag(Token::Open)
                 .map(|(_, s)| ParsedField::L7StringField("PCEP_TYPE", "open", (s.start, s.len()))),
             parse_pcep_keepalive,
-            tag(Token::Pcreq).map(|(_, s)| {
-                ParsedField::L7StringField("PCEP_TYPE", "pcreq", (s.start, s.len()))
-            }),
-            tag(Token::Pcrep).map(|(_, s)| {
-                ParsedField::L7StringField("PCEP_TYPE", "pcrep", (s.start, s.len()))
-            }),
+            tag(Token::Pcreq)
+                .map(|(_, s)| ParsedField::L7StringField("PCEP_TYPE", "pcreq", (s.start, s.len()))),
+            tag(Token::Pcrep)
+                .map(|(_, s)| ParsedField::L7StringField("PCEP_TYPE", "pcrep", (s.start, s.len()))),
             tag(Token::Pcinitiate).map(|(_, s)| {
                 ParsedField::L7StringField("PCEP_TYPE", "pcinitiate", (s.start, s.len()))
             }),
         )),
         alt((
-            tag(Token::Pcupd).map(|(_, s)| {
-                ParsedField::L7StringField("PCEP_TYPE", "pcupd", (s.start, s.len()))
-            }),
-            tag(Token::Pcrpt).map(|(_, s)| {
-                ParsedField::L7StringField("PCEP_TYPE", "pcrpt", (s.start, s.len()))
-            }),
-            tag(Token::Close).map(|(_, s)| {
-                ParsedField::L7StringField("PCEP_TYPE", "close", (s.start, s.len()))
-            }),
+            tag(Token::Pcupd)
+                .map(|(_, s)| ParsedField::L7StringField("PCEP_TYPE", "pcupd", (s.start, s.len()))),
+            tag(Token::Pcrpt)
+                .map(|(_, s)| ParsedField::L7StringField("PCEP_TYPE", "pcrpt", (s.start, s.len()))),
+            tag(Token::Close)
+                .map(|(_, s)| ParsedField::L7StringField("PCEP_TYPE", "close", (s.start, s.len()))),
             (tag(Token::Sid), cut_err(parse_u32)).map(|((_, s), v)| {
                 ParsedField::L7U32Field("PCEP_SID", v, (s.start, s.end - s.start))
             }),

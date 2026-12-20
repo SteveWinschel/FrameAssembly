@@ -16,26 +16,11 @@ use crate::reverse::{ProtocolDissection, be_u16, be_u32, be_u64, ipv4_at, ipv6_a
 use super::{append_flow_record_tokens, ok_dissect};
 
 /// Expected IPFIX IPv4 template Information Elements (`sourceIPv4Address`, `destinationIPv4Address`, ports, proto, pkts, octets).
-const IPFIX_IPV4_IES: [(u16, u16); 7] = [
-    (8, 4),
-    (12, 4),
-    (7, 2),
-    (11, 2),
-    (4, 1),
-    (2, 8),
-    (1, 8),
-];
+const IPFIX_IPV4_IES: [(u16, u16); 7] = [(8, 4), (12, 4), (7, 2), (11, 2), (4, 1), (2, 8), (1, 8)];
 
 /// Expected IPFIX IPv6 template Information Elements (`sourceIPv6Address`, `destinationIPv6Address`, ports, proto, pkts, octets).
-const IPFIX_IPV6_IES: [(u16, u16); 7] = [
-    (27, 16),
-    (28, 16),
-    (7, 2),
-    (11, 2),
-    (4, 1),
-    (2, 8),
-    (1, 8),
-];
+const IPFIX_IPV6_IES: [(u16, u16); 7] =
+    [(27, 16), (28, 16), (7, 2), (11, 2), (4, 1), (2, 8), (1, 8)];
 
 /// Dissects an RFC 7011 `ipfix` v10 IPv4 or IPv6 telemetry datagram.
 pub(crate) fn dissect_ipfix(payload: &[u8], sp: u16, dp: u16) -> Option<ProtocolDissection> {

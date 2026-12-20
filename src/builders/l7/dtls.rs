@@ -85,15 +85,15 @@ fn wrap_handshake(hs_type: u8, body: &[u8]) -> Vec<u8> {
 #[doc(alias = "DTLS")]
 #[doc(alias = "RFC6347")]
 #[doc(alias = "4433")]
-pub fn build_dtls_payload(
-    _ctx: &WireContext,
-    spec: &DtlsSpec,
-    payload_bytes: &[u8],
-) -> Vec<u8> {
+pub fn build_dtls_payload(_ctx: &WireContext, spec: &DtlsSpec, payload_bytes: &[u8]) -> Vec<u8> {
     let mode = spec.msg_type.unwrap_or("clienthello");
     let epoch = spec
         .epoch
-        .unwrap_or(if matches!(mode, "finished" | "appdata") { 1 } else { 0 });
+        .unwrap_or(if matches!(mode, "finished" | "appdata") {
+            1
+        } else {
+            0
+        });
     let seq_num = spec.seq_num.unwrap_or(0) & 0xFFFF_FFFF_FFFF;
     let cs = spec.ciphersuite.unwrap_or(0xc02f);
 

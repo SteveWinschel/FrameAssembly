@@ -126,11 +126,7 @@ fn finalize_sip_message(
 #[doc(alias = "INVITE")]
 #[doc(alias = "CALL_ID")]
 #[doc(alias = "CSEQ")]
-pub fn build_sip_payload(
-    ctx: &WireContext,
-    spec: &SipSpec,
-    payload_bytes: &[u8],
-) -> Vec<u8> {
+pub fn build_sip_payload(ctx: &WireContext, spec: &SipSpec, payload_bytes: &[u8]) -> Vec<u8> {
     let mut out = String::new();
     let call_id = spec.call_id.unwrap_or("call123@pbx");
     let cseq = spec.cseq.unwrap_or(1);

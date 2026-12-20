@@ -32,7 +32,8 @@ pub(crate) fn dissect_postgres(
     dst_port: u16,
     payload: &[u8],
 ) -> Option<ProtocolDissection> {
-    if payload.is_empty() || !(transport == TransportProto::Tcp || transport.is_universal_carrier()) {
+    if payload.is_empty() || !(transport == TransportProto::Tcp || transport.is_universal_carrier())
+    {
         return None;
     }
 

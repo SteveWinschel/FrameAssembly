@@ -131,10 +131,7 @@ pub(crate) fn dissect_llmnr(payload: &[u8], is_tcp: bool) -> Option<ProtocolDiss
     }
 
     let emit_response = is_response && ancount > 0;
-    let mut tokens = format!(
-        "llmnr {}",
-        if emit_response { "response" } else { "query" }
-    );
+    let mut tokens = format!("llmnr {}", if emit_response { "response" } else { "query" });
     if txid != 0x1234 {
         let _ = write!(tokens, " txid 0x{txid:04x}");
     }

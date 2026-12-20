@@ -32,14 +32,17 @@ pub(crate) fn parse_tacacs_field<'i, 'a>(input: &mut Stream<'i, 'a>) -> PResult<
                 .map(|((_, s), v)| {
                     ParsedField::L7StringField("TACACS_TYPE", v, (s.start, s.end - s.start))
                 }),
-            tag(Token::Authen)
-                .map(|(_, s)| ParsedField::L7StringField("TACACS_TYPE", "AUTHEN", (s.start, s.len()))),
-            tag(Token::Author)
-                .map(|(_, s)| ParsedField::L7StringField("TACACS_TYPE", "AUTHOR", (s.start, s.len()))),
+            tag(Token::Authen).map(|(_, s)| {
+                ParsedField::L7StringField("TACACS_TYPE", "AUTHEN", (s.start, s.len()))
+            }),
+            tag(Token::Author).map(|(_, s)| {
+                ParsedField::L7StringField("TACACS_TYPE", "AUTHOR", (s.start, s.len()))
+            }),
         )),
         alt((
-            tag(Token::Acct)
-                .map(|(_, s)| ParsedField::L7StringField("TACACS_TYPE", "ACCT", (s.start, s.len()))),
+            tag(Token::Acct).map(|(_, s)| {
+                ParsedField::L7StringField("TACACS_TYPE", "ACCT", (s.start, s.len()))
+            }),
             (tag(Token::Seq), cut_err(parse_u32)).map(|((_, s), v)| {
                 ParsedField::L7U32Field("TACACS_SEQ", v, (s.start, s.end - s.start))
             }),
@@ -48,8 +51,9 @@ pub(crate) fn parse_tacacs_field<'i, 'a>(input: &mut Stream<'i, 'a>) -> PResult<
             (tag(Token::SessionId), cut_err(parse_u64)).map(|((_, s), v)| {
                 ParsedField::L7U64Field("SESSION_ID", v, (s.start, s.end - s.start))
             }),
-            (tag(Token::Data), parse_str_val)
-                .map(|((_, s), v)| ParsedField::L7StringField("DATA", v, (s.start, s.end - s.start))),
+            (tag(Token::Data), parse_str_val).map(|((_, s), v)| {
+                ParsedField::L7StringField("DATA", v, (s.start, s.end - s.start))
+            }),
             (tag(Token::User), parse_str_val)
                 .map(|((_, s), v)| ParsedField::User(v, (s.start, s.end - s.start))),
         )),

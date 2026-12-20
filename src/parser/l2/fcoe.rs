@@ -25,9 +25,8 @@ pub(crate) fn parse_fcoe_field<'i, 'a>(input: &mut Stream<'i, 'a>) -> PResult<Pa
             .map(|((_, s), v)| ParsedField::L7U32Field("FCOE_DID", v, (s.start, s.end - s.start))),
         (tag(Token::Sid), cut_err(parse_u32))
             .map(|((_, s), v)| ParsedField::L7U32Field("FCOE_SID", v, (s.start, s.end - s.start))),
-        (tag(Token::Oxid), cut_err(parse_u32)).map(|((_, s), v)| {
-            ParsedField::L7U32Field("FCOE_OXID", v, (s.start, s.end - s.start))
-        }),
+        (tag(Token::Oxid), cut_err(parse_u32))
+            .map(|((_, s), v)| ParsedField::L7U32Field("FCOE_OXID", v, (s.start, s.end - s.start))),
     ))
     .parse_next(input)
 }

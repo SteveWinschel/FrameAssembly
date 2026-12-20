@@ -55,11 +55,7 @@ fn normalize_guid_prefix(raw: Option<&[u8]>) -> [u8; 12] {
 #[doc(alias = "RTPS")]
 #[doc(alias = "DDS")]
 #[doc(alias = "7400")]
-pub fn build_rtps_payload(
-    _ctx: &WireContext<'_>,
-    spec: &RtpsSpec<'_>,
-    payload: &[u8],
-) -> Vec<u8> {
+pub fn build_rtps_payload(_ctx: &WireContext<'_>, spec: &RtpsSpec<'_>, payload: &[u8]) -> Vec<u8> {
     let guid_prefix = normalize_guid_prefix(spec.guid_prefix.as_deref());
     let reader_id = spec.reader_id.unwrap_or(DEFAULT_READER_ID);
     let writer_id = spec.writer_id.unwrap_or(DEFAULT_WRITER_ID);

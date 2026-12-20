@@ -19,7 +19,7 @@ use super::common::{
 /// containing uppercase, `_`, and internal `-`, plus all five time units (`ns`, `us`, `ms`, `s`, `m`).
 #[test]
 fn test_v2_strict_lowercase_keywords_and_flexible_hyphenated_identifiers() {
-    let fasm = r#"
+    let frasm_source = r#"
         host fw-dmz-01 { ip 10.10.1.10 mac 00:1A:2B:3C:4D:01 }
         host CORE_SW_1 { ip 10.10.1.20 mac 00:1a:2b:3c:4d:02 }
 
@@ -39,10 +39,10 @@ fn test_v2_strict_lowercase_keywords_and_flexible_hyphenated_identifiers() {
         }
     "#;
 
-    let frames = compile_frames(fasm);
+    let frames = compile_frames(frasm_source);
     assert_eq!(frames.len(), 12);
 
-    let snmp_fasm = r#"
+    let snmp_frasm = r#"
         host agent-01 { ip 192.168.10.1 mac 00:11:22:33:44:01 }
         host nms_srv  { ip 192.168.10.2 mac 00:11:22:33:44:02 }
         compile {
@@ -54,7 +54,7 @@ fn test_v2_strict_lowercase_keywords_and_flexible_hyphenated_identifiers() {
             agent-01 -> nms_srv udp hexpayload "0102"
         }
     "#;
-    let snmp_frames = compile_frames(snmp_fasm);
+    let snmp_frames = compile_frames(snmp_frasm);
     assert_eq!(snmp_frames.len(), 6);
     let t0 = snmp_frames[0].1;
     assert_eq!(snmp_frames[1].1 - t0, 250);
@@ -106,7 +106,7 @@ fn test_keyword_typo_and_loop_diagnostics() {
 /// `hellotime` handling on `stp` (`u16` ticks) vs `hsrp` (`u8` seconds `0..=255`).
 #[test]
 fn test_v2_whois_vs_bacnet_whois_and_unified_hellotime() {
-    let fasm = r#"
+    let frasm_source = r#"
         host h1 { ip 10.0.0.1 mac 00:11:22:33:44:01 }
         host h2 { ip 10.0.0.2 mac 00:11:22:33:44:02 }
         compile {
@@ -116,12 +116,15 @@ fn test_v2_whois_vs_bacnet_whois_and_unified_hellotime() {
             h1 -> h2 hsrp state 16 group 10 priority 120 hellotime 3 holdtime 10 vip 10.0.0.254
         }
     "#;
-    let frames = compile_frames(fasm);
+    let frames = compile_frames(frasm_source);
     assert_eq!(frames.len(), 4);
     assert_eq!(frames[0].0[23], 6);
     assert_eq!(u16::from_be_bytes([frames[0].0[36], frames[0].0[37]]), 43);
     assert_eq!(frames[1].0[23], 17);
-    assert_eq!(u16::from_be_bytes([frames[1].0[36], frames[1].0[37]]), 47808);
+    assert_eq!(
+        u16::from_be_bytes([frames[1].0[36], frames[1].0[37]]),
+        47808
+    );
 
     let bad_hsrp = r#"
         host h1 { ip 10.0.0.1 }
@@ -132,7 +135,8 @@ fn test_v2_whois_vs_bacnet_whois_and_unified_hellotime() {
     "#;
     let err = parse_program(bad_hsrp).expect_err("HSRP hellotime > 255 must fail");
     assert!(
-        err.to_string().contains("HSRP hellotime 300 out of range (0..=255)"),
+        err.to_string()
+            .contains("HSRP hellotime 300 out of range (0..=255)"),
         "unexpected error: {err}"
     );
 }
@@ -172,8 +176,12 @@ fn test_reproduce_and_document_e2e_masked_parser_bugs() {
     ];
 
     for (name, script) in cases {
-        let res = parse_program(script);
-        assert!(res.is_ok(), "Expected script '{name}' to parse cleanly, got: {:?}", res.err());
+        let parse_result = parse_program(script);
+        assert!(
+            parse_result.is_ok(),
+            "Expected script '{name}' to parse cleanly, got: {:?}",
+            parse_result.err()
+        );
     }
 }
 
@@ -185,7 +193,7 @@ fn test_reproduce_and_document_e2e_masked_parser_bugs() {
 /// same bytes and timestamps as equivalent `flow` declarations.
 #[test]
 fn test_inline_compile_statements_without_flows_match_flow_invocation() {
-    let inline_fasm = r#"
+    let inline_frasm = r#"
         host client { ip 10.0.0.10 mac 00:1c:73:aa:bb:01 }
         host server { ip 10.0.0.20 mac 00:1c:73:aa:bb:02 }
 
@@ -198,7 +206,7 @@ fn test_inline_compile_statements_without_flows_match_flow_invocation() {
         }
     "#;
 
-    let flow_fasm = r#"
+    let flow_frasm = r#"
         host client { ip 10.0.0.10 mac 00:1c:73:aa:bb:01 }
         host server { ip 10.0.0.20 mac 00:1c:73:aa:bb:02 }
 
@@ -215,8 +223,8 @@ fn test_inline_compile_statements_without_flows_match_flow_invocation() {
         }
     "#;
 
-    let inline_frames = compile_frames(inline_fasm);
-    let flow_frames = compile_frames(flow_fasm);
+    let inline_frames = compile_frames(inline_frasm);
+    let flow_frames = compile_frames(flow_frasm);
     assert_eq!(inline_frames.len(), 5);
     assert_eq!(inline_frames, flow_frames);
 }
@@ -224,7 +232,7 @@ fn test_inline_compile_statements_without_flows_match_flow_invocation() {
 /// Verifies mixing inline frame statements with `flow` invocations inside `compile { ... }`.
 #[test]
 fn test_mixing_inline_statements_and_flow_invocations_in_compile() {
-    let fasm = r#"
+    let frasm_source = r#"
         host h1 { ip 172.16.0.1 mac 00:11:22:33:44:01 }
         host h2 { ip 172.16.0.2 mac 00:11:22:33:44:02 }
 
@@ -245,7 +253,7 @@ fn test_mixing_inline_statements_and_flow_invocations_in_compile() {
         }
     "#;
 
-    let frames = compile_frames(fasm);
+    let frames = compile_frames(frasm_source);
     assert_eq!(frames.len(), 12);
     assert_eq!(&frames[0].0[12..14], &[0x08, 0x06]);
     assert_eq!(&frames[1].0[12..14], &[0x08, 0x06]);
@@ -260,7 +268,7 @@ fn test_mixing_inline_statements_and_flow_invocations_in_compile() {
 /// Verifies 4-tuple TCP sequence/ack progression and bidirectional port inheritance inside inline `compile { ... }`.
 #[test]
 fn test_inline_compile_tcp_4tuple_seq_ack_and_port_inheritance() {
-    let fasm = r#"
+    let frasm_source = r#"
         host client { ip 10.1.1.10 mac 00:00:00:00:00:01 }
         host server { ip 10.1.1.20 mac 00:00:00:00:00:02 }
 
@@ -275,7 +283,7 @@ fn test_inline_compile_tcp_4tuple_seq_ack_and_port_inheritance() {
         }
     "#;
 
-    let frames = compile_frames(fasm);
+    let frames = compile_frames(frasm_source);
     assert_eq!(frames.len(), 7);
 
     let tcp_info = |frame: &[u8]| -> (u16, u16, u32, u32, u8, u32) {
@@ -296,23 +304,35 @@ fn test_inline_compile_tcp_4tuple_seq_ack_and_port_inheritance() {
     assert_eq!(tcp_info(&frames[2].0), (54321, 8080, 1001, 2001, 0x10, 0));
 
     let (sp3, dp3, seq3, ack3, flags3, http_len) = tcp_info(&frames[3].0);
-    assert_eq!((sp3, dp3, seq3, ack3, flags3), (54321, 8080, 1001, 2001, 0x18));
+    assert_eq!(
+        (sp3, dp3, seq3, ack3, flags3),
+        (54321, 8080, 1001, 2001, 0x18)
+    );
     assert!(http_len > 0);
 
     let (sp4, dp4, seq4, ack4, flags4, _) = tcp_info(&frames[4].0);
-    assert_eq!((sp4, dp4, seq4, ack4, flags4), (8080, 54321, 2001, 1001 + http_len, 0x10));
+    assert_eq!(
+        (sp4, dp4, seq4, ack4, flags4),
+        (8080, 54321, 2001, 1001 + http_len, 0x10)
+    );
 
     let (sp5, dp5, seq5, ack5, flags5, _) = tcp_info(&frames[5].0);
-    assert_eq!((sp5, dp5, seq5, ack5, flags5), (8080, 54321, 2001, 1001 + http_len, 0x11));
+    assert_eq!(
+        (sp5, dp5, seq5, ack5, flags5),
+        (8080, 54321, 2001, 1001 + http_len, 0x11)
+    );
 
     let (sp6, dp6, seq6, ack6, flags6, _) = tcp_info(&frames[6].0);
-    assert_eq!((sp6, dp6, seq6, ack6, flags6), (54321, 8080, 1001 + http_len, 2002, 0x11));
+    assert_eq!(
+        (sp6, dp6, seq6, ack6, flags6),
+        (54321, 8080, 1001 + http_len, 2002, 0x11)
+    );
 }
 
 /// Verifies LL(2) boundary lookahead when contextual keywords are used as host or flow identifiers.
 #[test]
 fn test_ll2_boundary_lookahead_contextual_keywords_as_host_and_flow_identifiers() {
-    let fasm = r#"
+    let frasm_source = r#"
         host ip      { ip 10.20.0.1 }
         host mac     { ip 10.20.0.2 }
         host ttl     { ip 10.20.0.3 }
@@ -358,7 +378,7 @@ fn test_ll2_boundary_lookahead_contextual_keywords_as_host_and_flow_identifiers(
         }
     "#;
 
-    let frames = compile_frames(fasm);
+    let frames = compile_frames(frasm_source);
     assert_eq!(frames.len(), 17);
 }
 
@@ -387,11 +407,19 @@ compile {
 // trailing EOF comment without newline";
 
     let frames = compile_frames(repeat_src);
-    assert_eq!(frames.len(), 5, "expected 4 repeated TCP frames + 1 UDP frame");
+    assert_eq!(
+        frames.len(),
+        5,
+        "expected 4 repeated TCP frames + 1 UDP frame"
+    );
 
     for (idx, (raw, _)) in frames[..4].iter().enumerate() {
         let seq = u32::from_be_bytes([raw[38], raw[39], raw[40], raw[41]]);
-        assert_eq!(seq, 1000 + (idx as u32) * 2, "TCP seq mismatch on iter {idx}");
+        assert_eq!(
+            seq,
+            1000 + (idx as u32) * 2,
+            "TCP seq mismatch on iter {idx}"
+        );
     }
     let t0 = frames[0].1;
     assert_eq!(frames[1].1 - t0, 2_000_000);
@@ -401,7 +429,8 @@ compile {
 
     assert_eq!(&frames[4].0[42..], &[0xDE, 0xAD, 0xBE, 0xEF]);
 
-    let inline_eof = "host a { ip 10.0.0.1 }\nhost b { ip 10.0.0.2 }\ncompile { a -> b icmp } // eof";
+    let inline_eof =
+        "host a { ip 10.0.0.1 }\nhost b { ip 10.0.0.2 }\ncompile { a -> b icmp } // eof";
     assert_eq!(compile_frames(inline_eof).len(), 1);
 
     let unclosed = "host a { ip 10.0.0.1 }\nhost b { ip 10.0.0.2 }\ncompile { a -> b udp hexpayload \"dead\nbeef\" }";
@@ -417,7 +446,7 @@ compile {
 /// `eapol`, `vlan`, `qinq`, `mpls`, and `arp`.
 #[test]
 fn test_mac_only_hosts_across_all_8_layer2_protocols() {
-    let fasm = r#"
+    let frasm_source = r#"
         host host1 { mac 00:1c:73:00:00:01 }
         host host2 { mac 00-1C-73-00-00-02 }
         host host3 { mac 001c.7300.0003 }
@@ -437,7 +466,7 @@ fn test_mac_only_hosts_across_all_8_layer2_protocols() {
         }
     "#;
 
-    let frames = compile_frames(fasm);
+    let frames = compile_frames(frasm_source);
     assert_eq!(frames.len(), 11);
 
     assert_eq!(&frames[0].0[0..6], &[0x01, 0x80, 0xc2, 0x00, 0x00, 0x00]);
@@ -470,7 +499,7 @@ fn test_mac_only_hosts_across_all_8_layer2_protocols() {
 /// Verifies that an empty `host h1 { }` declaration omitting both `ip` and `mac` is rejected.
 #[test]
 fn test_empty_host_declaration_rejected() {
-    let empty_host_fasm = r#"
+    let empty_host_frasm = r#"
         host h1 { }
         host h2 { mac 00:1c:73:00:00:02 }
         compile {
@@ -478,7 +507,7 @@ fn test_empty_host_declaration_rejected() {
         }
     "#;
 
-    let err = parse_program(empty_host_fasm).expect_err("empty host block must be rejected");
+    let err = parse_program(empty_host_frasm).expect_err("empty host block must be rejected");
     match err {
         CompilerError::ParseError { message, .. } => {
             assert!(
@@ -737,7 +766,10 @@ fn test_adversarial_semantic_duplicate_conflicting_payloads() {
         host bp_s { ip 10.21.0.2 }
         flow bp_f(bc, bs) { bc -> bs udp payload "hello" hexpayload "68656c6c6f" }
         compile { bp_f(bp_c, bp_s) }"#;
-    assert_semantic_error(both_pay_script, "cannot specify both 'payload' and 'hexpayload'");
+    assert_semantic_error(
+        both_pay_script,
+        "cannot specify both 'payload' and 'hexpayload'",
+    );
 }
 
 /// Tests fail-closed `ParseError` and `SemanticError` rejections of invalid cross-protocol modifiers.
@@ -755,21 +787,30 @@ fn test_adversarial_semantic_invalid_cross_protocol_modifiers() {
         host xp_s2 { ip 10.22.2.2 }
         flow xp_f2(a2, b2) { a2 -> b2 udp seq 1000 }
         compile { xp_f2(xp_c2, xp_s2) }"#;
-    assert_semantic_error(script_udp_seq, "'seq'/'acknum'/'win' cannot be used with 'udp'");
+    assert_semantic_error(
+        script_udp_seq,
+        "'seq'/'acknum'/'win' cannot be used with 'udp'",
+    );
 
     let script_udp_snmp = r#"
         host xp_c3 { ip 10.22.3.1 }
         host xp_s3 { ip 10.22.3.2 }
         flow xp_f3(a3, b3) { a3 -> b3 udp community "public" }
         compile { xp_f3(xp_c3, xp_s3) }"#;
-    assert_parse_error(script_udp_snmp, "unexpected modifier 'community' for protocol 'udp'");
+    assert_parse_error(
+        script_udp_snmp,
+        "unexpected modifier 'community' for protocol 'udp'",
+    );
 
     let script_tcp_snmp = r#"
         host xp_c4 { ip 10.22.4.1 }
         host xp_s4 { ip 10.22.4.2 }
         flow xp_f4(a4, b4) { a4 -> b4 tcp syn community "public" }
         compile { xp_f4(xp_c4, xp_s4) }"#;
-    assert_parse_error(script_tcp_snmp, "unexpected modifier 'community' for protocol 'tcp'");
+    assert_parse_error(
+        script_tcp_snmp,
+        "unexpected modifier 'community' for protocol 'tcp'",
+    );
 
     let script_snmp1_flags = r#"
         host xp_c5 { ip 10.22.5.1 }
@@ -783,7 +824,10 @@ fn test_adversarial_semantic_invalid_cross_protocol_modifiers() {
         host xp_s6 { ip 10.22.6.2 }
         flow xp_f6(a6, b6) { a6 -> b6 snmp1 user "alice" }
         compile { xp_f6(xp_c6, xp_s6) }"#;
-    assert_semantic_error(script_snmp1_usm, "SNMPv3 USM fields cannot be used with 'snmp1'");
+    assert_semantic_error(
+        script_snmp1_usm,
+        "SNMPv3 USM fields cannot be used with 'snmp1'",
+    );
 
     let script_snmp1_getbulk = r#"
         host xp_c7 { ip 10.22.7.1 }
@@ -810,7 +854,10 @@ fn test_adversarial_semantic_invalid_cross_protocol_modifiers() {
         host xp_s8 { ip 10.22.8.2 }
         flow xp_f8(a8, b8) { a8 -> b8 snmp2 enterprise "1.3.6.1.4.1" }
         compile { xp_f8(xp_c8, xp_s8) }"#;
-    assert_semantic_error(script_snmp2_trap, "SNMPv1 trap fields cannot be used with 'snmp2'");
+    assert_semantic_error(
+        script_snmp2_trap,
+        "SNMPv1 trap fields cannot be used with 'snmp2'",
+    );
 
     let script_snmp3_comm = r#"
         host xp_c9 { ip 10.22.9.1 }
@@ -844,7 +891,10 @@ fn test_strict_lowercase_error_labels_and_deferred_width_bounds() {
     for (src, expected_msg) in dup_cases {
         let msg = parse_err_string(src);
         assert!(msg.contains(expected_msg), "for `{src}`, got `{msg}`");
-        assert!(!msg.contains('_') && !msg.contains("kw"), "leaked raw key: `{msg}`");
+        assert!(
+            !msg.contains('_') && !msg.contains("kw"),
+            "leaked raw key: `{msg}`"
+        );
     }
 
     let ok_wide = "\
@@ -879,19 +929,43 @@ compile {
     let out_of_range_cases = [
         ("a -> b dns query txid 65536", "txid 65536 out of range"),
         ("a -> b mdns query txid 65536", "txid 65536 out of range"),
-        ("a -> b modbus readcoils txid 65536", "txid 65536 out of range"),
+        (
+            "a -> b modbus readcoils txid 65536",
+            "txid 65536 out of range",
+        ),
         ("a -> b doh query txid 65536", "txid 65536 out of range"),
         ("a -> b hartip init txid 65536", "txid 65536 out of range"),
         ("a -> b http get status 65536", "status 65536 out of range"),
-        ("a -> b sip invite status 65536", "status 65536 out of range"),
-        ("a -> b rtsp options status 65536", "status 65536 out of range"),
-        ("a -> b doh response status 65536", "status 65536 out of range"),
+        (
+            "a -> b sip invite status 65536",
+            "status 65536 out of range",
+        ),
+        (
+            "a -> b rtsp options status 65536",
+            "status 65536 out of range",
+        ),
+        (
+            "a -> b doh response status 65536",
+            "status 65536 out of range",
+        ),
         ("a -> b mgcp crcx status 65536", "status 65536 out of range"),
-        ("a -> b nvmetcp response status 65536", "status 65536 out of range"),
-        ("a -> b gesrtp response status 65536", "status 65536 out of range"),
-        ("a -> b iscsi response status 256", "status 256 out of range"),
+        (
+            "a -> b nvmetcp response status 65536",
+            "status 65536 out of range",
+        ),
+        (
+            "a -> b gesrtp response status 65536",
+            "status 65536 out of range",
+        ),
+        (
+            "a -> b iscsi response status 256",
+            "status 256 out of range",
+        ),
         ("a -> b ipmi response status 256", "status 256 out of range"),
-        ("a -> b twamp reflector status 256", "status 256 out of range"),
+        (
+            "a -> b twamp reflector status 256",
+            "status 256 out of range",
+        ),
         ("a -> b stp flags 256", "flags 256 out of range"),
         ("a -> b ikev2 flags 256", "flags 256 out of range"),
         ("a -> b tacacs authen flags 256", "flags 256 out of range"),
@@ -899,30 +973,70 @@ compile {
         ("a -> b iscsi nop flags 256", "flags 256 out of range"),
         ("a -> b nvmetcp read flags 256", "flags 256 out of range"),
         ("a -> b tns connect flags 65536", "flags 65536 out of range"),
-        ("a -> b modbus writesinglecoil value 65536", "value 65536 out of range"),
+        (
+            "a -> b modbus writesinglecoil value 65536",
+            "value 65536 out of range",
+        ),
         ("a -> b fins write value 65536", "value 65536 out of range"),
-        ("a -> b melsec write value 65536", "value 65536 out of range"),
+        (
+            "a -> b melsec write value 65536",
+            "value 65536 out of range",
+        ),
         ("a -> b c1222 write value 65536", "value 65536 out of range"),
         ("a -> b ipmi ping version 256", "version 256 out of range"),
-        ("a -> b tns connect version 65536", "version 65536 out of range"),
-        ("a -> b gesrtp read seqnum 65536", "seqnum 65536 out of range"),
+        (
+            "a -> b tns connect version 65536",
+            "version 65536 out of range",
+        ),
+        (
+            "a -> b gesrtp read seqnum 65536",
+            "seqnum 65536 out of range",
+        ),
         ("a -> b h323 grq seqnum 65536", "seqnum 65536 out of range"),
-        ("a -> b nvmetcp read reqid 65536", "reqid 65536 out of range"),
-        ("a -> b gtpc echorequest recovery 256", "recovery 256 out of range"),
+        (
+            "a -> b nvmetcp read reqid 65536",
+            "reqid 65536 out of range",
+        ),
+        (
+            "a -> b gtpc echorequest recovery 256",
+            "recovery 256 out of range",
+        ),
         ("a -> b ipmi request lun 256", "lun 256 out of range"),
         ("a -> b iscsi read lun 65536", "lun 65536 out of range"),
-        ("a -> b s1ap initialuemessage tac 65536", "tac 65536 out of range"),
-        ("a -> b ngap initialuemessage tac 16777216", "tac 16777216 out of range"),
-        ("a -> b tacacs authen sessionid 4294967296", "sessionid 4294967296 out of range"),
-        ("a -> b ipmi ping sessionid 4294967296", "sessionid 4294967296 out of range"),
-        ("a -> b netconf hello sessionid 4294967296", "sessionid 4294967296 out of range"),
-        ("a -> b s7commplus sessionid 4294967296", "sessionid 4294967296 out of range"),
+        (
+            "a -> b s1ap initialuemessage tac 65536",
+            "tac 65536 out of range",
+        ),
+        (
+            "a -> b ngap initialuemessage tac 16777216",
+            "tac 16777216 out of range",
+        ),
+        (
+            "a -> b tacacs authen sessionid 4294967296",
+            "sessionid 4294967296 out of range",
+        ),
+        (
+            "a -> b ipmi ping sessionid 4294967296",
+            "sessionid 4294967296 out of range",
+        ),
+        (
+            "a -> b netconf hello sessionid 4294967296",
+            "sessionid 4294967296 out of range",
+        ),
+        (
+            "a -> b s7commplus sessionid 4294967296",
+            "sessionid 4294967296 out of range",
+        ),
         ("a -> b nsh ttl 64", "NSH ttl 64 out of range (0..=63)"),
     ];
     for (stmt, expected) in out_of_range_cases {
-        let full = format!("host a {{ ip 10.0.0.1 }}\nhost b {{ ip 10.0.0.2 }}\ncompile {{ {stmt} }}");
+        let full =
+            format!("host a {{ ip 10.0.0.1 }}\nhost b {{ ip 10.0.0.2 }}\ncompile {{ {stmt} }}");
         let msg = parse_err_string(&full);
-        assert!(msg.contains(expected), "for `{stmt}`, expected `{expected}`, got `{msg}`");
+        assert!(
+            msg.contains(expected),
+            "for `{stmt}`, expected `{expected}`, got `{msg}`"
+        );
         assert!(!msg.contains('_'), "unexpected underscore in error `{msg}`");
     }
 
@@ -953,20 +1067,44 @@ fn test_waves2_4_negative_semantic_validation() {
     let base_ip = "host a { ip 10.0.0.1 }\nhost b { ip 10.0.0.2 }\n";
     let base_mac = "host a { mac 00:11:22:33:44:01 }\nhost b { mac 00:11:22:33:44:02 }\n";
 
-    assert_rejected_with(&format!("{base_mac}compile {{ a -> b hsr pathid 16 }}"), "15");
+    assert_rejected_with(
+        &format!("{base_mac}compile {{ a -> b hsr pathid 16 }}"),
+        "15",
+    );
     assert_rejected_with(&format!("{base_mac}compile {{ a -> b hsr netid 8 }}"), "7");
-    assert_rejected_with(&format!("{base_mac}compile {{ a -> b sercosiii phase 5 }}"), "4");
-    assert_rejected_with(&format!("{base_mac}compile {{ a -> b fcoe did 0x1000000 }}"), "did");
-    assert_rejected_with(&format!("{base_mac}compile {{ a -> b fip vlanid 4096 }}"), "4095");
+    assert_rejected_with(
+        &format!("{base_mac}compile {{ a -> b sercosiii phase 5 }}"),
+        "4",
+    );
+    assert_rejected_with(
+        &format!("{base_mac}compile {{ a -> b fcoe did 0x1000000 }}"),
+        "did",
+    );
+    assert_rejected_with(
+        &format!("{base_mac}compile {{ a -> b fip vlanid 4096 }}"),
+        "4095",
+    );
     assert_rejected_with(
         &format!("{base_ip}compile {{ a -> b rtps guidprefix \"01020304\" }}"),
         "12 bytes",
     );
-    assert_rejected_with(&format!("{base_ip}compile {{ a -> b asterix cat 256 }}"), "255");
-    assert_rejected_with(&format!("{base_ip}compile {{ a -> b dlms invokeid 300 }}"), "255");
+    assert_rejected_with(
+        &format!("{base_ip}compile {{ a -> b asterix cat 256 }}"),
+        "255",
+    );
+    assert_rejected_with(
+        &format!("{base_ip}compile {{ a -> b dlms invokeid 300 }}"),
+        "255",
+    );
     assert_rejected_with(&format!("{base_mac}compile {{ a -> b rgoose }}"), "require");
-    assert_rejected_with(&format!("{base_ip}compile {{ a -> b m3ua transport tcp }}"), "transport");
-    assert_rejected_with(&format!("{base_ip}compile {{ a -> b srt syn }}"), "TCP flags");
+    assert_rejected_with(
+        &format!("{base_ip}compile {{ a -> b m3ua transport tcp }}"),
+        "transport",
+    );
+    assert_rejected_with(
+        &format!("{base_ip}compile {{ a -> b srt syn }}"),
+        "TCP flags",
+    );
     assert_rejected_with(
         &format!("{base_ip}compile {{ a -> b collectd hostname \"a\" hostname \"b\" }}"),
         "Duplicate",
@@ -1044,8 +1182,16 @@ compile {
 }"#;
 
     for (name, src, expected_frames) in [
-        ("enterprise_snmpv3_and_tls", enterprise_snmpv3_and_tls, 15usize),
-        ("industrial_ot_modbus_dnp3", industrial_ot_modbus_dnp3, 8usize),
+        (
+            "enterprise_snmpv3_and_tls",
+            enterprise_snmpv3_and_tls,
+            15usize,
+        ),
+        (
+            "industrial_ot_modbus_dnp3",
+            industrial_ot_modbus_dnp3,
+            8usize,
+        ),
     ] {
         assert!(
             !src.to_ascii_lowercase().contains("loop "),
@@ -1054,9 +1200,13 @@ compile {
         let prog = parse_program(src).unwrap_or_else(|e| panic!("Failed to parse {name}: {e:?}"));
         validate_semantics(&prog, src)
             .unwrap_or_else(|e| panic!("Failed semantics in {name}: {e:?}"));
-        let frames = compile_program(&prog)
-            .unwrap_or_else(|e| panic!("Failed compilation in {name}: {e}"));
-        assert_eq!(frames.len(), expected_frames, "frame count mismatch in {name}");
+        let frames =
+            compile_program(&prog).unwrap_or_else(|e| panic!("Failed compilation in {name}: {e}"));
+        assert_eq!(
+            frames.len(),
+            expected_frames,
+            "frame count mismatch in {name}"
+        );
     }
 }
 
@@ -1079,7 +1229,8 @@ fn test_diamond_flow_dag_memoized_linear_validation_and_frame_cap() {
 
     let t0 = std::time::Instant::now();
     let prog = parse_program(&dag_src).expect("30-level diamond DAG must parse");
-    validate_semantics(&prog, &dag_src).expect("30-level empty diamond DAG must validate in O(V+E)");
+    validate_semantics(&prog, &dag_src)
+        .expect("30-level empty diamond DAG must validate in O(V+E)");
     assert!(
         t0.elapsed() < std::time::Duration::from_secs(2),
         "30-level diamond DAG validation took {:?} (expected linear memoized time)",
@@ -1111,11 +1262,7 @@ fn test_diamond_flow_dag_memoized_linear_validation_and_frame_cap() {
 /// instead of silently stopping and synthesizing a phantom `TCP SYN`.
 #[test]
 fn test_unrecognized_statement_tokens_fail_closed_without_phantom_tcp_syn() {
-    for bad_stmt in [
-        "c -> s \"hello\"",
-        "c -> s vlan 100 bogus",
-        "c -> s 12345",
-    ] {
+    for bad_stmt in ["c -> s \"hello\"", "c -> s vlan 100 bogus", "c -> s 12345"] {
         let src = format!(
             "host c {{ ip 10.0.0.1 }}\nhost s {{ ip 10.0.0.2 }}\ncompile {{ {bad_stmt} }}\n"
         );

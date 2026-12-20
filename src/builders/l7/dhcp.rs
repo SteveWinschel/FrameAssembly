@@ -30,7 +30,10 @@ fn dhcpv4_options_contain(opts: &[u8], target_code: u8) -> bool {
         if code == target_code {
             return true;
         }
-        let Some(next) = pos.checked_add(2).and_then(|p| p.checked_add(usize::from(opt_len))) else {
+        let Some(next) = pos
+            .checked_add(2)
+            .and_then(|p| p.checked_add(usize::from(opt_len)))
+        else {
             break;
         };
         pos = next;
@@ -53,8 +56,7 @@ pub fn build_dhcp_payload(
 ) -> (Vec<u8>, u16, u16) {
     if !ctx.src_ip.is_ipv6() && !ctx.dst_ip.is_ipv6() {
         // DHCPv4 (BOOTP)
-        let is_server_msg =
-            spec.is_offer || spec.is_ack || spec.is_advertise || spec.is_reply;
+        let is_server_msg = spec.is_offer || spec.is_ack || spec.is_advertise || spec.is_reply;
         let op = if is_server_msg { 2u8 } else { 1u8 };
         let xid = spec.xid.unwrap_or(0x12345678);
 

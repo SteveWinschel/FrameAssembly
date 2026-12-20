@@ -37,9 +37,10 @@ fn parse_dnp3_link_frame(buf: &[u8]) -> Option<Dnp3LinkFrame<'_>> {
     let user_len = link_len - 5;
     let full_blocks = user_len / 16;
     let last_data = user_len % 16;
-    let wire_data_len = full_blocks
-        .checked_mul(18)?
-        .checked_add(if last_data > 0 { last_data + 2 } else { 0 })?;
+    let wire_data_len =
+        full_blocks
+            .checked_mul(18)?
+            .checked_add(if last_data > 0 { last_data + 2 } else { 0 })?;
     let frame_end = 10usize.checked_add(wire_data_len)?;
     if buf.len() < frame_end {
         return None;
@@ -77,7 +78,11 @@ pub(crate) fn dissect_dnp3(
 ) -> Option<ProtocolDissection> {
     if !matches!(
         transport,
-        TransportProto::Tcp | TransportProto::Udp | TransportProto::Sctp | TransportProto::Dccp | TransportProto::Udplite
+        TransportProto::Tcp
+            | TransportProto::Udp
+            | TransportProto::Sctp
+            | TransportProto::Dccp
+            | TransportProto::Udplite
     ) {
         return None;
     }
@@ -136,7 +141,11 @@ pub(crate) fn dissect_dnp3(
     }
 
     let func = app_bytes[1];
-    let expected_ctrl = if matches!(func, 129 | 130) { 0x44 } else { 0xC4 };
+    let expected_ctrl = if matches!(func, 129 | 130) {
+        0x44
+    } else {
+        0xC4
+    };
     if ctrl0 != expected_ctrl {
         return None;
     }

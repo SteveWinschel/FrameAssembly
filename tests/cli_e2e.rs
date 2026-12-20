@@ -81,7 +81,9 @@ impl TempPath {
 
     /// Returns the guarded path as a UTF-8 `&str`.
     fn as_str(&self) -> &str {
-        self.path.to_str().expect("temporary test path must be UTF-8")
+        self.path
+            .to_str()
+            .expect("temporary test path must be UTF-8")
     }
 }
 
@@ -140,16 +142,16 @@ fn run_cli_with_stdin(args: &[&str], stdin_bytes: &[u8]) -> Output {
 // ============================================================================
 
 /// Verifies `frameassembly <example.frasm>` (default `<example>.pcap`), positional `.pcap` /
-/// `.pcapng` outputs, the 5 subcommands (`show`, `reverse`, `update`, `help`, `version`), hidden
+/// `.pcapng` outputs, the 5 subcommands (`show`, `reverse`, `update`, `help`, `version`), visible
 /// `-h`/`--help` and `-V`/`--version`, standard `clap` flag rejections, and safety guards on bare
 /// `.pcap` inputs and `.frasm` passed as output path.
 #[test]
-fn test_cli_default_compile_subcommands_hidden_flags_and_safety_guards() {
+fn test_cli_default_compile_subcommands_visible_flags_and_safety_guards() {
     let temp = TempDir::new("cli_forward");
-    let fasm_path = temp.join("example.frasm");
+    let frasm_path = temp.join("example.frasm");
     let default_pcap_path = temp.join("example.pcap");
 
-    let sample_fasm = "\
+    let sample_frasm = "\
 host client { ip 10.0.0.1 mac 00:11:22:33:44:01 }
 host server { ip 10.0.0.2 mac 00:11:22:33:44:02 }
 compile {
@@ -157,11 +159,11 @@ compile {
     client <- server icmp echoreply id 10 seq 1 wait 5ms
 }
 ";
-    fs::write(&fasm_path, sample_fasm).expect("write example.frasm");
+    fs::write(&frasm_path, sample_frasm).expect("write example.frasm");
 
     // 1. Default root compile: `frameassembly <example.frasm>` -> `<example>.pcap`
     let output = Command::new(cli_bin())
-        .arg(&fasm_path)
+        .arg(&frasm_path)
         .output()
         .expect("run frameassembly default output");
     assert!(
@@ -185,14 +187,14 @@ compile {
     );
 
     // 2. Explicit positional output: `.pcap` and `.pcapng`
-    let other_fasm_path = temp.join("other.frasm");
+    let other_frasm_path = temp.join("other.frasm");
     let other_default_pcap = temp.join("other.pcap");
     let custom_pcap_path = temp.join("custom_out.pcap");
     let custom_pcapng_path = temp.join("custom_out.pcapng");
-    fs::write(&other_fasm_path, sample_fasm).expect("write other.frasm");
+    fs::write(&other_frasm_path, sample_frasm).expect("write other.frasm");
 
     let output_custom = Command::new(cli_bin())
-        .arg(&other_fasm_path)
+        .arg(&other_frasm_path)
         .arg(&custom_pcap_path)
         .output()
         .expect("run frameassembly other.frasm custom_out.pcap");
@@ -209,7 +211,7 @@ compile {
     );
 
     let output_pcapng = Command::new(cli_bin())
-        .arg(&other_fasm_path)
+        .arg(&other_frasm_path)
         .arg(&custom_pcapng_path)
         .output()
         .expect("run frameassembly other.frasm custom_out.pcapng");
@@ -218,15 +220,28 @@ compile {
     let pcapng_bytes = fs::read(&custom_pcapng_path).expect("read custom_out.pcapng");
     assert_eq!(&pcapng_bytes[0..4], &[0x0A, 0x0D, 0x0D, 0x0A]);
 
-    // 3. `version` subcommand + hidden `-V` and `--version`
+    // 3. `version` subcommand + visible `-V` and `--version` (root and subcommands)
     let expected_ver = format!("frameassembly {}", env!("CARGO_PKG_VERSION"));
-    for ver_arg in ["version", "-V", "--version"] {
-        let ver_out = run_frameassembly(&[ver_arg]);
-        assert!(ver_out.status.success(), "version query '{ver_arg}' failed");
-        assert_eq!(String::from_utf8_lossy(&ver_out.stdout).trim(), expected_ver);
+    for ver_args in [
+        ["version"].as_slice(),
+        ["-V"].as_slice(),
+        ["--version"].as_slice(),
+        ["reverse", "-V"].as_slice(),
+        ["show", "--version"].as_slice(),
+        ["update", "-V"].as_slice(),
+    ] {
+        let ver_out = run_frameassembly(ver_args);
+        assert!(
+            ver_out.status.success(),
+            "version query '{ver_args:?}' failed"
+        );
+        assert_eq!(
+            String::from_utf8_lossy(&ver_out.stdout).trim(),
+            expected_ver
+        );
     }
 
-    // 4. `help` subcommand + hidden `-h` and `--help` (5 subcommands, no legacy flags/terms)
+    // 4. `help` subcommand + visible `-h` and `--help` (5 subcommands, visible global flags)
     let mut canonical_help: Option<String> = None;
     for help_arg in ["help", "-h", "--help"] {
         let help_out = run_frameassembly(&[help_arg]);
@@ -234,6 +249,12 @@ compile {
         assert!(help_out.stderr.is_empty());
         let help_stdout = String::from_utf8_lossy(&help_out.stdout).into_owned();
         assert!(help_stdout.contains("<INPUT.frasm>") && help_stdout.contains("[OUTPUT.pcap]"));
+        for flag in ["-o", "--output", "-h", "--help", "-V", "--version"] {
+            assert!(
+                help_stdout.contains(flag),
+                "help output for '{help_arg}' must visibly list '{flag}':\n{help_stdout}"
+            );
+        }
         for sub in EXPECTED_SUBCOMMANDS {
             assert!(
                 help_stdout.contains(sub),
@@ -257,12 +278,52 @@ compile {
         }
     }
 
+    // Subcommand help visibly lists `-h`/`--help`, `-V`/`--version`, and reverse-specific flags
+    for (sub_args, expected_flags) in [
+        (
+            ["reverse", "--help"].as_slice(),
+            [
+                "-o",
+                "--output",
+                "-c",
+                "--confidential",
+                "-h",
+                "--help",
+                "-V",
+                "--version",
+            ]
+            .as_slice(),
+        ),
+        (
+            ["show", "-h"].as_slice(),
+            ["-h", "--help", "-V", "--version"].as_slice(),
+        ),
+        (
+            ["update", "--help"].as_slice(),
+            ["-h", "--help", "-V", "--version"].as_slice(),
+        ),
+    ] {
+        let sub_help = run_frameassembly(sub_args);
+        assert!(sub_help.status.success(), "help for {sub_args:?} failed");
+        let sub_help_text = String::from_utf8_lossy(&sub_help.stdout);
+        for flag in expected_flags {
+            assert!(
+                sub_help_text.contains(flag),
+                "subcommand help {sub_args:?} must visibly list '{flag}':\n{sub_help_text}"
+            );
+        }
+    }
+
     // 5. Standard clap flag rejections and positional safety guards (bare `.pcap`, `.frasm` output)
     for (flag_args, expected_flag) in [
-        ([fasm_path.to_str().unwrap(), "-o", custom_pcap_path.to_str().unwrap()].as_slice(), "-o"),
-        ([fasm_path.to_str().unwrap(), "--output", custom_pcap_path.to_str().unwrap()].as_slice(), "--output"),
-        (["--show", fasm_path.to_str().unwrap()].as_slice(), "--show"),
-        (["--reverse", default_pcap_path.to_str().unwrap()].as_slice(), "--reverse"),
+        (
+            ["--show", frasm_path.to_str().unwrap()].as_slice(),
+            "--show",
+        ),
+        (
+            ["--reverse", default_pcap_path.to_str().unwrap()].as_slice(),
+            "--reverse",
+        ),
     ] {
         let rejected = Command::new(cli_bin())
             .args(flag_args)
@@ -290,23 +351,26 @@ compile {
         String::from_utf8_lossy(&bare_pcap.stderr).contains("frameassembly reverse"),
         "bare .pcap must suggest 'frameassembly reverse'"
     );
-    assert_eq!(fs::read(&default_pcap_path).expect("pcap intact"), pcap_bytes);
+    assert_eq!(
+        fs::read(&default_pcap_path).expect("pcap intact"),
+        pcap_bytes
+    );
 
-    let protected_fasm = temp.join("protected.frasm");
-    fs::write(&protected_fasm, sample_fasm).expect("write protected.frasm");
-    let fasm_as_output = Command::new(cli_bin())
-        .arg(&fasm_path)
-        .arg(&protected_fasm)
+    let protected_frasm = temp.join("protected.frasm");
+    fs::write(&protected_frasm, sample_frasm).expect("write protected.frasm");
+    let frasm_as_output = Command::new(cli_bin())
+        .arg(&frasm_path)
+        .arg(&protected_frasm)
         .output()
         .expect("run with .frasm passed as OUTPUT.pcap");
-    assert!(!fasm_as_output.status.success());
+    assert!(!frasm_as_output.status.success());
     assert!(
-        String::from_utf8_lossy(&fasm_as_output.stderr).contains(".frasm"),
+        String::from_utf8_lossy(&frasm_as_output.stderr).contains(".frasm"),
         "passing .frasm as OUTPUT.pcap must warn about .frasm overwrite"
     );
     assert_eq!(
-        fs::read_to_string(&protected_fasm).expect("protected.frasm intact"),
-        sample_fasm
+        fs::read_to_string(&protected_frasm).expect("protected.frasm intact"),
+        sample_frasm
     );
 }
 
@@ -315,13 +379,13 @@ compile {
 #[test]
 fn test_cli_reverse_default_stem_pcap_and_pcapng_roundtrip() {
     let temp = TempDir::new("cli_reverse");
-    let seed_fasm = temp.join("seed.frasm");
+    let seed_frasm = temp.join("seed.frasm");
     let example_pcap = temp.join("example.pcap");
-    let expected_example_fasm = temp.join("example.frasm");
-    let custom_reversed_fasm = temp.join("custom_rev.frasm");
+    let expected_example_frasm = temp.join("example.frasm");
+    let custom_reversed_frasm = temp.join("custom_rev.frasm");
     let recompiled_pcap = temp.join("recompiled.pcap");
 
-    let fasm_code = "\
+    let frasm_code = "\
 host h1 { ip 192.168.1.10 mac 00:1c:73:11:22:01 }
 host h2 { ip 192.168.1.20 mac 00:1c:73:11:22:02 }
 compile {
@@ -329,10 +393,10 @@ compile {
     h1 <- h2 dns response txid 0x2a3b qname \"example.org\" qtype \"a\" rdata \"93.184.216.34\" wait 5ms
 }
 ";
-    fs::write(&seed_fasm, fasm_code).expect("write seed.frasm");
+    fs::write(&seed_frasm, frasm_code).expect("write seed.frasm");
 
     let compile_out = Command::new(cli_bin())
-        .arg(&seed_fasm)
+        .arg(&seed_frasm)
         .arg(&example_pcap)
         .output()
         .expect("compile seed.frasm to example.pcap");
@@ -349,22 +413,22 @@ compile {
         "reverse failed: {}",
         String::from_utf8_lossy(&rev_out.stderr)
     );
-    assert!(expected_example_fasm.exists());
+    assert!(expected_example_frasm.exists());
 
     let rev_custom_out = Command::new(cli_bin())
         .arg("reverse")
         .arg(&example_pcap)
-        .arg(&custom_reversed_fasm)
+        .arg(&custom_reversed_frasm)
         .output()
         .expect("reverse example.pcap custom_rev.frasm");
     assert!(rev_custom_out.status.success());
     assert_eq!(
-        fs::read_to_string(&custom_reversed_fasm).expect("read custom_rev.frasm"),
-        fs::read_to_string(&expected_example_fasm).expect("read example.frasm")
+        fs::read_to_string(&custom_reversed_frasm).expect("read custom_rev.frasm"),
+        fs::read_to_string(&expected_example_frasm).expect("read example.frasm")
     );
 
     let recompile_out = Command::new(cli_bin())
-        .arg(&expected_example_fasm)
+        .arg(&expected_example_frasm)
         .arg(&recompiled_pcap)
         .output()
         .expect("recompile example.frasm to recompiled.pcap");
@@ -380,7 +444,7 @@ compile {
     );
 
     let trace_pcapng = temp.join("trace.pcapng");
-    let expected_trace_fasm = temp.join("trace.frasm");
+    let expected_trace_frasm = temp.join("trace.frasm");
     fs::copy(&example_pcap, &trace_pcapng).expect("copy to trace.pcapng");
 
     let rev_pcapng_out = Command::new(cli_bin())
@@ -389,7 +453,7 @@ compile {
         .output()
         .expect("reverse trace.pcapng");
     assert!(rev_pcapng_out.status.success());
-    assert!(expected_trace_fasm.exists());
+    assert!(expected_trace_frasm.exists());
 }
 
 /// Verifies CLI collision guards so extensionless inputs on root compilation and `.frasm`-named
@@ -400,14 +464,14 @@ fn test_cli_collision_guard_never_overwrites_input_file() {
 
     let spec_no_ext = temp.join("spec_without_ext");
     let expected_spec_pcap = temp.join("spec_without_ext.pcap");
-    let original_fasm_text = "\
+    let original_frasm_text = "\
 host a { ip 10.0.0.1 mac 00:11:22:33:44:01 }
 host b { ip 10.0.0.2 mac 00:11:22:33:44:02 }
 compile {
     a -> b udp srcport 1234 dstport 5678 payload \"safe\"
 }
 ";
-    fs::write(&spec_no_ext, original_fasm_text).expect("write spec_without_ext");
+    fs::write(&spec_no_ext, original_frasm_text).expect("write spec_without_ext");
 
     let fwd_out = Command::new(cli_bin())
         .arg(&spec_no_ext)
@@ -421,17 +485,17 @@ compile {
     assert!(expected_spec_pcap.exists());
     assert_eq!(
         fs::read_to_string(&spec_no_ext).expect("read original spec_without_ext"),
-        original_fasm_text
+        original_frasm_text
     );
 
-    let pcap_named_fasm = temp.join("capture_named.frasm");
-    let expected_double_fasm = temp.join("capture_named.frasm.frasm");
+    let pcap_named_frasm = temp.join("capture_named.frasm");
+    let expected_double_frasm = temp.join("capture_named.frasm.frasm");
     let original_pcap_bytes = fs::read(&expected_spec_pcap).expect("read binary pcap bytes");
-    fs::write(&pcap_named_fasm, &original_pcap_bytes).expect("write capture_named.frasm");
+    fs::write(&pcap_named_frasm, &original_pcap_bytes).expect("write capture_named.frasm");
 
     let rev_out = Command::new(cli_bin())
         .arg("reverse")
-        .arg(&pcap_named_fasm)
+        .arg(&pcap_named_frasm)
         .output()
         .expect("reverse capture_named.frasm");
     assert!(
@@ -439,12 +503,12 @@ compile {
         "reverse collision test failed: {}",
         String::from_utf8_lossy(&rev_out.stderr)
     );
-    assert!(expected_double_fasm.exists());
+    assert!(expected_double_frasm.exists());
     assert_eq!(
-        fs::read(&pcap_named_fasm).expect("read original capture_named.frasm"),
+        fs::read(&pcap_named_frasm).expect("read original capture_named.frasm"),
         original_pcap_bytes
     );
-    let reversed_text = fs::read_to_string(&expected_double_fasm).expect("read reversed fasm");
+    let reversed_text = fs::read_to_string(&expected_double_frasm).expect("read reversed frasm");
     assert!(reversed_text.contains("compile"));
 }
 
@@ -453,10 +517,10 @@ compile {
 #[test]
 fn test_cli_show_prints_packet_ladder_without_writing_pcap() {
     let temp = TempDir::new("cli_show");
-    let fasm_path = temp.join("ladder_demo.frasm");
+    let frasm_path = temp.join("ladder_demo.frasm");
     let unexpected_pcap_path = temp.join("ladder_demo.pcap");
 
-    let sample_fasm = "\
+    let sample_frasm = "\
 host sw1 { mac 00:1c:73:00:00:01 }
 host sw2 { mac 00:1c:73:00:00:02 }
 compile {
@@ -464,11 +528,11 @@ compile {
     sw1 <- sw2 lldp chassisid \"sw2\" portid \"Eth2\" wait 5ms
 }
 ";
-    fs::write(&fasm_path, sample_fasm).expect("write ladder_demo.frasm");
+    fs::write(&frasm_path, sample_frasm).expect("write ladder_demo.frasm");
 
     let show_out = Command::new(cli_bin())
         .arg("show")
-        .arg(&fasm_path)
+        .arg(&frasm_path)
         .current_dir(temp.path())
         .output()
         .expect("run frameassembly show");
@@ -601,7 +665,8 @@ compile {
     assert!(String::from_utf8_lossy(&rev_stdout.stderr).contains("Wrote <stdout>"));
 
     let rev_out_file = TempPath::new("stream_rev", "frasm");
-    let rev_to_file = run_cli_with_stdin(&["reverse", "-", rev_out_file.as_str()], &out_dash.stdout);
+    let rev_to_file =
+        run_cli_with_stdin(&["reverse", "-", rev_out_file.as_str()], &out_dash.stdout);
     assert!(rev_to_file.status.success());
     assert_eq!(
         fs::read_to_string(rev_out_file.as_path()).expect("read reversed frasm"),
@@ -626,7 +691,8 @@ compile {
 // ============================================================================
 
 /// Verifies `frameassembly help update`, `frameassembly update -h`, and `frameassembly update --help`
-/// exit `0`, render identical help text describing updating `frameassembly`, and hide internal flags.
+/// exit `0`, render identical help text describing updating `frameassembly`, visibly show global
+/// `-h`/`--help` and `-V`/`--version`, and omit `-o`/`--output` and `-c`/`--confidential`.
 #[test]
 fn test_update_help_subcommand_short_and_long_flags_match_and_hide_flags() {
     let variants: &[&[&str]] = &[
@@ -648,10 +714,16 @@ fn test_update_help_subcommand_short_and_long_flags_match_and_hide_flags() {
             "{args:?} must describe updating frameassembly:\n{text}"
         );
         assert!(text.contains("Usage: frameassembly update"));
-        for hidden in ["--help", "-h", "--version", "-V", "-o", "--output"] {
+        for visible in ["-h", "--help", "-V", "--version"] {
             assert!(
-                !text.contains(hidden),
-                "{args:?} must omit '{hidden}':\n{text}"
+                text.contains(visible),
+                "{args:?} must visibly list global flag '{visible}':\n{text}"
+            );
+        }
+        for omitted in ["-o", "--output", "-c", "--confidential"] {
+            assert!(
+                !text.contains(omitted),
+                "{args:?} must omit '{omitted}':\n{text}"
             );
         }
 
@@ -753,7 +825,9 @@ fn test_show_broken_pipe_exits_zero_silently() {
             .read_exact(&mut head_buf)
             .expect("read initial ladder bytes");
     }
-    let finished = child.wait_with_output().expect("wait for frameassembly show");
+    let finished = child
+        .wait_with_output()
+        .expect("wait for frameassembly show");
     assert_eq!(
         finished.status.code(),
         Some(0),
@@ -788,19 +862,25 @@ fn test_reverse_rejects_pcap_output_and_in_place_overwrite() {
     let orig_bytes = fs::read(&in_pcap).expect("read original a.pcap");
 
     for bad_target in [&out_pcap, &out_pcapng, &in_pcap] {
-        let res = run_frameassembly(&[
+        let reverse_result = run_frameassembly(&[
             "reverse",
             in_pcap.to_str().unwrap(),
             bad_target.to_str().unwrap(),
         ]);
         assert!(
-            !res.status.success(),
+            !reverse_result.status.success(),
             "reverse must reject unsafe output path {}",
             bad_target.display()
         );
     }
-    assert!(!out_pcap.exists(), "b.pcap must not be created by rejected reverse");
-    assert!(!out_pcapng.exists(), "b.pcapng must not be created by rejected reverse");
+    assert!(
+        !out_pcap.exists(),
+        "b.pcap must not be created by rejected reverse"
+    );
+    assert!(
+        !out_pcapng.exists(),
+        "b.pcapng must not be created by rejected reverse"
+    );
     assert_eq!(
         fs::read(&in_pcap).expect("a.pcap must survive"),
         orig_bytes,
@@ -808,8 +888,220 @@ fn test_reverse_rejects_pcap_output_and_in_place_overwrite() {
     );
 }
 
+/// Verifies `-o`/`--output <FILE>` and `--output=<FILE>` on both root compile and `reverse`,
+/// mutual exclusion with positional `[OUTPUT]` (exit code 2), and overwrite protection via `-o`.
+#[test]
+fn test_cli_output_flag_mutual_exclusion_and_overwrite_guards() {
+    let temp = TempDir::new("cli_output_flag");
+    let source_path = temp.join("source.frasm");
+    let protected_source_path = temp.join("protected.frasm");
+    let sample_source = "\
+host client { ip 10.1.2.3 mac 00:11:22:33:44:01 }
+host server { ip 10.1.2.4 mac 00:11:22:33:44:02 }
+compile {
+    client -> server dns query txid 0x1234 qname \"example.test\" qtype \"a\" wait 2ms
+    client <- server dns response txid 0x1234 qname \"example.test\" qtype \"a\" rdata \"10.1.2.4\"
+}
+";
+    fs::write(&source_path, sample_source).expect("write source.frasm");
+    fs::write(&protected_source_path, sample_source).expect("write protected.frasm");
+
+    // Root compile with `-o`, `--output`, and `--output=`
+    let out_short = temp.join("short.pcap");
+    let out_long = temp.join("long.pcap");
+    let out_equals = temp.join("equals.pcapng");
+    let short_result = run_frameassembly(&[
+        source_path.to_str().unwrap(),
+        "-o",
+        out_short.to_str().unwrap(),
+    ]);
+    assert!(
+        short_result.status.success(),
+        "root compile -o failed: {}",
+        String::from_utf8_lossy(&short_result.stderr)
+    );
+    let long_result = run_frameassembly(&[
+        "--output",
+        out_long.to_str().unwrap(),
+        source_path.to_str().unwrap(),
+    ]);
+    assert!(
+        long_result.status.success(),
+        "root compile --output failed: {}",
+        String::from_utf8_lossy(&long_result.stderr)
+    );
+    let equals_arg = format!("--output={}", out_equals.display());
+    let equals_result = run_frameassembly(&[source_path.to_str().unwrap(), &equals_arg]);
+    assert!(
+        equals_result.status.success(),
+        "root compile --output= failed: {}",
+        String::from_utf8_lossy(&equals_result.stderr)
+    );
+    let pcap_bytes = fs::read(&out_short).expect("read short.pcap");
+    assert_eq!(pcap_bytes, fs::read(&out_long).expect("read long.pcap"));
+    assert_eq!(
+        &fs::read(&out_equals).expect("read equals.pcapng")[0..4],
+        &[0x0A, 0x0D, 0x0D, 0x0A]
+    );
+
+    // `reverse` with `-o`, `--output`, and `--output=`
+    let rev_short = temp.join("rev_short.frasm");
+    let rev_long = temp.join("rev_long.frasm");
+    let rev_equals = temp.join("rev_equals.frasm");
+    let rev_short_result = run_frameassembly(&[
+        "reverse",
+        out_short.to_str().unwrap(),
+        "-o",
+        rev_short.to_str().unwrap(),
+    ]);
+    assert!(
+        rev_short_result.status.success(),
+        "reverse -o failed: {}",
+        String::from_utf8_lossy(&rev_short_result.stderr)
+    );
+    let rev_long_result = run_frameassembly(&[
+        "reverse",
+        "--output",
+        rev_long.to_str().unwrap(),
+        out_short.to_str().unwrap(),
+    ]);
+    assert!(
+        rev_long_result.status.success(),
+        "reverse --output failed: {}",
+        String::from_utf8_lossy(&rev_long_result.stderr)
+    );
+    let rev_equals_arg = format!("--output={}", rev_equals.display());
+    let rev_equals_result =
+        run_frameassembly(&["reverse", out_short.to_str().unwrap(), &rev_equals_arg]);
+    assert!(
+        rev_equals_result.status.success(),
+        "reverse --output= failed: {}",
+        String::from_utf8_lossy(&rev_equals_result.stderr)
+    );
+    let reversed_text = fs::read_to_string(&rev_short).expect("read rev_short.frasm");
+    assert_eq!(
+        reversed_text,
+        fs::read_to_string(&rev_long).expect("read rev_long.frasm")
+    );
+    assert_eq!(
+        reversed_text,
+        fs::read_to_string(&rev_equals).expect("read rev_equals.frasm")
+    );
+
+    // Mutual exclusion (`exit code 2`) when `-o`/`--output` is combined with positional `[OUTPUT]`
+    for conflict_args in [
+        [
+            source_path.to_str().unwrap(),
+            out_short.to_str().unwrap(),
+            "-o",
+            out_long.to_str().unwrap(),
+        ]
+        .as_slice(),
+        [
+            "reverse",
+            out_short.to_str().unwrap(),
+            rev_short.to_str().unwrap(),
+            "--output",
+            rev_long.to_str().unwrap(),
+        ]
+        .as_slice(),
+    ] {
+        let conflict = Command::new(cli_bin())
+            .args(conflict_args)
+            .env("NO_COLOR", "1")
+            .output()
+            .expect("run conflicting output args");
+        assert_eq!(
+            conflict.status.code(),
+            Some(2),
+            "expected clap conflict exit code 2 for {conflict_args:?}, got stderr:\n{}",
+            String::from_utf8_lossy(&conflict.stderr)
+        );
+    }
+
+    // Overwrite protection via `-o` (`.frasm` on root compile; `.pcap`/`.pcapng`/`input == output` on `reverse`)
+    let blocked_compile = run_frameassembly(&[
+        source_path.to_str().unwrap(),
+        "-o",
+        protected_source_path.to_str().unwrap(),
+    ]);
+    assert!(!blocked_compile.status.success());
+    assert_eq!(
+        fs::read_to_string(&protected_source_path).expect("protected.frasm intact"),
+        sample_source
+    );
+
+    let blocked_pcap = temp.join("blocked.pcap");
+    let blocked_pcapng = temp.join("blocked.pcapng");
+    for bad_target in [&blocked_pcap, &blocked_pcapng, &out_short] {
+        let blocked_reverse = run_frameassembly(&[
+            "reverse",
+            out_short.to_str().unwrap(),
+            "-o",
+            bad_target.to_str().unwrap(),
+        ]);
+        assert!(
+            !blocked_reverse.status.success(),
+            "reverse -o must reject {}",
+            bad_target.display()
+        );
+    }
+    assert!(!blocked_pcap.exists());
+    assert!(!blocked_pcapng.exists());
+    assert_eq!(fs::read(&out_short).expect("short.pcap intact"), pcap_bytes);
+}
+
+/// Verifies `frameassembly reverse -c` / `--confidential` fails fast with an actionable TTY error
+/// when stdin/stderr are piped non-interactively and creates no output file.
+#[test]
+fn test_cli_reverse_confidential_fails_fast_without_tty() {
+    let temp = TempDir::new("reverse_confidential_no_tty");
+    let source_path = temp.join("seed.frasm");
+    let capture_path = temp.join("capture.pcap");
+    let output_path = temp.join("sanitized.frasm");
+
+    fs::write(
+        &source_path,
+        "host h1 { ip 10.20.30.40 mac 00:50:56:11:22:33 }\n\
+         host h2 { ip 10.20.30.50 mac 00:50:56:44:55:66 }\n\
+         compile { h1 -> h2 dns query qname \"internal.corp\" }\n",
+    )
+    .expect("write seed.frasm");
+    let compiled = run_frameassembly(&[
+        source_path.to_str().unwrap(),
+        "-o",
+        capture_path.to_str().unwrap(),
+    ]);
+    assert!(compiled.status.success(), "compile seed.frasm failed");
+
+    for flag in ["-c", "--confidential"] {
+        let output = run_frameassembly(&[
+            "reverse",
+            flag,
+            capture_path.to_str().unwrap(),
+            "-o",
+            output_path.to_str().unwrap(),
+        ]);
+        assert!(
+            !output.status.success(),
+            "reverse {flag} must fail fast without a TTY"
+        );
+        let stderr = String::from_utf8_lossy(&output.stderr);
+        assert!(
+            stderr.to_ascii_lowercase().contains("tty")
+                || stderr.to_ascii_lowercase().contains("terminal"),
+            "reverse {flag} non-TTY error should mention terminal/TTY, got:\n{stderr}"
+        );
+        assert!(
+            !output_path.exists(),
+            "reverse {flag} must not write output when failing fast"
+        );
+    }
+}
+
 /// Verifies all four shell completion scripts (`frameassembly.bash`, `_frameassembly`,
 /// `frameassembly.fish`, `frameassembly.ps1`) complete all 5 subcommands including `update`,
+/// include `-o`/`--output`/`-c`/`--confidential`/`-h`/`--help`/`-V`/`--version`,
 /// include `.frasm`/`.pcap`/`.pcapng`, and contain zero NULs or legacy `.fasm` tokens.
 #[test]
 fn test_all_four_shell_completion_scripts_complete_five_subcommands_including_update() {
@@ -825,6 +1117,18 @@ fn test_all_four_shell_completion_scripts_complete_five_subcommands_including_up
         let text = String::from_utf8(bytes).expect("valid UTF-8 completion script");
         for sub in EXPECTED_SUBCOMMANDS {
             assert!(text.contains(sub), "{name} must complete '{sub}'");
+        }
+        for flag in [
+            "-o",
+            "--output",
+            "-c",
+            "--confidential",
+            "-h",
+            "--help",
+            "-V",
+            "--version",
+        ] {
+            assert!(text.contains(flag), "{name} must complete '{flag}'");
         }
         assert!(
             text.contains(".frasm") && text.contains(".pcap") && text.contains(".pcapng"),
@@ -1068,10 +1372,7 @@ esac
             .output()
             .expect("run env-pinned sh install.sh --dry-run");
         assert_eq!(dry_env.status.code(), Some(0));
-        assert!(
-            String::from_utf8_lossy(&dry_env.stdout)
-                .contains(&format!("(v{pkg_ver})"))
-        );
+        assert!(String::from_utf8_lossy(&dry_env.stdout).contains(&format!("(v{pkg_ver})")));
 
         // Unset HOME without `--install-dir` exits 1 cleanly instead of `set -u` unbound crash
         let no_home = Command::new("sh")
@@ -1209,7 +1510,8 @@ esac
 
         // 4. Auto-discovered SHA256SUMS.txt without `--no-completions` -> copies bundled completions
         fs::write(&sums_path, format!("{real_hash}  {archive_name}\n")).unwrap();
-        let ok_with_comp = run_offline_installer(&temp_installer, &archive_path, &home, &tmp_dir, &[]);
+        let ok_with_comp =
+            run_offline_installer(&temp_installer, &archive_path, &home, &tmp_dir, &[]);
         assert_eq!(ok_with_comp.status.code(), Some(0));
         assert_eq!(
             fs::read_to_string(&bash_comp_dest).unwrap(),
@@ -1261,6 +1563,10 @@ esac
             printf 'AFTER_UPDATE:%s\n' "${COMPREPLY[*]}"
             COMP_WORDS=(frameassembly help ""); COMP_CWORD=2; _frameassembly
             printf 'AFTER_HELP:%s\n' "${COMPREPLY[*]}"
+            COMP_WORDS=(frameassembly "-"); COMP_CWORD=1; _frameassembly
+            printf 'ROOT_FLAGS:%s\n' "${COMPREPLY[*]}"
+            COMP_WORDS=(frameassembly reverse "-"); COMP_CWORD=2; _frameassembly
+            printf 'REV_FLAGS:%s\n' "${COMPREPLY[*]}"
         "#;
 
         let out = Command::new(&bash_exe)
@@ -1272,7 +1578,14 @@ esac
         assert!(out.status.success());
 
         let stdout = String::from_utf8_lossy(&out.stdout);
-        let (mut pos1, mut prefix_up, mut after_update, mut after_help) = ("", "", "", "");
+        let (
+            mut pos1,
+            mut prefix_up,
+            mut after_update,
+            mut after_help,
+            mut root_flags,
+            mut rev_flags,
+        ) = ("", "", "", "", "", "");
         for line in stdout.lines() {
             if let Some(v) = line.strip_prefix("POS1:") {
                 pos1 = v;
@@ -1282,6 +1595,10 @@ esac
                 after_update = v;
             } else if let Some(v) = line.strip_prefix("AFTER_HELP:") {
                 after_help = v;
+            } else if let Some(v) = line.strip_prefix("ROOT_FLAGS:") {
+                root_flags = v;
+            } else if let Some(v) = line.strip_prefix("REV_FLAGS:") {
+                rev_flags = v;
             }
         }
 
@@ -1292,12 +1609,135 @@ esac
             assert!(pos1_items.contains(&sub), "missing '{sub}' in POS1");
         }
         assert_eq!(prefix_up.trim(), "update");
-        assert_eq!(after_update.trim(), "");
+        let update_flag_items: Vec<&str> = after_update.split_whitespace().collect();
+        assert_eq!(
+            update_flag_items,
+            vec!["-h", "--help", "-V", "--version"],
+            "update completion should offer only global flags, got: {after_update}"
+        );
 
         let help_items: Vec<&str> = after_help.split_whitespace().collect();
         for sub in EXPECTED_SUBCOMMANDS {
             assert!(help_items.contains(&sub), "missing '{sub}' in AFTER_HELP");
         }
+        let root_flag_items: Vec<&str> = root_flags.split_whitespace().collect();
+        for flag in ["-o", "--output", "-h", "--help", "-V", "--version"] {
+            assert!(
+                root_flag_items.contains(&flag),
+                "missing '{flag}' in ROOT_FLAGS: {root_flags}"
+            );
+        }
+        let rev_flag_items: Vec<&str> = rev_flags.split_whitespace().collect();
+        for flag in [
+            "-o",
+            "--output",
+            "-c",
+            "--confidential",
+            "-h",
+            "--help",
+            "-V",
+            "--version",
+        ] {
+            assert!(
+                rev_flag_items.contains(&flag),
+                "missing '{flag}' in REV_FLAGS: {rev_flags}"
+            );
+        }
+    }
+
+    /// Verifies `frameassembly reverse -c` interactively prompts over a Unix PTY (via `script`)
+    /// and writes sanitized `.frasm` output that validates cleanly via `frameassembly show`.
+    #[test]
+    fn test_reverse_confidential_interactive_pty_roundtrip() {
+        let Some(script_exe) = find_host_tool("script") else {
+            return;
+        };
+        let temp = TempDir::new("reverse_confidential_pty");
+        let source_path = temp.join("secret.frasm");
+        let capture_path = temp.join("secret.pcapng");
+        let output_path = temp.join("sanitized.frasm");
+
+        fs::write(
+            &source_path,
+            "host alpha { ip 10.77.88.10 mac 00:50:56:aa:bb:10 }\n\
+             host beta  { ip 10.77.88.20 mac 00:50:56:cc:dd:20 }\n\
+             compile {\n\
+                 alpha -> beta dns query qname \"private.internal.corp\" comment \"customer-ticket-42\" wait 2ms\n\
+                 alpha -> beta http get uri \"/v1/secrets\" hosthdr \"private.internal.corp\" header \"Authorization\" \"Bearer TopSecretToken\" body \"ssn-123-45-6789\"\n\
+             }\n",
+        )
+        .expect("write secret.frasm");
+
+        let compiled = Command::new(cli_bin())
+            .args([
+                source_path.to_str().unwrap(),
+                "-o",
+                capture_path.to_str().unwrap(),
+            ])
+            .output()
+            .expect("compile secret.pcapng");
+        assert!(
+            compiled.status.success(),
+            "compile failed: {}",
+            String::from_utf8_lossy(&compiled.stderr)
+        );
+
+        let mut child = Command::new(&script_exe)
+            .args([
+                "-qec",
+                "\"$BIN_PATH\" reverse -c \"$IN_PCAP\" -o \"$OUT_FRASM\"",
+                "/dev/null",
+            ])
+            .env("BIN_PATH", cli_bin())
+            .env("IN_PCAP", &capture_path)
+            .env("OUT_FRASM", &output_path)
+            .stdin(std::process::Stdio::piped())
+            .stdout(std::process::Stdio::piped())
+            .stderr(std::process::Stdio::piped())
+            .spawn()
+            .expect("spawn script PTY for reverse -c");
+        {
+            use std::io::Write as _;
+            let mut pty_stdin = child.stdin.take().expect("take PTY stdin");
+            pty_stdin
+                .write_all(b"y\ny\ny\ny\ny\n")
+                .expect("write [Y/n] confirmations");
+        }
+        let pty_output = child.wait_with_output().expect("wait for PTY reverse -c");
+        assert!(
+            pty_output.status.success(),
+            "PTY reverse -c failed ({:?}):\nstdout:\n{}\nstderr:\n{}",
+            pty_output.status,
+            String::from_utf8_lossy(&pty_output.stdout),
+            String::from_utf8_lossy(&pty_output.stderr)
+        );
+        let sanitized = fs::read_to_string(&output_path).expect("read sanitized.frasm");
+        for leaked in [
+            "10.77.88.10",
+            "10.77.88.20",
+            "00:50:56:aa:bb:10",
+            "00:50:56:cc:dd:20",
+            "private.internal.corp",
+            "TopSecretToken",
+            "ssn-123-45-6789",
+            "customer-ticket-42",
+        ] {
+            assert!(
+                !sanitized.contains(leaked),
+                "sanitized .frasm leaked '{leaked}':\n{sanitized}"
+            );
+        }
+
+        let show_check = Command::new(cli_bin())
+            .args(["show", output_path.to_str().unwrap()])
+            .output()
+            .expect("validate sanitized.frasm via show");
+        assert!(
+            show_check.status.success(),
+            "sanitized.frasm failed frameassembly show:\n{}\n{}",
+            String::from_utf8_lossy(&show_check.stderr),
+            sanitized
+        );
     }
 
     /// Verifies hermetic `frameassembly update` execution when already up to date via GitHub

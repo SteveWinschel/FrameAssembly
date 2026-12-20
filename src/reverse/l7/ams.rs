@@ -133,11 +133,7 @@ pub(crate) fn dissect_ams(
             } else {
                 data.to_vec()
             };
-            if cmd_id == 9 {
-                Some("readwrite")
-            } else {
-                None
-            }
+            if cmd_id == 9 { Some("readwrite") } else { None }
         }
         (3, false) => {
             if body.len() < 12 {

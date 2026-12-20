@@ -189,7 +189,11 @@ mod tests {
         let h_frames = crate::backend::compile_program(&h_prog).unwrap();
         assert_eq!(frames[0].0, h_frames[0].0, "hydrated bytes mismatch");
         let pcap = crate::pcap::serialize_pcapng(&frames).unwrap();
-        let rev = crate::reverse::reverse_pcap_bytes(&pcap).unwrap();
-        assert!(rev.fasm.contains("proxyproto v1"), "reversed:\n{}", rev.fasm);
+        let reversed = crate::reverse::reverse_pcap_bytes(&pcap).unwrap();
+        assert!(
+            reversed.frasm.contains("proxyproto v1"),
+            "reversed:\n{}",
+            reversed.frasm
+        );
     }
 }

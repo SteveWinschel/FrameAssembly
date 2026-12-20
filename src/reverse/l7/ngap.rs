@@ -181,7 +181,11 @@ pub(crate) fn dissect_ngap(
         };
         let _ = write!(tokens, " msgtype \"{msg_str}\" proccode {proc_code}");
         if crit_byte != 0x00 {
-            let crit_str = if crit_byte == 0x40 { "ignore" } else { "notify" };
+            let crit_str = if crit_byte == 0x40 {
+                "ignore"
+            } else {
+                "notify"
+            };
             let _ = write!(tokens, " criticality \"{crit_str}\"");
         }
     }
@@ -199,7 +203,9 @@ pub(crate) fn dissect_ngap(
     for &(ie_id, ie_crit, ie_val, full_ie) in &ies {
         if !fallback_raw {
             let handled = match (choice_byte, proc_code, ie_id, ie_crit) {
-                (0x00, 21, 27, 0x00) if ie_val.len() == 8 && ie_val[0] == 0x00 && ie_val[4] == 0x10 => {
+                (0x00, 21, 27, 0x00)
+                    if ie_val.len() == 8 && ie_val[0] == 0x00 && ie_val[4] == 0x10 =>
+                {
                     if let Some(p) = decode_plmn_bytes(&ie_val[1..4]) {
                         plmn = Some(p);
                         gnb_id = Some(u32::from_be_bytes([0, ie_val[5], ie_val[6], ie_val[7]]));
@@ -208,9 +214,9 @@ pub(crate) fn dissect_ngap(
                         false
                     }
                 }
-                (0x00, 21, 82, 0x40) if ran_name.is_none() => {
-                    decode_ran_name(ie_val).map(|s| ran_name = Some(s)).is_some()
-                }
+                (0x00, 21, 82, 0x40) if ran_name.is_none() => decode_ran_name(ie_val)
+                    .map(|s| ran_name = Some(s))
+                    .is_some(),
                 (0x00, 21, 102, 0x00)
                     if ie_val.len() == 13
                         && &ie_val[0..2] == b"\x00\x00"
@@ -230,9 +236,9 @@ pub(crate) fn dissect_ngap(
                     }
                 }
                 (0x00, 21, 21, 0x40) if ie_val == [0x40] => true,
-                (0x20, 21, 1, 0x00) if ran_name.is_none() => {
-                    decode_ran_name(ie_val).map(|s| ran_name = Some(s)).is_some()
-                }
+                (0x20, 21, 1, 0x00) if ran_name.is_none() => decode_ran_name(ie_val)
+                    .map(|s| ran_name = Some(s))
+                    .is_some(),
                 (0x20, 21, 96, 0x00)
                     if ie_val.len() == 8
                         && &ie_val[0..2] == b"\x00\x00"
@@ -251,7 +257,9 @@ pub(crate) fn dissect_ngap(
                 }
                 (0x20, 21, 86, 0x40) if ie_val == [0xFF] => true,
                 (0x20, 21, 80, 0x00)
-                    if ie_val.len() == 8 && ie_val[0] == 0x00 && &ie_val[4..8] == b"\x00\x00\x00\x08" =>
+                    if ie_val.len() == 8
+                        && ie_val[0] == 0x00
+                        && &ie_val[4..8] == b"\x00\x00\x00\x08" =>
                 {
                     if let Some(p) = decode_plmn_bytes(&ie_val[1..4]) {
                         if plmn.as_deref().is_none_or(|cur| cur == p) {
@@ -269,12 +277,14 @@ pub(crate) fn dissect_ngap(
                 {
                     true
                 }
-                (0x00, 15, 85, 0x00) | (0x00, 4, 85, 0x00) | (0x00, 46, 85, 0x00)
+                (0x00, 15, 85, 0x00)
+                | (0x00, 4, 85, 0x00)
+                | (0x00, 46, 85, 0x00)
                 | (0x20, 41, 85, 0x40)
                     if ran_ue_id.is_none() =>
                 {
-                    if let Some(v) = decode_len_prefixed_uint(ie_val, 6, 4)
-                        .and_then(|x| u32::try_from(x).ok())
+                    if let Some(v) =
+                        decode_len_prefixed_uint(ie_val, 6, 4).and_then(|x| u32::try_from(x).ok())
                     {
                         ran_ue_id = Some(v);
                         true
@@ -337,8 +347,9 @@ pub(crate) fn dissect_ngap(
                                 }
                                 let amf_canonical = !(amf_len > 1 && amf_slice[0] == 0);
                                 if amf_canonical {
-                                    if let Some(r) = decode_len_prefixed_uint(&ie_val[1 + amf_len..], 6, 4)
-                                        .and_then(|x| u32::try_from(x).ok())
+                                    if let Some(r) =
+                                        decode_len_prefixed_uint(&ie_val[1 + amf_len..], 6, 4)
+                                            .and_then(|x| u32::try_from(x).ok())
                                     {
                                         amf_ue_id = Some(a);
                                         ran_ue_id = Some(r);
@@ -368,8 +379,8 @@ pub(crate) fn dissect_ngap(
                     }
                 }
                 (0x00, 9, 85, 0x40) if ran_ue_id.is_none() => {
-                    if let Some(v) = decode_len_prefixed_uint(ie_val, 6, 4)
-                        .and_then(|x| u32::try_from(x).ok())
+                    if let Some(v) =
+                        decode_len_prefixed_uint(ie_val, 6, 4).and_then(|x| u32::try_from(x).ok())
                     {
                         ran_ue_id = Some(v);
                         true

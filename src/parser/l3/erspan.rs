@@ -24,11 +24,13 @@ pub(crate) fn parse_erspan_field<'i, 'a>(input: &mut Stream<'i, 'a>) -> PResult<
                 .map(|(_, s)| ParsedField::L7U32Field("ERSPAN_VERSION", 2, (s.start, s.len()))),
             tag(Token::V3)
                 .map(|(_, s)| ParsedField::L7U32Field("ERSPAN_VERSION", 3, (s.start, s.len()))),
-            (tag(Token::Version), cut_err(parse_u32.verify(|v| *v == 2 || *v == 3))).map(
-                |((_, s), v)| {
+            (
+                tag(Token::Version),
+                cut_err(parse_u32.verify(|v| *v == 2 || *v == 3)),
+            )
+                .map(|((_, s), v)| {
                     ParsedField::L7U32Field("ERSPAN_VERSION", v, (s.start, s.end - s.start))
-                },
-            ),
+                }),
             (tag(Token::SessionId), cut_err(parse_u32)).map(|((_, s), v)| {
                 ParsedField::L7U32Field("ERSPAN_SESSION_ID", v, (s.start, s.end - s.start))
             }),

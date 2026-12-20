@@ -14,9 +14,9 @@ use alloc::string::String;
 use crate::ast::{Protocol, TransportProto};
 use crate::reverse::{ProtocolDissection, bytes_to_hex_lower, push_if};
 
+use super::push_str_if;
 use super::snmp1::int_val;
 use super::snmp2::{append_v2_pdu_body_tokens, v2_pdu_keyword};
-use super::push_str_if;
 
 /// Dissects an RFC 3414 `snmp3` (USM) ASN.1 BER payload.
 ///

@@ -30,8 +30,9 @@ pub(crate) fn parse_fip_field<'i, 'a>(input: &mut Stream<'i, 'a>) -> PResult<Par
             .map(|(_, s)| ParsedField::L7StringField("FIP_MSG_TYPE", "adv", (s.start, s.len()))),
         tag(Token::Flogi)
             .map(|(_, s)| ParsedField::L7StringField("FIP_MSG_TYPE", "flogi", (s.start, s.len()))),
-        (tag(Token::FcfMac), cut_err(parse_mac))
-            .map(|((_, s), v)| ParsedField::L7MacField("FIP_FCFMAC", v, (s.start, s.end - s.start))),
+        (tag(Token::FcfMac), cut_err(parse_mac)).map(|((_, s), v)| {
+            ParsedField::L7MacField("FIP_FCFMAC", v, (s.start, s.end - s.start))
+        }),
         (tag(Token::VlanId), cut_err(parse_u32)).map(|((_, s), v)| {
             ParsedField::L7U32Field("FIP_VLANID", v, (s.start, s.end - s.start))
         }),

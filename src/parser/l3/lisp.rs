@@ -21,7 +21,8 @@ use crate::parser::{
 pub(crate) fn parse_lisp_field<'i, 'a>(input: &mut Stream<'i, 'a>) -> PResult<ParsedField<'a>> {
     alt((
         alt((
-            tag(Token::Lisp).map(|(_, s)| ParsedField::Protocol(Protocol::Lisp, (s.start, s.len()))),
+            tag(Token::Lisp)
+                .map(|(_, s)| ParsedField::Protocol(Protocol::Lisp, (s.start, s.len()))),
             tag(Token::Data)
                 .map(|(_, s)| ParsedField::L7StringField("LISP_TYPE", "DATA", (s.start, s.len()))),
             tag(Token::MapRequest).map(|(_, s)| {
@@ -51,8 +52,9 @@ pub(crate) fn parse_lisp_field<'i, 'a>(input: &mut Stream<'i, 'a>) -> PResult<Pa
             (tag(Token::Eid), cut_err(parse_any_str)).map(|((_, s), v)| {
                 ParsedField::L7StringField("LISP_EID", v, (s.start, s.end - s.start))
             }),
-            (tag(Token::Rloc), cut_err(parse_ip))
-                .map(|((_, s), v)| ParsedField::L7IpField("LISP_RLOC", v, (s.start, s.end - s.start))),
+            (tag(Token::Rloc), cut_err(parse_ip)).map(|((_, s), v)| {
+                ParsedField::L7IpField("LISP_RLOC", v, (s.start, s.end - s.start))
+            }),
             (tag(Token::Priority), parse_u8).map(|((_, s), v)| {
                 ParsedField::PriorityVal(u16::from(v), (s.start, s.end - s.start))
             }),

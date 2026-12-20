@@ -144,7 +144,11 @@ pub(crate) fn dissect_dtls(
         let (mode, default_epoch, is_default_body) = if content_type == 21 {
             ("alert", 0u16, body == [0x02, 0x28])
         } else {
-            ("appdata", 1u16, body == [0xde, 0xad, 0xbe, 0xef, 0x01, 0x02])
+            (
+                "appdata",
+                1u16,
+                body == [0xde, 0xad, 0xbe, 0xef, 0x01, 0x02],
+            )
         };
         let mut tokens = String::from("dtls ");
         tokens.push_str(mode);
@@ -165,7 +169,11 @@ pub(crate) fn dissect_dtls(
     let msg_seq = checked_be_u16(body, 4)?;
     let frag_off = checked_be_u24(body, 6)?;
     let frag_len = checked_be_u24(body, 9)?;
-    if msg_seq != 0 || frag_off != 0 || frag_len != hs_len || 12usize.checked_add(hs_len)? != body.len() {
+    if msg_seq != 0
+        || frag_off != 0
+        || frag_len != hs_len
+        || 12usize.checked_add(hs_len)? != body.len()
+    {
         return None;
     }
     let hs_body = body.get(12..)?;

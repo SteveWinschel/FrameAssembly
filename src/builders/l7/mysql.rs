@@ -15,14 +15,9 @@ use alloc::vec::Vec;
 const MAX_MYSQL_PKT_LEN: usize = 0xFF_FFFF;
 
 /// Builds a MySQL client/server command packet payload.
-pub fn build_mysql_payload(
-    _ctx: &WireContext,
-    spec: &MysqlSpec,
-    payload_bytes: &[u8],
-) -> Vec<u8> {
+pub fn build_mysql_payload(_ctx: &WireContext, spec: &MysqlSpec, payload_bytes: &[u8]) -> Vec<u8> {
     let mut body = Vec::new();
-    let has_other_flag =
-        spec.is_login || spec.is_query || spec.is_ok || spec.is_err || spec.is_eof;
+    let has_other_flag = spec.is_login || spec.is_query || spec.is_ok || spec.is_err || spec.is_eof;
 
     if spec.is_greeting || (spec.server_version.is_some() && !has_other_flag) {
         // Protocol v10 HandshakeV10 initial greeting packet

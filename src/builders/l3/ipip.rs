@@ -43,9 +43,7 @@ pub(crate) fn default_ipip_inner_stub(
             icmp6
         }
         17 => {
-            let mut udp = alloc::vec![
-                0x30, 0x39, 0x00, 0x35, 0x00, 0x08, 0x00, 0x00,
-            ];
+            let mut udp = alloc::vec![0x30, 0x39, 0x00, 0x35, 0x00, 0x08, 0x00, 0x00,];
             let csum = match (src_ip, dst_ip) {
                 (IpAddr::V4(s), IpAddr::V4(d)) => {
                     let mut pseudo = [0u8; 12];
@@ -71,8 +69,8 @@ pub(crate) fn default_ipip_inner_stub(
         }
         6 => {
             let mut tcp = alloc::vec![
-                0x30, 0x39, 0x00, 0x50, 0x00, 0x00, 0x03, 0xe8, 0x00, 0x00, 0x00, 0x00, 0x50,
-                0x02, 0xfa, 0xf0, 0x00, 0x00, 0x00, 0x00,
+                0x30, 0x39, 0x00, 0x50, 0x00, 0x00, 0x03, 0xe8, 0x00, 0x00, 0x00, 0x00, 0x50, 0x02,
+                0xfa, 0xf0, 0x00, 0x00, 0x00, 0x00,
             ];
             let csum = match (src_ip, dst_ip) {
                 (IpAddr::V4(s), IpAddr::V4(d)) => {
@@ -131,7 +129,8 @@ pub fn build_ipip_payload(ctx: &WireContext, spec: &IpipSpec, payload: &[u8]) ->
         };
         let stub;
         let body = if payload.is_empty() {
-            stub = default_ipip_inner_stub(true, inner_proto, IpAddr::V6(src_v6), IpAddr::V6(dst_v6));
+            stub =
+                default_ipip_inner_stub(true, inner_proto, IpAddr::V6(src_v6), IpAddr::V6(dst_v6));
             stub.as_slice()
         } else {
             &payload[..payload.len().min(usize::from(u16::MAX))]
@@ -159,7 +158,8 @@ pub fn build_ipip_payload(ctx: &WireContext, spec: &IpipSpec, payload: &[u8]) ->
         let stub;
         let max_body = usize::from(u16::MAX) - 20;
         let body = if payload.is_empty() {
-            stub = default_ipip_inner_stub(false, inner_proto, IpAddr::V4(src_v4), IpAddr::V4(dst_v4));
+            stub =
+                default_ipip_inner_stub(false, inner_proto, IpAddr::V4(src_v4), IpAddr::V4(dst_v4));
             &stub[..stub.len().min(max_body)]
         } else {
             &payload[..payload.len().min(max_body)]

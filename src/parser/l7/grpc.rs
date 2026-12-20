@@ -11,14 +11,15 @@ use winnow::prelude::*;
 
 use crate::ast::*;
 use crate::lexer::Token;
-use crate::parser::{parse_any_str, parse_str_val, parse_u32, tag, ParsedField, Stream};
+use crate::parser::{ParsedField, Stream, parse_any_str, parse_str_val, parse_u32, tag};
 
 /// Parses a gRPC protocol declaration or RPC call field.
 pub(crate) fn parse_grpc_field<'i, 'a>(input: &mut Stream<'i, 'a>) -> PResult<ParsedField<'a>> {
     alt((
         tag(Token::Grpc).map(|(_, s)| ParsedField::Protocol(Protocol::Grpc, (s.start, s.len()))),
-        (tag(Token::Service), cut_err(parse_str_val))
-            .map(|((_, s), v)| ParsedField::L7StringField("SERVICE", v, (s.start, s.end - s.start))),
+        (tag(Token::Service), cut_err(parse_str_val)).map(|((_, s), v)| {
+            ParsedField::L7StringField("SERVICE", v, (s.start, s.end - s.start))
+        }),
         (tag(Token::Method), cut_err(parse_any_str))
             .map(|((_, s), v)| ParsedField::L7StringField("METHOD", v, (s.start, s.end - s.start))),
         (tag(Token::GrpcStatus), cut_err(parse_u32)).map(|((_, s), v)| {

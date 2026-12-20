@@ -2,7 +2,7 @@
 
 [![Try in Browser](https://img.shields.io/badge/Try%20in%20Browser-frameassembly--lang.dev-0ea5e9.svg)](https://frameassembly-lang.dev/)
 [![Learn FrameAssembly](https://img.shields.io/badge/Learn-frameassembly--lang.dev%2Flearn-8b5cf6.svg)](https://frameassembly-lang.dev/learn)
-[![VS Code Extension](https://img.shields.io/badge/VS%20Code-Extension%20v3.6.0-007ACC.svg)](https://marketplace.visualstudio.com/items?itemName=SteveWinschel.frameassembly-vscode)
+[![VS Code Extension](https://img.shields.io/badge/VS%20Code-Extension%20v3.7.0-007ACC.svg)](https://marketplace.visualstudio.com/items?itemName=SteveWinschel.frameassembly-vscode)
 [![Crates.io](https://img.shields.io/crates/v/frameassembly.svg)](https://crates.io/crates/frameassembly)
 [![Download for Windows, macOS and Linux](https://img.shields.io/badge/Download-Windows%20%C2%B7%20macOS%20%C2%B7%20Linux-16a34a.svg)](https://github.com/SteveWinschel/FrameAssembly/releases/latest)
 [![MIT License](https://img.shields.io/badge/License-MIT-blue.svg)](https://github.com/SteveWinschel/FrameAssembly/blob/main/LICENSE)
@@ -141,7 +141,7 @@ $ frameassembly acl_test.frasm acl_test.pcap && sudo tcpreplay -i eth0 acl_test.
 
 ### 4. Sanitize Customer `.pcap` Captures for Vendor TAC Tickets (`frameassembly reverse`)
 
-When a vendor TAC engineer insists on a packet capture and you definitely cannot upload internal customer subnets, hostnames, or twenty minutes of background ARP chatter, `frameassembly reverse` turns the `.pcap` or `.pcapng` into `.frasm` code. Swap the `host` IPs, MACs, `vlan` tags, or TLS `sni` names in your editor, chop out the unrelated noise, and recompile with valid L3/L4 checksums and TCP `SEQ`/`ACK` numbers:
+When a vendor TAC engineer insists on a packet capture and you definitely cannot upload internal customer subnets, hostnames, or twenty minutes of background ARP chatter, `frameassembly reverse` turns the `.pcap` or `.pcapng` into `.frasm` code. Pass `-c` / `--confidential` in an interactive terminal to step through `[Y/n]` prompts for detected IPs/subnets (Crypto-PAn prefix-preserving), MACs/L2 discovery strings, L7 hostnames/URIs/subscriber IDs, credentials, and free-text bodies/comments/`hexpayload`, then inspect the `.frasm` output, tweak anything else in your editor, chop out the unrelated noise, and recompile with valid L3/L4 checksums and TCP `SEQ`/`ACK` numbers:
 
 ```frameassembly
 host host1 { ip 192.0.2.10 mac 00:11:22:33:44:01 }
@@ -157,7 +157,7 @@ compile {
 ```
 
 ```console
-$ frameassembly reverse customer_incident.pcap ticket.frasm && frameassembly ticket.frasm ticket.pcap
+$ frameassembly reverse -c customer_incident.pcap -o ticket.frasm && frameassembly ticket.frasm -o ticket.pcap
 ```
 
 ### 5. Test Industrial TSN, 5G RAN & Cloud Fabrics Without Booking a Hardware Lab
@@ -202,12 +202,13 @@ Every option runs offline and rootless with no `libpcap` or raw sockets required
 
 ```bash
 frameassembly demo.frasm                    # writes classic libpcap demo.pcap
-frameassembly demo.frasm custom.pcapng      # writes nanosecond PCAPNG
+frameassembly demo.frasm -o custom.pcapng   # writes nanosecond PCAPNG (or positional custom.pcapng)
 frameassembly show demo.frasm               # prints packet ladder (also accepts .pcap/.pcapng)
 frameassembly - < demo.frasm | tshark -r -  # streams stdin/stdout via '-'
-frameassembly reverse trace.pcap            # decompiles capture to trace.frasm (or pass out.frasm)
+frameassembly reverse trace.pcap            # decompiles capture to trace.frasm (supports -o out.frasm)
+frameassembly reverse -c trace.pcap         # interactive [Y/n] redaction to auditable .frasm (TTY required)
 frameassembly update                        # updates installed binary to latest release
-frameassembly version && frameassembly help
+frameassembly -V && frameassembly -h        # version / help (also 'version' and 'help')
 ```
 
 ## Supported Protocols (206)

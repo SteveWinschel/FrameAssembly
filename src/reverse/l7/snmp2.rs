@@ -15,8 +15,8 @@ use core::fmt::Write as _;
 use crate::ast::{Protocol, TransportProto};
 use crate::reverse::{ProtocolDissection, ipv4_at, push_if};
 
-use super::snmp1::{format_octet_vb_body, format_oid, int_val};
 use super::push_str_if;
+use super::snmp1::{format_octet_vb_body, format_oid, int_val};
 
 /// Dissects an RFC 3416 `snmp2` (SNMPv2c) ASN.1 BER payload.
 pub(crate) fn dissect_snmp2(

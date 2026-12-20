@@ -66,9 +66,9 @@ pub(crate) fn dissect_grpc(
         return None;
     }
     let h1_pairs = decode_hpack_headers(h1_body)?;
-    let has_grpc_ct = h1_pairs.iter().any(|(k, v)| {
-        k.eq_ignore_ascii_case("content-type") && v.starts_with("application/grpc")
-    });
+    let has_grpc_ct = h1_pairs
+        .iter()
+        .any(|(k, v)| k.eq_ignore_ascii_case("content-type") && v.starts_with("application/grpc"));
     if !has_grpc_ct && !on_grpc_port {
         return None;
     }

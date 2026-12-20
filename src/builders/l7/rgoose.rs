@@ -152,7 +152,12 @@ pub fn build_rgoose_payload(
     let _ = ctx;
     let spdu_num = spec.spdu_id.unwrap_or(DEFAULT_SPDU_ID);
     let (session_si, pdu_tag, appid, apdu) = if spec.sv {
-        (0xA2u8, 0x82u8, DEFAULT_RSV_APPID, build_sv_apdu(spec, payload))
+        (
+            0xA2u8,
+            0x82u8,
+            DEFAULT_RSV_APPID,
+            build_sv_apdu(spec, payload),
+        )
     } else {
         (
             0xA1u8,
@@ -171,7 +176,10 @@ pub fn build_rgoose_payload(
     item.extend_from_slice(&apdu);
 
     let payload_len = item.len() as u32;
-    let spdu_len = 17u32.saturating_add(4).saturating_add(payload_len).saturating_add(2);
+    let spdu_len = 17u32
+        .saturating_add(4)
+        .saturating_add(payload_len)
+        .saturating_add(2);
 
     let mut out = Vec::with_capacity(33 + item.len());
     // RFC 1240 CLTP (LI = 1, TPDU-NR = 0x40)

@@ -23,9 +23,8 @@ pub(crate) fn parse_icap_field<'i, 'a>(input: &mut Stream<'i, 'a>) -> PResult<Pa
             tag(Token::Options).map(|(_, s)| {
                 ParsedField::L7StringField("MSG_TYPE", "options", (s.start, s.len()))
             }),
-            tag(Token::Reqmod).map(|(_, s)| {
-                ParsedField::L7StringField("MSG_TYPE", "reqmod", (s.start, s.len()))
-            }),
+            tag(Token::Reqmod)
+                .map(|(_, s)| ParsedField::L7StringField("MSG_TYPE", "reqmod", (s.start, s.len()))),
             tag(Token::Respmod).map(|(_, s)| {
                 ParsedField::L7StringField("MSG_TYPE", "respmod", (s.start, s.len()))
             }),

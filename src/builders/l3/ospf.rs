@@ -84,7 +84,11 @@ pub(crate) fn default_ospf_lsu_body(is_v3: bool, router_id: [u8; 4]) -> Vec<u8> 
 }
 
 /// Builds an RFC 2328 (OSPFv2) or RFC 5340 (OSPFv3 over IPv6) OSPF payload over IP protocol `89`.
-pub fn build_ospf_payload(ctx: &WireContext, spec: &OspfSpec, payload: &[u8]) -> (Vec<u8>, IpAddr, u8) {
+pub fn build_ospf_payload(
+    ctx: &WireContext,
+    spec: &OspfSpec,
+    payload: &[u8],
+) -> (Vec<u8>, IpAddr, u8) {
     let router_id = match spec.router_id {
         Some(IpAddr::V4(r)) => r.octets(),
         _ => match ctx.src_ip {
@@ -254,4 +258,3 @@ pub fn build_ospf_payload(ctx: &WireContext, spec: &OspfSpec, payload: &[u8]) ->
     };
     (ospf, IpAddr::V4(dst_v4), 89)
 }
-

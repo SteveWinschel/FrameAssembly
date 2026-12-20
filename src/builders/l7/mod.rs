@@ -7,21 +7,30 @@
 //! vector ready for encapsulation inside TCP, UDP, SCTP, DCCP, or UDP-Lite transport segments by the
 //! top-level frame compiler.
 
+pub mod agentx;
 pub mod amqp;
+pub mod ams;
+pub mod asterix;
 pub mod bacnet;
 pub mod bittorrent;
 pub mod bsap;
 pub mod c1222;
 pub mod coap;
+pub mod collectd;
+pub mod cql;
 pub mod dcerpc;
 pub mod dhcp;
 pub mod diameter;
+pub mod dlms;
 pub mod dnp3;
 pub mod dns;
 pub mod doh;
 pub mod doip;
+pub mod drda;
 pub mod dtls;
+pub mod e1ap;
 pub mod ethernetip;
+pub mod f1ap;
 pub mod fins;
 pub mod ftp;
 pub mod gesrtp;
@@ -38,11 +47,16 @@ pub mod ipfix;
 pub mod ipmi;
 pub mod irc;
 pub mod iscsi;
+pub mod isns;
 pub mod kafka;
 pub mod kerberos;
 pub mod knxnetip;
+pub mod kpasswd;
 pub mod ldap;
 pub mod llmnr;
+pub mod lon;
+pub mod m3ua;
+pub mod matter;
 pub mod mdns;
 pub mod melsec;
 pub mod memcached;
@@ -53,7 +67,9 @@ pub mod mongodb;
 pub mod mqtt;
 pub mod mssql;
 pub mod mysql;
+pub mod nbdgm;
 pub mod nbns;
+pub mod nbss;
 pub mod netconf;
 pub mod netflow;
 pub mod nfs;
@@ -63,19 +79,24 @@ pub mod ntp;
 pub mod nvmetcp;
 pub mod ocsp;
 pub mod opcua;
+pub mod p9;
+pub mod pcom;
 pub mod pfcp;
 pub mod pop3;
 pub mod portmap;
 pub mod postgres;
+pub mod proxyproto;
 pub mod ptp;
 pub mod quic;
 pub mod radius;
 pub mod rdp;
 pub mod redis;
+pub mod rgoose;
 pub mod rocev2;
 pub mod rocplus;
 pub mod rtcp;
 pub mod rtp;
+pub mod rtps;
 pub mod rtsp;
 pub mod s1ap;
 pub mod s7comm;
@@ -83,11 +104,15 @@ pub mod s7commplus;
 pub mod sccp;
 pub mod sflow;
 pub mod sip;
+pub mod slp;
 pub mod smb;
+pub mod smb1;
+pub mod smpp;
 pub mod smtp;
 pub mod snmp;
 pub mod socks;
 pub mod someip;
+pub mod srt;
 pub mod ssdp;
 pub mod ssh;
 pub mod stun;
@@ -104,38 +129,19 @@ pub mod vnc;
 pub mod websocket;
 pub mod whois;
 pub mod wsdiscovery;
-pub mod zabbix;
-pub mod ams;
-pub mod rtps;
-pub mod dlms;
-pub mod rgoose;
-pub mod pcom;
-pub mod lon;
-pub mod asterix;
-pub mod nbss;
-pub mod nbdgm;
-pub mod smb1;
-pub mod collectd;
-pub mod agentx;
-pub mod kpasswd;
-pub mod m3ua;
-pub mod smpp;
-pub mod xnap;
-pub mod f1ap;
-pub mod e1ap;
 pub mod x2ap;
-pub mod cql;
-pub mod drda;
-pub mod p9;
-pub mod isns;
-pub mod srt;
-pub mod proxyproto;
-pub mod slp;
+pub mod xnap;
+pub mod zabbix;
 pub mod zep;
-pub mod matter;
 
 #[doc(inline)]
+pub use agentx::*;
+#[doc(inline)]
 pub use amqp::*;
+#[doc(inline)]
+pub use ams::*;
+#[doc(inline)]
+pub use asterix::*;
 #[doc(inline)]
 pub use bacnet::*;
 #[doc(inline)]
@@ -147,11 +153,17 @@ pub use c1222::*;
 #[doc(inline)]
 pub use coap::*;
 #[doc(inline)]
+pub use collectd::*;
+#[doc(inline)]
+pub use cql::*;
+#[doc(inline)]
 pub use dcerpc::*;
 #[doc(inline)]
 pub use dhcp::*;
 #[doc(inline)]
 pub use diameter::*;
+#[doc(inline)]
+pub use dlms::*;
 #[doc(inline)]
 pub use dnp3::*;
 #[doc(inline)]
@@ -159,11 +171,17 @@ pub use dns::*;
 #[doc(inline)]
 pub use doh::*;
 #[doc(inline)]
-pub use dtls::*;
-#[doc(inline)]
 pub use doip::*;
 #[doc(inline)]
+pub use drda::*;
+#[doc(inline)]
+pub use dtls::*;
+#[doc(inline)]
+pub use e1ap::*;
+#[doc(inline)]
 pub use ethernetip::*;
+#[doc(inline)]
+pub use f1ap::*;
 #[doc(inline)]
 pub use fins::*;
 #[doc(inline)]
@@ -197,15 +215,25 @@ pub use irc::*;
 #[doc(inline)]
 pub use iscsi::*;
 #[doc(inline)]
+pub use isns::*;
+#[doc(inline)]
 pub use kafka::*;
 #[doc(inline)]
 pub use kerberos::*;
 #[doc(inline)]
 pub use knxnetip::*;
 #[doc(inline)]
+pub use kpasswd::*;
+#[doc(inline)]
 pub use ldap::*;
 #[doc(inline)]
 pub use llmnr::*;
+#[doc(inline)]
+pub use lon::*;
+#[doc(inline)]
+pub use m3ua::*;
+#[doc(inline)]
+pub use matter::*;
 #[doc(inline)]
 pub use mdns::*;
 #[doc(inline)]
@@ -227,7 +255,11 @@ pub use mssql::*;
 #[doc(inline)]
 pub use mysql::*;
 #[doc(inline)]
+pub use nbdgm::*;
+#[doc(inline)]
 pub use nbns::*;
+#[doc(inline)]
+pub use nbss::*;
 #[doc(inline)]
 pub use netconf::*;
 #[doc(inline)]
@@ -247,6 +279,10 @@ pub use ocsp::*;
 #[doc(inline)]
 pub use opcua::*;
 #[doc(inline)]
+pub use p9::*;
+#[doc(inline)]
+pub use pcom::*;
+#[doc(inline)]
 pub use pfcp::*;
 #[doc(inline)]
 pub use pop3::*;
@@ -254,6 +290,8 @@ pub use pop3::*;
 pub use portmap::*;
 #[doc(inline)]
 pub use postgres::*;
+#[doc(inline)]
+pub use proxyproto::*;
 #[doc(inline)]
 pub use ptp::*;
 #[doc(inline)]
@@ -265,6 +303,8 @@ pub use rdp::*;
 #[doc(inline)]
 pub use redis::*;
 #[doc(inline)]
+pub use rgoose::*;
+#[doc(inline)]
 pub use rocev2::*;
 #[doc(inline)]
 pub use rocplus::*;
@@ -272,6 +312,8 @@ pub use rocplus::*;
 pub use rtcp::*;
 #[doc(inline)]
 pub use rtp::*;
+#[doc(inline)]
+pub use rtps::*;
 #[doc(inline)]
 pub use rtsp::*;
 #[doc(inline)]
@@ -287,7 +329,13 @@ pub use sflow::*;
 #[doc(inline)]
 pub use sip::*;
 #[doc(inline)]
+pub use slp::*;
+#[doc(inline)]
 pub use smb::*;
+#[doc(inline)]
+pub use smb1::*;
+#[doc(inline)]
+pub use smpp::*;
 #[doc(inline)]
 pub use smtp::*;
 #[doc(inline)]
@@ -296,6 +344,8 @@ pub use snmp::*;
 pub use socks::*;
 #[doc(inline)]
 pub use someip::*;
+#[doc(inline)]
+pub use srt::*;
 #[doc(inline)]
 pub use ssdp::*;
 #[doc(inline)]
@@ -329,60 +379,10 @@ pub use whois::*;
 #[doc(inline)]
 pub use wsdiscovery::*;
 #[doc(inline)]
-pub use zabbix::*;
-#[doc(inline)]
-pub use ams::*;
-#[doc(inline)]
-pub use rtps::*;
-#[doc(inline)]
-pub use dlms::*;
-#[doc(inline)]
-pub use rgoose::*;
-#[doc(inline)]
-pub use pcom::*;
-#[doc(inline)]
-pub use lon::*;
-#[doc(inline)]
-pub use asterix::*;
-#[doc(inline)]
-pub use nbss::*;
-#[doc(inline)]
-pub use nbdgm::*;
-#[doc(inline)]
-pub use smb1::*;
-#[doc(inline)]
-pub use collectd::*;
-#[doc(inline)]
-pub use agentx::*;
-#[doc(inline)]
-pub use kpasswd::*;
-#[doc(inline)]
-pub use m3ua::*;
-#[doc(inline)]
-pub use smpp::*;
+pub use x2ap::*;
 #[doc(inline)]
 pub use xnap::*;
 #[doc(inline)]
-pub use f1ap::*;
-#[doc(inline)]
-pub use e1ap::*;
-#[doc(inline)]
-pub use x2ap::*;
-#[doc(inline)]
-pub use cql::*;
-#[doc(inline)]
-pub use drda::*;
-#[doc(inline)]
-pub use p9::*;
-#[doc(inline)]
-pub use isns::*;
-#[doc(inline)]
-pub use srt::*;
-#[doc(inline)]
-pub use proxyproto::*;
-#[doc(inline)]
-pub use slp::*;
+pub use zabbix::*;
 #[doc(inline)]
 pub use zep::*;
-#[doc(inline)]
-pub use matter::*;

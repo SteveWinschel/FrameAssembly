@@ -88,4 +88,3 @@ pub fn build_wireguard_payload(spec: &WireguardSpec, payload: &[u8]) -> (Vec<u8>
 
     (wg, 51820)
 }
-

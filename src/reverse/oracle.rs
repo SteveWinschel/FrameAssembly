@@ -39,26 +39,26 @@ pub(crate) struct VerifiedStatement {
     pub statement_body: String,
 }
 
-/// Compares synthesized wire bytes against `pkt.raw_eth_frame` using strict 100% raw-frame byte
+/// Compares synthesized wire bytes against `packet.raw_eth_frame` using strict 100% raw-frame byte
 /// equality on Ethernet captures (accounting for trailing 4-byte IEEE 802.3 FCS stripped during
 /// normalization) and L2-MAC-independent byte equality (`bytes[12..]`) on L3-only linktypes.
-fn frames_match(synth_bytes: &[u8], pkt: &DissectedPacket) -> bool {
-    if pkt.is_l3_only {
-        return synth_bytes.get(12..) == pkt.raw_eth_frame.get(12..);
+fn frames_match(synth_bytes: &[u8], packet: &DissectedPacket) -> bool {
+    if packet.is_l3_only {
+        return synth_bytes.get(12..) == packet.raw_eth_frame.get(12..);
     }
-    if !pkt.has_dst_mac {
-        return synth_bytes.get(6..) == pkt.raw_eth_frame.get(6..);
+    if !packet.has_dst_mac {
+        return synth_bytes.get(6..) == packet.raw_eth_frame.get(6..);
     }
-    if !pkt.is_l3_only && (pkt.l2.fcs || pkt.l2.bad_fcs) {
-        if synth_bytes == pkt.raw_eth_frame {
+    if !packet.is_l3_only && (packet.l2.fcs || packet.l2.bad_fcs) {
+        if synth_bytes == packet.raw_eth_frame {
             return true;
         }
-        let body_len = pkt.raw_eth_frame.len();
+        let body_len = packet.raw_eth_frame.len();
         if synth_bytes.len() == body_len.saturating_add(4)
-            && synth_bytes[..body_len] == pkt.raw_eth_frame[..]
+            && synth_bytes[..body_len] == packet.raw_eth_frame[..]
         {
             let crc = crate::packet::ieee8023_crc32(&synth_bytes[..body_len]);
-            let expected = if pkt.l2.bad_fcs {
+            let expected = if packet.l2.bad_fcs {
                 crc ^ 0xFFFF_FFFF
             } else {
                 crc
@@ -67,7 +67,7 @@ fn frames_match(synth_bytes: &[u8], pkt: &DissectedPacket) -> bool {
         }
         return false;
     }
-    synth_bytes == pkt.raw_eth_frame
+    synth_bytes == packet.raw_eth_frame
 }
 
 /// Extracts the Layer 4 application payload slice from a synthesized Ethernet II frame for
@@ -76,100 +76,107 @@ fn extract_wire_l4_payload(eth: &[u8]) -> Option<&[u8]> {
     if eth.len() < 14 {
         return None;
     }
-    let mut et = u16::from_be_bytes([eth[12], eth[13]]);
-    let mut off = 14usize;
-    while matches!(et, 0x8100 | 0x88A8 | 0x9100) && off + 4 <= eth.len() {
-        et = u16::from_be_bytes([eth[off + 2], eth[off + 3]]);
-        off += 4;
+    let mut ethertype = u16::from_be_bytes([eth[12], eth[13]]);
+    let mut offset = 14usize;
+    while matches!(ethertype, 0x8100 | 0x88A8 | 0x9100) && offset + 4 <= eth.len() {
+        ethertype = u16::from_be_bytes([eth[offset + 2], eth[offset + 3]]);
+        offset += 4;
     }
-    if matches!(et, 0x8847 | 0x8848) {
-        while off + 4 <= eth.len() {
-            let bos = (eth[off + 2] & 0x01) != 0;
-            off += 4;
-            if bos {
+    if matches!(ethertype, 0x8847 | 0x8848) {
+        while offset + 4 <= eth.len() {
+            let bottom_of_stack = (eth[offset + 2] & 0x01) != 0;
+            offset += 4;
+            if bottom_of_stack {
                 break;
             }
         }
-        match eth.get(off).map(|b| b >> 4) {
-            Some(4) => et = 0x0800,
-            Some(6) => et = 0x86DD,
+        match eth.get(offset).map(|first_byte| first_byte >> 4) {
+            Some(4) => ethertype = 0x0800,
+            Some(6) => ethertype = 0x86DD,
             _ => return None,
         }
     }
-    let (proto, ip_body) = match et {
+    let (ip_proto, ip_body) = match ethertype {
         0x0800 => {
-            let ip = eth.get(off..)?;
-            if ip.len() < 20 || (ip[0] >> 4) != 4 {
+            let ipv4 = eth.get(offset..)?;
+            if ipv4.len() < 20 || (ipv4[0] >> 4) != 4 {
                 return None;
             }
-            let ihl = usize::from(ip[0] & 0x0F) * 4;
-            let total_len = usize::from(u16::from_be_bytes([ip[2], ip[3]]));
-            if ihl < 20 || total_len < ihl || total_len > ip.len() {
+            let header_len = usize::from(ipv4[0] & 0x0F) * 4;
+            let total_len = usize::from(u16::from_be_bytes([ipv4[2], ipv4[3]]));
+            if header_len < 20 || total_len < header_len || total_len > ipv4.len() {
                 return None;
             }
-            (ip[9], &ip[ihl..total_len])
+            (ipv4[9], &ipv4[header_len..total_len])
         }
         0x86DD => {
-            let ip6 = eth.get(off..)?;
-            if ip6.len() < 40 || (ip6[0] >> 4) != 6 {
+            let ipv6 = eth.get(offset..)?;
+            if ipv6.len() < 40 || (ipv6[0] >> 4) != 6 {
                 return None;
             }
-            let payload_len = usize::from(u16::from_be_bytes([ip6[4], ip6[5]]));
-            let pkt_end = 40usize.saturating_add(payload_len).min(ip6.len());
-            let mut nh = ip6[6];
-            let mut pos = 40usize;
+            let payload_len = usize::from(u16::from_be_bytes([ipv6[4], ipv6[5]]));
+            let packet_end = 40usize.saturating_add(payload_len).min(ipv6.len());
+            let mut next_header = ipv6[6];
+            let mut position = 40usize;
             for _ in 0..8 {
-                if matches!(nh, 0 | 43 | 60) && pos + 2 <= pkt_end {
-                    if nh == 43 && ip6.get(pos + 2) == Some(&4) {
+                if matches!(next_header, 0 | 43 | 60) && position + 2 <= packet_end {
+                    if next_header == 43 && ipv6.get(position + 2) == Some(&4) {
                         break;
                     }
-                    let ext_len = (usize::from(ip6[pos + 1]) + 1) * 8;
-                    if pos + ext_len > pkt_end {
+                    let extension_len = (usize::from(ipv6[position + 1]) + 1) * 8;
+                    if position + extension_len > packet_end {
                         return None;
                     }
-                    nh = ip6[pos];
-                    pos += ext_len;
-                } else if nh == 44 && pos + 8 <= pkt_end {
-                    nh = ip6[pos];
-                    pos += 8;
+                    next_header = ipv6[position];
+                    position += extension_len;
+                } else if next_header == 44 && position + 8 <= packet_end {
+                    next_header = ipv6[position];
+                    position += 8;
                 } else {
                     break;
                 }
             }
-            (nh, &ip6[pos..pkt_end])
+            (next_header, &ipv6[position..packet_end])
         }
         _ => return None,
     };
-    match proto {
+    match ip_proto {
         6 if ip_body.len() >= 20 => {
-            let doff = (usize::from(ip_body[12] >> 4) * 4).clamp(20, ip_body.len());
-            Some(&ip_body[doff..])
+            let data_offset = (usize::from(ip_body[12] >> 4) * 4).clamp(20, ip_body.len());
+            Some(&ip_body[data_offset..])
         }
         17 | 136 if ip_body.len() >= 8 => Some(&ip_body[8..]),
         132 if ip_body.len() >= 28 && ip_body[12] == 0 => {
-            let clen = usize::from(u16::from_be_bytes([ip_body[14], ip_body[15]]));
-            let cend = 12usize.saturating_add(clen.max(16)).min(ip_body.len());
-            ip_body.get(28..cend)
+            let chunk_len = usize::from(u16::from_be_bytes([ip_body[14], ip_body[15]]));
+            let chunk_end = 12usize.saturating_add(chunk_len.max(16)).min(ip_body.len());
+            ip_body.get(28..chunk_end)
         }
         33 if ip_body.len() >= 12 => {
-            let hdr_bytes = usize::from(ip_body[4]) * 4;
-            ip_body.get(hdr_bytes..)
+            let header_bytes = usize::from(ip_body[4]) * 4;
+            ip_body.get(header_bytes..)
         }
         _ => None,
     }
 }
 
-/// Verifies a candidate `.frasm` statement against `pkt` with an isolated one-shot cache.
+/// Verifies a candidate `.frasm` statement against `packet` with an isolated one-shot cache.
 #[allow(dead_code)]
 pub(crate) fn verify_with_oracle(
-    pkt: &DissectedPacket,
+    packet: &DissectedPacket,
     caller: &DiscoveredHost,
     callee: &DiscoveredHost,
-    ep: &ResolvedFrameEndpoints,
+    endpoints: &ResolvedFrameEndpoints,
     candidate_stmt_body: &str,
 ) -> VerifiedStatement {
     let mut cache = OracleCache::default();
-    verify_with_oracle_cached(pkt, caller, callee, ep, candidate_stmt_body, &mut cache)
+    verify_with_oracle_cached(
+        packet,
+        caller,
+        callee,
+        endpoints,
+        candidate_stmt_body,
+        &mut cache,
+    )
 }
 
 /// Verifies a candidate `.frasm` statement against the original [`DissectedPacket`] using the
@@ -249,9 +256,13 @@ pub(crate) fn verify_with_oracle_cached(
         }
         hydrated_synth_opt = Some(synth_bytes);
     } else if hydrated != best_candidate {
-        let direct_ok = if let Some(direct_bytes) =
-            compile_cached(&oracle_caller, &oracle_callee, ep.dir, &best_candidate, cache)
-        {
+        let direct_ok = if let Some(direct_bytes) = compile_cached(
+            &oracle_caller,
+            &oracle_callee,
+            ep.dir,
+            &best_candidate,
+            cache,
+        ) {
             candidate_compiled_opt = Some(true);
             frames_match(&direct_bytes, pkt)
         } else {
@@ -304,8 +315,14 @@ pub(crate) fn verify_with_oracle_cached(
                 };
             }
             let candidate_ok = *candidate_compiled_opt.get_or_insert_with(|| {
-                compile_cached(&oracle_caller, &oracle_callee, ep.dir, &best_candidate, cache)
-                    .is_some()
+                compile_cached(
+                    &oracle_caller,
+                    &oracle_callee,
+                    ep.dir,
+                    &best_candidate,
+                    cache,
+                )
+                .is_some()
             });
             if matches || !candidate_ok || is_unicast_l4 {
                 return VerifiedStatement {
@@ -316,7 +333,14 @@ pub(crate) fn verify_with_oracle_cached(
     }
 
     let candidate_compiled = *candidate_compiled_opt.get_or_insert_with(|| {
-        compile_cached(&oracle_caller, &oracle_callee, ep.dir, &best_candidate, cache).is_some()
+        compile_cached(
+            &oracle_caller,
+            &oracle_callee,
+            ep.dir,
+            &best_candidate,
+            cache,
+        )
+        .is_some()
     });
     if candidate_compiled {
         return VerifiedStatement {
@@ -335,20 +359,30 @@ pub(crate) fn verify_with_oracle_cached(
 fn resolve_oracle_hosts(
     caller: &DiscoveredHost,
     callee: &DiscoveredHost,
-    ep: &ResolvedFrameEndpoints,
+    endpoints: &ResolvedFrameEndpoints,
     is_l3_only: bool,
 ) -> (DiscoveredHost, DiscoveredHost) {
-    let mut c = caller.clone();
-    let mut s = callee.clone();
+    let mut resolved_caller = caller.clone();
+    let mut resolved_callee = callee.clone();
     if !is_l3_only {
-        if c.mac.is_none() {
-            c.mac = Some(derive_host_mac(None, None, c.ip, ep.caller_idx));
+        if resolved_caller.mac.is_none() {
+            resolved_caller.mac = Some(derive_host_mac(
+                None,
+                None,
+                resolved_caller.ip,
+                endpoints.caller_idx,
+            ));
         }
-        if s.mac.is_none() {
-            s.mac = Some(derive_host_mac(None, None, s.ip, ep.callee_idx));
+        if resolved_callee.mac.is_none() {
+            resolved_callee.mac = Some(derive_host_mac(
+                None,
+                None,
+                resolved_callee.ip,
+                endpoints.callee_idx,
+            ));
         }
     }
-    (c, s)
+    (resolved_caller, resolved_callee)
 }
 
 /// Returns the canonical lowercase direction arrow (`"->"` or `"<-"`).
@@ -403,7 +437,10 @@ fn split_wait_clause(stmt_body: &str) -> (&str, Option<&str>) {
     while let Some(Ok(tok)) = lexer.next() {
         if matches!(tok, Token::Wait) {
             let start = lexer.span().start;
-            return (stmt_body[..start].trim_end(), Some(stmt_body[start..].trim()));
+            return (
+                stmt_body[..start].trim_end(),
+                Some(stmt_body[start..].trim()),
+            );
         }
     }
     (stmt_body.trim(), None)
@@ -431,12 +468,12 @@ fn compile_cached(
     if let Some(cached) = cache.compiled.get(&key) {
         return cached.clone();
     }
-    let res = compile_single_statement(caller, callee, dir, stmt_body);
+    let compiled_frame = compile_single_statement(caller, callee, dir, stmt_body);
     if cache.compiled.len() >= MAX_ORACLE_CACHE_ENTRIES {
         cache.compiled.clear();
     }
-    cache.compiled.insert(key, res.clone());
-    res
+    cache.compiled.insert(key, compiled_frame.clone());
+    compiled_frame
 }
 
 /// Parses, semantically validates, and compiles a minimal 1-statement `.frasm` program in memory,
@@ -575,20 +612,20 @@ fn hydrate_elided_l4_fields(stmt_body: &str, pkt: &DissectedPacket) -> String {
 /// Appends single- or multi-label MPLS shim modifiers onto `parts`, eliding default `bos` flags.
 fn append_mpls_stack(parts: &mut Vec<String>, mpls_entries: &[MplsSpec]) {
     let total = mpls_entries.len();
-    for (idx, m) in mpls_entries.iter().enumerate() {
-        parts.push(format!("mpls {}", m.label));
-        if let Some(exp) = m.exp
+    for (entry_index, mpls_entry) in mpls_entries.iter().enumerate() {
+        parts.push(format!("mpls {}", mpls_entry.label));
+        if let Some(exp) = mpls_entry.exp
             && exp != 0
         {
             parts.push(format!("exp {exp}"));
         }
-        let default_bos = u8::from(idx + 1 == total);
-        if let Some(bos) = m.bos
+        let default_bos = u8::from(entry_index + 1 == total);
+        if let Some(bos) = mpls_entry.bos
             && bos != default_bos
         {
             parts.push(format!("bos {bos}"));
         }
-        if let Some(ttl) = m.ttl
+        if let Some(ttl) = mpls_entry.ttl
             && ttl != 64
         {
             parts.push(format!("mplsttl {ttl}"));
@@ -935,22 +972,22 @@ fn build_emergency_fallback(
     wait_suffix: Option<&str>,
 ) -> String {
     let base = if caller.ip.is_some() && callee.ip.is_some() {
-        let pmod = format_payload_modifier(&pkt.l4_payload);
-        if pmod.is_empty() {
+        let payload_modifier = format_payload_modifier(&pkt.l4_payload);
+        if payload_modifier.is_empty() {
             String::from("udp")
         } else {
-            format!("udp {pmod}")
+            format!("udp {payload_modifier}")
         }
     } else {
-        let pmod = format_payload_modifier(&pkt.l2_payload);
-        if pmod.is_empty() {
+        let payload_modifier = format_payload_modifier(&pkt.l2_payload);
+        if payload_modifier.is_empty() {
             String::from("vlan 1")
         } else {
-            format!("vlan 1 {pmod}")
+            format!("vlan 1 {payload_modifier}")
         }
     };
-    if let Some(w) = wait_suffix {
-        format!("{base} {w}")
+    if let Some(wait_text) = wait_suffix {
+        format!("{base} {wait_text}")
     } else {
         base
     }

@@ -371,18 +371,17 @@ pub(crate) fn classify_port_transport(
         Some(TransportProto::Sctp) => PortTransportClass::Sctp,
         Some(TransportProto::Dccp) => PortTransportClass::Dccp,
         Some(TransportProto::Udplite) => PortTransportClass::Udplite,
-        None
-            if *protocol == Protocol::Sctp
-                || matches!(
-                    protocol,
-                    Protocol::Ngap
-                        | Protocol::S1ap
-                        | Protocol::M3ua
-                        | Protocol::Xnap
-                        | Protocol::F1ap
-                        | Protocol::E1ap
-                        | Protocol::X2ap
-                ) =>
+        None if *protocol == Protocol::Sctp
+            || matches!(
+                protocol,
+                Protocol::Ngap
+                    | Protocol::S1ap
+                    | Protocol::M3ua
+                    | Protocol::Xnap
+                    | Protocol::F1ap
+                    | Protocol::E1ap
+                    | Protocol::X2ap
+            ) =>
         {
             PortTransportClass::Sctp
         }
@@ -418,45 +417,53 @@ pub(crate) fn compute_src_is_server(
         Direction::RightToLeft => true,
         Direction::LeftToRight => {
             !query.is_loopback
-                && pair_ports.is_some_and(|pp| {
-                    pp.server_is_b == Some(query.src_is_b)
-                        && (is_raw_l4 || pp.last_protocol.as_ref() == Some(query.protocol))
+                && pair_ports.is_some_and(|pair| {
+                    pair.server_is_b == Some(query.src_is_b)
+                        && (is_raw_l4 || pair.last_protocol.as_ref() == Some(query.protocol))
                 })
         }
     }
 }
 
-/// Returns `true` when the recorded client port in `pp` may be inherited by `protocol`.
+/// Returns `true` when the recorded client port in `pair` may be inherited by `protocol`.
 ///
 /// Protocol-assigned client source ports (such as `dhcp` `68`/`546` or `mdns` `5353`) remain
 /// isolated to the same protocol unless the user wrote an explicit client port, raw L4 (`tcp`,
 /// `udp`, `sctp`) is used, or the previous statement was raw L4.
 pub(crate) fn can_inherit_client_port(
-    pp: &EndpointPairPorts,
+    pair: &EndpointPairPorts,
     protocol: &Protocol,
     is_raw_l4: bool,
 ) -> bool {
     is_raw_l4
-        || pp.client_port_explicit
-        || pp.last_protocol.as_ref() == Some(protocol)
+        || pair.client_port_explicit
+        || pair.last_protocol.as_ref() == Some(protocol)
         || matches!(
-            pp.last_protocol,
-            Some(Protocol::Tcp | Protocol::Udp | Protocol::Sctp | Protocol::Dccp | Protocol::Udplite)
+            pair.last_protocol,
+            Some(
+                Protocol::Tcp | Protocol::Udp | Protocol::Sctp | Protocol::Dccp | Protocol::Udplite
+            )
         )
 }
 
-/// Returns `true` when the recorded server port in `pp` may be inherited by `protocol`.
+/// Returns `true` when the recorded server port in `pair` may be inherited by `protocol`.
 pub(crate) fn can_inherit_server_port(
-    pp: &EndpointPairPorts,
+    pair: &EndpointPairPorts,
     protocol: &Protocol,
     is_raw_l4: bool,
 ) -> bool {
     is_raw_l4
-        || (pp.server_port_explicit
-            && (pp.last_protocol.as_ref() == Some(protocol)
+        || (pair.server_port_explicit
+            && (pair.last_protocol.as_ref() == Some(protocol)
                 || matches!(
-                    pp.last_protocol,
-                    Some(Protocol::Tcp | Protocol::Udp | Protocol::Sctp | Protocol::Dccp | Protocol::Udplite)
+                    pair.last_protocol,
+                    Some(
+                        Protocol::Tcp
+                            | Protocol::Udp
+                            | Protocol::Sctp
+                            | Protocol::Dccp
+                            | Protocol::Udplite
+                    )
                 )))
 }
 
@@ -509,19 +516,19 @@ pub(crate) fn preview_pair_ports(
     } else {
         !query.src_is_b
     };
-    let effective_pp = pair_ports
-        .filter(|pp| pp.server_is_b.is_none() || pp.server_is_b == Some(active_server_is_b));
+    let effective_pair = pair_ports
+        .filter(|pair| pair.server_is_b.is_none() || pair.server_is_b == Some(active_server_is_b));
 
-    let (stored_client, stored_server) = match effective_pp {
-        Some(pp) if active_server_is_b => (pp.port_a, pp.port_b),
-        Some(pp) => (pp.port_b, pp.port_a),
+    let (stored_client, stored_server) = match effective_pair {
+        Some(pair) if active_server_is_b => (pair.port_a, pair.port_b),
+        Some(pair) => (pair.port_b, pair.port_a),
         None => (None, None),
     };
 
     let can_inherit_server =
-        effective_pp.is_some_and(|pp| can_inherit_server_port(pp, query.protocol, is_raw_l4));
+        effective_pair.is_some_and(|pair| can_inherit_server_port(pair, query.protocol, is_raw_l4));
     let can_inherit_client =
-        effective_pp.is_some_and(|pp| can_inherit_client_port(pp, query.protocol, is_raw_l4));
+        effective_pair.is_some_and(|pair| can_inherit_client_port(pair, query.protocol, is_raw_l4));
     let inherited_server = if can_inherit_server {
         stored_server
     } else {
@@ -588,11 +595,11 @@ pub(crate) fn resolve_and_update_pair_ports(
         None
     };
 
-    let (s_port, d_port) = if src_is_server {
-        let sp = explicit_src_port
+    let (resolved_src_port, resolved_dst_port) = if src_is_server {
+        let src_port = explicit_src_port
             .or(inherited_server)
             .unwrap_or(query.default_srv_port);
-        let dp = explicit_dst_port
+        let dst_port = explicit_dst_port
             .or(inherited_client)
             .unwrap_or(DEFAULT_SRC_PORT);
         if explicit_src_port.is_some() {
@@ -605,12 +612,12 @@ pub(crate) fn resolve_and_update_pair_ports(
         } else if !can_inherit_client {
             pair_ports.client_port_explicit = false;
         }
-        (sp, dp)
+        (src_port, dst_port)
     } else {
-        let sp = explicit_src_port
+        let src_port = explicit_src_port
             .or(inherited_client)
             .unwrap_or(DEFAULT_SRC_PORT);
-        let dp = explicit_dst_port
+        let dst_port = explicit_dst_port
             .or(inherited_server)
             .unwrap_or(query.default_srv_port);
         if explicit_dst_port.is_some() {
@@ -623,13 +630,18 @@ pub(crate) fn resolve_and_update_pair_ports(
         } else if !can_inherit_client {
             pair_ports.client_port_explicit = false;
         }
-        (sp, dp)
+        (src_port, dst_port)
     };
 
-    record_pair_ports(pair_ports, query.src_is_b, s_port, d_port);
+    record_pair_ports(
+        pair_ports,
+        query.src_is_b,
+        resolved_src_port,
+        resolved_dst_port,
+    );
     pair_ports.last_protocol = Some(*query.protocol);
 
-    (s_port, d_port, src_is_server)
+    (resolved_src_port, resolved_dst_port, src_is_server)
 }
 
 /// Applies builder-computed port overrides while respecting explicit `srcport`/`dstport` modifiers.
@@ -667,15 +679,15 @@ pub(crate) fn apply_builder_port_overrides(
             }
         }
     } else {
-        if let Some(sp) = override_src
+        if let Some(override_src_port) = override_src
             && !has_explicit_src
         {
-            *src_port = sp;
+            *src_port = override_src_port;
         }
-        if let Some(dp) = override_dst
+        if let Some(override_dst_port) = override_dst
             && !has_explicit_dst
         {
-            *dst_port = dp;
+            *dst_port = override_dst_port;
         }
     }
 }

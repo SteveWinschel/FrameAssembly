@@ -6,11 +6,11 @@
 //! Canonical `.frasm` syntax:
 //! `a -> b mdns [query | response] [txid <u16>] [qname <str>] [qtype <str>] [rdata <str>] [rcode <u8>] [ansttl <u32>] [edns0] [udpsize <u16>] [dobit]`
 
+use super::dns::build_dns_or_mdns_payload;
 use crate::ast::*;
 use crate::builders::WireContext;
 use alloc::vec::Vec;
 use core::net::IpAddr;
-use super::dns::build_dns_or_mdns_payload;
 
 /// Builds an RFC 6762 mDNS payload and returns the payload, target multicast IP, and port (5353).
 /// Syntax mapping: `mdns [query | response] [txid <u16>] [qname <str>] [qtype <str>] [rdata <str>] [rcode <u8>] [ansttl <u32>]`

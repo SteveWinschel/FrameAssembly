@@ -19,8 +19,8 @@ use crate::ast::*;
 use crate::lexer::Token;
 use crate::parser::ident::unescape_bytes;
 use crate::parser::{
-    parse_any_str, parse_ident, parse_raw_string_lit, parse_str_val, parse_u32, tag, ParsedField,
-    Stream,
+    ParsedField, Stream, parse_any_str, parse_ident, parse_raw_string_lit, parse_str_val,
+    parse_u32, tag,
 };
 
 /// Decodes a non-empty hexadecimal string (`<= 16` chars / `<= 8` bytes) into CoAP token octets.
@@ -146,8 +146,9 @@ pub(crate) fn parse_coap_field<'i, 'a>(input: &mut Stream<'i, 'a>) -> PResult<Pa
                 .map(|(_, s)| ParsedField::L7StringField("CODE", "NOT_FOUND", (s.start, s.len()))),
         )),
         alt((
-            (tag(Token::Code), parse_any_str)
-                .map(|((_, s), v)| ParsedField::L7StringField("CODE", v, (s.start, s.end - s.start))),
+            (tag(Token::Code), parse_any_str).map(|((_, s), v)| {
+                ParsedField::L7StringField("CODE", v, (s.start, s.end - s.start))
+            }),
             (tag(Token::MsgId), parse_u32)
                 .map(|((_, s), v)| ParsedField::L7U32Field("MSGID", v, (s.start, s.end - s.start))),
             (tag(Token::Token), parse_coap_token).map(|((_, s), bytes)| {

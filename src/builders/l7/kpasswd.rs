@@ -123,7 +123,11 @@ pub fn build_kpasswd_payload(
     let version = spec.version.unwrap_or(0x0001);
     let result_code = spec.result_code.unwrap_or(0);
 
-    let ap_token = if is_reply { build_ap_rep() } else { build_ap_req() };
+    let ap_token = if is_reply {
+        build_ap_rep()
+    } else {
+        build_ap_req()
+    };
     let krb_priv = build_krb_priv(result_code);
     let msg_len = (6 + ap_token.len() + krb_priv.len()) as u16;
     let ap_len = ap_token.len() as u16;

@@ -12,11 +12,7 @@ use crate::builders::WireContext;
 use alloc::vec::Vec;
 
 /// Builds a Redis Serialization Protocol (RESP) command or reply.
-pub fn build_redis_payload(
-    _ctx: &WireContext,
-    spec: &RedisSpec,
-    payload_bytes: &[u8],
-) -> Vec<u8> {
+pub fn build_redis_payload(_ctx: &WireContext, spec: &RedisSpec, payload_bytes: &[u8]) -> Vec<u8> {
     let mut out = String::new();
     if let Some(rt) = spec.reply_type {
         let rt_trimmed = rt.trim();

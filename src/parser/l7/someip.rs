@@ -49,9 +49,8 @@ pub(crate) fn parse_someip_field<'i, 'a>(input: &mut Stream<'i, 'a>) -> PResult<
             tag(Token::Response).map(|(_, s)| {
                 ParsedField::L7StringField("MSG_TYPE", "RESPONSE", (s.start, s.len()))
             }),
-            tag(Token::ErrorKw).map(|(_, s)| {
-                ParsedField::L7StringField("MSG_TYPE", "ERROR", (s.start, s.len()))
-            }),
+            tag(Token::ErrorKw)
+                .map(|(_, s)| ParsedField::L7StringField("MSG_TYPE", "ERROR", (s.start, s.len()))),
             (tag(Token::MsgType), cut_err(parse_any_str)).map(|((_, s), v)| {
                 ParsedField::L7StringField("MSG_TYPE", v, (s.start, s.end - s.start))
             }),

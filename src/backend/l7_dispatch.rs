@@ -568,7 +568,7 @@ pub(crate) fn build_l7_packet_payload(
         Protocol::Slp => build_spec!(Slp, crate::builders::l7::build_slp_payload),
         Protocol::Zep => build_spec!(Zep, crate::builders::l7::build_zep_payload),
         Protocol::Matter => build_spec!(Matter, crate::builders::l7::build_matter_payload),
-        _ => return None,
+        _ => crate::builders::l7::build_ext_l7(stmt, ctx, payload_bytes)?,
     };
     Some(L7DispatchResult {
         payload,

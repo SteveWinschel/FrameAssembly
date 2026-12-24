@@ -16,12 +16,39 @@ const fn is_tls13_ciphersuite(cs: u16) -> bool {
     matches!(cs, 0x1301..=0x1305)
 }
 
+/// Resolves a TLS 1.3 `keyshare` group name into `(group_id, client_share_bytes, server_share_bytes)`.
+///
+/// Covers `x25519` (`0x001D`) plus RFC 10024 / FIPS 203 post-quantum hybrid and standalone ML-KEM groups.
+pub(crate) fn resolve_tls_keyshare_group(name: Option<&str>) -> (u16, usize, usize) {
+    match name.map(|s| s.to_ascii_lowercase()).as_deref() {
+        Some("x25519mlkem768") => (0x11EC, 1216, 1120),
+        Some("secp256r1mlkem768") => (0x11EB, 1249, 1153),
+        Some("secp384r1mlkem1024") => (0x11ED, 1665, 1665),
+        Some("mlkem768") => (0x0201, 1184, 1088),
+        Some("mlkem1024") => (0x0202, 1568, 1568),
+        _ => (0x001D, 32, 32),
+    }
+}
+
+/// Maps a TLS 1.3 `key_share` IANA group code back to its canonical lowercase `.frasm` name.
+pub(crate) fn tls_keyshare_group_name(group_id: u16) -> Option<&'static str> {
+    match group_id {
+        0x11EC => Some("x25519mlkem768"),
+        0x11EB => Some("secp256r1mlkem768"),
+        0x11ED => Some("secp384r1mlkem1024"),
+        0x0201 => Some("mlkem768"),
+        0x0202 => Some("mlkem1024"),
+        _ => None,
+    }
+}
+
 /// Appends SNI (`0x0000`), ALPN (`0x0010`), mandatory TLS 1.3 extensions, and optional `0xFFFF` payload carrier.
 fn build_tls_extensions(
     hs_type: u8,
     is_tls13: bool,
     sni: Option<&str>,
     alpn: Option<&str>,
+    keyshare: Option<&str>,
     extra_exts: &[u8],
     payload_bytes: &[u8],
 ) -> Vec<u8> {
@@ -50,24 +77,43 @@ fn build_tls_extensions(
         exts.extend_from_slice(alpn_bytes);
     }
     if is_tls13 {
+        let (group_id, ch_share_len, sh_share_len) = resolve_tls_keyshare_group(keyshare);
         if hs_type == 1 {
             // supported_versions (0x002b): offers TLS 1.3 (0x0304) and TLS 1.2 (0x0303)
             exts.extend_from_slice(&[0x00, 0x2b, 0x00, 0x05, 0x04, 0x03, 0x04, 0x03, 0x03]);
-            // supported_groups (0x000a): x25519 (0x001d), secp256r1 (0x0017)
-            exts.extend_from_slice(&[0x00, 0x0a, 0x00, 0x06, 0x00, 0x04, 0x00, 0x1d, 0x00, 0x17]);
+            // supported_groups (0x000a): requested group (when PQC) + x25519 (0x001d), secp256r1 (0x0017)
+            if group_id == 0x001D {
+                exts.extend_from_slice(&[
+                    0x00, 0x0a, 0x00, 0x06, 0x00, 0x04, 0x00, 0x1d, 0x00, 0x17,
+                ]);
+            } else {
+                exts.extend_from_slice(&[0x00, 0x0a, 0x00, 0x08, 0x00, 0x06]);
+                exts.extend_from_slice(&group_id.to_be_bytes());
+                exts.extend_from_slice(&[0x00, 0x1d, 0x00, 0x17]);
+            }
             // signature_algorithms (0x000d): ecdsa_secp256r1_sha256, rsa_pss_rsae_sha256, rsa_pkcs1_sha256
             exts.extend_from_slice(&[
                 0x00, 0x0d, 0x00, 0x08, 0x00, 0x06, 0x04, 0x03, 0x08, 0x04, 0x04, 0x01,
             ]);
-            // key_share (0x0033): client_shares x25519 (0x001d), 32-byte key_exchange
-            exts.extend_from_slice(&[0x00, 0x33, 0x00, 0x26, 0x00, 0x24, 0x00, 0x1d, 0x00, 0x20]);
-            exts.extend_from_slice(&[0x42; 32]);
+            // key_share (0x0033): client_shares entry
+            let entry_len = (4usize + ch_share_len) as u16;
+            let ext_len = (2usize + usize::from(entry_len)) as u16;
+            exts.extend_from_slice(&0x0033u16.to_be_bytes());
+            exts.extend_from_slice(&ext_len.to_be_bytes());
+            exts.extend_from_slice(&entry_len.to_be_bytes());
+            exts.extend_from_slice(&group_id.to_be_bytes());
+            exts.extend_from_slice(&(ch_share_len as u16).to_be_bytes());
+            exts.resize(exts.len() + ch_share_len, 0x42);
         } else if hs_type == 2 {
             // supported_versions (0x002b): ServerHello selected_version = TLS 1.3 (0x0304)
             exts.extend_from_slice(&[0x00, 0x2b, 0x00, 0x02, 0x03, 0x04]);
-            // key_share (0x0033): server_share x25519 (0x001d), 32-byte key_exchange
-            exts.extend_from_slice(&[0x00, 0x33, 0x00, 0x24, 0x00, 0x1d, 0x00, 0x20]);
-            exts.extend_from_slice(&[0x43; 32]);
+            // key_share (0x0033): server_share entry
+            let ext_len = (4usize + sh_share_len) as u16;
+            exts.extend_from_slice(&0x0033u16.to_be_bytes());
+            exts.extend_from_slice(&ext_len.to_be_bytes());
+            exts.extend_from_slice(&group_id.to_be_bytes());
+            exts.extend_from_slice(&(sh_share_len as u16).to_be_bytes());
+            exts.resize(exts.len() + sh_share_len, 0x43);
         }
     }
     if !extra_exts.is_empty() {
@@ -90,7 +136,7 @@ pub(crate) fn build_tls_client_hello_handshake(
     cs: u16,
     extra_exts: &[u8],
 ) -> Vec<u8> {
-    let exts = build_tls_extensions(1, true, sni, alpn, extra_exts, &[]);
+    let exts = build_tls_extensions(1, true, sni, alpn, None, extra_exts, &[]);
     let mut hs_body = Vec::with_capacity(64 + exts.len());
     hs_body.extend_from_slice(&0x0303u16.to_be_bytes()); // legacy_version = TLS 1.2
     hs_body.extend_from_slice(&[0x11; 32]); // Client Random
@@ -175,7 +221,15 @@ pub fn build_tls_payload(_ctx: &WireContext, spec: &TlsSpec, payload_bytes: &[u8
         1 // ClientHello (default)
     };
 
-    let exts = build_tls_extensions(hs_type, is_tls13, spec.sni, spec.alpn, &[], payload_bytes);
+    let exts = build_tls_extensions(
+        hs_type,
+        is_tls13,
+        spec.sni,
+        spec.alpn,
+        spec.keyshare,
+        &[],
+        payload_bytes,
+    );
 
     let mut hs_body = Vec::new();
     if hs_type == 2 {

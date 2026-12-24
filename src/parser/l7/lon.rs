@@ -16,24 +16,25 @@ use crate::parser::{ParsedField, Stream, parse_u32, tag};
 /// Parses a LonTalk / CEA-852 CNIP protocol declaration, packet type, session, or address field.
 pub(crate) fn parse_lon_field<'i, 'a>(input: &mut Stream<'i, 'a>) -> PResult<ParsedField<'a>> {
     alt((
-        tag(Token::Lon).map(|(_, s)| ParsedField::Protocol(Protocol::Lon, (s.start, s.len()))),
-        tag(Token::Data)
+        tag(Token::Kw("lon"))
+            .map(|(_, s)| ParsedField::Protocol(Protocol::Lon, (s.start, s.len()))),
+        tag(Token::Kw("data"))
             .map(|(_, s)| ParsedField::L7StringField("LON_MSG_TYPE", "data", (s.start, s.len()))),
-        tag(Token::Config)
+        tag(Token::Kw("config"))
             .map(|(_, s)| ParsedField::L7StringField("LON_MSG_TYPE", "config", (s.start, s.len()))),
-        tag(Token::StatusReq).map(|(_, s)| {
+        tag(Token::Kw("statusreq")).map(|(_, s)| {
             ParsedField::L7StringField("LON_MSG_TYPE", "statusreq", (s.start, s.len()))
         }),
-        tag(Token::StatusResp).map(|(_, s)| {
+        tag(Token::Kw("statusresp")).map(|(_, s)| {
             ParsedField::L7StringField("LON_MSG_TYPE", "statusresp", (s.start, s.len()))
         }),
-        (tag(Token::SessionId), cut_err(parse_u32)).map(|((_, s), v)| {
+        (tag(Token::Kw("sessionid")), cut_err(parse_u32)).map(|((_, s), v)| {
             ParsedField::L7U32Field("LON_SESSION_ID", v, (s.start, s.end - s.start))
         }),
-        (tag(Token::Subnet), cut_err(parse_u32)).map(|((_, s), v)| {
+        (tag(Token::Kw("subnet")), cut_err(parse_u32)).map(|((_, s), v)| {
             ParsedField::L7U32Field("LON_SUBNET", v, (s.start, s.end - s.start))
         }),
-        (tag(Token::Node), cut_err(parse_u32))
+        (tag(Token::Kw("node")), cut_err(parse_u32))
             .map(|((_, s), v)| ParsedField::L7U32Field("LON_NODE", v, (s.start, s.end - s.start))),
     ))
     .parse_next(input)

@@ -32,7 +32,7 @@ pub(crate) struct Ipv6HeaderFields<'a> {
     pub(crate) router_alert: bool,
     /// RFC 8200 Fragment Header identification (`ipid`, present when NH `44` specifies non-zero ID
     /// or zero-ID initial fragment without `mf`/`fragoffset`).
-    pub(crate) ipid: Option<u16>,
+    pub(crate) ipid: Option<u32>,
     /// RFC 8200 Fragment Header More Fragments bit (`mf`, NH `44`).
     pub(crate) mf: bool,
     /// RFC 8200 Fragment Header 13-bit Fragment Offset in 8-octet units (`fragoffset`, NH `44`).
@@ -81,7 +81,7 @@ pub(crate) fn extract_ipv6_l3(b: &[u8]) -> Option<Ipv6HeaderFields<'_>> {
     let mut next_header = b[6];
     let mut pos = 40usize;
     let mut router_alert = false;
-    let mut ipid: Option<u16> = None;
+    let mut ipid: Option<u32> = None;
     let mut mf = false;
     let mut frag_offset = 0u16;
     let mut ext_count = 0usize;
@@ -94,6 +94,10 @@ pub(crate) fn extract_ipv6_l3(b: &[u8]) -> Option<Ipv6HeaderFields<'_>> {
             }
             // Preserve SRv6 Routing Header (type 4) for L3 protocol 43 dissection.
             if next_header == 43 && b[..pkt_end].get(pos + 2) == Some(&4) {
+                break;
+            }
+            // Preserve standalone IPv6 extension headers (`hopopt`/`ipv6route`/`ipv6opts`) terminating in NH 59.
+            if b[pos] == 59 && !router_alert && ipid.is_none() {
                 break;
             }
             let ext_len = ((b[pos + 1] as usize) + 1) * 8;
@@ -129,10 +133,13 @@ pub(crate) fn extract_ipv6_l3(b: &[u8]) -> Option<Ipv6HeaderFields<'_>> {
             if pos + 8 > pkt_end {
                 break;
             }
+            if b[pos] == 59 && !router_alert && ipid.is_none() {
+                break;
+            }
             let off_m = be_u16(b, pos + 2);
             let fo = (off_m >> 3) & 0x1FFF;
             let frag_mf = (off_m & 0x0001) != 0;
-            let frag_id = (be_u32(b, pos + 4) & 0xFFFF) as u16;
+            let frag_id = be_u32(b, pos + 4);
             frag_offset = fo;
             mf = frag_mf;
             if frag_id != 0 || (!frag_mf && fo == 0) {

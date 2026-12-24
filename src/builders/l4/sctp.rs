@@ -78,7 +78,10 @@ fn pad_sctp_4(buf: &mut Vec<u8>) {
 ///
 /// # Errors
 /// Returns `CompilerError::BackendError` if IP versions do not match or chunk length exceeds 65,535 bytes.
-#[allow(clippy::too_many_arguments)]
+#[expect(
+    clippy::too_many_arguments,
+    reason = "public SCTP DATA chunk builder signature"
+)]
 pub fn build_sctp_l7_packet(
     src_ip: core::net::IpAddr,
     dst_ip: core::net::IpAddr,
@@ -308,6 +311,11 @@ pub fn build_sctp_payload(
 }
 
 #[cfg(test)]
+#[allow(
+    clippy::unwrap_used,
+    clippy::expect_used,
+    reason = "unit test assertions"
+)]
 mod tests {
     use super::*;
 

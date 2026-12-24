@@ -20,61 +20,61 @@ use crate::parser::{ParsedField, Stream, parse_any_str, parse_ip, parse_u32, tag
 pub(crate) fn parse_gtpc_field<'i, 'a>(input: &mut Stream<'i, 'a>) -> PResult<ParsedField<'a>> {
     alt((
         alt((
-            tag(Token::Gtpc)
+            tag(Token::Kw("gtpc"))
                 .map(|(_, s)| ParsedField::Protocol(Protocol::Gtpc, (s.start, s.len()))),
-            tag(Token::EchoRequest).map(|(_, s)| {
+            tag(Token::Kw("echorequest")).map(|(_, s)| {
                 ParsedField::L7StringField("MSG_TYPE", "ECHOREQUEST", (s.start, s.len()))
             }),
-            tag(Token::EchoReply).map(|(_, s)| {
+            tag(Token::Kw("echoreply")).map(|(_, s)| {
                 ParsedField::L7StringField("MSG_TYPE", "ECHORESPONSE", (s.start, s.len()))
             }),
-            tag(Token::EchoResponse).map(|(_, s)| {
+            tag(Token::Kw("echoresponse")).map(|(_, s)| {
                 ParsedField::L7StringField("MSG_TYPE", "ECHORESPONSE", (s.start, s.len()))
             }),
-            tag(Token::CreateSessionRequest).map(|(_, s)| {
+            tag(Token::Kw("createsessionrequest")).map(|(_, s)| {
                 ParsedField::L7StringField("MSG_TYPE", "CREATESESSIONREQUEST", (s.start, s.len()))
             }),
-            tag(Token::CreateSessionResponse).map(|(_, s)| {
+            tag(Token::Kw("createsessionresponse")).map(|(_, s)| {
                 ParsedField::L7StringField("MSG_TYPE", "CREATESESSIONRESPONSE", (s.start, s.len()))
             }),
-            tag(Token::ModifyBearerRequest).map(|(_, s)| {
+            tag(Token::Kw("modifybearerrequest")).map(|(_, s)| {
                 ParsedField::L7StringField("MSG_TYPE", "MODIFYBEARERREQUEST", (s.start, s.len()))
             }),
         )),
         alt((
-            tag(Token::ModifyBearerResponse).map(|(_, s)| {
+            tag(Token::Kw("modifybearerresponse")).map(|(_, s)| {
                 ParsedField::L7StringField("MSG_TYPE", "MODIFYBEARERRESPONSE", (s.start, s.len()))
             }),
-            tag(Token::DeleteSessionRequest).map(|(_, s)| {
+            tag(Token::Kw("deletesessionrequest")).map(|(_, s)| {
                 ParsedField::L7StringField("MSG_TYPE", "DELETESESSIONREQUEST", (s.start, s.len()))
             }),
-            tag(Token::DeleteSessionResponse).map(|(_, s)| {
+            tag(Token::Kw("deletesessionresponse")).map(|(_, s)| {
                 ParsedField::L7StringField("MSG_TYPE", "DELETESESSIONRESPONSE", (s.start, s.len()))
             }),
-            (tag(Token::MsgType), cut_err(parse_any_str)).map(|((_, s), v)| {
+            (tag(Token::Kw("msgtype")), cut_err(parse_any_str)).map(|((_, s), v)| {
                 ParsedField::L7StringField("MSG_TYPE", v, (s.start, s.end - s.start))
             }),
-            (tag(Token::Teid), cut_err(parse_u32))
+            (tag(Token::Kw("teid")), cut_err(parse_u32))
                 .map(|((_, s), v)| ParsedField::L7U32Field("TEID", v, (s.start, s.end - s.start))),
-            (tag(Token::SeqNum), cut_err(parse_u32)).map(|((_, s), v)| {
+            (tag(Token::Kw("seqnum")), cut_err(parse_u32)).map(|((_, s), v)| {
                 ParsedField::L7U32Field("SEQ_NUM", v, (s.start, s.end - s.start))
             }),
         )),
         alt((
-            (tag(Token::Cause), cut_err(parse_u32))
+            (tag(Token::Kw("cause")), cut_err(parse_u32))
                 .map(|((_, s), v)| ParsedField::L7U32Field("CAUSE", v, (s.start, s.end - s.start))),
-            (tag(Token::Imsi), cut_err(parse_any_str)).map(|((_, s), v)| {
+            (tag(Token::Kw("imsi")), cut_err(parse_any_str)).map(|((_, s), v)| {
                 ParsedField::L7StringField("IMSI", v, (s.start, s.end - s.start))
             }),
-            (tag(Token::Apn), cut_err(parse_any_str)).map(|((_, s), v)| {
+            (tag(Token::Kw("apn")), cut_err(parse_any_str)).map(|((_, s), v)| {
                 ParsedField::L7StringField("APN", v, (s.start, s.end - s.start))
             }),
-            (tag(Token::Rat), cut_err(parse_u32))
+            (tag(Token::Kw("rat")), cut_err(parse_u32))
                 .map(|((_, s), v)| ParsedField::L7U32Field("RAT", v, (s.start, s.end - s.start))),
-            (tag(Token::Recovery), cut_err(parse_u32)).map(|((_, s), v)| {
+            (tag(Token::Kw("recovery")), cut_err(parse_u32)).map(|((_, s), v)| {
                 ParsedField::L7U32Field("RECOVERY", v, (s.start, s.end - s.start))
             }),
-            (tag(Token::Addr), cut_err(parse_ip))
+            (tag(Token::Kw("addr")), cut_err(parse_ip))
                 .map(|((_, s), v)| ParsedField::L7IpField("ADDR", v, (s.start, s.end - s.start))),
         )),
     ))

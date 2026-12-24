@@ -19,38 +19,40 @@ use crate::parser::{ParsedField, Stream, parse_any_str, parse_u32, tag};
 pub(crate) fn parse_knxnetip_field<'i, 'a>(input: &mut Stream<'i, 'a>) -> PResult<ParsedField<'a>> {
     alt((
         alt((
-            tag(Token::Knxnetip)
+            tag(Token::Kw("knxnetip"))
                 .map(|(_, s)| ParsedField::Protocol(Protocol::Knxnetip, (s.start, s.len()))),
-            tag(Token::Connect).map(|(_, s)| {
+            tag(Token::Kw("connect")).map(|(_, s)| {
                 ParsedField::L7StringField("KNX_SERVICE", "connectreq", (s.start, s.len()))
             }),
-            tag(Token::Connack).map(|(_, s)| {
+            tag(Token::Kw("connack")).map(|(_, s)| {
                 ParsedField::L7StringField("KNX_SERVICE", "connectresp", (s.start, s.len()))
             }),
-            tag(Token::Disconnect).map(|(_, s)| {
+            tag(Token::Kw("disconnect")).map(|(_, s)| {
                 ParsedField::L7StringField("KNX_SERVICE", "disconnectreq", (s.start, s.len()))
             }),
-            (tag(Token::Service), cut_err(parse_any_str)).map(|((_, s), v)| {
+            (tag(Token::Kw("service")), cut_err(parse_any_str)).map(|((_, s), v)| {
                 ParsedField::L7StringField("KNX_SERVICE", v, (s.start, s.end - s.start))
             }),
-            (tag(Token::Channel), cut_err(parse_u32)).map(|((_, s), v)| {
+            (tag(Token::Kw("channel")), cut_err(parse_u32)).map(|((_, s), v)| {
                 ParsedField::L7U32Field("KNX_CHANNEL", v, (s.start, s.end - s.start))
             }),
-            (tag(Token::SeqNum), cut_err(parse_u32)).map(|((_, s), v)| {
+            (tag(Token::Kw("seqnum")), cut_err(parse_u32)).map(|((_, s), v)| {
                 ParsedField::L7U32Field("KNX_SEQ", v, (s.start, s.end - s.start))
             }),
         )),
         alt((
-            (tag(Token::Status), cut_err(parse_u32)).map(|((_, s), v)| {
+            (tag(Token::Kw("status")), cut_err(parse_u32)).map(|((_, s), v)| {
                 ParsedField::L7U32Field("KNX_STATUS", v, (s.start, s.end - s.start))
             }),
-            (tag(Token::Src), cut_err(parse_u32))
+            (tag(Token::Kw("src")), cut_err(parse_u32))
                 .map(|((_, s), v)| ParsedField::L7U32Field("SRC", v, (s.start, s.end - s.start))),
-            (tag(Token::Dst), cut_err(parse_u32))
+            (tag(Token::Kw("dst")), cut_err(parse_u32))
                 .map(|((_, s), v)| ParsedField::L7U32Field("DST", v, (s.start, s.end - s.start))),
-            tag(Token::Read).map(|(_, s)| ParsedField::L7Flag("KNX_READ", (s.start, s.len()))),
-            tag(Token::Write).map(|(_, s)| ParsedField::L7Flag("KNX_WRITE", (s.start, s.len()))),
-            (tag(Token::Value), cut_err(parse_u32))
+            tag(Token::Kw("read"))
+                .map(|(_, s)| ParsedField::L7Flag("KNX_READ", (s.start, s.len()))),
+            tag(Token::Kw("write"))
+                .map(|(_, s)| ParsedField::L7Flag("KNX_WRITE", (s.start, s.len()))),
+            (tag(Token::Kw("value")), cut_err(parse_u32))
                 .map(|((_, s), v)| ParsedField::L7U32Field("VALUE", v, (s.start, s.end - s.start))),
         )),
     ))

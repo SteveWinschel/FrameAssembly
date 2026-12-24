@@ -42,46 +42,46 @@ fn is_valid_s7_area(val: &str) -> bool {
 pub(crate) fn parse_s7comm_field<'i, 'a>(input: &mut Stream<'i, 'a>) -> PResult<ParsedField<'a>> {
     alt((
         alt((
-            tag(Token::S7comm)
+            tag(Token::Kw("s7comm"))
                 .map(|(_, s)| ParsedField::Protocol(Protocol::S7comm, (s.start, s.len()))),
-            tag(Token::SetupComm)
+            tag(Token::Kw("setupcomm"))
                 .map(|(_, s)| ParsedField::L7StringField("FUNC", "SETUP_COMM", (s.start, s.len()))),
-            tag(Token::ReadVar)
+            tag(Token::Kw("readvar"))
                 .map(|(_, s)| ParsedField::L7StringField("FUNC", "READ_VAR", (s.start, s.len()))),
-            tag(Token::WriteVar)
+            tag(Token::Kw("writevar"))
                 .map(|(_, s)| ParsedField::L7StringField("FUNC", "WRITE_VAR", (s.start, s.len()))),
-            tag(Token::PlcControl).map(|(_, s)| {
+            tag(Token::Kw("plccontrol")).map(|(_, s)| {
                 ParsedField::L7StringField("FUNC", "PLC_CONTROL", (s.start, s.len()))
             }),
-            tag(Token::Szl)
+            tag(Token::Kw("szl"))
                 .map(|(_, s)| ParsedField::L7StringField("FUNC", "SZL", (s.start, s.len()))),
-            (tag(Token::Rosctr), cut_err(parse_any_str)).map(|((_, s), v)| {
+            (tag(Token::Kw("rosctr")), cut_err(parse_any_str)).map(|((_, s), v)| {
                 ParsedField::L7StringField("ROSCTR", v, (s.start, s.end - s.start))
             }),
         )),
         alt((
-            (tag(Token::PduRef), cut_err(parse_u32)).map(|((_, s), v)| {
+            (tag(Token::Kw("pduref")), cut_err(parse_u32)).map(|((_, s), v)| {
                 ParsedField::L7U32Field("PDU_REF", v, (s.start, s.end - s.start))
             }),
-            (tag(Token::Func), parse_any_str).map(|((_, s), v)| {
+            (tag(Token::Kw("func")), parse_any_str).map(|((_, s), v)| {
                 ParsedField::L7StringField("FUNC", v, (s.start, s.end - s.start))
             }),
-            (tag(Token::Area), parse_u32)
+            (tag(Token::Kw("area")), parse_u32)
                 .map(|((_, s), v)| ParsedField::L7U32Field("AREA", v, (s.start, s.end - s.start))),
             (
-                tag(Token::Area),
+                tag(Token::Kw("area")),
                 cut_err(parse_any_str.verify(is_valid_s7_area)),
             )
                 .map(|((_, s), v)| {
                     ParsedField::L7StringField("AREA", v, (s.start, s.end - s.start))
                 }),
-            (tag(Token::DbNum), cut_err(parse_u32)).map(|((_, s), v)| {
+            (tag(Token::Kw("dbnum")), cut_err(parse_u32)).map(|((_, s), v)| {
                 ParsedField::L7U32Field("DB_NUM", v, (s.start, s.end - s.start))
             }),
-            (tag(Token::Offset), cut_err(parse_u32)).map(|((_, s), v)| {
+            (tag(Token::Kw("offset")), cut_err(parse_u32)).map(|((_, s), v)| {
                 ParsedField::L7U32Field("OFFSET", v, (s.start, s.end - s.start))
             }),
-            (tag(Token::Count), cut_err(parse_u32))
+            (tag(Token::Kw("count")), cut_err(parse_u32))
                 .map(|((_, s), v)| ParsedField::L7U32Field("COUNT", v, (s.start, s.end - s.start))),
         )),
     ))

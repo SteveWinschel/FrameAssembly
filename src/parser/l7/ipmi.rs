@@ -19,39 +19,40 @@ use crate::parser::{ParsedField, Stream, parse_any_str, parse_u32, parse_u64, ta
 pub(crate) fn parse_ipmi_field<'i, 'a>(input: &mut Stream<'i, 'a>) -> PResult<ParsedField<'a>> {
     alt((
         alt((
-            tag(Token::Ipmi)
+            tag(Token::Kw("ipmi"))
                 .map(|(_, s)| ParsedField::Protocol(Protocol::Ipmi, (s.start, s.len()))),
-            tag(Token::Ping)
+            tag(Token::Kw("ping"))
                 .map(|(_, s)| ParsedField::L7StringField("MSG_TYPE", "PING", (s.start, s.len()))),
-            tag(Token::Pong)
+            tag(Token::Kw("pong"))
                 .map(|(_, s)| ParsedField::L7StringField("MSG_TYPE", "PONG", (s.start, s.len()))),
-            (tag(Token::MsgType), cut_err(parse_any_str)).map(|((_, s), v)| {
+            (tag(Token::Kw("msgtype")), cut_err(parse_any_str)).map(|((_, s), v)| {
                 ParsedField::L7StringField("MSG_TYPE", v, (s.start, s.end - s.start))
             }),
-            (tag(Token::Version), cut_err(parse_u32)).map(|((_, s), v)| {
+            (tag(Token::Kw("version")), cut_err(parse_u32)).map(|((_, s), v)| {
                 ParsedField::L7U32Field("VERSION", v, (s.start, s.end - s.start))
             }),
-            tag(Token::Request)
+            tag(Token::Kw("request"))
                 .map(|(_, s)| ParsedField::L7Flag("IPMI_REQUEST", (s.start, s.len()))),
-            tag(Token::Response).map(|(_, s)| ParsedField::L7Flag("RESPONSE", (s.start, s.len()))),
+            tag(Token::Kw("response"))
+                .map(|(_, s)| ParsedField::L7Flag("RESPONSE", (s.start, s.len()))),
         )),
         alt((
-            (tag(Token::Netfn), cut_err(parse_u32))
+            (tag(Token::Kw("netfn")), cut_err(parse_u32))
                 .map(|((_, s), v)| ParsedField::L7U32Field("NETFN", v, (s.start, s.end - s.start))),
-            (tag(Token::Cmd), cut_err(parse_u32)).map(|((_, s), v)| {
+            (tag(Token::Kw("cmd")), cut_err(parse_u32)).map(|((_, s), v)| {
                 ParsedField::L7U32Field("IPMI_CMD", v, (s.start, s.end - s.start))
             }),
-            (tag(Token::Lun), cut_err(parse_u32))
+            (tag(Token::Kw("lun")), cut_err(parse_u32))
                 .map(|((_, s), v)| ParsedField::L7U32Field("LUN", v, (s.start, s.end - s.start))),
-            (tag(Token::Rqseq), cut_err(parse_u32))
+            (tag(Token::Kw("rqseq")), cut_err(parse_u32))
                 .map(|((_, s), v)| ParsedField::L7U32Field("RQSEQ", v, (s.start, s.end - s.start))),
-            (tag(Token::SessionId), cut_err(parse_u64)).map(|((_, s), v)| {
+            (tag(Token::Kw("sessionid")), cut_err(parse_u64)).map(|((_, s), v)| {
                 ParsedField::L7U64Field("SESSION_ID", v, (s.start, s.end - s.start))
             }),
-            (tag(Token::SeqNum), cut_err(parse_u32)).map(|((_, s), v)| {
+            (tag(Token::Kw("seqnum")), cut_err(parse_u32)).map(|((_, s), v)| {
                 ParsedField::L7U32Field("SEQ_NUM", v, (s.start, s.end - s.start))
             }),
-            (tag(Token::Status), cut_err(parse_u32)).map(|((_, s), v)| {
+            (tag(Token::Kw("status")), cut_err(parse_u32)).map(|((_, s), v)| {
                 ParsedField::L7U32Field("STATUS", v, (s.start, s.end - s.start))
             }),
         )),

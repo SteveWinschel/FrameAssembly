@@ -1,7 +1,10 @@
 //! Shared test helpers, RAII temporary file/directory guards, packet dissectors,
 //! and in-memory capture round-trip utilities for `tests/integration/`.
 
-#![allow(dead_code)]
+#![allow(
+    dead_code,
+    reason = "shared integration test helpers used across multiple sibling test modules"
+)]
 
 use std::fs;
 use std::net::{IpAddr, Ipv4Addr, Ipv6Addr};
@@ -294,7 +297,7 @@ pub fn read_capture_frames(path: &Path) -> Result<Vec<Vec<u8>>, String> {
         let mut reader = pcap_file::pcapng::PcapNgReader::new(std::io::Cursor::new(bytes))
             .map_err(|e| format!("Failed to create PCAPNG reader: {e}"))?;
         while let Some(block) = reader.next_block() {
-            let block = block.map_err(|e| format!("Failed to read block: {e}"))?;
+            let (block, _state) = block.map_err(|e| format!("Failed to read block: {e}"))?;
             if let pcap_file::pcapng::Block::EnhancedPacket(epb) = block {
                 frames.push(epb.data.to_vec());
             }
@@ -304,7 +307,7 @@ pub fn read_capture_frames(path: &Path) -> Result<Vec<Vec<u8>>, String> {
             .map_err(|e| format!("Failed to create classic PCAP reader: {e}"))?;
         while let Some(pkt) = reader.next_packet() {
             let pkt = pkt.map_err(|e| format!("Failed to read classic PCAP packet: {e}"))?;
-            frames.push(pkt.data.to_vec());
+            frames.push(pkt.data().to_vec());
         }
     }
     Ok(frames)

@@ -34,14 +34,14 @@ fn parse_oid_val<'i, 'a>(input: &mut Stream<'i, 'a>) -> PResult<&'a str> {
 
 /// Helper to parse an OID field.
 fn parse_oid<'i, 'a>(input: &mut Stream<'i, 'a>) -> PResult<ParsedField<'a>> {
-    let (_, span) = tag(Token::Oid).parse_next(input)?;
+    let (_, span) = tag(Token::Kw("oid")).parse_next(input)?;
     let val = cut_err(parse_oid_val).parse_next(input)?;
     Ok(ParsedField::Oid(val, (span.start, span.end - span.start)))
 }
 
 /// Helper to parse an Enterprise OID field.
 fn parse_enterprise<'i, 'a>(input: &mut Stream<'i, 'a>) -> PResult<ParsedField<'a>> {
-    let (_, span) = tag(Token::Enterprise).parse_next(input)?;
+    let (_, span) = tag(Token::Kw("enterprise")).parse_next(input)?;
     let val = cut_err(parse_oid_val).parse_next(input)?;
     Ok(ParsedField::Enterprise(
         val,
@@ -51,18 +51,19 @@ fn parse_enterprise<'i, 'a>(input: &mut Stream<'i, 'a>) -> PResult<ParsedField<'
 
 /// Helper to parse a single VarBind AST entry.
 fn parse_varbind<'i, 'a>(input: &mut Stream<'i, 'a>) -> PResult<ParsedField<'a>> {
-    let (_, span) = tag(Token::VarBind).parse_next(input)?;
+    let (_, span) = tag(Token::Kw("varbind")).parse_next(input)?;
     let oid = cut_err(parse_oid_val).parse_next(input)?;
     let val = cut_err(alt((
         tag(Token::NullVal).value(VarBindType::Null),
-        (tag(Token::StringVal), cut_err(parse_raw_string_lit)).map(|(_, s)| VarBindType::String(s)),
-        (tag(Token::IntVal), cut_err(parse_i32)).map(|(_, v)| VarBindType::Int(v)),
-        (tag(Token::TimeTicksVal), cut_err(parse_u32)).map(|(_, v)| VarBindType::TimeTicks(v)),
-        (tag(Token::IpVal), cut_err(parse_ip)).map(|(_, i)| VarBindType::Ip(i)),
-        (tag(Token::OidVal), cut_err(parse_oid_val)).map(|(_, s)| VarBindType::OidVal(s)),
-        (tag(Token::Counter32Val), cut_err(parse_u32)).map(|(_, v)| VarBindType::Counter32(v)),
-        (tag(Token::Gauge32Val), cut_err(parse_u32)).map(|(_, v)| VarBindType::Gauge32(v)),
-        (tag(Token::Counter64Val), cut_err(parse_u64)).map(|(_, v)| VarBindType::Counter64(v)),
+        (tag(Token::Kw("string")), cut_err(parse_raw_string_lit))
+            .map(|(_, s)| VarBindType::String(s)),
+        (tag(Token::Kw("int")), cut_err(parse_i32)).map(|(_, v)| VarBindType::Int(v)),
+        (tag(Token::Kw("timeticks")), cut_err(parse_u32)).map(|(_, v)| VarBindType::TimeTicks(v)),
+        (tag(Token::Kw("ipval")), cut_err(parse_ip)).map(|(_, i)| VarBindType::Ip(i)),
+        (tag(Token::Kw("oidval")), cut_err(parse_oid_val)).map(|(_, s)| VarBindType::OidVal(s)),
+        (tag(Token::Kw("counter32")), cut_err(parse_u32)).map(|(_, v)| VarBindType::Counter32(v)),
+        (tag(Token::Kw("gauge32")), cut_err(parse_u32)).map(|(_, v)| VarBindType::Gauge32(v)),
+        (tag(Token::Kw("counter64")), cut_err(parse_u64)).map(|(_, v)| VarBindType::Counter64(v)),
     )))
     .parse_next(input)?;
     Ok(ParsedField::VarBind(
@@ -73,13 +74,13 @@ fn parse_varbind<'i, 'a>(input: &mut Stream<'i, 'a>) -> PResult<ParsedField<'a>>
 
 /// Helper to parse SNMPv3 authentication parameters.
 fn parse_auth<'i, 'a>(input: &mut Stream<'i, 'a>) -> PResult<ParsedField<'a>> {
-    let (_, span) = tag(Token::Auth).parse_next(input)?;
+    let (_, span) = tag(Token::Kw("auth")).parse_next(input)?;
     let auth_type = cut_err(alt((
-        tag(Token::Md5).value(SnmpAuthType::Md5),
-        tag(Token::Sha).value(SnmpAuthType::Sha),
-        tag(Token::Sha256).value(SnmpAuthType::Sha256),
-        tag(Token::Sha384).value(SnmpAuthType::Sha384),
-        tag(Token::Sha512).value(SnmpAuthType::Sha512),
+        tag(Token::Kw("md5")).value(SnmpAuthType::Md5),
+        tag(Token::Kw("sha")).value(SnmpAuthType::Sha),
+        tag(Token::Kw("sha256")).value(SnmpAuthType::Sha256),
+        tag(Token::Kw("sha384")).value(SnmpAuthType::Sha384),
+        tag(Token::Kw("sha512")).value(SnmpAuthType::Sha512),
     )))
     .parse_next(input)?;
     let pass = cut_err(parse_raw_string_lit).parse_next(input)?;
@@ -92,10 +93,10 @@ fn parse_auth<'i, 'a>(input: &mut Stream<'i, 'a>) -> PResult<ParsedField<'a>> {
 
 /// Helper to parse SNMPv3 privacy parameters.
 fn parse_priv<'i, 'a>(input: &mut Stream<'i, 'a>) -> PResult<ParsedField<'a>> {
-    let (_, span) = tag(Token::Priv).parse_next(input)?;
+    let (_, span) = tag(Token::Kw("priv")).parse_next(input)?;
     let priv_type = cut_err(alt((
-        tag(Token::Des).value(SnmpPrivType::Des),
-        tag(Token::Aes).value(SnmpPrivType::Aes),
+        tag(Token::Kw("des")).value(SnmpPrivType::Des),
+        tag(Token::Kw("aes")).value(SnmpPrivType::Aes),
     )))
     .parse_next(input)?;
     let pass = cut_err(parse_raw_string_lit).parse_next(input)?;
@@ -110,39 +111,39 @@ fn parse_priv<'i, 'a>(input: &mut Stream<'i, 'a>) -> PResult<ParsedField<'a>> {
 pub(crate) fn parse_snmp_field<'i, 'a>(input: &mut Stream<'i, 'a>) -> PResult<ParsedField<'a>> {
     alt((
         alt((
-            tag(Token::Snmp1)
+            tag(Token::Kw("snmp1"))
                 .map(|(_, s)| ParsedField::Protocol(Protocol::Snmp1, (s.start, s.len()))),
-            tag(Token::Snmp2)
+            tag(Token::Kw("snmp2"))
                 .map(|(_, s)| ParsedField::Protocol(Protocol::Snmp2, (s.start, s.len()))),
-            tag(Token::Snmp3)
+            tag(Token::Kw("snmp3"))
                 .map(|(_, s)| ParsedField::Protocol(Protocol::Snmp3, (s.start, s.len()))),
-            (tag(Token::Community), cut_err(parse_raw_string_lit))
+            (tag(Token::Kw("community")), cut_err(parse_raw_string_lit))
                 .map(|((_, s), v)| ParsedField::Community(v, (s.start, s.end - s.start))),
-            (tag(Token::User), parse_str_val)
+            (tag(Token::Kw("user")), parse_str_val)
                 .map(|((_, s), v)| ParsedField::User(v, (s.start, s.end - s.start))),
-            (tag(Token::SysUpTime), cut_err(parse_u32))
+            (tag(Token::Kw("sysuptime")), cut_err(parse_u32))
                 .map(|((_, s), v)| ParsedField::SysUpTime(v, (s.start, s.end - s.start))),
-            (tag(Token::AgentIp), cut_err(parse_ip))
+            (tag(Token::Kw("agentip")), cut_err(parse_ip))
                 .map(|((_, s), v)| ParsedField::AgentIp(v, (s.start, s.end - s.start))),
-            (tag(Token::GenTrap), cut_err(parse_u32))
+            (tag(Token::Kw("gentrap")), cut_err(parse_u32))
                 .map(|((_, s), v)| ParsedField::GenTrap(v, (s.start, s.end - s.start))),
         )),
         alt((
-            (tag(Token::SpecTrap), cut_err(parse_u32))
+            (tag(Token::Kw("spectrap")), cut_err(parse_u32))
                 .map(|((_, s), v)| ParsedField::SpecTrap(v, (s.start, s.end - s.start))),
-            (tag(Token::EngineId), cut_err(parse_raw_string_lit))
+            (tag(Token::Kw("engineid")), cut_err(parse_raw_string_lit))
                 .map(|((_, s), v)| ParsedField::EngineId(v, (s.start, s.end - s.start))),
-            (tag(Token::EngineBoots), cut_err(parse_u32))
+            (tag(Token::Kw("engineboots")), cut_err(parse_u32))
                 .map(|((_, s), v)| ParsedField::EngineBoots(v, (s.start, s.end - s.start))),
-            (tag(Token::EngineTime), cut_err(parse_u32))
+            (tag(Token::Kw("enginetime")), cut_err(parse_u32))
                 .map(|((_, s), v)| ParsedField::EngineTime(v, (s.start, s.end - s.start))),
-            (tag(Token::ContextName), cut_err(parse_raw_string_lit))
+            (tag(Token::Kw("contextname")), cut_err(parse_raw_string_lit))
                 .map(|((_, s), v)| ParsedField::ContextName(v, (s.start, s.end - s.start))),
-            (tag(Token::NonRepeaters), cut_err(parse_u32))
+            (tag(Token::Kw("nonrepeaters")), cut_err(parse_u32))
                 .map(|((_, s), v)| ParsedField::NonRepeaters(v, (s.start, s.end - s.start))),
-            (tag(Token::MaxRepetitions), cut_err(parse_u32))
+            (tag(Token::Kw("maxrepetitions")), cut_err(parse_u32))
                 .map(|((_, s), v)| ParsedField::MaxRepetitions(v, (s.start, s.end - s.start))),
-            (tag(Token::ReqId), cut_err(parse_u32))
+            (tag(Token::Kw("reqid")), cut_err(parse_u32))
                 .map(|((_, s), v)| ParsedField::ReqId(v, (s.start, s.end - s.start))),
         )),
         alt((
@@ -153,21 +154,21 @@ pub(crate) fn parse_snmp_field<'i, 'a>(input: &mut Stream<'i, 'a>) -> PResult<Pa
             parse_priv,
         )),
         alt((
-            tag(Token::Trap)
+            tag(Token::Kw("trap"))
                 .map(|(_, s)| ParsedField::PduType(SnmpPduType::Trap, (s.start, s.len()))),
-            tag(Token::Get)
+            tag(Token::Kw("get"))
                 .map(|(_, s)| ParsedField::PduType(SnmpPduType::Get, (s.start, s.len()))),
-            tag(Token::Set)
+            tag(Token::Kw("set"))
                 .map(|(_, s)| ParsedField::PduType(SnmpPduType::Set, (s.start, s.len()))),
-            tag(Token::Response)
+            tag(Token::Kw("response"))
                 .map(|(_, s)| ParsedField::PduType(SnmpPduType::Response, (s.start, s.len()))),
-            tag(Token::Inform)
+            tag(Token::Kw("inform"))
                 .map(|(_, s)| ParsedField::PduType(SnmpPduType::Inform, (s.start, s.len()))),
-            tag(Token::GetNext)
+            tag(Token::Kw("getnext"))
                 .map(|(_, s)| ParsedField::PduType(SnmpPduType::GetNext, (s.start, s.len()))),
-            tag(Token::GetBulk)
+            tag(Token::Kw("getbulk"))
                 .map(|(_, s)| ParsedField::PduType(SnmpPduType::GetBulk, (s.start, s.len()))),
-            tag(Token::Report)
+            tag(Token::Kw("report"))
                 .map(|(_, s)| ParsedField::PduType(SnmpPduType::Report, (s.start, s.len()))),
         )),
     ))

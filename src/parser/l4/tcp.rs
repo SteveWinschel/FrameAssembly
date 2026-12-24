@@ -21,50 +21,51 @@ use crate::parser::{ParsedField, Stream, parse_hex_payload, parse_u8, parse_u16,
 pub(crate) fn parse_tcp_field<'i, 'a>(input: &mut Stream<'i, 'a>) -> PResult<ParsedField<'a>> {
     alt((
         alt((
-            tag(Token::Tcp).map(|(_, s)| ParsedField::Protocol(Protocol::Tcp, (s.start, s.len()))),
-            (tag(Token::Win), cut_err(parse_u16))
+            tag(Token::Kw("tcp"))
+                .map(|(_, s)| ParsedField::Protocol(Protocol::Tcp, (s.start, s.len()))),
+            (tag(Token::Kw("win")), cut_err(parse_u16))
                 .map(|((_, s), v)| ParsedField::Win(v, (s.start, s.end - s.start))),
-            (tag(Token::Window), cut_err(parse_u16))
+            (tag(Token::Kw("window")), cut_err(parse_u16))
                 .map(|((_, s), v)| ParsedField::Win(v, (s.start, s.end - s.start))),
-            (tag(Token::Urgent), cut_err(parse_u16))
+            (tag(Token::Kw("urgent")), cut_err(parse_u16))
                 .map(|((_, s), v)| ParsedField::Urgent(v, (s.start, s.end - s.start))),
-            (tag(Token::Mss), cut_err(parse_u16))
+            (tag(Token::Kw("mss")), cut_err(parse_u16))
                 .map(|((_, s), v)| ParsedField::Mss(v, (s.start, s.end - s.start))),
         )),
         alt((
-            (tag(Token::Wscale), cut_err(parse_u8))
+            (tag(Token::Kw("wscale")), cut_err(parse_u8))
                 .map(|((_, s), v)| ParsedField::Wscale(v, (s.start, s.end - s.start))),
-            tag(Token::SackPerm).map(|(_, s)| ParsedField::SackPerm((s.start, s.len()))),
+            tag(Token::Kw("sackperm")).map(|(_, s)| ParsedField::SackPerm((s.start, s.len()))),
             (
-                tag(Token::SackBlock),
+                tag(Token::Kw("sackblock")),
                 cut_err(parse_u32),
                 cut_err(parse_u32),
             )
                 .map(|((_, s), left, right)| {
                     ParsedField::SackBlock(left, right, (s.start, s.len()))
                 }),
-            (tag(Token::Tsval), cut_err(parse_u32))
+            (tag(Token::Kw("tsval")), cut_err(parse_u32))
                 .map(|((_, s), v)| ParsedField::Tsval(v, (s.start, s.end - s.start))),
-            (tag(Token::Tsecr), cut_err(parse_u32))
+            (tag(Token::Kw("tsecr")), cut_err(parse_u32))
                 .map(|((_, s), v)| ParsedField::Tsecr(v, (s.start, s.end - s.start))),
-            (tag(Token::TcpMd5), cut_err(parse_hex_payload))
+            (tag(Token::Kw("tcpmd5")), cut_err(parse_hex_payload))
                 .map(|((_, s), v)| ParsedField::TcpMd5(v, (s.start, s.len()))),
-            (tag(Token::Tfo), cut_err(parse_hex_payload))
+            (tag(Token::Kw("tfo")), cut_err(parse_hex_payload))
                 .map(|((_, s), v)| ParsedField::Tfo(v, (s.start, s.len()))),
-            (tag(Token::TcpAo), cut_err(parse_hex_payload))
+            (tag(Token::Kw("tcpao")), cut_err(parse_hex_payload))
                 .map(|((_, s), v)| ParsedField::TcpAo(v, (s.start, s.len()))),
-            (tag(Token::Mptcp), cut_err(parse_hex_payload))
+            (tag(Token::Kw("mptcp")), cut_err(parse_hex_payload))
                 .map(|((_, s), v)| ParsedField::Mptcp(v, (s.start, s.len()))),
         )),
         alt((
-            tag(Token::Syn).map(|(_, s)| ParsedField::Flag(TcpFlag::Syn, (s.start, s.len()))),
-            tag(Token::Ack).map(|(_, s)| ParsedField::Flag(TcpFlag::Ack, (s.start, s.len()))),
-            tag(Token::Fin).map(|(_, s)| ParsedField::Flag(TcpFlag::Fin, (s.start, s.len()))),
-            tag(Token::Rst).map(|(_, s)| ParsedField::Flag(TcpFlag::Rst, (s.start, s.len()))),
-            tag(Token::Psh).map(|(_, s)| ParsedField::Flag(TcpFlag::Psh, (s.start, s.len()))),
-            tag(Token::Urg).map(|(_, s)| ParsedField::Flag(TcpFlag::Urg, (s.start, s.len()))),
-            tag(Token::Ece).map(|(_, s)| ParsedField::Flag(TcpFlag::Ece, (s.start, s.len()))),
-            tag(Token::Cwr).map(|(_, s)| ParsedField::Flag(TcpFlag::Cwr, (s.start, s.len()))),
+            tag(Token::Kw("syn")).map(|(_, s)| ParsedField::Flag(TcpFlag::Syn, (s.start, s.len()))),
+            tag(Token::Kw("ack")).map(|(_, s)| ParsedField::Flag(TcpFlag::Ack, (s.start, s.len()))),
+            tag(Token::Kw("fin")).map(|(_, s)| ParsedField::Flag(TcpFlag::Fin, (s.start, s.len()))),
+            tag(Token::Kw("rst")).map(|(_, s)| ParsedField::Flag(TcpFlag::Rst, (s.start, s.len()))),
+            tag(Token::Kw("psh")).map(|(_, s)| ParsedField::Flag(TcpFlag::Psh, (s.start, s.len()))),
+            tag(Token::Kw("urg")).map(|(_, s)| ParsedField::Flag(TcpFlag::Urg, (s.start, s.len()))),
+            tag(Token::Kw("ece")).map(|(_, s)| ParsedField::Flag(TcpFlag::Ece, (s.start, s.len()))),
+            tag(Token::Kw("cwr")).map(|(_, s)| ParsedField::Flag(TcpFlag::Cwr, (s.start, s.len()))),
         )),
     ))
     .parse_next(input)

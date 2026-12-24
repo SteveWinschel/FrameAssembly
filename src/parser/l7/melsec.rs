@@ -54,55 +54,55 @@ fn parse_melsec_device_val<'i, 'a>(input: &mut Stream<'i, 'a>) -> PResult<u32> {
 pub(crate) fn parse_melsec_field<'i, 'a>(input: &mut Stream<'i, 'a>) -> PResult<ParsedField<'a>> {
     alt((
         alt((
-            tag(Token::Melsec)
+            tag(Token::Kw("melsec"))
                 .map(|(_, s)| ParsedField::Protocol(Protocol::Melsec, (s.start, s.len()))),
-            tag(Token::Read)
+            tag(Token::Kw("read"))
                 .map(|(_, s)| ParsedField::L7StringField("CMD", "READ", (s.start, s.len()))),
-            tag(Token::Write)
+            tag(Token::Kw("write"))
                 .map(|(_, s)| ParsedField::L7StringField("CMD", "WRITE", (s.start, s.len()))),
-            tag(Token::Response)
+            tag(Token::Kw("response"))
                 .map(|(_, s)| ParsedField::L7Flag("IS_RESPONSE", (s.start, s.len()))),
-            tag(Token::IsResponse)
+            tag(Token::Kw("isresponse"))
                 .map(|(_, s)| ParsedField::L7Flag("IS_RESPONSE", (s.start, s.len()))),
-            (tag(Token::Cmd), cut_err(parse_any_str)).map(|((_, s), v)| {
+            (tag(Token::Kw("cmd")), cut_err(parse_any_str)).map(|((_, s), v)| {
                 ParsedField::L7StringField("CMD", v, (s.start, s.end - s.start))
             }),
-            (tag(Token::Subcmd), cut_err(parse_u32)).map(|((_, s), v)| {
+            (tag(Token::Kw("subcmd")), cut_err(parse_u32)).map(|((_, s), v)| {
                 ParsedField::L7U32Field("MELSEC_SUBCMD", v, (s.start, s.end - s.start))
             }),
         )),
         alt((
-            (tag(Token::Network), cut_err(parse_u32)).map(|((_, s), v)| {
+            (tag(Token::Kw("network")), cut_err(parse_u32)).map(|((_, s), v)| {
                 ParsedField::L7U32Field("MELSEC_NETWORK", v, (s.start, s.end - s.start))
             }),
-            (tag(Token::Pc), cut_err(parse_u32)).map(|((_, s), v)| {
+            (tag(Token::Kw("pc")), cut_err(parse_u32)).map(|((_, s), v)| {
                 ParsedField::L7U32Field("MELSEC_PC", v, (s.start, s.end - s.start))
             }),
-            (tag(Token::Io), cut_err(parse_u32)).map(|((_, s), v)| {
+            (tag(Token::Kw("io")), cut_err(parse_u32)).map(|((_, s), v)| {
                 ParsedField::L7U32Field("MELSEC_IO", v, (s.start, s.end - s.start))
             }),
-            (tag(Token::Station), cut_err(parse_u32)).map(|((_, s), v)| {
+            (tag(Token::Kw("station")), cut_err(parse_u32)).map(|((_, s), v)| {
                 ParsedField::L7U32Field("MELSEC_STATION", v, (s.start, s.end - s.start))
             }),
-            (tag(Token::Timer), cut_err(parse_u32)).map(|((_, s), v)| {
+            (tag(Token::Kw("timer")), cut_err(parse_u32)).map(|((_, s), v)| {
                 ParsedField::L7U32Field("MELSEC_TIMER", v, (s.start, s.end - s.start))
             }),
-            (tag(Token::Device), cut_err(parse_melsec_device_val)).map(|((_, s), v)| {
+            (tag(Token::Kw("device")), cut_err(parse_melsec_device_val)).map(|((_, s), v)| {
                 ParsedField::L7U32Field("MELSEC_DEVICE", v, (s.start, s.end - s.start))
             }),
         )),
         alt((
-            (tag(Token::Addr), cut_err(parse_u32)).map(|((_, s), v)| {
+            (tag(Token::Kw("addr")), cut_err(parse_u32)).map(|((_, s), v)| {
                 ParsedField::L7U32Field("MELSEC_ADDR", v, (s.start, s.end - s.start))
             }),
-            (tag(Token::Count), cut_err(parse_u32))
+            (tag(Token::Kw("count")), cut_err(parse_u32))
                 .map(|((_, s), v)| ParsedField::L7U32Field("COUNT", v, (s.start, s.end - s.start))),
-            (tag(Token::Value), cut_err(parse_u32))
+            (tag(Token::Kw("value")), cut_err(parse_u32))
                 .map(|((_, s), v)| ParsedField::L7U32Field("VALUE", v, (s.start, s.end - s.start))),
-            (tag(Token::Endcode), cut_err(parse_u32)).map(|((_, s), v)| {
+            (tag(Token::Kw("endcode")), cut_err(parse_u32)).map(|((_, s), v)| {
                 ParsedField::L7U32Field("MELSEC_ENDCODE", v, (s.start, s.end - s.start))
             }),
-            (tag(Token::ErrCode), cut_err(parse_u32)).map(|((_, s), v)| {
+            (tag(Token::Kw("errcode")), cut_err(parse_u32)).map(|((_, s), v)| {
                 ParsedField::L7U32Field("MELSEC_ENDCODE", v, (s.start, s.end - s.start))
             }),
         )),

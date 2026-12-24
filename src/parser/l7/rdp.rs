@@ -21,37 +21,38 @@ use crate::parser::{
 pub(crate) fn parse_rdp_field<'i, 'a>(input: &mut Stream<'i, 'a>) -> PResult<ParsedField<'a>> {
     alt((
         alt((
-            tag(Token::Rdp).map(|(_, s)| ParsedField::Protocol(Protocol::Rdp, (s.start, s.len()))),
-            tag(Token::X224Cr).map(|(_, s)| {
+            tag(Token::Kw("rdp"))
+                .map(|(_, s)| ParsedField::Protocol(Protocol::Rdp, (s.start, s.len()))),
+            tag(Token::Kw("x224cr")).map(|(_, s)| {
                 ParsedField::L7StringField("RDP_MSG_TYPE", "X224CR", (s.start, s.len()))
             }),
-            tag(Token::X224Cc).map(|(_, s)| {
+            tag(Token::Kw("x224cc")).map(|(_, s)| {
                 ParsedField::L7StringField("RDP_MSG_TYPE", "X224CC", (s.start, s.len()))
             }),
-            tag(Token::Mcs).map(|(_, s)| {
+            tag(Token::Kw("mcs")).map(|(_, s)| {
                 ParsedField::L7StringField("RDP_MSG_TYPE", "MCS", (s.start, s.len()))
             }),
-            (tag(Token::MsgType), cut_err(parse_any_str)).map(|((_, s), v)| {
+            (tag(Token::Kw("msgtype")), cut_err(parse_any_str)).map(|((_, s), v)| {
                 ParsedField::L7StringField("RDP_MSG_TYPE", v, (s.start, s.end - s.start))
             }),
-            (tag(Token::Cookie), cut_err(parse_str_val)).map(|((_, s), v)| {
+            (tag(Token::Kw("cookie")), cut_err(parse_str_val)).map(|((_, s), v)| {
                 ParsedField::L7StringField("RDP_COOKIE", v, (s.start, s.end - s.start))
             }),
         )),
         alt((
-            (tag(Token::Proto), cut_err(parse_u32)).map(|((_, s), v)| {
+            (tag(Token::Kw("proto")), cut_err(parse_u32)).map(|((_, s), v)| {
                 ParsedField::L7U32Field("RDP_PROTO", v, (s.start, s.end - s.start))
             }),
-            (tag(Token::Flags), cut_err(parse_u8)).map(|((_, s), v)| {
+            (tag(Token::Kw("flags")), cut_err(parse_u8)).map(|((_, s), v)| {
                 ParsedField::L7U32Field("RDP_FLAGS", u32::from(v), (s.start, s.end - s.start))
             }),
-            (tag(Token::SessionId), cut_err(parse_u16)).map(|((_, s), v)| {
+            (tag(Token::Kw("sessionid")), cut_err(parse_u16)).map(|((_, s), v)| {
                 ParsedField::L7U32Field("RDP_SESSION_ID", u32::from(v), (s.start, s.end - s.start))
             }),
-            (tag(Token::Width), cut_err(parse_u16)).map(|((_, s), v)| {
+            (tag(Token::Kw("width")), cut_err(parse_u16)).map(|((_, s), v)| {
                 ParsedField::L7U32Field("RDP_WIDTH", u32::from(v), (s.start, s.end - s.start))
             }),
-            (tag(Token::Height), cut_err(parse_u16)).map(|((_, s), v)| {
+            (tag(Token::Kw("height")), cut_err(parse_u16)).map(|((_, s), v)| {
                 ParsedField::L7U32Field("RDP_HEIGHT", u32::from(v), (s.start, s.end - s.start))
             }),
         )),

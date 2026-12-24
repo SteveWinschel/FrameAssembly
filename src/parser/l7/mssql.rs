@@ -26,15 +26,17 @@ fn parse_pkttype_num_str<'i, 'a>(input: &mut Stream<'i, 'a>) -> PResult<&'a str>
 /// Parses primary MS-TDS keyword and packet-type shorthand flags (`<= 8` `alt` arms).
 fn parse_mssql_head<'i, 'a>(input: &mut Stream<'i, 'a>) -> PResult<ParsedField<'a>> {
     alt((
-        tag(Token::Mssql)
+        tag(Token::Kw("mssql"))
             .map(|(_, s)| ParsedField::Protocol(Protocol::Mssql, (s.start, s.end - s.start))),
-        tag(Token::Prelogin)
+        tag(Token::Kw("prelogin"))
             .map(|(_, s)| ParsedField::L7Flag("prelogin", (s.start, s.end - s.start))),
-        tag(Token::Login).map(|(_, s)| ParsedField::L7Flag("login", (s.start, s.end - s.start))),
-        tag(Token::Query).map(|(_, s)| ParsedField::L7Flag("query", (s.start, s.end - s.start))),
-        tag(Token::Ok).map(|(_, s)| ParsedField::L7Flag("ok", (s.start, s.end - s.start))),
-        tag(Token::Err).map(|(_, s)| ParsedField::L7Flag("err", (s.start, s.end - s.start))),
-        tag(Token::Attention)
+        tag(Token::Kw("login"))
+            .map(|(_, s)| ParsedField::L7Flag("login", (s.start, s.end - s.start))),
+        tag(Token::Kw("query"))
+            .map(|(_, s)| ParsedField::L7Flag("query", (s.start, s.end - s.start))),
+        tag(Token::Kw("ok")).map(|(_, s)| ParsedField::L7Flag("ok", (s.start, s.end - s.start))),
+        tag(Token::Kw("err")).map(|(_, s)| ParsedField::L7Flag("err", (s.start, s.end - s.start))),
+        tag(Token::Kw("attention"))
             .map(|(_, s)| ParsedField::L7Flag("attention", (s.start, s.end - s.start))),
     ))
     .parse_next(input)
@@ -43,26 +45,27 @@ fn parse_mssql_head<'i, 'a>(input: &mut Stream<'i, 'a>) -> PResult<ParsedField<'
 /// Parses MS-TDS field modifiers and header controls (`<= 8` `alt` arms).
 fn parse_mssql_mods<'i, 'a>(input: &mut Stream<'i, 'a>) -> PResult<ParsedField<'a>> {
     alt((
-        tag(Token::Response).map(|(_, s)| ParsedField::L7Flag("ok", (s.start, s.end - s.start))),
+        tag(Token::Kw("response"))
+            .map(|(_, s)| ParsedField::L7Flag("ok", (s.start, s.end - s.start))),
         (
-            tag(Token::PktType),
+            tag(Token::Kw("pkttype")),
             cut_err(alt((parse_pkttype_num_str, parse_any_str))),
         )
             .map(|((_, s), v)| {
                 ParsedField::L7StringField("pkt_type", v, (s.start, s.end - s.start))
             }),
-        (tag(Token::User), cut_err(parse_any_str))
+        (tag(Token::Kw("user")), cut_err(parse_any_str))
             .map(|((_, s), v)| ParsedField::User(v, (s.start, s.end - s.start))),
-        (tag(Token::Db), cut_err(parse_any_str))
+        (tag(Token::Kw("db")), cut_err(parse_any_str))
             .map(|((_, s), v)| ParsedField::L7StringField("db", v, (s.start, s.end - s.start))),
-        (tag(Token::Sql), cut_err(parse_any_str))
+        (tag(Token::Kw("sql")), cut_err(parse_any_str))
             .map(|((_, s), v)| ParsedField::L7StringField("sql", v, (s.start, s.end - s.start))),
-        (tag(Token::ErrCode), cut_err(parse_u32))
+        (tag(Token::Kw("errcode")), cut_err(parse_u32))
             .map(|((_, s), v)| ParsedField::L7U32Field("errcode", v, (s.start, s.end - s.start))),
-        (tag(Token::Spid), cut_err(parse_u16)).map(|((_, s), v)| {
+        (tag(Token::Kw("spid")), cut_err(parse_u16)).map(|((_, s), v)| {
             ParsedField::L7U32Field("spid", v as u32, (s.start, s.end - s.start))
         }),
-        (tag(Token::PktId), cut_err(parse_u8)).map(|((_, s), v)| {
+        (tag(Token::Kw("pktid")), cut_err(parse_u8)).map(|((_, s), v)| {
             ParsedField::L7U32Field("pkt_id", v as u32, (s.start, s.end - s.start))
         }),
     ))

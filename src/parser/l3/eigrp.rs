@@ -17,37 +17,37 @@ use crate::parser::{ParsedField, Stream, parse_u32, tag};
 pub(crate) fn parse_eigrp_field<'i, 'a>(input: &mut Stream<'i, 'a>) -> PResult<ParsedField<'a>> {
     alt((
         alt((
-            tag(Token::Eigrp)
+            tag(Token::Kw("eigrp"))
                 .map(|(_, s)| ParsedField::Protocol(Protocol::Eigrp, (s.start, s.len()))),
-            tag(Token::Hello).map(|(_, s)| {
+            tag(Token::Kw("hello")).map(|(_, s)| {
                 ParsedField::L7StringField("EIGRP_TYPE", "hello", (s.start, s.len()))
             }),
-            tag(Token::Update).map(|(_, s)| {
+            tag(Token::Kw("update")).map(|(_, s)| {
                 ParsedField::L7StringField("EIGRP_TYPE", "update", (s.start, s.len()))
             }),
-            tag(Token::Query).map(|(_, s)| {
+            tag(Token::Kw("query")).map(|(_, s)| {
                 ParsedField::L7StringField("EIGRP_TYPE", "query", (s.start, s.len()))
             }),
-            tag(Token::Reply).map(|(_, s)| {
+            tag(Token::Kw("reply")).map(|(_, s)| {
                 ParsedField::L7StringField("EIGRP_TYPE", "reply", (s.start, s.len()))
             }),
-            tag(Token::Ack)
+            tag(Token::Kw("ack"))
                 .map(|(_, s)| ParsedField::L7StringField("EIGRP_TYPE", "ack", (s.start, s.len()))),
         )),
         alt((
-            (tag(Token::Asnum), cut_err(parse_u32)).map(|((_, s), v)| {
+            (tag(Token::Kw("asnum")), cut_err(parse_u32)).map(|((_, s), v)| {
                 ParsedField::L7U32Field("EIGRP_ASNUM", v, (s.start, s.end - s.start))
             }),
-            (tag(Token::Seq), cut_err(parse_u32)).map(|((_, s), v)| {
+            (tag(Token::Kw("seq")), cut_err(parse_u32)).map(|((_, s), v)| {
                 ParsedField::L7U32Field("EIGRP_SEQ", v, (s.start, s.end - s.start))
             }),
-            (tag(Token::AckNum), cut_err(parse_u32)).map(|((_, s), v)| {
+            (tag(Token::Kw("acknum")), cut_err(parse_u32)).map(|((_, s), v)| {
                 ParsedField::L7U32Field("EIGRP_ACKNUM", v, (s.start, s.end - s.start))
             }),
-            (tag(Token::K1), cut_err(parse_u32)).map(|((_, s), v)| {
+            (tag(Token::Kw("k1")), cut_err(parse_u32)).map(|((_, s), v)| {
                 ParsedField::L7U32Field("EIGRP_K1", v, (s.start, s.end - s.start))
             }),
-            (tag(Token::HoldTime), cut_err(parse_u32)).map(|((_, s), v)| {
+            (tag(Token::Kw("holdtime")), cut_err(parse_u32)).map(|((_, s), v)| {
                 ParsedField::L7U32Field("EIGRP_HOLDTIME", v, (s.start, s.end - s.start))
             }),
         )),

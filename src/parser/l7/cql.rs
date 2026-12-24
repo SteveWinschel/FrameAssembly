@@ -3,7 +3,7 @@
 //! This module parses `cql` frame declarations, frame type flags (`options`, `supported`,
 //! `startup`, `ready`, `query`, `result`, `authresponse`), and modifier parameters (`streamid`,
 //! `query <str>`) into protocol-scoped [`ParsedField`] variants. Notice that the dual-role
-//! `query` keyword matches `(Token::Query, parse_raw_string_lit)` before bare `Token::Query`
+//! `query` keyword matches `(Token::Kw("query"), parse_raw_string_lit)` before bare `Token::Kw("query")`
 //! so both `cql query` and `cql query "SELECT ..."` compose cleanly.
 
 use winnow::ModalResult as PResult;
@@ -17,19 +17,19 @@ use crate::parser::{ParsedField, Stream, parse_raw_string_lit, parse_u16, tag};
 /// Parses primary `cql` keyword and CQL v4 opcode selector flags (`<= 8` `alt` arms).
 fn parse_cql_flags<'i, 'a>(input: &mut Stream<'i, 'a>) -> PResult<ParsedField<'a>> {
     alt((
-        tag(Token::Cql)
+        tag(Token::Kw("cql"))
             .map(|(_, s)| ParsedField::Protocol(Protocol::Cql, (s.start, s.end - s.start))),
-        tag(Token::Options)
+        tag(Token::Kw("options"))
             .map(|(_, s)| ParsedField::L7Flag("CQL_OPTIONS", (s.start, s.end - s.start))),
-        tag(Token::Supported)
+        tag(Token::Kw("supported"))
             .map(|(_, s)| ParsedField::L7Flag("CQL_SUPPORTED", (s.start, s.end - s.start))),
-        tag(Token::Startup)
+        tag(Token::Kw("startup"))
             .map(|(_, s)| ParsedField::L7Flag("CQL_STARTUP", (s.start, s.end - s.start))),
-        tag(Token::Ready)
+        tag(Token::Kw("ready"))
             .map(|(_, s)| ParsedField::L7Flag("CQL_READY", (s.start, s.end - s.start))),
-        tag(Token::Result)
+        tag(Token::Kw("result"))
             .map(|(_, s)| ParsedField::L7Flag("CQL_RESULT", (s.start, s.end - s.start))),
-        tag(Token::AuthResponse)
+        tag(Token::Kw("authresponse"))
             .map(|(_, s)| ParsedField::L7Flag("CQL_AUTH_RESPONSE", (s.start, s.end - s.start))),
     ))
     .parse_next(input)
@@ -38,13 +38,13 @@ fn parse_cql_flags<'i, 'a>(input: &mut Stream<'i, 'a>) -> PResult<ParsedField<'a
 /// Parses CQL modifiers and dual-role `query` / `query <str>` clauses (`<= 8` `alt` arms).
 fn parse_cql_params<'i, 'a>(input: &mut Stream<'i, 'a>) -> PResult<ParsedField<'a>> {
     alt((
-        (tag(Token::StreamId), cut_err(parse_u16)).map(|((_, s), v)| {
+        (tag(Token::Kw("streamid")), cut_err(parse_u16)).map(|((_, s), v)| {
             ParsedField::L7U32Field("CQL_STREAM_ID", u32::from(v), (s.start, s.end - s.start))
         }),
-        (tag(Token::Query), parse_raw_string_lit).map(|((_, s), v)| {
+        (tag(Token::Kw("query")), parse_raw_string_lit).map(|((_, s), v)| {
             ParsedField::L7StringField("CQL_QUERY", v, (s.start, s.end - s.start))
         }),
-        tag(Token::Query)
+        tag(Token::Kw("query"))
             .map(|(_, s)| ParsedField::L7Flag("CQL_QUERY_FLAG", (s.start, s.end - s.start))),
     ))
     .parse_next(input)

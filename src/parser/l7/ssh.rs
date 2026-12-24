@@ -17,14 +17,15 @@ use crate::parser::{ParsedField, Stream, parse_str_val, parse_u32, tag};
 /// Parses an SSH protocol declaration or handshake field.
 pub(crate) fn parse_ssh_field<'i, 'a>(input: &mut Stream<'i, 'a>) -> PResult<ParsedField<'a>> {
     alt((
-        tag(Token::Ssh).map(|(_, s)| ParsedField::Protocol(Protocol::Ssh, (s.start, s.len()))),
-        (tag(Token::Banner), cut_err(parse_str_val))
+        tag(Token::Kw("ssh"))
+            .map(|(_, s)| ParsedField::Protocol(Protocol::Ssh, (s.start, s.len()))),
+        (tag(Token::Kw("banner")), cut_err(parse_str_val))
             .map(|((_, s), v)| ParsedField::L7StringField("BANNER", v, (s.start, s.end - s.start))),
-        tag(Token::KexInit).map(|(_, s)| ParsedField::L7Flag("KEXINIT", (s.start, s.len()))),
-        tag(Token::NewKeys).map(|(_, s)| ParsedField::L7Flag("NEWKEYS", (s.start, s.len()))),
-        (tag(Token::MsgCode), cut_err(parse_u32))
+        tag(Token::Kw("kexinit")).map(|(_, s)| ParsedField::L7Flag("KEXINIT", (s.start, s.len()))),
+        tag(Token::Kw("newkeys")).map(|(_, s)| ParsedField::L7Flag("NEWKEYS", (s.start, s.len()))),
+        (tag(Token::Kw("msgcode")), cut_err(parse_u32))
             .map(|((_, s), v)| ParsedField::L7U32Field("MSG_CODE", v, (s.start, s.end - s.start))),
-        (tag(Token::Cookie), parse_str_val)
+        (tag(Token::Kw("cookie")), parse_str_val)
             .map(|((_, s), v)| ParsedField::L7StringField("COOKIE", v, (s.start, s.end - s.start))),
     ))
     .parse_next(input)

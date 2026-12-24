@@ -16,15 +16,18 @@ use crate::parser::{ParsedField, Stream, parse_u8, parse_u16, parse_u32, tag};
 /// Parses a GENEVE protocol declaration or option field.
 pub(crate) fn parse_geneve_field<'i, 'a>(input: &mut Stream<'i, 'a>) -> PResult<ParsedField<'a>> {
     alt((
-        tag(Token::Geneve)
+        tag(Token::Kw("geneve"))
             .map(|(_, s)| ParsedField::Protocol(Protocol::Geneve, (s.start, s.len()))),
-        (alt((tag(Token::Vni), tag(Token::Vnid))), cut_err(parse_u32))
+        (
+            alt((tag(Token::Kw("vni")), tag(Token::Kw("vnid")))),
+            cut_err(parse_u32),
+        )
             .map(|((_, s), v)| ParsedField::Vni(v, (s.start, s.end - s.start))),
-        (tag(Token::OptClass), cut_err(parse_u16))
+        (tag(Token::Kw("optclass")), cut_err(parse_u16))
             .map(|((_, s), v)| ParsedField::OptClass(v, (s.start, s.end - s.start))),
-        (tag(Token::OptType), cut_err(parse_u8))
+        (tag(Token::Kw("opttype")), cut_err(parse_u8))
             .map(|((_, s), v)| ParsedField::OptType(v, (s.start, s.end - s.start))),
-        (tag(Token::ProtocolType), cut_err(parse_u16))
+        (tag(Token::Kw("protocoltype")), cut_err(parse_u16))
             .map(|((_, s), v)| ParsedField::ProtocolType(v, (s.start, s.end - s.start))),
     ))
     .parse_next(input)

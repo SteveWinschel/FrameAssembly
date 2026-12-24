@@ -13,7 +13,7 @@ body:
     attributes:
       label: Protocol Name & RFC / Standard
       description: Name of the protocol or extension and its governing RFC, IEEE, ITU, or vendor specification.
-      placeholder: "e.g. IEEE 802.1AEcg / TRILL (RFC 6325) or PCEP Extensions (RFC 8231)"
+      placeholder: "e.g. QUIC-LB (draft-ietf-quic-load-balancers) or BGP-LS (RFC 9552)"
     validations:
       required: true
 
@@ -34,7 +34,7 @@ body:
     attributes:
       label: Target Testing or Security Use Case
       description: How will you use these generated packets (e.g., Wireshark dissector validation, Suricata/Zeek IDS rules, Checkmk/Zabbix monitoring, firewall ACLs, OT lab replay)?
-      placeholder: "e.g. Testing Suricata or Wireshark dissectors for TRILL-encapsulated campus frames via tcpreplay."
+      placeholder: "e.g. Testing QUIC load balancer routing or BGP-LS topology collectors in an offline lab."
     validations:
       required: true
 
@@ -45,10 +45,10 @@ body:
       description: Sketch how you would expect to write a packet statement in FrameAssembly .frasm syntax (optional).
       render: text
       placeholder: |
-        host rbridge1 { mac 00:1c:73:00:00:01 }
-        host rbridge2 { mac 00:1c:73:00:00:02 }
+        host router1 { ip 192.0.2.1 }
+        host collector { ip 192.0.2.2 }
         compile {
-            rbridge1 -> rbridge2 trill hopcount 32
+            router1 -> collector bgpls nlri 1
         }
 
   - type: textarea

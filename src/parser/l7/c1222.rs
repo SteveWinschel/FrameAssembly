@@ -48,63 +48,63 @@ fn parse_c1222_oid<'i, 'a>(input: &mut Stream<'i, 'a>) -> PResult<&'a str> {
 pub(crate) fn parse_c1222_field<'i, 'a>(input: &mut Stream<'i, 'a>) -> PResult<ParsedField<'a>> {
     alt((
         alt((
-            tag(Token::C1222)
+            tag(Token::Kw("c1222"))
                 .map(|(_, s)| ParsedField::Protocol(Protocol::C1222, (s.start, s.len()))),
-            tag(Token::Read).map(|(_, s)| {
+            tag(Token::Kw("read")).map(|(_, s)| {
                 ParsedField::L7StringField("C1222_SERVICE", "READ", (s.start, s.len()))
             }),
-            tag(Token::Write).map(|(_, s)| {
+            tag(Token::Kw("write")).map(|(_, s)| {
                 ParsedField::L7StringField("C1222_SERVICE", "WRITE", (s.start, s.len()))
             }),
-            tag(Token::Identify).map(|(_, s)| {
+            tag(Token::Kw("identify")).map(|(_, s)| {
                 ParsedField::L7StringField("C1222_SERVICE", "IDENTIFY", (s.start, s.len()))
             }),
-            tag(Token::Logon).map(|(_, s)| {
+            tag(Token::Kw("logon")).map(|(_, s)| {
                 ParsedField::L7StringField("C1222_SERVICE", "LOGON", (s.start, s.len()))
             }),
-            tag(Token::Logoff).map(|(_, s)| {
+            tag(Token::Kw("logoff")).map(|(_, s)| {
                 ParsedField::L7StringField("C1222_SERVICE", "LOGOFF", (s.start, s.len()))
             }),
-            tag(Token::Terminate).map(|(_, s)| {
+            tag(Token::Kw("terminate")).map(|(_, s)| {
                 ParsedField::L7StringField("C1222_SERVICE", "TERMINATE", (s.start, s.len()))
             }),
         )),
         alt((
-            tag(Token::Response).map(|(_, s)| {
+            tag(Token::Kw("response")).map(|(_, s)| {
                 ParsedField::L7StringField("C1222_SERVICE", "RESPONSE", (s.start, s.len()))
             }),
-            tag(Token::Ok).map(|(_, s)| {
+            tag(Token::Kw("ok")).map(|(_, s)| {
                 ParsedField::L7StringField("C1222_SERVICE", "OK", (s.start, s.len()))
             }),
-            (tag(Token::Service), cut_err(parse_any_str)).map(|((_, s), v)| {
+            (tag(Token::Kw("service")), cut_err(parse_any_str)).map(|((_, s), v)| {
                 ParsedField::L7StringField("C1222_SERVICE", v, (s.start, s.end - s.start))
             }),
-            (tag(Token::CallingAp), cut_err(parse_c1222_oid)).map(|((_, s), v)| {
+            (tag(Token::Kw("callingap")), cut_err(parse_c1222_oid)).map(|((_, s), v)| {
                 ParsedField::L7StringField("C1222_CALLING_AP", v, (s.start, s.end - s.start))
             }),
-            (tag(Token::CalledAp), cut_err(parse_c1222_oid)).map(|((_, s), v)| {
+            (tag(Token::Kw("calledap")), cut_err(parse_c1222_oid)).map(|((_, s), v)| {
                 ParsedField::L7StringField("C1222_CALLED_AP", v, (s.start, s.end - s.start))
             }),
-            (tag(Token::CallingId), cut_err(parse_u32)).map(|((_, s), v)| {
+            (tag(Token::Kw("callingid")), cut_err(parse_u32)).map(|((_, s), v)| {
                 ParsedField::L7U32Field("C1222_CALLING_ID", v, (s.start, s.end - s.start))
             }),
         )),
         alt((
-            (tag(Token::CalledId), cut_err(parse_u32)).map(|((_, s), v)| {
+            (tag(Token::Kw("calledid")), cut_err(parse_u32)).map(|((_, s), v)| {
                 ParsedField::L7U32Field("C1222_CALLED_ID", v, (s.start, s.end - s.start))
             }),
-            (tag(Token::EpsemCtrl), cut_err(parse_u32)).map(|((_, s), v)| {
+            (tag(Token::Kw("epsemctrl")), cut_err(parse_u32)).map(|((_, s), v)| {
                 ParsedField::L7U32Field("C1222_EPSEM_CTRL", v, (s.start, s.end - s.start))
             }),
-            (tag(Token::EdClass), cut_err(parse_u32)).map(|((_, s), v)| {
+            (tag(Token::Kw("edclass")), cut_err(parse_u32)).map(|((_, s), v)| {
                 ParsedField::L7U32Field("C1222_ED_CLASS", v, (s.start, s.end - s.start))
             }),
-            (tag(Token::TableId), cut_err(parse_u32)).map(|((_, s), v)| {
+            (tag(Token::Kw("tableid")), cut_err(parse_u32)).map(|((_, s), v)| {
                 ParsedField::L7U32Field("C1222_TABLE_ID", v, (s.start, s.end - s.start))
             }),
-            (tag(Token::Value), cut_err(parse_u32))
+            (tag(Token::Kw("value")), cut_err(parse_u32))
                 .map(|((_, s), v)| ParsedField::L7U32Field("VALUE", v, (s.start, s.end - s.start))),
-            (tag(Token::ErrCode), cut_err(parse_u32)).map(|((_, s), v)| {
+            (tag(Token::Kw("errcode")), cut_err(parse_u32)).map(|((_, s), v)| {
                 ParsedField::L7U32Field("C1222_ERRCODE", v, (s.start, s.end - s.start))
             }),
         )),

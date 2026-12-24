@@ -17,19 +17,19 @@ use crate::parser::{ParsedField, Stream, parse_str_val, parse_u32, tag};
 /// Parses primary `smpp` protocol token and PDU command flags (`<= 8` `alt` arms).
 fn parse_smpp_flags<'i, 'a>(input: &mut Stream<'i, 'a>) -> PResult<ParsedField<'a>> {
     alt((
-        tag(Token::Smpp)
+        tag(Token::Kw("smpp"))
             .map(|(_, s)| ParsedField::Protocol(Protocol::Smpp, (s.start, s.end - s.start))),
-        tag(Token::BindTransceiver)
+        tag(Token::Kw("bindtransceiver"))
             .map(|(_, s)| ParsedField::L7Flag("SMPP_BIND_TRANSCEIVER", (s.start, s.end - s.start))),
-        tag(Token::SubmitSm)
+        tag(Token::Kw("submitsm"))
             .map(|(_, s)| ParsedField::L7Flag("SMPP_SUBMIT_SM", (s.start, s.end - s.start))),
-        tag(Token::DeliverSm)
+        tag(Token::Kw("deliversm"))
             .map(|(_, s)| ParsedField::L7Flag("SMPP_DELIVER_SM", (s.start, s.end - s.start))),
-        tag(Token::EnquireLink)
+        tag(Token::Kw("enquirelink"))
             .map(|(_, s)| ParsedField::L7Flag("SMPP_ENQUIRE_LINK", (s.start, s.end - s.start))),
-        tag(Token::Unbind)
+        tag(Token::Kw("unbind"))
             .map(|(_, s)| ParsedField::L7Flag("SMPP_UNBIND", (s.start, s.end - s.start))),
-        tag(Token::Response)
+        tag(Token::Kw("response"))
             .map(|(_, s)| ParsedField::L7Flag("SMPP_RESPONSE", (s.start, s.end - s.start))),
     ))
     .parse_next(input)
@@ -38,22 +38,22 @@ fn parse_smpp_flags<'i, 'a>(input: &mut Stream<'i, 'a>) -> PResult<ParsedField<'
 /// Parses SMPP header numeric fields and COctet/short-message string modifiers (`<= 8` `alt` arms).
 fn parse_smpp_params<'i, 'a>(input: &mut Stream<'i, 'a>) -> PResult<ParsedField<'a>> {
     alt((
-        (tag(Token::Status), cut_err(parse_u32)).map(|((_, s), v)| {
+        (tag(Token::Kw("status")), cut_err(parse_u32)).map(|((_, s), v)| {
             ParsedField::L7U32Field("SMPP_STATUS", v, (s.start, s.end - s.start))
         }),
-        (tag(Token::SeqNum), cut_err(parse_u32)).map(|((_, s), v)| {
+        (tag(Token::Kw("seqnum")), cut_err(parse_u32)).map(|((_, s), v)| {
             ParsedField::L7U32Field("SMPP_SEQ_NUM", v, (s.start, s.end - s.start))
         }),
-        (tag(Token::SystemId), cut_err(parse_str_val)).map(|((_, s), v)| {
+        (tag(Token::Kw("systemid")), cut_err(parse_str_val)).map(|((_, s), v)| {
             ParsedField::L7StringField("SMPP_SYSTEM_ID", v, (s.start, s.end - s.start))
         }),
-        (tag(Token::SrcAddr), cut_err(parse_str_val)).map(|((_, s), v)| {
+        (tag(Token::Kw("srcaddr")), cut_err(parse_str_val)).map(|((_, s), v)| {
             ParsedField::L7StringField("SMPP_SRC_ADDR", v, (s.start, s.end - s.start))
         }),
-        (tag(Token::DstAddr), cut_err(parse_str_val)).map(|((_, s), v)| {
+        (tag(Token::Kw("dstaddr")), cut_err(parse_str_val)).map(|((_, s), v)| {
             ParsedField::L7StringField("SMPP_DST_ADDR", v, (s.start, s.end - s.start))
         }),
-        (tag(Token::Message), cut_err(parse_str_val)).map(|((_, s), v)| {
+        (tag(Token::Kw("message")), cut_err(parse_str_val)).map(|((_, s), v)| {
             ParsedField::L7StringField("SMPP_MESSAGE", v, (s.start, s.end - s.start))
         }),
     ))

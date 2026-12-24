@@ -16,18 +16,19 @@ use crate::parser::{ParsedField, Stream, parse_ip, parse_u8, parse_u32, tag};
 /// Parses an SRv6 protocol declaration or Segment Routing Header field.
 pub(crate) fn parse_srv6_field<'i, 'a>(input: &mut Stream<'i, 'a>) -> PResult<ParsedField<'a>> {
     alt((
-        tag(Token::Srv6).map(|(_, s)| ParsedField::Protocol(Protocol::Srv6, (s.start, s.len()))),
-        (tag(Token::NextHeader), cut_err(parse_u8))
+        tag(Token::Kw("srv6"))
+            .map(|(_, s)| ParsedField::Protocol(Protocol::Srv6, (s.start, s.len()))),
+        (tag(Token::Kw("nextheader")), cut_err(parse_u8))
             .map(|((_, s), v)| ParsedField::NextHeader(v, (s.start, s.end - s.start))),
-        (tag(Token::SegLeft), cut_err(parse_u32)).map(|((_, s), v)| {
+        (tag(Token::Kw("segleft")), cut_err(parse_u32)).map(|((_, s), v)| {
             ParsedField::L7U32Field("SRV6_SEG_LEFT", v, (s.start, s.end - s.start))
         }),
-        (tag(Token::Flags), cut_err(parse_u32)).map(|((_, s), v)| {
+        (tag(Token::Kw("flags")), cut_err(parse_u32)).map(|((_, s), v)| {
             ParsedField::L7U32Field("SRV6_FLAGS", v, (s.start, s.end - s.start))
         }),
-        (tag(Token::Tag), cut_err(parse_u32))
+        (tag(Token::Kw("tag")), cut_err(parse_u32))
             .map(|((_, s), v)| ParsedField::L7U32Field("SRV6_TAG", v, (s.start, s.end - s.start))),
-        (tag(Token::Sid), cut_err(parse_ip))
+        (tag(Token::Kw("sid")), cut_err(parse_ip))
             .map(|((_, s), v)| ParsedField::L7IpField("SRV6_SID", v, (s.start, s.end - s.start))),
     ))
     .parse_next(input)

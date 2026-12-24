@@ -167,7 +167,7 @@ pub use crate::ast::l2::mpls::MplsSpec;
 
 /// Layer 3 IPv4 (RFC 791) and IPv6 (RFC 8200) packet header modifiers applied to any frame statement.
 ///
-/// Syntax mapping: `[ttl <0..255>] [dscp <0..63>] [ecn <0..3>] [flowlabel <0..1048575>] [ipid <u16>] [df] [mf] [fragoffset <u16>] [routeralert] [badipchecksum]`
+/// Syntax mapping: `[ttl <0..255>] [dscp <0..63>] [ecn <0..3>] [flowlabel <0..1048575>] [ipid <u32>] [df] [mf] [fragoffset <u16>] [routeralert] [badipchecksum]`
 #[doc(alias = "IPv4")]
 #[doc(alias = "IPv6")]
 #[doc(alias = "dscp")]
@@ -184,8 +184,8 @@ pub struct L3Modifiers {
     pub ecn: Option<u8>,
     /// 20-bit IPv6 Flow Label (`flowlabel <0..=0xFFFFF>`, RFC 6437, default `0`).
     pub flowlabel: Option<u32>,
-    /// 16-bit IPv4 Identification field (`ipid <u16>`, default `0x1234`).
-    pub ipid: Option<u16>,
+    /// IPv4 16-bit Identification (`0..=65535`) or IPv6 32-bit Fragment Identification (`ipid <u32>`).
+    pub ipid: Option<u32>,
     /// IPv4 Don't Fragment flag (`df`, bit 1 of the IPv4 Flags field).
     pub df: bool,
     /// IPv4 More Fragments flag (`mf`, bit 2 of the IPv4 Flags field).
@@ -197,3 +197,308 @@ pub struct L3Modifiers {
     /// Intentionally corrupts the IPv4 header checksum for negative IDS/stack testing (`badipchecksum`).
     pub bad_ip_checksum: bool,
 }
+
+// Extended v3.8.0 L3 protocols
+pub mod aggfrag;
+pub mod amt;
+pub mod ancp;
+pub mod aodv;
+pub mod arubaadp;
+pub mod asap;
+pub mod autorp;
+pub mod ax25;
+pub mod ax4000ip;
+pub mod ayiya;
+pub mod batgw;
+pub mod batman;
+pub mod batvis;
+pub mod cbt;
+pub mod chaos;
+pub mod cltp;
+pub mod cpha;
+pub mod dhcpfo;
+pub mod dlep;
+pub mod dsr;
+pub mod dvmrp;
+pub mod egp;
+pub mod etherip;
+pub mod ethoverip;
+pub mod fcipproto;
+pub mod ggp;
+pub mod gue;
+pub mod hip;
+pub mod hmp;
+pub mod homa;
+pub mod hopopt;
+pub mod idpr;
+pub mod idprcmtp;
+pub mod idrp;
+pub mod ifmp;
+pub mod igap;
+pub mod igrp;
+pub mod il;
+pub mod ilnp;
+pub mod ipcomp;
+pub mod ipv6frag;
+pub mod ipv6nonxt;
+pub mod ipv6opts;
+pub mod ipv6route;
+pub mod ipxinip;
+pub mod irtp;
+pub mod isakmp;
+pub mod isisipv4;
+pub mod isotp4;
+pub mod jmirror;
+pub mod lisptcp;
+pub mod mactelnet;
+pub mod manet;
+pub mod mip;
+pub mod mipv6;
+pub mod mndp;
+pub mod mobile;
+pub mod mplsinip;
+pub mod mplsinudp;
+pub mod msdp;
+pub mod msnip;
+pub mod mtp;
+pub mod mux;
+pub mod ncs;
+pub mod netblt;
+pub mod norm;
+pub mod nvgre;
+pub mod nvp2;
+pub mod olsr;
+pub mod papi;
+pub mod pgm;
+pub mod ple;
+pub mod portcontrol;
+pub mod pup;
+pub mod rawip;
+pub mod rfc1241encap;
+pub mod rfc908rdp;
+pub mod rgmp;
+pub mod rohcinip;
+pub mod rsvpe2ei;
+pub mod scps;
+pub mod sdrp;
+pub mod shim6;
+pub mod sixlowpaneth;
+pub mod skipproto;
+pub mod sscopmce;
+pub mod st2;
+pub mod stt;
+pub mod swipe;
+pub mod tcpencap;
+pub mod udpencap;
+pub mod vinesfrp;
+pub mod vmtp;
+pub mod vxlangpe;
+pub mod wccp;
+pub mod wesp;
+pub mod wlccp;
+pub mod xip;
+pub mod xnet;
+pub mod xtp;
+
+#[doc(inline)]
+pub use amt::*;
+#[doc(inline)]
+pub use ancp::*;
+#[doc(inline)]
+pub use aodv::*;
+#[doc(inline)]
+pub use arubaadp::*;
+#[doc(inline)]
+pub use asap::*;
+#[doc(inline)]
+pub use autorp::*;
+#[doc(inline)]
+pub use ax25::*;
+#[doc(inline)]
+pub use ayiya::*;
+#[doc(inline)]
+pub use batman::*;
+#[doc(inline)]
+pub use cpha::*;
+#[doc(inline)]
+pub use dhcpfo::*;
+#[doc(inline)]
+pub use dlep::*;
+#[doc(inline)]
+pub use dsr::*;
+#[doc(inline)]
+pub use dvmrp::*;
+#[doc(inline)]
+pub use etherip::*;
+#[doc(inline)]
+pub use ethoverip::*;
+#[doc(inline)]
+pub use hip::*;
+#[doc(inline)]
+pub use igrp::*;
+#[doc(inline)]
+pub use ipcomp::*;
+#[doc(inline)]
+pub use jmirror::*;
+#[doc(inline)]
+pub use mactelnet::*;
+#[doc(inline)]
+pub use mip::*;
+#[doc(inline)]
+pub use mipv6::*;
+#[doc(inline)]
+pub use mndp::*;
+#[doc(inline)]
+pub use mplsinip::*;
+#[doc(inline)]
+pub use mplsinudp::*;
+#[doc(inline)]
+pub use msdp::*;
+#[doc(inline)]
+pub use olsr::*;
+#[doc(inline)]
+pub use papi::*;
+#[doc(inline)]
+pub use pgm::*;
+#[doc(inline)]
+pub use portcontrol::*;
+#[doc(inline)]
+pub use rgmp::*;
+#[doc(inline)]
+pub use shim6::*;
+#[doc(inline)]
+pub use vinesfrp::*;
+#[doc(inline)]
+pub use wccp::*;
+#[doc(inline)]
+pub use wlccp::*;
+#[doc(inline)]
+pub use xtp::*;
+
+// Extended 1,175-protocol AST modules
+#[doc(inline)]
+pub use aggfrag::*;
+#[doc(inline)]
+pub use ax4000ip::*;
+#[doc(inline)]
+pub use batgw::*;
+#[doc(inline)]
+pub use batvis::*;
+#[doc(inline)]
+pub use cbt::*;
+#[doc(inline)]
+pub use chaos::*;
+#[doc(inline)]
+pub use cltp::*;
+#[doc(inline)]
+pub use egp::*;
+#[doc(inline)]
+pub use fcipproto::*;
+#[doc(inline)]
+pub use ggp::*;
+#[doc(inline)]
+pub use gue::*;
+#[doc(inline)]
+pub use hmp::*;
+#[doc(inline)]
+pub use homa::*;
+#[doc(inline)]
+pub use hopopt::*;
+#[doc(inline)]
+pub use idpr::*;
+#[doc(inline)]
+pub use idprcmtp::*;
+#[doc(inline)]
+pub use idrp::*;
+#[doc(inline)]
+pub use ifmp::*;
+#[doc(inline)]
+pub use igap::*;
+#[doc(inline)]
+pub use il::*;
+#[doc(inline)]
+pub use ilnp::*;
+#[doc(inline)]
+pub use ipv6frag::*;
+#[doc(inline)]
+pub use ipv6nonxt::*;
+#[doc(inline)]
+pub use ipv6opts::*;
+#[doc(inline)]
+pub use ipv6route::*;
+#[doc(inline)]
+pub use ipxinip::*;
+#[doc(inline)]
+pub use irtp::*;
+#[doc(inline)]
+pub use isakmp::*;
+#[doc(inline)]
+pub use isisipv4::*;
+#[doc(inline)]
+pub use isotp4::*;
+#[doc(inline)]
+pub use lisptcp::*;
+#[doc(inline)]
+pub use manet::*;
+#[doc(inline)]
+pub use mobile::*;
+#[doc(inline)]
+pub use msnip::*;
+#[doc(inline)]
+pub use mtp::*;
+#[doc(inline)]
+pub use mux::*;
+#[doc(inline)]
+pub use ncs::*;
+#[doc(inline)]
+pub use netblt::*;
+#[doc(inline)]
+pub use norm::*;
+#[doc(inline)]
+pub use nvgre::*;
+#[doc(inline)]
+pub use nvp2::*;
+#[doc(inline)]
+pub use ple::*;
+#[doc(inline)]
+pub use pup::*;
+#[doc(inline)]
+pub use rawip::*;
+#[doc(inline)]
+pub use rfc908rdp::*;
+#[doc(inline)]
+pub use rfc1241encap::*;
+#[doc(inline)]
+pub use rohcinip::*;
+#[doc(inline)]
+pub use rsvpe2ei::*;
+#[doc(inline)]
+pub use scps::*;
+#[doc(inline)]
+pub use sdrp::*;
+#[doc(inline)]
+pub use sixlowpaneth::*;
+#[doc(inline)]
+pub use skipproto::*;
+#[doc(inline)]
+pub use sscopmce::*;
+#[doc(inline)]
+pub use st2::*;
+#[doc(inline)]
+pub use stt::*;
+#[doc(inline)]
+pub use swipe::*;
+#[doc(inline)]
+pub use tcpencap::*;
+#[doc(inline)]
+pub use udpencap::*;
+#[doc(inline)]
+pub use vmtp::*;
+#[doc(inline)]
+pub use vxlangpe::*;
+#[doc(inline)]
+pub use wesp::*;
+#[doc(inline)]
+pub use xip::*;
+#[doc(inline)]
+pub use xnet::*;

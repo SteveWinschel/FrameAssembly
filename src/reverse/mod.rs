@@ -9,7 +9,7 @@
 //!    nanoseconds, normalizes link-layer types (`ETHERNET`, `RAW`, `IPV4`, `IPV6`, `LINUX_SLL`,
 //!    `LINUX_SLL2`, `NULL`, `LOOP`) into Ethernet II frames, and strips 60/64-byte Ethernet zero
 //!    padding and 4-byte FCS trailers.
-//! 2. **Layer 2–7 Modular Protocol Dissection (`l2`, `l3`, `l4`, `l7`)**: Decodes all 206 native
+//! 2. **Layer 2–7 Modular Protocol Dissection (`l2`, `l3`, `l4`, `l7`)**: Decodes all 1,175 native
 //!    protocols across Layer 2 through Layer 7 into strongly-typed modifier structures and
 //!    canonical `.frasm` token strings.
 //! 3. **Deterministic Topology Discovery (`topology`)**: Infers sequential `host1`, `host2`, ...
@@ -22,12 +22,14 @@
 //!    TCP sequence/acknowledgment state machine and bidirectional port inheritance to elide
 //!    redundant defaults and emit canonical `host` and `compile` blocks.
 
+pub(crate) mod carriers;
 pub mod confidential;
 pub(crate) mod container;
 pub(crate) mod l2;
 pub(crate) mod l3;
 pub(crate) mod l4;
 pub(crate) mod l7;
+pub(crate) mod linktypes;
 pub(crate) mod oracle;
 pub(crate) mod shadow_emit;
 pub(crate) mod topology;
@@ -53,13 +55,15 @@ pub struct ReverseOutput {
     pub warnings: Vec<String>,
 }
 
-/// Normalized Ethernet II packet and nanosecond timestamp extracted for `frameassembly show`.
+/// Normalized frame and nanosecond timestamp extracted for `frameassembly show`.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct ShowCapturePacket {
     /// Capture timestamp in nanoseconds since the Unix epoch.
     pub timestamp_ns: u64,
-    /// Normalized Ethernet II frame bytes with trailing zero-padding and 4-byte FCS stripped.
+    /// Normalized Ethernet II frame bytes (or `LINUX_SLL2` bytes when `linktype == 276`).
     pub raw_eth_frame: Vec<u8>,
+    /// Standard libpcap/PCAPNG link-layer header type (`LINKTYPE_ETHERNET = 1` or `LINKTYPE_LINUX_SLL2 = 276`).
+    pub linktype: u32,
 }
 
 /// Result returned by a protocol dissector.
@@ -82,8 +86,10 @@ pub struct ProtocolDissection {
 pub(crate) struct DissectedPacket {
     /// Capture timestamp in nanoseconds.
     pub timestamp_ns: u64,
-    /// Normalized Ethernet II frame bytes (with Ethernet zero-padding and 4B FCS stripped).
+    /// Normalized Ethernet II frame bytes (or raw 20B `LINUX_SLL2` + MCTP payload when `linktype == 276`).
     pub raw_eth_frame: Vec<u8>,
+    /// Normalized link-layer header type (`LINKTYPE_ETHERNET = 1` or `LINKTYPE_LINUX_SLL2 = 276`).
+    pub linktype: u32,
     /// Whether the original capture linktype was L3-only (`RAW`/`IPV4`/`IPV6`/`NULL`/`LOOP`).
     pub is_l3_only: bool,
     /// Whether the original capture linktype carried a real destination MAC (`true` only on `ETHERNET`).
@@ -120,23 +126,36 @@ pub(crate) struct DissectedPacket {
     pub l2_payload: Vec<u8>,
     /// High-level protocol dissection result.
     pub dissection: ProtocolDissection,
+    /// Whether this packet carried an OS NIC TX `CHECKSUM_PARTIAL` offload pseudo-header seed.
+    pub(crate) tx_offload_checksum: bool,
 }
 
 /// Runs Stages 2–5 over normalized container frames and merges container + shadow-emitter warnings.
 fn reverse_from_capture_result(capture_result: container::CaptureReadResult) -> ReverseOutput {
     let mut comments: Vec<Option<String>> = Vec::with_capacity(capture_result.frames.len());
+    let mut tx_offload_count = 0usize;
     let packets: Vec<DissectedPacket> = capture_result
         .frames
         .into_iter()
         .map(|mut frame| {
             comments.push(frame.comment.take());
-            l2::dissect_packet(frame)
+            let pkt = l2::dissect_packet(frame);
+            if pkt.tx_offload_checksum {
+                tx_offload_count += 1;
+            }
+            pkt
         })
         .collect();
     let topology = topology::build_topology(&packets);
     let mut output = shadow_emit::emit_frasm_program(&packets, &topology, &comments);
-    if !capture_result.warnings.is_empty() {
-        let mut combined_warnings = capture_result.warnings;
+    let mut combined_warnings = capture_result.warnings;
+    if tx_offload_count > 0 {
+        combined_warnings.push(alloc::format!(
+            "Detected OS NIC TX CHECKSUM_PARTIAL offload checksum seed on {} frame(s); normalized without emitting badchecksum",
+            tx_offload_count
+        ));
+    }
+    if !combined_warnings.is_empty() {
         combined_warnings.extend(output.warnings);
         output.warnings = combined_warnings;
     }
@@ -169,6 +188,7 @@ pub fn read_capture_bytes_for_show(
         .map(|frame| ShowCapturePacket {
             timestamp_ns: frame.timestamp_ns,
             raw_eth_frame: frame.eth_bytes,
+            linktype: frame.linktype,
         })
         .collect();
     Ok((packets, capture_result.warnings))
@@ -190,6 +210,7 @@ pub fn read_capture_for_show(path: &str) -> Result<(Vec<ShowCapturePacket>, Vec<
         .map(|frame| ShowCapturePacket {
             timestamp_ns: frame.timestamp_ns,
             raw_eth_frame: frame.eth_bytes,
+            linktype: frame.linktype,
         })
         .collect();
     Ok((packets, capture_result.warnings))
@@ -380,7 +401,10 @@ pub(crate) fn is_valid_raw_string_body(text: &str) -> bool {
 }
 
 /// Appends ` <keyword> "<value>"` onto `output` when `value != default`.
-#[allow(dead_code)]
+#[allow(
+    dead_code,
+    reason = "shared string-modifier formatting helper for reverse protocol dissectors"
+)]
 pub(crate) fn push_str_if(output: &mut String, keyword: &str, value: &str, default: &str) {
     if value != default {
         if is_valid_raw_string_body(value) {
@@ -392,7 +416,10 @@ pub(crate) fn push_str_if(output: &mut String, keyword: &str, value: &str, defau
 }
 
 /// Appends ` <keyword> <ip>` onto `output` when `ip != default`.
-#[allow(dead_code)]
+#[allow(
+    dead_code,
+    reason = "shared IP-modifier formatting helper for reverse protocol dissectors"
+)]
 pub(crate) fn push_ip_if<T: PartialEq + core::fmt::Display>(
     output: &mut String,
     keyword: &str,
@@ -437,7 +464,10 @@ pub(crate) fn sd(
 }
 
 /// Constructs a [`ProtocolDissection`] with an explicit L4 transport override.
-#[allow(dead_code)]
+#[allow(
+    dead_code,
+    reason = "shared explicit-transport dissection constructor for reverse protocol dissectors"
+)]
 pub(crate) fn sd_tp(
     protocol: Protocol,
     tokens: String,
@@ -453,6 +483,11 @@ pub(crate) fn sd_tp(
 }
 
 #[cfg(test)]
+#[allow(
+    clippy::unwrap_used,
+    clippy::expect_used,
+    reason = "unit test assertions"
+)]
 mod tests {
     use super::*;
     use crate::backend::compile_program;
@@ -461,7 +496,7 @@ mod tests {
     use pcap_file::pcapng::blocks::Block;
     use pcap_file::pcapng::blocks::enhanced_packet::EnhancedPacketBlock;
     use pcap_file::pcapng::blocks::interface_description::{
-        InterfaceDescriptionBlock, InterfaceDescriptionOption,
+        InterfaceDescriptionBlock, InterfaceDescriptionOption, InterfaceTsResolution,
     };
     use std::borrow::Cow;
     use std::time::Duration;
@@ -475,7 +510,9 @@ mod tests {
         let interface_block = InterfaceDescriptionBlock {
             linktype: pcap_file::DataLink::ETHERNET,
             snaplen: 65535,
-            options: alloc::vec![InterfaceDescriptionOption::IfTsResol(9)],
+            options: alloc::vec![InterfaceDescriptionOption::IfTsResol(
+                InterfaceTsResolution::NANO
+            )],
         };
         assert!(
             writer
@@ -1069,7 +1106,9 @@ compile {
             let idb = InterfaceDescriptionBlock {
                 linktype: pcap_file::DataLink::ETHERNET,
                 snaplen: 262_144,
-                options: alloc::vec![InterfaceDescriptionOption::IfTsResol(9)],
+                options: alloc::vec![InterfaceDescriptionOption::IfTsResol(
+                    InterfaceTsResolution::NANO
+                )],
             };
             writer
                 .write_block(&Block::InterfaceDescription(idb))
@@ -1077,7 +1116,11 @@ compile {
             for f in &orig_frames {
                 let mut opts = Vec::new();
                 if let Some(ref c) = f.comment {
-                    opts.push(EnhancedPacketOption::Comment(Cow::Borrowed(c.as_str())));
+                    opts.push(EnhancedPacketOption::Common(
+                        pcap_file::pcapng::blocks::opt_common::CommonOption::Comment(
+                            Cow::Borrowed(c.as_str()),
+                        ),
+                    ));
                 }
                 let epb = EnhancedPacketBlock {
                     interface_id: 0,

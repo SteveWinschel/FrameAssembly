@@ -11,8 +11,8 @@
 #   contrib/packaging/apt/build-deb.sh [VERSION] [BINARY_PATH] [ARCH] [OUTPUT_DIR]
 #
 # Examples:
-#   contrib/packaging/apt/build-deb.sh 3.7.0 target/release/frameassembly amd64 dist
-#   contrib/packaging/apt/build-deb.sh 3.7.0 target/aarch64-unknown-linux-musl/release/frameassembly arm64 dist
+#   contrib/packaging/apt/build-deb.sh 3.8.0 target/release/frameassembly amd64 dist
+#   contrib/packaging/apt/build-deb.sh 3.8.0 target/aarch64-unknown-linux-musl/release/frameassembly arm64 dist
 # ==============================================================================
 
 set -euo pipefail
@@ -142,7 +142,7 @@ Maintainer: Steve Winschel <steve.winschel@users.noreply.github.com>
 Description: Compile .frasm network traffic code to .pcap/.pcapng and reverse captures
  FrameAssembly compiles .frasm network traffic code into nanosecond-precision
  .pcap and .pcapng packet captures and reverses captures back into .frasm code
- across 206 native Layer 2 through Layer 7 protocols for Wireshark, tcpreplay,
+ across 1,175 native Layer 2 through Layer 7 protocols for Wireshark, tcpreplay,
  Suricata, and Zeek.
 Homepage: https://frameassembly-lang.dev/
 EOF

@@ -31,38 +31,38 @@ fn parse_agentx_oid<'i, 'a>(input: &mut Stream<'i, 'a>) -> PResult<&'a str> {
 pub(crate) fn parse_agentx_field<'i, 'a>(input: &mut Stream<'i, 'a>) -> PResult<ParsedField<'a>> {
     alt((
         alt((
-            tag(Token::Agentx)
+            tag(Token::Kw("agentx"))
                 .map(|(_, s)| ParsedField::Protocol(Protocol::Agentx, (s.start, s.len()))),
-            tag(Token::Open).map(|(_, s)| {
+            tag(Token::Kw("open")).map(|(_, s)| {
                 ParsedField::L7StringField("AGENTX_PDUTYPE", "open", (s.start, s.len()))
             }),
-            tag(Token::Close).map(|(_, s)| {
+            tag(Token::Kw("close")).map(|(_, s)| {
                 ParsedField::L7StringField("AGENTX_PDUTYPE", "close", (s.start, s.len()))
             }),
-            tag(Token::Register).map(|(_, s)| {
+            tag(Token::Kw("register")).map(|(_, s)| {
                 ParsedField::L7StringField("AGENTX_PDUTYPE", "register", (s.start, s.len()))
             }),
-            tag(Token::Notify).map(|(_, s)| {
+            tag(Token::Kw("notify")).map(|(_, s)| {
                 ParsedField::L7StringField("AGENTX_PDUTYPE", "notify", (s.start, s.len()))
             }),
-            tag(Token::Ping).map(|(_, s)| {
+            tag(Token::Kw("ping")).map(|(_, s)| {
                 ParsedField::L7StringField("AGENTX_PDUTYPE", "ping", (s.start, s.len()))
             }),
-            tag(Token::Response).map(|(_, s)| {
+            tag(Token::Kw("response")).map(|(_, s)| {
                 ParsedField::L7StringField("AGENTX_PDUTYPE", "response", (s.start, s.len()))
             }),
         )),
         alt((
-            (tag(Token::SessionId), cut_err(parse_u32)).map(|((_, s), v)| {
+            (tag(Token::Kw("sessionid")), cut_err(parse_u32)).map(|((_, s), v)| {
                 ParsedField::L7U32Field("AGENTX_SESSIONID", v, (s.start, s.end - s.start))
             }),
-            (tag(Token::TransId), cut_err(parse_u32)).map(|((_, s), v)| {
+            (tag(Token::Kw("transid")), cut_err(parse_u32)).map(|((_, s), v)| {
                 ParsedField::L7U32Field("AGENTX_TRANSID", v, (s.start, s.end - s.start))
             }),
-            (tag(Token::PktId), cut_err(parse_u32)).map(|((_, s), v)| {
+            (tag(Token::Kw("pktid")), cut_err(parse_u32)).map(|((_, s), v)| {
                 ParsedField::L7U32Field("AGENTX_PKTID", v, (s.start, s.end - s.start))
             }),
-            (tag(Token::Oid), cut_err(parse_agentx_oid)).map(|((_, s), v)| {
+            (tag(Token::Kw("oid")), cut_err(parse_agentx_oid)).map(|((_, s), v)| {
                 ParsedField::L7StringField("AGENTX_OID", v, (s.start, s.end - s.start))
             }),
         )),

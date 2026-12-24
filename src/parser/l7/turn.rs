@@ -45,50 +45,52 @@ fn encode_xor_addr_field(ip: IpAddr, port: Option<u32>) -> Vec<u8> {
 pub(crate) fn parse_turn_field<'i, 'a>(input: &mut Stream<'i, 'a>) -> PResult<ParsedField<'a>> {
     alt((
         alt((
-            tag(Token::Turn)
+            tag(Token::Kw("turn"))
                 .map(|(_, s)| ParsedField::Protocol(Protocol::Turn, (s.start, s.len()))),
-            tag(Token::Allocate).map(|(_, s)| {
+            tag(Token::Kw("allocate")).map(|(_, s)| {
                 ParsedField::L7StringField("MSG_TYPE", "ALLOCATE", (s.start, s.len()))
             }),
-            tag(Token::Refresh).map(|(_, s)| {
+            tag(Token::Kw("refresh")).map(|(_, s)| {
                 ParsedField::L7StringField("MSG_TYPE", "REFRESH", (s.start, s.len()))
             }),
-            tag(Token::CreatePermission).map(|(_, s)| {
+            tag(Token::Kw("createpermission")).map(|(_, s)| {
                 ParsedField::L7StringField("MSG_TYPE", "CREATEPERMISSION", (s.start, s.len()))
             }),
-            tag(Token::ChannelBind).map(|(_, s)| {
+            tag(Token::Kw("channelbind")).map(|(_, s)| {
                 ParsedField::L7StringField("MSG_TYPE", "CHANNELBIND", (s.start, s.len()))
             }),
-            tag(Token::ChannelData).map(|(_, s)| {
+            tag(Token::Kw("channeldata")).map(|(_, s)| {
                 ParsedField::L7StringField("MSG_TYPE", "CHANNELDATA", (s.start, s.len()))
             }),
-            tag(Token::SendIndication).map(|(_, s)| {
+            tag(Token::Kw("sendindication")).map(|(_, s)| {
                 ParsedField::L7StringField("MSG_TYPE", "SENDINDICATION", (s.start, s.len()))
             }),
-            tag(Token::DataIndication).map(|(_, s)| {
+            tag(Token::Kw("dataindication")).map(|(_, s)| {
                 ParsedField::L7StringField("MSG_TYPE", "DATAINDICATION", (s.start, s.len()))
             }),
         )),
         alt((
-            (tag(Token::MsgType), cut_err(parse_any_str)).map(|((_, s), v)| {
+            (tag(Token::Kw("msgtype")), cut_err(parse_any_str)).map(|((_, s), v)| {
                 ParsedField::L7StringField("MSG_TYPE", v, (s.start, s.end - s.start))
             }),
-            tag(Token::Request).map(|(_, s)| ParsedField::L7Flag("REQUEST", (s.start, s.len()))),
-            tag(Token::Response).map(|(_, s)| ParsedField::L7Flag("RESPONSE", (s.start, s.len()))),
-            tag(Token::ErrorKw).map(|(_, s)| ParsedField::L7Flag("ERROR", (s.start, s.len()))),
-            (tag(Token::Txid), cut_err(parse_u32))
+            tag(Token::Kw("request"))
+                .map(|(_, s)| ParsedField::L7Flag("REQUEST", (s.start, s.len()))),
+            tag(Token::Kw("response"))
+                .map(|(_, s)| ParsedField::L7Flag("RESPONSE", (s.start, s.len()))),
+            tag(Token::Kw("error")).map(|(_, s)| ParsedField::L7Flag("ERROR", (s.start, s.len()))),
+            (tag(Token::Kw("txid")), cut_err(parse_u32))
                 .map(|((_, s), v)| ParsedField::L7U32Field("TXID", v, (s.start, s.end - s.start))),
-            (tag(Token::Channel), cut_err(parse_u32)).map(|((_, s), v)| {
+            (tag(Token::Kw("channel")), cut_err(parse_u32)).map(|((_, s), v)| {
                 ParsedField::L7U32Field("CHANNEL", v, (s.start, s.end - s.start))
             }),
-            (tag(Token::Lifetime), cut_err(parse_u32)).map(|((_, s), v)| {
+            (tag(Token::Kw("lifetime")), cut_err(parse_u32)).map(|((_, s), v)| {
                 ParsedField::L7U32Field("LIFETIME", v, (s.start, s.end - s.start))
             }),
             (
-                tag(Token::RequestedTransport),
+                tag(Token::Kw("requestedtransport")),
                 cut_err(alt((
-                    tag(Token::Udp).value(17u8),
-                    tag(Token::Tcp).value(6u8),
+                    tag(Token::Kw("udp")).value(17u8),
+                    tag(Token::Kw("tcp")).value(6u8),
                     parse_u8,
                 ))),
             )
@@ -102,7 +104,7 @@ pub(crate) fn parse_turn_field<'i, 'a>(input: &mut Stream<'i, 'a>) -> PResult<Pa
         )),
         alt((
             (
-                tag(Token::XorMappedAddr),
+                tag(Token::Kw("xormappedaddr")),
                 cut_err(parse_spanned_ip),
                 opt(parse_spanned_u32),
             )
@@ -111,7 +113,7 @@ pub(crate) fn parse_turn_field<'i, 'a>(input: &mut Stream<'i, 'a>) -> PResult<Pa
                     ParsedField::StunXorMapped(ip, port.map(|(p, _)| p), (s.start, end - s.start))
                 }),
             (
-                tag(Token::XorRelayedAddr),
+                tag(Token::Kw("xorrelayedaddr")),
                 cut_err(parse_spanned_ip),
                 opt(parse_spanned_u32),
             )
@@ -124,7 +126,7 @@ pub(crate) fn parse_turn_field<'i, 'a>(input: &mut Stream<'i, 'a>) -> PResult<Pa
                     )
                 }),
             (
-                tag(Token::XorPeerAddr),
+                tag(Token::Kw("xorpeeraddr")),
                 cut_err(parse_spanned_ip),
                 opt(parse_spanned_u32),
             )
@@ -136,10 +138,10 @@ pub(crate) fn parse_turn_field<'i, 'a>(input: &mut Stream<'i, 'a>) -> PResult<Pa
                         (s.start, end - s.start),
                     )
                 }),
-            (tag(Token::ErrCode), cut_err(parse_u32)).map(|((_, s), v)| {
+            (tag(Token::Kw("errcode")), cut_err(parse_u32)).map(|((_, s), v)| {
                 ParsedField::L7U32Field("ERRCODE", v, (s.start, s.end - s.start))
             }),
-            (tag(Token::Software), cut_err(parse_str_val)).map(|((_, s), v)| {
+            (tag(Token::Kw("software")), cut_err(parse_str_val)).map(|((_, s), v)| {
                 ParsedField::L7StringField("SOFTWARE", v, (s.start, s.end - s.start))
             }),
         )),

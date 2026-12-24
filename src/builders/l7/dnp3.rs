@@ -4,7 +4,7 @@
 //! [`Dnp3Spec`] AST node into an IEEE 1815-2012 DNP3 frame over TCP or UDP port 20000. It
 //! constructs the 10-byte Data Link Layer header (`0x0564` sync bytes, length `<= 255`, control
 //! byte `0xC4` for master requests or `0x44` with `DIR = 0` for outstation responses, 16-bit
-//! little-endian `dst` default `10` and `src` default `1`, and reflected `0xA653` CRC-16), and
+//! little-endian `dst` default `10` and `src` default `1`, and reflected `0xA6BC` CRC-16), and
 //! segments transport+application payloads cleanly with per-16-byte chunk CRC-16 trailers.
 
 use crate::ast::*;
@@ -13,7 +13,7 @@ use alloc::vec::Vec;
 
 /// Computes the IEEE 1815 DNP3 16-bit CRC over a byte slice.
 ///
-/// Uses the DNP3 CRC polynomial `0xA653` (bit-reflected `0x3D65`) with initial value `0x0000`
+/// Uses the DNP3 CRC polynomial `0xA6BC` (bit-reflected `0x3D65`) with initial value `0x0000`
 /// and bitwise inverted final remainder.
 pub fn calculate_dnp3_crc(data: &[u8]) -> u16 {
     let mut crc: u16 = 0x0000;
@@ -23,7 +23,7 @@ pub fn calculate_dnp3_crc(data: &[u8]) -> u16 {
             let bit = (crc ^ u16::from(byte)) & 0x0001;
             crc >>= 1;
             if bit != 0 {
-                crc ^= 0xA653;
+                crc ^= 0xA6BC;
             }
             byte >>= 1;
         }
@@ -104,6 +104,9 @@ pub fn build_dnp3_payload(_ctx: &WireContext, spec: &Dnp3Spec, payload_bytes: &[
         app_layer.push(group);
         app_layer.push(variation);
         app_layer.push(0x06); // Qualifier: 0x06 (all objects)
+    } else if func_code == 1 && payload_bytes.is_empty() {
+        // Default IEEE 1815 Read object header: Group 60 (Class Data), Variation 2 (Class 1), Qualifier 0x06.
+        app_layer.extend_from_slice(&[0x3C, 0x02, 0x06]);
     }
 
     if !payload_bytes.is_empty() {

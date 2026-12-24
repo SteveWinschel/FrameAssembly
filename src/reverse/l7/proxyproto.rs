@@ -162,6 +162,11 @@ pub(crate) fn dissect_proxyproto(
 }
 
 #[cfg(test)]
+#[allow(
+    clippy::unwrap_used,
+    clippy::expect_used,
+    reason = "unit test assertions"
+)]
 mod tests {
     use super::*;
 

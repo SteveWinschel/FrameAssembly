@@ -19,39 +19,39 @@ use crate::parser::{ParsedField, Stream, parse_any_str, parse_u32, tag};
 pub(crate) fn parse_ethercat_field<'i, 'a>(input: &mut Stream<'i, 'a>) -> PResult<ParsedField<'a>> {
     alt((
         alt((
-            tag(Token::Ethercat)
+            tag(Token::Kw("ethercat"))
                 .map(|(_, s)| ParsedField::Protocol(Protocol::Ethercat, (s.start, s.len()))),
-            (tag(Token::Cmd), cut_err(parse_any_str)).map(|((_, s), v)| {
+            (tag(Token::Kw("cmd")), cut_err(parse_any_str)).map(|((_, s), v)| {
                 ParsedField::L7StringField("ECAT_CMD", v, (s.start, s.end - s.start))
             }),
-            tag(Token::Nop)
+            tag(Token::Kw("nop"))
                 .map(|(_, s)| ParsedField::L7StringField("ECAT_CMD", "NOP", (s.start, s.len()))),
-            tag(Token::Read)
+            tag(Token::Kw("read"))
                 .map(|(_, s)| ParsedField::L7StringField("ECAT_CMD", "APRD", (s.start, s.len()))),
-            tag(Token::Write)
+            tag(Token::Kw("write"))
                 .map(|(_, s)| ParsedField::L7StringField("ECAT_CMD", "APWR", (s.start, s.len()))),
         )),
         alt((
-            (tag(Token::Idx), cut_err(parse_u32)).map(|((_, s), v)| {
+            (tag(Token::Kw("idx")), cut_err(parse_u32)).map(|((_, s), v)| {
                 ParsedField::L7U32Field("ECAT_IDX", v, (s.start, s.end - s.start))
             }),
-            (tag(Token::Adp), cut_err(parse_u32)).map(|((_, s), v)| {
+            (tag(Token::Kw("adp")), cut_err(parse_u32)).map(|((_, s), v)| {
                 ParsedField::L7U32Field("ECAT_ADP", v, (s.start, s.end - s.start))
             }),
             (
-                alt((tag(Token::Ado), tag(Token::Offset))),
+                alt((tag(Token::Kw("ado")), tag(Token::Kw("offset")))),
                 cut_err(parse_u32),
             )
                 .map(|((_, s), v)| {
                     ParsedField::L7U32Field("ECAT_ADO", v, (s.start, s.end - s.start))
                 }),
-            (tag(Token::Addr), cut_err(parse_u32)).map(|((_, s), v)| {
+            (tag(Token::Kw("addr")), cut_err(parse_u32)).map(|((_, s), v)| {
                 ParsedField::L7U32Field("ECAT_ADDR", v, (s.start, s.end - s.start))
             }),
-            (tag(Token::Irq), cut_err(parse_u32)).map(|((_, s), v)| {
+            (tag(Token::Kw("irq")), cut_err(parse_u32)).map(|((_, s), v)| {
                 ParsedField::L7U32Field("ECAT_IRQ", v, (s.start, s.end - s.start))
             }),
-            (tag(Token::Wkc), cut_err(parse_u32)).map(|((_, s), v)| {
+            (tag(Token::Kw("wkc")), cut_err(parse_u32)).map(|((_, s), v)| {
                 ParsedField::L7U32Field("ECAT_WKC", v, (s.start, s.end - s.start))
             }),
         )),

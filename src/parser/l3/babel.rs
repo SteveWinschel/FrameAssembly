@@ -17,36 +17,36 @@ use crate::parser::{ParsedField, Stream, parse_ip, parse_u32, tag};
 pub(crate) fn parse_babel_field<'i, 'a>(input: &mut Stream<'i, 'a>) -> PResult<ParsedField<'a>> {
     alt((
         alt((
-            tag(Token::Babel)
+            tag(Token::Kw("babel"))
                 .map(|(_, s)| ParsedField::Protocol(Protocol::Babel, (s.start, s.len()))),
-            tag(Token::Hello).map(|(_, s)| {
+            tag(Token::Kw("hello")).map(|(_, s)| {
                 ParsedField::L7StringField("BABEL_TYPE", "hello", (s.start, s.len()))
             }),
-            tag(Token::Ihu)
+            tag(Token::Kw("ihu"))
                 .map(|(_, s)| ParsedField::L7StringField("BABEL_TYPE", "ihu", (s.start, s.len()))),
-            tag(Token::Update).map(|(_, s)| {
+            tag(Token::Kw("update")).map(|(_, s)| {
                 ParsedField::L7StringField("BABEL_TYPE", "update", (s.start, s.len()))
             }),
-            tag(Token::Routereq).map(|(_, s)| {
+            tag(Token::Kw("routereq")).map(|(_, s)| {
                 ParsedField::L7StringField("BABEL_TYPE", "routereq", (s.start, s.len()))
             }),
-            tag(Token::Seqnoreq).map(|(_, s)| {
+            tag(Token::Kw("seqnoreq")).map(|(_, s)| {
                 ParsedField::L7StringField("BABEL_TYPE", "seqnoreq", (s.start, s.len()))
             }),
         )),
         alt((
-            (tag(Token::Seqno), cut_err(parse_u32)).map(|((_, s), v)| {
+            (tag(Token::Kw("seqno")), cut_err(parse_u32)).map(|((_, s), v)| {
                 ParsedField::L7U32Field("BABEL_SEQNO", v, (s.start, s.end - s.start))
             }),
-            (tag(Token::Interval), cut_err(parse_u32)).map(|((_, s), v)| {
+            (tag(Token::Kw("interval")), cut_err(parse_u32)).map(|((_, s), v)| {
                 ParsedField::L7U32Field("BABEL_INTERVAL", v, (s.start, s.end - s.start))
             }),
-            (tag(Token::Metric), cut_err(parse_u32)).map(|((_, s), v)| {
+            (tag(Token::Kw("metric")), cut_err(parse_u32)).map(|((_, s), v)| {
                 ParsedField::L7U32Field("BABEL_METRIC", v, (s.start, s.end - s.start))
             }),
-            (tag(Token::Prefix), cut_err(parse_ip))
+            (tag(Token::Kw("prefix")), cut_err(parse_ip))
                 .map(|((_, s), v)| ParsedField::L7IpField("BABEL_PREFIX", v, (s.start, s.len()))),
-            (tag(Token::Plen), cut_err(parse_u32)).map(|((_, s), v)| {
+            (tag(Token::Kw("plen")), cut_err(parse_u32)).map(|((_, s), v)| {
                 ParsedField::L7U32Field("BABEL_PLEN", v, (s.start, s.end - s.start))
             }),
         )),

@@ -16,30 +16,31 @@ use crate::parser::{ParsedField, Stream, parse_ip, parse_mac, tag};
 /// Parses an ARP protocol declaration or field.
 pub(crate) fn parse_arp_field<'i, 'a>(input: &mut Stream<'i, 'a>) -> PResult<ParsedField<'a>> {
     alt((
-        tag(Token::Arp).map(|(_, s)| ParsedField::Protocol(Protocol::Arp, (s.start, s.len()))),
-        tag(Token::Request)
+        tag(Token::Kw("arp"))
+            .map(|(_, s)| ParsedField::Protocol(Protocol::Arp, (s.start, s.len()))),
+        tag(Token::Kw("request"))
             .map(|(_, s)| ParsedField::ArpOpcode(ArpOpcode::Request, (s.start, s.len()))),
-        tag(Token::Reply)
+        tag(Token::Kw("reply"))
             .map(|(_, s)| ParsedField::ArpOpcode(ArpOpcode::Reply, (s.start, s.len()))),
-        alt((tag(Token::Gratuitous), tag(Token::Garp)))
+        alt((tag(Token::Kw("gratuitous")), tag(Token::Kw("garp"))))
             .map(|(_, s)| ParsedField::Gratuitous((s.start, s.len()))),
         (
-            alt((tag(Token::Sha), tag(Token::SenderMac))),
+            alt((tag(Token::Kw("sha")), tag(Token::Kw("sendermac")))),
             cut_err(parse_mac),
         )
             .map(|((_, s), v)| ParsedField::Sha(v, (s.start, s.end - s.start))),
         (
-            alt((tag(Token::Spa), tag(Token::SenderIp))),
+            alt((tag(Token::Kw("spa")), tag(Token::Kw("senderip")))),
             cut_err(parse_ip),
         )
             .map(|((_, s), v)| ParsedField::Spa(v, (s.start, s.end - s.start))),
         (
-            alt((tag(Token::Tha), tag(Token::TargetMac))),
+            alt((tag(Token::Kw("tha")), tag(Token::Kw("targetmac")))),
             cut_err(parse_mac),
         )
             .map(|((_, s), v)| ParsedField::Tha(v, (s.start, s.end - s.start))),
         (
-            alt((tag(Token::Tpa), tag(Token::TargetIp))),
+            alt((tag(Token::Kw("tpa")), tag(Token::Kw("targetip")))),
             cut_err(parse_ip),
         )
             .map(|((_, s), v)| ParsedField::Tpa(v, (s.start, s.end - s.start))),

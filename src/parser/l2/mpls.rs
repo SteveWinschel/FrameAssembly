@@ -15,15 +15,15 @@ use crate::parser::{ParsedField, Stream, parse_u8, parse_u32, tag};
 /// Parses an MPLS protocol declaration, label, or header field.
 pub(crate) fn parse_mpls_field<'i, 'a>(input: &mut Stream<'i, 'a>) -> PResult<ParsedField<'a>> {
     alt((
-        (tag(Token::Mpls), opt(parse_u32))
+        (tag(Token::Kw("mpls")), opt(parse_u32))
             .map(|((_, s), v)| ParsedField::Mpls(v.unwrap_or(0), (s.start, s.end - s.start))),
-        (tag(Token::Label), cut_err(parse_u32))
+        (tag(Token::Kw("label")), cut_err(parse_u32))
             .map(|((_, s), v)| ParsedField::Mpls(v, (s.start, s.end - s.start))),
-        (tag(Token::Exp), cut_err(parse_u8))
+        (crate::parser::tag_kw_any(&["exp", "tc"]), cut_err(parse_u8))
             .map(|((_, s), v)| ParsedField::Exp(v, (s.start, s.end - s.start))),
-        (tag(Token::Bos), cut_err(parse_u8))
+        (tag(Token::Kw("bos")), cut_err(parse_u8))
             .map(|((_, s), v)| ParsedField::Bos(v, (s.start, s.end - s.start))),
-        (tag(Token::MplsTtl), cut_err(parse_u8))
+        (tag(Token::Kw("mplsttl")), cut_err(parse_u8))
             .map(|((_, s), v)| ParsedField::MplsTtl(v, (s.start, s.end - s.start))),
     ))
     .parse_next(input)

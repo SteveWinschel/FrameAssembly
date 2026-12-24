@@ -18,43 +18,43 @@ use crate::parser::{ParsedField, Stream, parse_str_val, parse_u8, parse_u32, par
 pub(crate) fn parse_tacacs_field<'i, 'a>(input: &mut Stream<'i, 'a>) -> PResult<ParsedField<'a>> {
     alt((
         alt((
-            tag(Token::Tacacs)
+            tag(Token::Kw("tacacs"))
                 .map(|(_, s)| ParsedField::Protocol(Protocol::Tacacs, (s.start, s.len()))),
             (
-                tag(Token::Type),
+                tag(Token::Kw("type")),
                 alt((
-                    tag(Token::Authen).value("AUTHEN"),
-                    tag(Token::Author).value("AUTHOR"),
-                    tag(Token::Acct).value("ACCT"),
+                    tag(Token::Kw("authen")).value("AUTHEN"),
+                    tag(Token::Kw("author")).value("AUTHOR"),
+                    tag(Token::Kw("acct")).value("ACCT"),
                     parse_str_val,
                 )),
             )
                 .map(|((_, s), v)| {
                     ParsedField::L7StringField("TACACS_TYPE", v, (s.start, s.end - s.start))
                 }),
-            tag(Token::Authen).map(|(_, s)| {
+            tag(Token::Kw("authen")).map(|(_, s)| {
                 ParsedField::L7StringField("TACACS_TYPE", "AUTHEN", (s.start, s.len()))
             }),
-            tag(Token::Author).map(|(_, s)| {
+            tag(Token::Kw("author")).map(|(_, s)| {
                 ParsedField::L7StringField("TACACS_TYPE", "AUTHOR", (s.start, s.len()))
             }),
         )),
         alt((
-            tag(Token::Acct).map(|(_, s)| {
+            tag(Token::Kw("acct")).map(|(_, s)| {
                 ParsedField::L7StringField("TACACS_TYPE", "ACCT", (s.start, s.len()))
             }),
-            (tag(Token::Seq), cut_err(parse_u32)).map(|((_, s), v)| {
+            (tag(Token::Kw("seq")), cut_err(parse_u32)).map(|((_, s), v)| {
                 ParsedField::L7U32Field("TACACS_SEQ", v, (s.start, s.end - s.start))
             }),
-            (tag(Token::Flags), cut_err(parse_u8))
+            (tag(Token::Kw("flags")), cut_err(parse_u8))
                 .map(|((_, s), v)| ParsedField::FlagsByte(v, (s.start, s.end - s.start))),
-            (tag(Token::SessionId), cut_err(parse_u64)).map(|((_, s), v)| {
+            (tag(Token::Kw("sessionid")), cut_err(parse_u64)).map(|((_, s), v)| {
                 ParsedField::L7U64Field("SESSION_ID", v, (s.start, s.end - s.start))
             }),
-            (tag(Token::Data), parse_str_val).map(|((_, s), v)| {
+            (tag(Token::Kw("data")), parse_str_val).map(|((_, s), v)| {
                 ParsedField::L7StringField("DATA", v, (s.start, s.end - s.start))
             }),
-            (tag(Token::User), parse_str_val)
+            (tag(Token::Kw("user")), parse_str_val)
                 .map(|((_, s), v)| ParsedField::User(v, (s.start, s.end - s.start))),
         )),
     ))

@@ -9,7 +9,7 @@ on:
   workflow_dispatch:
     inputs:
       tag:
-        description: 'Existing git tag to build and publish (e.g. v3.7.0)'
+        description: 'Existing git tag to build and publish (e.g. v3.8.0)'
         required: false
         type: string
 
@@ -18,6 +18,7 @@ permissions:
 
 env:
   CARGO_TERM_COLOR: always
+  CARGO_BUILD_WARNINGS: deny
   CARGO_PROFILE_RELEASE_STRIP: symbols
   # Statically link the MSVC C runtime so Windows .exe files need no VC++ Redistributable
   CARGO_TARGET_X86_64_PC_WINDOWS_MSVC_RUSTFLAGS: '-C target-feature=+crt-static'
@@ -581,7 +582,7 @@ jobs:
             echo "frameassembly-wasm ${{ needs.prepare.outputs.version }} already published on NPM; skipping."
             exit 0
           fi
-          echo "//registry.npmjs.org/:_authToken=${{ secrets.NPM_TOKEN }}" > ~/.npmrc
+          echo "//registry.npmjs.org/:_authToken=$NPM_TOKEN" > ~/.npmrc
           npm publish --provenance --access public
 
       - name: Publish to NPM Registry via OIDC Trusted Publisher
@@ -619,7 +620,7 @@ jobs:
             echo "SteveWinschel.frameassembly-vscode ${{ needs.prepare.outputs.version }} already published; skipping."
             exit 0
           fi
-          npx --yes @vscode/vsce@latest publish -p "${{ secrets.VSCE_PAT }}" --packagePath "dist/frameassembly-vscode.vsix"
+          npx --yes @vscode/vsce@latest publish -p "$VSCE_PAT" --packagePath "dist/frameassembly-vscode.vsix"
 
       - name: Publish to Visual Studio Marketplace via OIDC Trusted Publisher
         id: vsce_oidc_publish
@@ -658,7 +659,10 @@ jobs:
           TAP_DIR="${RUNNER_TEMP}/tap-repo"
           TAP_REPO="homebrew-tap-FrameAssembly"
           rm -rf "$TAP_DIR"
-          if git clone "https://x-access-token:${HOMEBREW_TAP_TOKEN}@github.com/SteveWinschel/${TAP_REPO}.git" "$TAP_DIR" 2>/dev/null; then
+          TAP_AUTH_B64="$(printf 'x-access-token:%s' "$HOMEBREW_TAP_TOKEN" | base64 | tr -d '\r\n')"
+          echo "::add-mask::$TAP_AUTH_B64"
+          TAP_EXTRAHEADER="AUTHORIZATION: basic ${TAP_AUTH_B64}"
+          if git -c "http.extraheader=${TAP_EXTRAHEADER}" clone "https://github.com/SteveWinschel/${TAP_REPO}.git" "$TAP_DIR" 2>/dev/null; then
             mkdir -p "$TAP_DIR/Formula" "$TAP_DIR/bucket"
             cp contrib/packaging/homebrew/Formula/frameassembly.rb "$TAP_DIR/Formula/"
             cp contrib/packaging/scoop/frameassembly.json "$TAP_DIR/bucket/"
@@ -669,7 +673,7 @@ jobs:
               git add Formula/frameassembly.rb bucket/frameassembly.json &&
               if ! git diff --cached --quiet; then
                 git commit -m "frameassembly $VERSION" &&
-                git push origin main
+                git -c "http.extraheader=${TAP_EXTRAHEADER}" push origin main
               fi
             )
             echo "Successfully synced Formula/frameassembly.rb and bucket/frameassembly.json to SteveWinschel/${TAP_REPO}."

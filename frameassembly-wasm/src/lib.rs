@@ -6,8 +6,8 @@
 //! `reverse_pcap` (`reversePcap`), `analyzeFrasmSymbols`, and `getFrasmLanguageData` to browser
 //! environments, VS Code Desktop and Web extensions, Node.js test harnesses, and web-based code
 //! editors (Monaco, CodeMirror, VS Code Web) via `wasm-bindgen`. It compiles `.frasm`
-//! specifications across all 206 native Layer 2 through Layer 7 protocols (`34` L2, `39` L3,
-//! `5` L4, `128` L7) into classic `.pcap` and nanosecond-resolution `PCAPNG` byte arrays
+//! specifications across all 1,175 native Layer 2 through Layer 7 protocols (`221` L2, `138` L3,
+//! `8` L4, `808` L7) into classic `.pcap` and nanosecond-resolution `PCAPNG` byte arrays
 //! (`Uint8Array`), decompiles binary `.pcap` and `.pcapng` packet captures back into lowercase
 //! `.frasm` code in memory via [`frameassembly::reverse::reverse_pcap_bytes`], delegates frame
 //! dissection to [`frameassembly::inspect::summarize_frame`], exposes zero-drift protocol and
@@ -23,11 +23,11 @@ use frameassembly::ast::registry::{
     ALL_PROTOCOLS, SNMP_VALUE_KEYWORDS, STRUCTURAL_KEYWORDS, TIME_UNITS, TransportClass,
     UNIVERSAL_MODIFIERS,
 };
-use frameassembly::backend::{compile_program, compile_program_with_metadata};
-use frameassembly::inspect::summarize_frame;
+use frameassembly::backend::compile_program_with_metadata;
+use frameassembly::inspect::summarize_frame_with_linktype;
 use frameassembly::parser::parse_program;
 use frameassembly::pcap::{
-    serialize_classic_pcap, serialize_pcapng, serialize_pcapng_with_metadata,
+    serialize_classic_pcap_with_linktypes, serialize_pcapng, serialize_pcapng_with_linktypes,
 };
 use frameassembly::reverse::{ReverseOutput, reverse_pcap_bytes};
 use miette::Diagnostic;
@@ -261,7 +261,7 @@ pub struct IdeProtocolInfo {
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct IdeLanguageData {
-    /// Metadata for all 206 built-in FrameAssembly protocols.
+    /// Metadata for all 1,175 built-in FrameAssembly protocols.
     pub protocols: Vec<IdeProtocolInfo>,
     /// Universal frame modifier keywords (`wait`, `vlan`, `dscp`, `ttl`, `srcport`, `dstport`, etc.).
     pub universal_modifiers: &'static [&'static str],
@@ -366,6 +366,9 @@ impl ReversePcapError {
 
 /// Serializes `value` into a plain JavaScript object/array using `serialize_maps_as_objects(true)`
 /// so JS callers always receive plain objects rather than ES6 `Map` instances.
+///
+/// All serialized WASM payloads are statically typed structs/vectors without arbitrary user map
+/// keys, avoiding prototype-pollution risks (`__proto__`/`constructor`) on plain JS objects.
 fn serialize_to_js_object<T: Serialize>(value: &T) -> Result<JsValue, serde_wasm_bindgen::Error> {
     let serializer = serde_wasm_bindgen::Serializer::new().serialize_maps_as_objects(true);
     value.serialize(&serializer)
@@ -458,14 +461,20 @@ fn make_ide_range(source: &str, start_byte: usize, end_byte: usize) -> IdeRange 
     }
 }
 
-/// Advances a zero-width byte span at `start_byte` by one full UTF-8 scalar (`char::len_utf8`).
+/// Advances a byte span at `start_byte` to a valid UTF-8 scalar boundary, extending zero-width
+/// spans by one full UTF-8 scalar (`char::len_utf8`) and expanding partial multi-byte spans to
+/// enclose the trailing character instead of collapsing to zero width.
 fn non_empty_end_byte(source: &str, start_byte: usize, raw_len: usize) -> usize {
     let mut safe_start = start_byte.min(source.len());
     while safe_start > 0 && !source.is_char_boundary(safe_start) {
         safe_start -= 1;
     }
     if raw_len > 0 {
-        return safe_start.saturating_add(raw_len).min(source.len());
+        let mut safe_end = safe_start.saturating_add(raw_len).min(source.len());
+        while safe_end < source.len() && !source.is_char_boundary(safe_end) {
+            safe_end += 1;
+        }
+        return safe_end;
     }
     let step = source
         .get(safe_start..)
@@ -583,7 +592,7 @@ enum SymbolToken<'a> {
 fn scan_symbol_tokens(source: &str) -> Vec<(SymbolToken<'_>, usize, usize)> {
     let bytes = source.as_bytes();
     let mut tokens = Vec::new();
-    let mut cursor = 0usize;
+    let mut cursor = if source.starts_with('\u{feff}') { 3 } else { 0 };
 
     while cursor < bytes.len() {
         let byte = bytes[cursor];
@@ -745,8 +754,7 @@ fn consume_balanced_braces(
 /// Extracts fault-tolerant `host`, `flow`, and `compile` symbol definitions and UTF-16 ranges from
 /// `source`, preserving outline, hover, and go-to-definition even while unrelated lines are mid-edit.
 pub fn analyze_frasm_symbols_data(source: &str) -> IdeSymbolAnalysis {
-    let clean = source.strip_prefix('\u{feff}').map_or(source, |_| source);
-    if clean.len() > MAX_WASM_SOURCE_BYTES {
+    if source.len() > MAX_WASM_SOURCE_BYTES {
         return IdeSymbolAnalysis::default();
     }
 
@@ -984,22 +992,23 @@ pub fn inspect_frasm_to_previews(source: &str) -> Result<Vec<PacketPreview>, Str
     check_source_size(source)?;
     let program = parse_program(source).map_err(|e| e.to_string())?;
     let ast_protocols = program.emitted_protocols();
-    let packets = compile_program(&program)?;
-    let base_ns = packets.first().map_or(0, |(_, ts)| *ts);
+    let (packets, _) = compile_program_with_metadata(&program)?;
+    let base_ns = packets.first().map_or(0, |frame| frame.timestamp_ns);
 
     let previews = packets
         .iter()
         .enumerate()
-        .map(|(idx, (bytes, ts_ns))| {
-            let hex = format_hex_spaced(bytes);
-            let (source_dest, detected_proto, summary) = summarize_frame(bytes);
+        .map(|(idx, frame)| {
+            let hex = format_hex_spaced(&frame.data);
+            let (source_dest, detected_proto, summary) =
+                summarize_frame_with_linktype(&frame.data, frame.linktype);
             let protocol = ast_protocols
                 .get(idx)
                 .map_or(detected_proto, |proto| proto.display_label().to_string());
             PacketPreview {
                 index: idx + 1,
-                timestamp_ms: ts_ns.saturating_sub(base_ns) as f64 / 1_000_000.0,
-                length: bytes.len(),
+                timestamp_ms: frame.timestamp_ns.saturating_sub(base_ns) as f64 / 1_000_000.0,
+                length: frame.data.len(),
                 hex,
                 source_dest,
                 protocol,
@@ -1040,8 +1049,12 @@ pub fn inspect_frasm_js(source: &str) -> Result<JsValue, JsError> {
 pub fn compile_frasm_to_pcap(source: &str) -> Result<Vec<u8>, String> {
     check_source_size(source)?;
     let program = parse_program(source).map_err(|e| e.to_string())?;
-    let packets = compile_program(&program)?;
-    serialize_classic_pcap(&packets)
+    let (compiled, _) = compile_program_with_metadata(&program)?;
+    let packets: Vec<(Vec<u8>, u64, u32)> = compiled
+        .into_iter()
+        .map(|frame| (frame.data, frame.timestamp_ns, frame.linktype))
+        .collect();
+    serialize_classic_pcap_with_linktypes(&packets)
 }
 
 /// Compiles `.frasm` source into a classic libpcap (`.pcap`) byte array (`compileFrasmToPcap` JS `Uint8Array`).
@@ -1076,11 +1089,18 @@ pub fn compile_frasm_to_pcapng_bytes(source: &str) -> Result<Vec<u8>, String> {
     check_source_size(source)?;
     let program = parse_program(source).map_err(|e| e.to_string())?;
     let (compiled, hosts) = compile_program_with_metadata(&program)?;
-    let raw_meta: Vec<(Vec<u8>, u64, Option<String>)> = compiled
+    let raw_meta: Vec<(Vec<u8>, u64, Option<String>, u32)> = compiled
         .into_iter()
-        .map(|frame| (frame.data, frame.timestamp_ns, frame.comment))
+        .map(|frame| {
+            (
+                frame.data,
+                frame.timestamp_ns,
+                frame.comment,
+                frame.linktype,
+            )
+        })
         .collect();
-    serialize_pcapng_with_metadata(&raw_meta, &hosts)
+    serialize_pcapng_with_linktypes(&raw_meta, &hosts)
 }
 
 /// Compiles `.frasm` source into a standards-compliant PCAPNG byte array (JS `Uint8Array`).
@@ -1162,8 +1182,14 @@ pub fn packets_to_pcapng(packets: &[(Vec<u8>, u64)]) -> Vec<u8> {
 /// Unit tests for UTF-16 span mapping, diagnostics, symbol extraction, registry metadata,
 /// packet previews, PCAP/PCAPNG serialization, input size caps, and capture decompilation.
 #[cfg(test)]
+#[allow(
+    clippy::unwrap_used,
+    clippy::expect_used,
+    reason = "unit test assertions"
+)]
 mod tests {
     use super::*;
+    use frameassembly::backend::compile_program;
 
     /// Verifies that `byte_offset_to_utf16_line_col` maps multi-byte UTF-8 and astral-plane
     /// surrogate pairs to zero-based UTF-16 line and column indices and clamps mid-character offsets.
@@ -1320,7 +1346,7 @@ mod tests {
         assert!(symbols.compile.is_some());
 
         let lang = get_frasm_language_data_model();
-        assert_eq!(lang.protocols.len(), 206);
+        assert_eq!(lang.protocols.len(), 1175);
         assert!(lang.universal_modifiers.contains(&"wait"));
         assert!(lang.structural_keywords.contains(&"compile"));
         assert!(lang.time_units.contains(&"ms"));
@@ -1425,6 +1451,17 @@ mod tests {
         assert_eq!(srv6_previews[0].protocol, "SRV6");
         assert_eq!(srv6_previews[0].source_dest, "2001:db8::1 -> 2001:db8::2");
         assert!(srv6_previews[0].summary.contains("SRv6"));
+
+        let mctp_src = "host bmc { mac 02:00:00:00:00:01 }\nhost nic { mac 02:00:00:00:00:02 }\ncompile { bmc -> nic pldm }";
+        let mctp_previews = inspect_frasm_to_previews(mctp_src).expect("inspect mctp pldm");
+        assert_eq!(mctp_previews.len(), 1);
+        assert_eq!(mctp_previews[0].protocol, "PLDM");
+        assert!(
+            mctp_previews[0].source_dest.starts_with("EID "),
+            "expected LINUX_SLL2 MCTP EID endpoints, got {}",
+            mctp_previews[0].source_dest
+        );
+        assert!(mctp_previews[0].summary.contains("PLDM"));
     }
 
     /// Verifies that oversized browser inputs exceeding [`MAX_WASM_SOURCE_BYTES`] and
@@ -1446,6 +1483,24 @@ mod tests {
         assert!(inspect_frasm_to_previews(&oversized_source).is_err());
         assert!(compile_frasm_to_pcap(&oversized_source).is_err());
         assert!(compile_frasm_to_pcapng_bytes(&oversized_source).is_err());
+        let oversized_syms = analyze_frasm_symbols_data(&oversized_source);
+        assert!(oversized_syms.hosts.is_empty());
+        assert!(oversized_syms.flows.is_empty());
+        assert!(oversized_syms.compile.is_none());
+
+        // Partial byte span inside an astral UTF-8 emoji expands to enclose the full scalar.
+        let emoji_src = "🔥\r\n";
+        assert_eq!(non_empty_end_byte(emoji_src, 0, 1), 4);
+        assert_eq!(byte_offset_to_utf16_line_col(emoji_src, 5), (1, 0));
+        assert_eq!(byte_offset_to_utf16_line_col(emoji_src, 6), (1, 0));
+
+        // Leading UTF-8 BOM must not prevent symbol extraction or skew UTF-16 columns.
+        let bom_src = "\u{feff}host h1 { ip 10.0.0.1 }\r\ncompile { h1 -> h1 icmp }";
+        let bom_syms = analyze_frasm_symbols_data(bom_src);
+        assert_eq!(bom_syms.hosts.len(), 1);
+        assert_eq!(bom_syms.hosts[0].name, "h1");
+        assert_eq!(bom_syms.hosts[0].selection_range.start_col, 6);
+        assert!(bom_syms.compile.is_some());
 
         let oversized_pcap = vec![0u8; MAX_WASM_PCAP_BYTES + 1];
         let rev_err =

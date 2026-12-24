@@ -19,46 +19,47 @@ use crate::parser::{ParsedField, Stream, parse_any_str, parse_u32, tag};
 pub(crate) fn parse_profinet_field<'i, 'a>(input: &mut Stream<'i, 'a>) -> PResult<ParsedField<'a>> {
     alt((
         alt((
-            tag(Token::Profinet)
+            tag(Token::Kw("profinet"))
                 .map(|(_, s)| ParsedField::Protocol(Protocol::Profinet, (s.start, s.len()))),
-            (tag(Token::FrameId), cut_err(parse_u32)).map(|((_, s), v)| {
+            (tag(Token::Kw("frameid")), cut_err(parse_u32)).map(|((_, s), v)| {
                 ParsedField::L7U32Field("PN_FRAME_ID", v, (s.start, s.end - s.start))
             }),
-            (tag(Token::Cycle), cut_err(parse_u32)).map(|((_, s), v)| {
+            (tag(Token::Kw("cycle")), cut_err(parse_u32)).map(|((_, s), v)| {
                 ParsedField::L7U32Field("PN_CYCLE", v, (s.start, s.end - s.start))
             }),
-            (tag(Token::DataStatus), cut_err(parse_u32)).map(|((_, s), v)| {
+            (tag(Token::Kw("datastatus")), cut_err(parse_u32)).map(|((_, s), v)| {
                 ParsedField::L7U32Field("PN_DATA_STATUS", v, (s.start, s.end - s.start))
             }),
-            (tag(Token::TransferStatus), cut_err(parse_u32)).map(|((_, s), v)| {
+            (tag(Token::Kw("transferstatus")), cut_err(parse_u32)).map(|((_, s), v)| {
                 ParsedField::L7U32Field("PN_TRANSFER_STATUS", v, (s.start, s.end - s.start))
             }),
-            (tag(Token::Xid), cut_err(parse_u32)).map(|((_, s), v)| {
+            (tag(Token::Kw("xid")), cut_err(parse_u32)).map(|((_, s), v)| {
                 ParsedField::L7U32Field("PN_XID", v, (s.start, s.end - s.start))
             }),
         )),
         alt((
-            (tag(Token::Service), cut_err(parse_any_str)).map(|((_, s), v)| {
+            (tag(Token::Kw("service")), cut_err(parse_any_str)).map(|((_, s), v)| {
                 ParsedField::L7StringField("PN_SERVICE", v, (s.start, s.end - s.start))
             }),
-            tag(Token::Request).map(|(_, s)| ParsedField::L7Flag("PN_REQUEST", (s.start, s.len()))),
-            tag(Token::Response)
+            tag(Token::Kw("request"))
+                .map(|(_, s)| ParsedField::L7Flag("PN_REQUEST", (s.start, s.len()))),
+            tag(Token::Kw("response"))
                 .map(|(_, s)| ParsedField::L7Flag("PN_RESPONSE", (s.start, s.len()))),
-            tag(Token::Read)
+            tag(Token::Kw("read"))
                 .map(|(_, s)| ParsedField::L7StringField("PN_SERVICE", "read", (s.start, s.len()))),
-            tag(Token::Write).map(|(_, s)| {
+            tag(Token::Kw("write")).map(|(_, s)| {
                 ParsedField::L7StringField("PN_SERVICE", "write", (s.start, s.len()))
             }),
-            tag(Token::Get)
+            tag(Token::Kw("get"))
                 .map(|(_, s)| ParsedField::L7StringField("PN_SERVICE", "get", (s.start, s.len()))),
-            tag(Token::Set)
+            tag(Token::Kw("set"))
                 .map(|(_, s)| ParsedField::L7StringField("PN_SERVICE", "set", (s.start, s.len()))),
         )),
         alt((
-            tag(Token::Release).map(|(_, s)| {
+            tag(Token::Kw("release")).map(|(_, s)| {
                 ParsedField::L7StringField("PN_SERVICE", "release", (s.start, s.len()))
             }),
-            tag(Token::Connect).map(|(_, s)| {
+            tag(Token::Kw("connect")).map(|(_, s)| {
                 ParsedField::L7StringField("PN_SERVICE", "connect", (s.start, s.len()))
             }),
         )),

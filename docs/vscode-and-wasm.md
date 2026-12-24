@@ -1,9 +1,9 @@
 ---
 title: "VS Code & WebAssembly"
-description: "Use the FrameAssembly VS Code extension and embed the frameassembly-wasm v3.7.0 WebAssembly compiler, inspector, and decompiler in browser apps."
+description: "Use the FrameAssembly VS Code extension and embed the frameassembly-wasm v3.8.0 WebAssembly compiler, inspector, and decompiler in browser apps."
 ---
 
-FrameAssembly runs the same `v3.7.0` parser, validator, compiler, and decompiler inside VS Code and the browser via `frameassembly-wasm` — read-only, in memory, and offline.
+FrameAssembly runs the same `v3.8.0` parser, validator, compiler, and decompiler inside VS Code and the browser via `frameassembly-wasm` — read-only, in memory, and offline.
 
 ## VS Code Extension (`SteveWinschel.frameassembly-vscode`)
 
@@ -20,9 +20,9 @@ What you get:
 - **Hover, Outline, Go-to-Definition & Completions:** Displays protocol layer, default transport/port, and valid modifiers on hover; builds the Document Outline for `host`, `flow`, and `compile` blocks; jumps to definitions with `F12`; and suggests context-aware keywords.
 - **Restricted Mode & web editors:** Never writes files, spawns shell processes, or opens network sockets — works in VS Code Restricted Mode, `vscode.dev` / `github.dev`, VSCodium, Cursor, Windsurf, and Antigravity.
 
-## WebAssembly Engine (`frameassembly-wasm` v3.7.0)
+## WebAssembly Engine (`frameassembly-wasm` v3.8.0)
 
-`frameassembly-wasm` powers [frameassembly-lang.dev](https://frameassembly-lang.dev/) and the VS Code extension across all `206` native L2–L7 protocols.
+`frameassembly-wasm` powers [frameassembly-lang.dev](https://frameassembly-lang.dev/) and the VS Code extension across all `1,175` native L2–L7 protocols.
 
 ### Build Locally
 
@@ -76,7 +76,7 @@ export function runFrameAssembly(source: string): {
 | :--- | :--- |
 | `validate_frasm(source)` / `validateFrasm` | `IdeDiagnostic[]` with 0-based UTF-16 spans (`start_line`, `start_col`, `end_line`, `end_col`, `message`, optional `help`). `4 MiB` input limit. |
 | `analyzeFrasmSymbols(source)` | `host`, `flow`, and `compile` declaration ranges and identifier references in 0-based UTF-16 coordinates. |
-| `getFrasmLanguageData()` | Registry metadata across all `206` protocols (OSI layer, default transport/port, overrides, modifiers, keywords, duration units). |
+| `getFrasmLanguageData()` | Registry metadata across all `1,175` protocols (OSI layer, default transport/port, overrides, modifiers, keywords, duration units). |
 | `inspect_frasm(source)` / `inspectFrasm` | `PacketPreview[]` (`index`, `timestamp_ms`, `length`, `hex`, `source_dest`, `protocol`, `summary`); throws on invalid or oversized input. |
 | `compile_frasm_to_pcap(source)` / `compileFrasmToPcap` | Classic libpcap `Uint8Array` (`LINKTYPE_ETHERNET`, snaplen `262144`). `4 MiB` input limit. |
 | `compile_frasm_to_pcapng(source)` / `compileFrasm` | Nanosecond `PCAPNG` `Uint8Array` (with `NameResolutionBlock` records for custom host names and EPB `comment` options). |

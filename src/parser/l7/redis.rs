@@ -17,19 +17,22 @@ use crate::parser::{ParsedField, Stream, parse_any_str, parse_str_val, tag};
 /// Parses a Redis protocol declaration or RESP command field.
 pub(crate) fn parse_redis_field<'i, 'a>(input: &mut Stream<'i, 'a>) -> PResult<ParsedField<'a>> {
     alt((
-        tag(Token::Redis).map(|(_, s)| ParsedField::Protocol(Protocol::Redis, (s.start, s.len()))),
-        tag(Token::Get).map(|(_, s)| ParsedField::L7StringField("CMD", "GET", (s.start, s.len()))),
-        tag(Token::Set).map(|(_, s)| ParsedField::L7StringField("CMD", "SET", (s.start, s.len()))),
-        (tag(Token::Cmd), cut_err(parse_any_str))
+        tag(Token::Kw("redis"))
+            .map(|(_, s)| ParsedField::Protocol(Protocol::Redis, (s.start, s.len()))),
+        tag(Token::Kw("get"))
+            .map(|(_, s)| ParsedField::L7StringField("CMD", "GET", (s.start, s.len()))),
+        tag(Token::Kw("set"))
+            .map(|(_, s)| ParsedField::L7StringField("CMD", "SET", (s.start, s.len()))),
+        (tag(Token::Kw("cmd")), cut_err(parse_any_str))
             .map(|((_, s), v)| ParsedField::L7StringField("CMD", v, (s.start, s.end - s.start))),
-        (tag(Token::Key), cut_err(parse_str_val))
+        (tag(Token::Kw("key")), cut_err(parse_str_val))
             .map(|((_, s), v)| ParsedField::L7StringField("KEY", v, (s.start, s.end - s.start))),
-        (tag(Token::Args), cut_err(parse_str_val))
+        (tag(Token::Kw("args")), cut_err(parse_str_val))
             .map(|((_, s), v)| ParsedField::L7StringField("ARGS", v, (s.start, s.end - s.start))),
-        (tag(Token::ReplyType), cut_err(parse_any_str)).map(|((_, s), v)| {
+        (tag(Token::Kw("replytype")), cut_err(parse_any_str)).map(|((_, s), v)| {
             ParsedField::L7StringField("REPLY_TYPE", v, (s.start, s.end - s.start))
         }),
-        (tag(Token::Value), parse_str_val)
+        (tag(Token::Kw("value")), parse_str_val)
             .map(|((_, s), v)| ParsedField::L7StringField("VALUE", v, (s.start, s.end - s.start))),
     ))
     .parse_next(input)

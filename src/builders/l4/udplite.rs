@@ -74,6 +74,11 @@ pub fn build_udplite_payload(
 }
 
 #[cfg(test)]
+#[allow(
+    clippy::unwrap_used,
+    clippy::expect_used,
+    reason = "unit test assertions"
+)]
 mod tests {
     //! Unit tests for RFC 3828 UDP-Lite wire synthesis, zero-checksum mapping, validation, and reverse roundtrips.
 

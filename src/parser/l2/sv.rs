@@ -18,31 +18,32 @@ use crate::parser::{ParsedField, Stream, parse_str_val, parse_u32, tag};
 pub(crate) fn parse_sv_field<'i, 'a>(input: &mut Stream<'i, 'a>) -> PResult<ParsedField<'a>> {
     alt((
         alt((
-            tag(Token::Sv).map(|(_, s)| ParsedField::Protocol(Protocol::Sv, (s.start, s.len()))),
-            (tag(Token::AppId), cut_err(parse_u32)).map(|((_, s), v)| {
+            tag(Token::Kw("sv"))
+                .map(|(_, s)| ParsedField::Protocol(Protocol::Sv, (s.start, s.len()))),
+            (tag(Token::Kw("appid")), cut_err(parse_u32)).map(|((_, s), v)| {
                 ParsedField::L7U32Field("IEC_APPID", v, (s.start, s.end - s.start))
             }),
-            (tag(Token::SvId), cut_err(parse_str_val)).map(|((_, s), v)| {
+            (tag(Token::Kw("svid")), cut_err(parse_str_val)).map(|((_, s), v)| {
                 ParsedField::L7StringField("SV_ID", v, (s.start, s.end - s.start))
             }),
-            (tag(Token::DatSet), cut_err(parse_str_val)).map(|((_, s), v)| {
+            (tag(Token::Kw("datset")), cut_err(parse_str_val)).map(|((_, s), v)| {
                 ParsedField::L7StringField("IEC_DAT_SET", v, (s.start, s.end - s.start))
             }),
         )),
         alt((
-            (tag(Token::SmpCnt), cut_err(parse_u32)).map(|((_, s), v)| {
+            (tag(Token::Kw("smpcnt")), cut_err(parse_u32)).map(|((_, s), v)| {
                 ParsedField::L7U32Field("SMP_CNT", v, (s.start, s.end - s.start))
             }),
-            (tag(Token::ConfRev), cut_err(parse_u32)).map(|((_, s), v)| {
+            (tag(Token::Kw("confrev")), cut_err(parse_u32)).map(|((_, s), v)| {
                 ParsedField::L7U32Field("IEC_CONF_REV", v, (s.start, s.end - s.start))
             }),
-            (tag(Token::SmpSynch), cut_err(parse_u32)).map(|((_, s), v)| {
+            (tag(Token::Kw("smpsynch")), cut_err(parse_u32)).map(|((_, s), v)| {
                 ParsedField::L7U32Field("SMP_SYNCH", v, (s.start, s.end - s.start))
             }),
-            (tag(Token::SmpRate), cut_err(parse_u32)).map(|((_, s), v)| {
+            (tag(Token::Kw("smprate")), cut_err(parse_u32)).map(|((_, s), v)| {
                 ParsedField::L7U32Field("SMP_RATE", v, (s.start, s.end - s.start))
             }),
-            tag(Token::Simulation)
+            tag(Token::Kw("simulation"))
                 .map(|(_, s)| ParsedField::L7Flag("IEC_SIMULATION", (s.start, s.len()))),
         )),
     ))

@@ -2,7 +2,7 @@
 //!
 //! This module implements the Layer 3 protocol decompilation stage for FrameAssembly's PCAP and
 //! PCAPNG to `.frasm` decompiler across IPv4/IPv6 Layer 3 headers ([`ip`], [`ipv6`]), unified
-//! `ICMPv6` dispatch ([`icmpv6`]), and all 39 supported Layer 3 network protocols (42 modules total):
+//! `ICMPv6` dispatch ([`icmpv6`]), and all 138 supported Layer 3 network protocols (via [`dispatch_ip`] and [`dispatch_tunnels`]):
 //! - Direct IP-encapsulated protocols ([`dissect_l3_ip_protocol`]): `icmp` (`1` / `58`), `ndp`
 //!   (`58`), `mld` (`58`), `igmp` (`2`), `ipip` (`4` / `41`), `srv6` (`43` type `4`), `rsvp` (`46`),
 //!   `erspan` (`47` GRE `0x88BE` / `0x22EB`), `gre` (`47`), `esp` / `ipsec` (`50`), `ah` (`51`),
@@ -75,7 +75,7 @@ pub(crate) fn is_default_overlay_inner(inner: &[u8]) -> bool {
         && inner[12..14] == [0x08, 0x00]
         && inner[20] == 0
         && inner[24..26] == [0, 0]
-        && let Some(v4) = ip::extract_ipv4_l3(&inner[14..])
+        && let Some(v4) = ip::extract_ipv4_l3(&inner[14..], false)
     {
         v4.is_zero_overlay_stub() && v4.payload == [0u8; 8]
     } else if inner.len() == 62
@@ -98,6 +98,9 @@ pub(crate) fn dissect_l3_ip_protocol(
     src_ip: Option<IpAddr>,
     dst_ip: Option<IpAddr>,
 ) -> Option<ProtocolDissection> {
+    if let Some(d) = dispatch_ip::dissect_ext_ip_protocols(ip_proto, ip_body) {
+        return Some(d);
+    }
     match ip_proto {
         1 => Some(icmp::dissect_icmp(ip_body, false, src_ip, dst_ip)),
         58 => Some(icmpv6::dissect_icmpv6(ip_body, src_mac, src_ip, dst_ip)),
@@ -131,6 +134,11 @@ pub(crate) fn dissect_l3_over_l4(
 ) -> Option<ProtocolDissection> {
     if payload.is_empty() {
         return None;
+    }
+    if let Some(d) =
+        dispatch_tunnels::dissect_ext_l4_tunnels(transport, src_port, dst_port, payload)
+    {
+        return Some(d);
     }
     match transport {
         TransportProto::Tcp => {
@@ -288,3 +296,109 @@ pub(crate) fn dissect_l3_over_l4(
         TransportProto::Dccp | TransportProto::Udplite => None,
     }
 }
+
+// Extended v3.8.0 L3 dissectors
+pub(crate) mod amt;
+pub(crate) mod ancp;
+pub(crate) mod aodv;
+pub(crate) mod arubaadp;
+pub(crate) mod asap;
+pub(crate) mod autorp;
+pub(crate) mod ax25;
+pub(crate) mod ayiya;
+pub(crate) mod batman;
+pub(crate) mod cpha;
+pub(crate) mod dhcpfo;
+pub(crate) mod dispatch_ip;
+pub(crate) mod dispatch_tunnels;
+pub(crate) mod dlep;
+pub(crate) mod dsr;
+pub(crate) mod dvmrp;
+pub(crate) mod etherip;
+pub(crate) mod ethoverip;
+pub(crate) mod hip;
+pub(crate) mod igrp;
+pub(crate) mod ipcomp;
+pub(crate) mod jmirror;
+pub(crate) mod mactelnet;
+pub(crate) mod mip;
+pub(crate) mod mipv6;
+pub(crate) mod mndp;
+pub(crate) mod mplsinip;
+pub(crate) mod mplsinudp;
+pub(crate) mod msdp;
+pub(crate) mod olsr;
+pub(crate) mod papi;
+pub(crate) mod pgm;
+pub(crate) mod portcontrol;
+pub(crate) mod rgmp;
+pub(crate) mod shim6;
+pub(crate) mod vinesfrp;
+pub(crate) mod wccp;
+pub(crate) mod wlccp;
+pub(crate) mod xtp;
+
+// Extended 1,175-protocol reverse dissectors
+pub(crate) mod aggfrag;
+pub(crate) mod ax4000ip;
+pub(crate) mod batgw;
+pub(crate) mod batvis;
+pub(crate) mod cbt;
+pub(crate) mod chaos;
+pub(crate) mod cltp;
+pub(crate) mod egp;
+pub(crate) mod fcipproto;
+pub(crate) mod ggp;
+pub(crate) mod gue;
+pub(crate) mod hmp;
+pub(crate) mod homa;
+pub(crate) mod hopopt;
+pub(crate) mod idpr;
+pub(crate) mod idprcmtp;
+pub(crate) mod idrp;
+pub(crate) mod ifmp;
+pub(crate) mod igap;
+pub(crate) mod il;
+pub(crate) mod ilnp;
+pub(crate) mod ipv6frag;
+pub(crate) mod ipv6nonxt;
+pub(crate) mod ipv6opts;
+pub(crate) mod ipv6route;
+pub(crate) mod ipxinip;
+pub(crate) mod irtp;
+pub(crate) mod isakmp;
+pub(crate) mod isisipv4;
+pub(crate) mod isotp4;
+pub(crate) mod lisptcp;
+pub(crate) mod manet;
+pub(crate) mod mobile;
+pub(crate) mod msnip;
+pub(crate) mod mtp;
+pub(crate) mod mux;
+pub(crate) mod ncs;
+pub(crate) mod netblt;
+pub(crate) mod norm;
+pub(crate) mod nvgre;
+pub(crate) mod nvp2;
+pub(crate) mod ple;
+pub(crate) mod pup;
+pub(crate) mod rawip;
+pub(crate) mod rfc1241encap;
+pub(crate) mod rfc908rdp;
+pub(crate) mod rohcinip;
+pub(crate) mod rsvpe2ei;
+pub(crate) mod scps;
+pub(crate) mod sdrp;
+pub(crate) mod sixlowpaneth;
+pub(crate) mod skipproto;
+pub(crate) mod sscopmce;
+pub(crate) mod st2;
+pub(crate) mod stt;
+pub(crate) mod swipe;
+pub(crate) mod tcpencap;
+pub(crate) mod udpencap;
+pub(crate) mod vmtp;
+pub(crate) mod vxlangpe;
+pub(crate) mod wesp;
+pub(crate) mod xip;
+pub(crate) mod xnet;

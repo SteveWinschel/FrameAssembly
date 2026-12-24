@@ -1,11 +1,11 @@
-# FrameAssembly WebAssembly Compiler (`frameassembly-wasm` v3.7.0)
+# FrameAssembly WebAssembly Compiler (`frameassembly-wasm` v3.8.0)
 
 [![Website & Playground](https://img.shields.io/badge/web%20app-frameassembly--lang.dev-0ea5e9.svg)](https://frameassembly-lang.dev/)
 [![License: MIT](https://img.shields.io/badge/License-MIT-blue.svg)](https://github.com/SteveWinschel/FrameAssembly/blob/main/LICENSE)
 
 [**Try in Browser (`frameassembly-lang.dev`)**](https://frameassembly-lang.dev/) • [**Building Locally**](#building-locally) • [**Initialization**](#initialization) • [**API Reference**](#api-reference)
 
-`frameassembly-wasm` (`v3.7.0`) is the unified WebAssembly compiler, `.pcap`/`.pcapng`-to-`.frasm` decompiler, packet inspector, language-metadata provider, and UTF-16 diagnostic engine powering [`frameassembly-lang.dev`](https://frameassembly-lang.dev/), `frameassembly-vscode`, and NPM browser/Node.js integrations across **206 native L2-L7 protocols** (`34` L2, `39` L3, `5` L4, `128` L7). Native CLI users should install via `cargo install frameassembly`. (FrameAssembly is unrelated to x86 Flat Assembler or FPGA FASM.)
+`frameassembly-wasm` (`v3.8.0`) is the unified WebAssembly compiler, `.pcap`/`.pcapng`-to-`.frasm` decompiler, packet inspector, language-metadata provider, and UTF-16 diagnostic engine powering [`frameassembly-lang.dev`](https://frameassembly-lang.dev/), `frameassembly-vscode`, and NPM browser/Node.js integrations across **1,175 native L2-L7 protocols** (`221` L2, `138` L3, `8` L4, `808` L7). Native CLI users should install via `cargo install frameassembly`. (FrameAssembly is unrelated to x86 Flat Assembler or FPGA FASM.)
 
 ## Client-Side `.frasm` to `.pcapng` Compilation
 
@@ -82,19 +82,19 @@ interface IdeDiagnostic { start_line: number; start_col: number; end_line: numbe
 ### `analyzeFrasmSymbols(source: string)` & `getFrasmLanguageData()`
 Editor intelligence helpers for IDEs and web editors:
 - `analyzeFrasmSymbols(source: string)` extracts `host`, `flow`, and `compile` declaration ranges and identifier references in 0-based UTF-16 coordinates for Document Outline and Go-to-Definition.
-- `getFrasmLanguageData()` returns the registry metadata across all 206 protocols (OSI layer, default transport/port, supported `transport` overrides, protocol modifiers, structural keywords, universal modifiers, and duration units) for hover cards and completions.
+- `getFrasmLanguageData()` returns the registry metadata across all 1,175 protocols (OSI layer, default transport/port, supported `transport` overrides, protocol modifiers, structural keywords, universal modifiers, and duration units) for hover cards and completions.
 
 ### `inspect_frasm(source: string): PacketPreview[]` / `inspectFrasm`
-Returns packet ladder previews for valid `.frasm` code, or throws `Error` if invalid or over `4 MiB`:
+Returns packet ladder previews for valid `.frasm` code (`source_dest` and `summary` render both Ethernet II frames and `LINUX_SLL2` (`276`) MCTP `EID <src> -> EID <dst>` frames), or throws `Error` if invalid or over `4 MiB`:
 ```ts
 interface PacketPreview { index: number; timestamp_ms: number; length: number; hex: string; source_dest: string; protocol: string; summary: string; }
 ```
 
 ### `compile_frasm_to_pcap(source: string): Uint8Array` / `compileFrasmToPcap`
-Compiles `.frasm` code into a classic libpcap (`.pcap`) `Uint8Array` (`LINKTYPE_ETHERNET`, `snaplen = 262144`). Throws `Error` on failure or inputs over `4 MiB`.
+Compiles `.frasm` code into a classic libpcap (`.pcap`) `Uint8Array` (single-linktype, `snaplen = 262144`; rejects mixed `ETHERNET` + MCTP `LINUX_SLL2` captures with a hint to use `.pcapng`). Throws `Error` on failure or inputs over `4 MiB`.
 
 ### `compile_frasm_to_pcapng(source: string): Uint8Array` / `compileFrasm`
-Compiles `.frasm` code into a nanosecond `PCAPNG` `Uint8Array` (`IfTsResol = 9`, `NameResolutionBlock` host records, and per-frame `comment` options). Throws `Error` on failure.
+Compiles `.frasm` code into a nanosecond `PCAPNG` `Uint8Array` (`IfTsResol = 9`, multi-IDB `LINUX_SLL2` `276` for `mctp`/`mctpc`/`pldm`/`spdm`/`nvmemi`, `NameResolutionBlock` host records, and per-frame `comment` options). Throws `Error` on failure.
 
 ### `reverse_pcap(pcap_bytes: Uint8Array): ReversePcapResult` / `reversePcap`
 Decompiles `.pcap` or `.pcapng` bytes (`64 MiB` limit `MAX_WASM_PCAP_BYTES`) into `.frasm` code (`host1`, `host2`, inline `compile` block) plus non-fatal container or `hexpayload` confidentiality warnings. Throws `{ success: false, error, message }` (`ReversePcapError`) on invalid or oversized captures:

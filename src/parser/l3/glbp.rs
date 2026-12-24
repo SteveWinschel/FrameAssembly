@@ -22,58 +22,58 @@ use crate::parser::{
 pub(crate) fn parse_glbp_field<'i, 'a>(input: &mut Stream<'i, 'a>) -> PResult<ParsedField<'a>> {
     alt((
         alt((
-            tag(Token::Glbp)
+            tag(Token::Kw("glbp"))
                 .map(|(_, s)| ParsedField::Protocol(Protocol::Glbp, (s.start, s.len()))),
-            tag(Token::Hello)
+            tag(Token::Kw("hello"))
                 .map(|(_, s)| ParsedField::L7StringField("GLBP_TYPE", "HELLO", (s.start, s.len()))),
-            tag(Token::Request).map(|(_, s)| {
+            tag(Token::Kw("request")).map(|(_, s)| {
                 ParsedField::L7StringField("GLBP_TYPE", "REQUEST", (s.start, s.len()))
             }),
-            tag(Token::Response).map(|(_, s)| {
+            tag(Token::Kw("response")).map(|(_, s)| {
                 ParsedField::L7StringField("GLBP_TYPE", "RESPONSE", (s.start, s.len()))
             }),
-            (tag(Token::Version), parse_u8)
+            (tag(Token::Kw("version")), parse_u8)
                 .map(|((_, s), v)| ParsedField::VersionByte(v, (s.start, s.end - s.start))),
-            (tag(Token::Group), parse_u16).map(|((_, s), v)| {
+            (tag(Token::Kw("group")), parse_u16).map(|((_, s), v)| {
                 ParsedField::L7U32Field("GLBP_GROUP", u32::from(v), (s.start, s.end - s.start))
             }),
         )),
         alt((
-            (tag(Token::OwnerId), cut_err(parse_mac)).map(|((_, s), v)| {
+            (tag(Token::Kw("ownerid")), cut_err(parse_mac)).map(|((_, s), v)| {
                 ParsedField::L7MacField("GLBP_OWNER_ID", v, (s.start, s.end - s.start))
             }),
-            (tag(Token::State), parse_u8).map(|((_, s), v)| {
+            (tag(Token::Kw("state")), parse_u8).map(|((_, s), v)| {
                 ParsedField::L7U32Field("GLBP_STATE", u32::from(v), (s.start, s.end - s.start))
             }),
-            (tag(Token::Priority), parse_u8).map(|((_, s), v)| {
+            (tag(Token::Kw("priority")), parse_u8).map(|((_, s), v)| {
                 ParsedField::PriorityVal(u16::from(v), (s.start, s.end - s.start))
             }),
-            (tag(Token::Weight), cut_err(parse_u8)).map(|((_, s), v)| {
+            (tag(Token::Kw("weight")), cut_err(parse_u8)).map(|((_, s), v)| {
                 ParsedField::L7U32Field("GLBP_WEIGHT", u32::from(v), (s.start, s.end - s.start))
             }),
-            (tag(Token::Forwarder), cut_err(parse_u8)).map(|((_, s), v)| {
+            (tag(Token::Kw("forwarder")), cut_err(parse_u8)).map(|((_, s), v)| {
                 ParsedField::L7U32Field("GLBP_FORWARDER", u32::from(v), (s.start, s.end - s.start))
             }),
         )),
         alt((
-            (tag(Token::HelloTime), parse_u32).map(|((_, s), v)| {
+            (tag(Token::Kw("hellotime")), parse_u32).map(|((_, s), v)| {
                 ParsedField::L7U32Field("GLBP_HELLO_TIME", v, (s.start, s.end - s.start))
             }),
-            (tag(Token::HoldTime), parse_u32).map(|((_, s), v)| {
+            (tag(Token::Kw("holdtime")), parse_u32).map(|((_, s), v)| {
                 ParsedField::L7U32Field("GLBP_HOLD_TIME", v, (s.start, s.end - s.start))
             }),
-            (tag(Token::Redirect), parse_u16).map(|((_, s), v)| {
+            (tag(Token::Kw("redirect")), parse_u16).map(|((_, s), v)| {
                 ParsedField::L7U32Field("GLBP_REDIRECT", u32::from(v), (s.start, s.end - s.start))
             }),
-            (tag(Token::Timeout), cut_err(parse_u16)).map(|((_, s), v)| {
+            (tag(Token::Kw("timeout")), cut_err(parse_u16)).map(|((_, s), v)| {
                 ParsedField::L7U32Field("GLBP_TIMEOUT", u32::from(v), (s.start, s.end - s.start))
             }),
-            (tag(Token::Vip), parse_ip)
+            (tag(Token::Kw("vip")), parse_ip)
                 .map(|((_, s), v)| ParsedField::Vip(v, (s.start, s.end - s.start))),
-            (tag(Token::Vmac), cut_err(parse_mac)).map(|((_, s), v)| {
+            (tag(Token::Kw("vmac")), cut_err(parse_mac)).map(|((_, s), v)| {
                 ParsedField::L7MacField("GLBP_VMAC", v, (s.start, s.end - s.start))
             }),
-            (tag(Token::Auth), parse_str_val).map(|((_, s), v)| {
+            (tag(Token::Kw("auth")), parse_str_val).map(|((_, s), v)| {
                 ParsedField::L7StringField("GLBP_AUTH", v, (s.start, s.end - s.start))
             }),
         )),

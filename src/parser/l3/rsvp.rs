@@ -18,48 +18,48 @@ use crate::parser::{ParsedField, Stream, parse_ip, parse_u32, tag};
 pub(crate) fn parse_rsvp_field<'i, 'a>(input: &mut Stream<'i, 'a>) -> PResult<ParsedField<'a>> {
     alt((
         alt((
-            tag(Token::Rsvp)
+            tag(Token::Kw("rsvp"))
                 .map(|(_, s)| ParsedField::Protocol(Protocol::Rsvp, (s.start, s.len()))),
-            tag(Token::Path)
+            tag(Token::Kw("path"))
                 .map(|(_, s)| ParsedField::L7StringField("RSVP_MSG", "path", (s.start, s.len()))),
-            tag(Token::Resv)
+            tag(Token::Kw("resv"))
                 .map(|(_, s)| ParsedField::L7StringField("RSVP_MSG", "resv", (s.start, s.len()))),
-            tag(Token::PathErr).map(|(_, s)| {
+            tag(Token::Kw("patherr")).map(|(_, s)| {
                 ParsedField::L7StringField("RSVP_MSG", "patherr", (s.start, s.len()))
             }),
-            tag(Token::ResvErr).map(|(_, s)| {
+            tag(Token::Kw("resverr")).map(|(_, s)| {
                 ParsedField::L7StringField("RSVP_MSG", "resverr", (s.start, s.len()))
             }),
-            tag(Token::PathTear).map(|(_, s)| {
+            tag(Token::Kw("pathtear")).map(|(_, s)| {
                 ParsedField::L7StringField("RSVP_MSG", "pathtear", (s.start, s.len()))
             }),
-            tag(Token::ResvTear).map(|(_, s)| {
+            tag(Token::Kw("resvtear")).map(|(_, s)| {
                 ParsedField::L7StringField("RSVP_MSG", "resvtear", (s.start, s.len()))
             }),
-            tag(Token::ResvConf).map(|(_, s)| {
+            tag(Token::Kw("resvconf")).map(|(_, s)| {
                 ParsedField::L7StringField("RSVP_MSG", "resvconf", (s.start, s.len()))
             }),
         )),
         alt((
-            tag(Token::Hello)
+            tag(Token::Kw("hello"))
                 .map(|(_, s)| ParsedField::L7StringField("RSVP_MSG", "hello", (s.start, s.len()))),
-            (tag(Token::TunnelId), cut_err(parse_u32)).map(|((_, s), v)| {
+            (tag(Token::Kw("tunnelid")), cut_err(parse_u32)).map(|((_, s), v)| {
                 ParsedField::L7U32Field("RSVP_TUNNEL_ID", v, (s.start, s.end - s.start))
             }),
-            (tag(Token::LspId), cut_err(parse_u32)).map(|((_, s), v)| {
+            (tag(Token::Kw("lspid")), cut_err(parse_u32)).map(|((_, s), v)| {
                 ParsedField::L7U32Field("RSVP_LSP_ID", v, (s.start, s.end - s.start))
             }),
-            (tag(Token::Label), cut_err(parse_u32)).map(|((_, s), v)| {
+            (tag(Token::Kw("label")), cut_err(parse_u32)).map(|((_, s), v)| {
                 ParsedField::L7U32Field("RSVP_LABEL", v, (s.start, s.end - s.start))
             }),
-            (tag(Token::Refresh), cut_err(parse_u32)).map(|((_, s), v)| {
+            (tag(Token::Kw("refresh")), cut_err(parse_u32)).map(|((_, s), v)| {
                 ParsedField::L7U32Field("RSVP_REFRESH", v, (s.start, s.end - s.start))
             }),
-            (tag(Token::SrcIp), cut_err(parse_ip))
+            (tag(Token::Kw("srcip")), cut_err(parse_ip))
                 .map(|((_, s), v)| ParsedField::L7IpField("SRCIP", v, (s.start, s.end - s.start))),
-            (tag(Token::DstIp), cut_err(parse_ip))
+            (tag(Token::Kw("dstip")), cut_err(parse_ip))
                 .map(|((_, s), v)| ParsedField::L7IpField("DSTIP", v, (s.start, s.end - s.start))),
-            (tag(Token::ErrCode), cut_err(parse_u32)).map(|((_, s), v)| {
+            (tag(Token::Kw("errcode")), cut_err(parse_u32)).map(|((_, s), v)| {
                 ParsedField::L7U32Field("RSVP_ERRCODE", v, (s.start, s.end - s.start))
             }),
         )),

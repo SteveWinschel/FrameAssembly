@@ -184,7 +184,10 @@ pub fn build_dccp_l7_packet(
 /// # Errors
 ///
 /// Returns [`CompilerError`] if the encapsulated packet exceeds the 65,535-byte limit.
-#[allow(clippy::too_many_arguments)]
+#[expect(
+    clippy::too_many_arguments,
+    reason = "flat L7 DCCP encapsulation parameters"
+)]
 pub(crate) fn build_dccp_l7_packet_with_opts(
     src_ip: IpAddr,
     dst_ip: IpAddr,
@@ -223,6 +226,11 @@ pub(crate) fn build_dccp_l7_packet_with_opts(
 }
 
 #[cfg(test)]
+#[allow(
+    clippy::unwrap_used,
+    clippy::expect_used,
+    reason = "unit test assertions"
+)]
 mod tests {
     //! Unit tests for RFC 4340 DCCP wire synthesis, validation, L7 encapsulation, and reverse roundtrips.
 

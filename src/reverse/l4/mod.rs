@@ -88,7 +88,11 @@ pub(crate) fn dissect_sctp_packet(
             let tsn = be_u32(chunk_bytes, 4);
             let _stream = be_u16(chunk_bytes, 8);
             let _ssn = be_u16(chunk_bytes, 10);
-            let _ppid = be_u32(chunk_bytes, 12);
+            let ppid = be_u32(chunk_bytes, 12);
+            let sctp_ep_ctx = L7EndpointCtx {
+                sctp_ppid: (ppid != 0).then_some(ppid),
+                ..ep_ctx
+            };
             let data_payload = &chunk_bytes[16..];
             if !data_payload.is_empty()
                 && let Some(mut dissection) = crate::reverse::l3::dissect_l3_over_l4(
@@ -106,7 +110,7 @@ pub(crate) fn dissect_sctp_packet(
                         dst_port,
                         data_payload,
                         is_ipv6,
-                        ep_ctx,
+                        sctp_ep_ctx,
                     )
                 })
             {

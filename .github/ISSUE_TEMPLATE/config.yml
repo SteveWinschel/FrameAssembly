@@ -8,7 +8,7 @@ contact_links:
     about: Follow the Five-Minute Quickstart, The FrameAssembly Book, interactive Debugging Labs, and FrameAssembly by Example.
   - name: Getting Started & Protocol Guides
     url: https://frameassembly-lang.dev/docs
-    about: Browse the documentation and field references across all 206 supported protocols.
+    about: Browse the documentation and field references across all 1,175 supported protocols.
   - name: Use Cases & Examples
     url: https://frameassembly-lang.dev/use-cases
     about: Browse ready-to-run .frasm recipes for firewalls, SNMP traps, IDS/IPS, OT/SCADA, and more.

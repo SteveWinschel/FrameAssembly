@@ -18,36 +18,36 @@ use crate::parser::{ParsedField, Stream, parse_u8, parse_u16, parse_u32, tag};
 pub(crate) fn parse_gtpu_field<'i, 'a>(input: &mut Stream<'i, 'a>) -> PResult<ParsedField<'a>> {
     alt((
         alt((
-            tag(Token::Gtpu)
+            tag(Token::Kw("gtpu"))
                 .map(|(_, s)| ParsedField::Protocol(Protocol::Gtpu, (s.start, s.len()))),
-            tag(Token::Gpdu)
+            tag(Token::Kw("gpdu"))
                 .map(|(_, s)| ParsedField::L7StringField("GTPU_TYPE", "GPDU", (s.start, s.len()))),
-            tag(Token::EchoRequest).map(|(_, s)| {
+            tag(Token::Kw("echorequest")).map(|(_, s)| {
                 ParsedField::L7StringField("GTPU_TYPE", "ECHOREQUEST", (s.start, s.len()))
             }),
-            tag(Token::EchoReply).map(|(_, s)| {
+            tag(Token::Kw("echoreply")).map(|(_, s)| {
                 ParsedField::L7StringField("GTPU_TYPE", "ECHOREPLY", (s.start, s.len()))
             }),
-            tag(Token::ErrorIndication).map(|(_, s)| {
+            tag(Token::Kw("errorindication")).map(|(_, s)| {
                 ParsedField::L7StringField("GTPU_TYPE", "ERRORINDICATION", (s.start, s.len()))
             }),
-            tag(Token::EndMarker).map(|(_, s)| {
+            tag(Token::Kw("endmarker")).map(|(_, s)| {
                 ParsedField::L7StringField("GTPU_TYPE", "ENDMARKER", (s.start, s.len()))
             }),
         )),
         alt((
-            (tag(Token::Teid), cut_err(parse_u32)).map(|((_, s), v)| {
+            (tag(Token::Kw("teid")), cut_err(parse_u32)).map(|((_, s), v)| {
                 ParsedField::L7U32Field("GTPU_TEID", v, (s.start, s.end - s.start))
             }),
-            (tag(Token::Flags), parse_u8)
+            (tag(Token::Kw("flags")), parse_u8)
                 .map(|((_, s), v)| ParsedField::FlagsByte(v, (s.start, s.end - s.start))),
-            (tag(Token::SeqNum), parse_u16).map(|((_, s), v)| {
+            (tag(Token::Kw("seqnum")), parse_u16).map(|((_, s), v)| {
                 ParsedField::L7U32Field("GTPU_SEQNUM", u32::from(v), (s.start, s.end - s.start))
             }),
-            (tag(Token::Npdu), cut_err(parse_u8)).map(|((_, s), v)| {
+            (tag(Token::Kw("npdu")), cut_err(parse_u8)).map(|((_, s), v)| {
                 ParsedField::L7U32Field("GTPU_NPDU", u32::from(v), (s.start, s.end - s.start))
             }),
-            (tag(Token::Qfi), cut_err(parse_u8)).map(|((_, s), v)| {
+            (tag(Token::Kw("qfi")), cut_err(parse_u8)).map(|((_, s), v)| {
                 ParsedField::L7U32Field("GTPU_QFI", u32::from(v), (s.start, s.end - s.start))
             }),
         )),

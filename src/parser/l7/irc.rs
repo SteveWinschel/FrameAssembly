@@ -18,48 +18,49 @@ use crate::parser::{ParsedField, Stream, parse_any_str, parse_raw_string_lit, pa
 pub(crate) fn parse_irc_field<'i, 'a>(input: &mut Stream<'i, 'a>) -> PResult<ParsedField<'a>> {
     alt((
         alt((
-            tag(Token::Irc).map(|(_, s)| ParsedField::Protocol(Protocol::Irc, (s.start, s.len()))),
-            (tag(Token::Nick), parse_raw_string_lit).map(|((_, s), v)| {
+            tag(Token::Kw("irc"))
+                .map(|(_, s)| ParsedField::Protocol(Protocol::Irc, (s.start, s.len()))),
+            (tag(Token::Kw("nick")), parse_raw_string_lit).map(|((_, s), v)| {
                 ParsedField::L7StringField("IRC_NICK_ARG", v, (s.start, s.end - s.start))
             }),
-            (tag(Token::Join), parse_raw_string_lit).map(|((_, s), v)| {
+            (tag(Token::Kw("join")), parse_raw_string_lit).map(|((_, s), v)| {
                 ParsedField::L7StringField("IRC_JOIN_ARG", v, (s.start, s.end - s.start))
             }),
-            (tag(Token::Privmsg), parse_raw_string_lit).map(|((_, s), v)| {
+            (tag(Token::Kw("privmsg")), parse_raw_string_lit).map(|((_, s), v)| {
                 ParsedField::L7StringField("IRC_PRIVMSG_ARG", v, (s.start, s.end - s.start))
             }),
-            tag(Token::Nick)
+            tag(Token::Kw("nick"))
                 .map(|(_, s)| ParsedField::L7StringField("CMD", "NICK", (s.start, s.len()))),
-            tag(Token::Join)
+            tag(Token::Kw("join"))
                 .map(|(_, s)| ParsedField::L7StringField("CMD", "JOIN", (s.start, s.len()))),
         )),
         alt((
-            tag(Token::Privmsg)
+            tag(Token::Kw("privmsg"))
                 .map(|(_, s)| ParsedField::L7StringField("CMD", "PRIVMSG", (s.start, s.len()))),
-            tag(Token::Ping)
+            tag(Token::Kw("ping"))
                 .map(|(_, s)| ParsedField::L7StringField("CMD", "PING", (s.start, s.len()))),
-            tag(Token::Pong)
+            tag(Token::Kw("pong"))
                 .map(|(_, s)| ParsedField::L7StringField("CMD", "PONG", (s.start, s.len()))),
-            tag(Token::Quit)
+            tag(Token::Kw("quit"))
                 .map(|(_, s)| ParsedField::L7StringField("CMD", "QUIT", (s.start, s.len()))),
-            (tag(Token::Cmd), cut_err(parse_any_str)).map(|((_, s), v)| {
+            (tag(Token::Kw("cmd")), cut_err(parse_any_str)).map(|((_, s), v)| {
                 ParsedField::L7StringField("CMD", v, (s.start, s.end - s.start))
             }),
         )),
         alt((
-            (tag(Token::Prefix), cut_err(parse_str_val)).map(|((_, s), v)| {
+            (tag(Token::Kw("prefix")), cut_err(parse_str_val)).map(|((_, s), v)| {
                 ParsedField::L7StringField("IRC_PREFIX", v, (s.start, s.end - s.start))
             }),
-            (tag(Token::Channel), cut_err(parse_str_val)).map(|((_, s), v)| {
+            (tag(Token::Kw("channel")), cut_err(parse_str_val)).map(|((_, s), v)| {
                 ParsedField::L7StringField("IRC_TARGET", v, (s.start, s.end - s.start))
             }),
-            (tag(Token::Target), cut_err(parse_str_val)).map(|((_, s), v)| {
+            (tag(Token::Kw("target")), cut_err(parse_str_val)).map(|((_, s), v)| {
                 ParsedField::L7StringField("IRC_TARGET", v, (s.start, s.end - s.start))
             }),
-            (tag(Token::Param), cut_err(parse_str_val)).map(|((_, s), v)| {
+            (tag(Token::Kw("param")), cut_err(parse_str_val)).map(|((_, s), v)| {
                 ParsedField::L7StringField("PARAM", v, (s.start, s.end - s.start))
             }),
-            (tag(Token::Msg), cut_err(parse_str_val)).map(|((_, s), v)| {
+            (tag(Token::Kw("msg")), cut_err(parse_str_val)).map(|((_, s), v)| {
                 ParsedField::L7StringField("MSG", v, (s.start, s.end - s.start))
             }),
         )),

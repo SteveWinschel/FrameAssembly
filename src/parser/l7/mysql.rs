@@ -19,27 +19,28 @@ use crate::parser::{ParsedField, Stream, parse_str_val, parse_u32, tag};
 pub(crate) fn parse_mysql_field<'i, 'a>(input: &mut Stream<'i, 'a>) -> PResult<ParsedField<'a>> {
     alt((
         alt((
-            tag(Token::Mysql)
+            tag(Token::Kw("mysql"))
                 .map(|(_, s)| ParsedField::Protocol(Protocol::Mysql, (s.start, s.len()))),
-            tag(Token::Greeting).map(|(_, s)| ParsedField::L7Flag("GREETING", (s.start, s.len()))),
-            tag(Token::Login).map(|(_, s)| ParsedField::L7Flag("LOGIN", (s.start, s.len()))),
-            tag(Token::Query).map(|(_, s)| ParsedField::L7Flag("QUERY", (s.start, s.len()))),
-            (tag(Token::Sql), cut_err(parse_str_val)).map(|((_, s), v)| {
+            tag(Token::Kw("greeting"))
+                .map(|(_, s)| ParsedField::L7Flag("GREETING", (s.start, s.len()))),
+            tag(Token::Kw("login")).map(|(_, s)| ParsedField::L7Flag("LOGIN", (s.start, s.len()))),
+            tag(Token::Kw("query")).map(|(_, s)| ParsedField::L7Flag("QUERY", (s.start, s.len()))),
+            (tag(Token::Kw("sql")), cut_err(parse_str_val)).map(|((_, s), v)| {
                 ParsedField::L7StringField("SQL", v, (s.start, s.end - s.start))
             }),
-            tag(Token::Ok).map(|(_, s)| ParsedField::L7Flag("OK", (s.start, s.len()))),
+            tag(Token::Kw("ok")).map(|(_, s)| ParsedField::L7Flag("OK", (s.start, s.len()))),
         )),
         alt((
-            tag(Token::Err).map(|(_, s)| ParsedField::L7Flag("ERR", (s.start, s.len()))),
-            tag(Token::Eof).map(|(_, s)| ParsedField::L7Flag("EOF", (s.start, s.len()))),
-            (tag(Token::User), parse_str_val)
+            tag(Token::Kw("err")).map(|(_, s)| ParsedField::L7Flag("ERR", (s.start, s.len()))),
+            tag(Token::Kw("eof")).map(|(_, s)| ParsedField::L7Flag("EOF", (s.start, s.len()))),
+            (tag(Token::Kw("user")), parse_str_val)
                 .map(|((_, s), v)| ParsedField::User(v, (s.start, s.end - s.start))),
-            (tag(Token::ServerVersion), cut_err(parse_str_val)).map(|((_, s), v)| {
+            (tag(Token::Kw("serverversion")), cut_err(parse_str_val)).map(|((_, s), v)| {
                 ParsedField::L7StringField("SERVER_VERSION", v, (s.start, s.end - s.start))
             }),
-            (tag(Token::Db), cut_err(parse_str_val))
+            (tag(Token::Kw("db")), cut_err(parse_str_val))
                 .map(|((_, s), v)| ParsedField::L7StringField("DB", v, (s.start, s.end - s.start))),
-            (tag(Token::ErrCode), cut_err(parse_u32)).map(|((_, s), v)| {
+            (tag(Token::Kw("errcode")), cut_err(parse_u32)).map(|((_, s), v)| {
                 ParsedField::L7U32Field("ERRCODE", v, (s.start, s.end - s.start))
             }),
         )),

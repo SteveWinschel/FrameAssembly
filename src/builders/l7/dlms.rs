@@ -27,10 +27,6 @@ pub(crate) const DEFAULT_SERVER_WPORT: u16 = 1;
 /// Default COSEM invoke-id-and-priority byte (`0xC1`: normal priority, confirmed).
 pub(crate) const DEFAULT_INVOKE_ID: u8 = 0xC1;
 
-/// Default OBIS logical name string (`"1.0.1.8.0.255"`, Active Energy Import).
-#[allow(dead_code)]
-pub(crate) const DEFAULT_OBIS_STR: &str = "1.0.1.8.0.255";
-
 /// Default 6-octet OBIS byte sequence (`[1, 0, 1, 8, 0, 255]`).
 pub(crate) const DEFAULT_OBIS_BYTES: [u8; 6] = [1, 0, 1, 8, 0, 255];
 

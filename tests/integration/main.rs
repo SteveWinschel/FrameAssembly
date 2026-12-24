@@ -4,6 +4,12 @@
 //! PCAP/PCAPNG reverse decompilation round-trips, and repository/grammar contracts into one
 //! shared binary without subprocess CLI binary dependencies.
 
+#![allow(
+    clippy::unwrap_used,
+    clippy::expect_used,
+    reason = "integration test assertions"
+)]
+
 mod common;
 mod parser_and_semantics;
 mod repo_contracts;

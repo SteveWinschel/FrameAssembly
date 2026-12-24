@@ -21,46 +21,46 @@ use crate::parser::{
 pub(crate) fn parse_dtls_field<'i, 'a>(input: &mut Stream<'i, 'a>) -> PResult<ParsedField<'a>> {
     alt((
         alt((
-            tag(Token::Dtls)
+            tag(Token::Kw("dtls"))
                 .map(|(_, s)| ParsedField::Protocol(Protocol::Dtls, (s.start, s.len()))),
-            tag(Token::ClientHello).map(|(_, s)| {
+            tag(Token::Kw("clienthello")).map(|(_, s)| {
                 ParsedField::L7StringField("MSG_TYPE", "clienthello", (s.start, s.len()))
             }),
-            tag(Token::HelloVerifyRequest).map(|(_, s)| {
+            tag(Token::Kw("helloverifyrequest")).map(|(_, s)| {
                 ParsedField::L7StringField("MSG_TYPE", "helloverifyrequest", (s.start, s.len()))
             }),
-            tag(Token::ServerHello).map(|(_, s)| {
+            tag(Token::Kw("serverhello")).map(|(_, s)| {
                 ParsedField::L7StringField("MSG_TYPE", "serverhello", (s.start, s.len()))
             }),
-            tag(Token::Certificate).map(|(_, s)| {
+            tag(Token::Kw("certificate")).map(|(_, s)| {
                 ParsedField::L7StringField("MSG_TYPE", "certificate", (s.start, s.len()))
             }),
-            tag(Token::Finished).map(|(_, s)| {
+            tag(Token::Kw("finished")).map(|(_, s)| {
                 ParsedField::L7StringField("MSG_TYPE", "finished", (s.start, s.len()))
             }),
-            tag(Token::AppData).map(|(_, s)| {
+            tag(Token::Kw("appdata")).map(|(_, s)| {
                 ParsedField::L7StringField("MSG_TYPE", "appdata", (s.start, s.len()))
             }),
         )),
         alt((
-            tag(Token::Alert)
+            tag(Token::Kw("alert"))
                 .map(|(_, s)| ParsedField::L7StringField("MSG_TYPE", "alert", (s.start, s.len()))),
-            (tag(Token::Epoch), cut_err(parse_u32)).map(|((_, s), v)| {
+            (tag(Token::Kw("epoch")), cut_err(parse_u32)).map(|((_, s), v)| {
                 ParsedField::L7U32Field("DTLS_EPOCH", v, (s.start, s.end - s.start))
             }),
-            (tag(Token::SeqNum), cut_err(parse_u64)).map(|((_, s), v)| {
+            (tag(Token::Kw("seqnum")), cut_err(parse_u64)).map(|((_, s), v)| {
                 ParsedField::L7U64Field("DTLS_SEQ_NUM", v, (s.start, s.end - s.start))
             }),
-            (tag(Token::Cookie), cut_err(parse_hex_bytes)).map(|((_, s), v)| {
+            (tag(Token::Kw("cookie")), cut_err(parse_hex_bytes)).map(|((_, s), v)| {
                 ParsedField::L7BytesField("DTLS_COOKIE", v, (s.start, s.end - s.start))
             }),
-            (tag(Token::Sni), cut_err(parse_any_str)).map(|((_, s), v)| {
+            (tag(Token::Kw("sni")), cut_err(parse_any_str)).map(|((_, s), v)| {
                 ParsedField::L7StringField("SNI", v, (s.start, s.end - s.start))
             }),
-            (tag(Token::Ciphersuite), cut_err(parse_u32)).map(|((_, s), v)| {
+            (tag(Token::Kw("ciphersuite")), cut_err(parse_u32)).map(|((_, s), v)| {
                 ParsedField::L7U32Field("CIPHERSUITE", v, (s.start, s.end - s.start))
             }),
-            (tag(Token::Alpn), cut_err(parse_any_str)).map(|((_, s), v)| {
+            (tag(Token::Kw("alpn")), cut_err(parse_any_str)).map(|((_, s), v)| {
                 ParsedField::L7StringField("ALPN", v, (s.start, s.end - s.start))
             }),
         )),

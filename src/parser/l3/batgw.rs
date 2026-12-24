@@ -1,0 +1,26 @@
+//! B.A.T.M.A.N. Layer 3 Gateway Tunnel (`batgw`) winnow parser combinators.
+//!
+//! Uses a declarative `FieldSpec` table across `batgw` and all 2 optional modifiers.
+
+use winnow::ModalResult as PResult;
+
+use crate::ast::Protocol;
+use crate::parser::schema::{FieldKind, FieldSpec, parse_schema_field};
+use crate::parser::{ParsedField, Stream};
+
+/// Declarative modifier table for `batgw`.
+const FIELDS: &[FieldSpec] = &[
+    FieldSpec {
+        name: "gwtype",
+        kind: FieldKind::U8,
+    },
+    FieldSpec {
+        name: "innerip",
+        kind: FieldKind::Hex,
+    },
+];
+
+/// Parses a `batgw` protocol declaration or protocol-scoped modifier.
+pub(crate) fn parse_batgw_field<'i, 'a>(input: &mut Stream<'i, 'a>) -> PResult<ParsedField<'a>> {
+    parse_schema_field(Protocol::Batgw, "batgw", FIELDS, input)
+}

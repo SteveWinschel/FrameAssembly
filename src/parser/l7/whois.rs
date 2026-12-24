@@ -16,14 +16,16 @@ use crate::parser::{ParsedField, Stream, parse_any_str, parse_str_val, tag};
 /// Parses a WHOIS protocol declaration or domain lookup field.
 pub(crate) fn parse_whois_field<'i, 'a>(input: &mut Stream<'i, 'a>) -> PResult<ParsedField<'a>> {
     alt((
-        tag(Token::Whois).map(|(_, s)| ParsedField::Protocol(Protocol::Whois, (s.start, s.len()))),
-        (tag(Token::Domain), parse_any_str)
+        tag(Token::Kw("whois"))
+            .map(|(_, s)| ParsedField::Protocol(Protocol::Whois, (s.start, s.len()))),
+        (tag(Token::Kw("domain")), parse_any_str)
             .map(|((_, s), v)| ParsedField::L7StringField("DOMAIN", v, (s.start, s.end - s.start))),
-        (tag(Token::Registrar), cut_err(parse_str_val)).map(|((_, s), v)| {
+        (tag(Token::Kw("registrar")), cut_err(parse_str_val)).map(|((_, s), v)| {
             ParsedField::L7StringField("REGISTRAR", v, (s.start, s.end - s.start))
         }),
-        tag(Token::Query).map(|(_, s)| ParsedField::L7Flag("QUERY", (s.start, s.len()))),
-        tag(Token::Response).map(|(_, s)| ParsedField::L7Flag("RESPONSE", (s.start, s.len()))),
+        tag(Token::Kw("query")).map(|(_, s)| ParsedField::L7Flag("QUERY", (s.start, s.len()))),
+        tag(Token::Kw("response"))
+            .map(|(_, s)| ParsedField::L7Flag("RESPONSE", (s.start, s.len()))),
     ))
     .parse_next(input)
 }

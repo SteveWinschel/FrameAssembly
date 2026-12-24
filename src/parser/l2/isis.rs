@@ -35,21 +35,21 @@ fn normalize_isis_pdu_str(raw: &str) -> Option<&'static str> {
 /// Parses an IS-IS PDU discriminator keyword (with optional leading `type` keyword).
 fn parse_isis_pdu_type<'i, 'a>(input: &mut Stream<'i, 'a>) -> PResult<ParsedField<'a>> {
     let (opt_t, (val, s2)) = (
-        opt(tag(Token::Type)),
+        opt(tag(Token::Kw("type"))),
         alt((
             alt((
-                tag(Token::L1Iih).map(|(_, s)| ("L1_IIH", s)),
-                tag(Token::Hello).map(|(_, s)| ("L1_IIH", s)),
-                tag(Token::L2Iih).map(|(_, s)| ("L2_IIH", s)),
-                tag(Token::P2pIih).map(|(_, s)| ("P2P_IIH", s)),
-                tag(Token::L1Lsp).map(|(_, s)| ("L1_LSP", s)),
+                tag(Token::Kw("l1iih")).map(|(_, s)| ("L1_IIH", s)),
+                tag(Token::Kw("hello")).map(|(_, s)| ("L1_IIH", s)),
+                tag(Token::Kw("l2iih")).map(|(_, s)| ("L2_IIH", s)),
+                tag(Token::Kw("p2piih")).map(|(_, s)| ("P2P_IIH", s)),
+                tag(Token::Kw("l1lsp")).map(|(_, s)| ("L1_LSP", s)),
             )),
             alt((
-                tag(Token::L2Lsp).map(|(_, s)| ("L2_LSP", s)),
-                tag(Token::L1Csnp).map(|(_, s)| ("L1_CSNP", s)),
-                tag(Token::L2Csnp).map(|(_, s)| ("L2_CSNP", s)),
-                tag(Token::L1Psnp).map(|(_, s)| ("L1_PSNP", s)),
-                tag(Token::L2Psnp).map(|(_, s)| ("L2_PSNP", s)),
+                tag(Token::Kw("l2lsp")).map(|(_, s)| ("L2_LSP", s)),
+                tag(Token::Kw("l1csnp")).map(|(_, s)| ("L1_CSNP", s)),
+                tag(Token::Kw("l2csnp")).map(|(_, s)| ("L2_CSNP", s)),
+                tag(Token::Kw("l1psnp")).map(|(_, s)| ("L1_PSNP", s)),
+                tag(Token::Kw("l2psnp")).map(|(_, s)| ("L2_PSNP", s)),
             )),
         )),
     )
@@ -66,47 +66,47 @@ fn parse_isis_pdu_type<'i, 'a>(input: &mut Stream<'i, 'a>) -> PResult<ParsedFiel
 pub(crate) fn parse_isis_field<'i, 'a>(input: &mut Stream<'i, 'a>) -> PResult<ParsedField<'a>> {
     alt((
         alt((
-            tag(Token::Isis)
+            tag(Token::Kw("isis"))
                 .map(|(_, s)| ParsedField::Protocol(Protocol::Isis, (s.start, s.len()))),
             parse_isis_pdu_type,
             (
-                tag(Token::Type),
+                tag(Token::Kw("type")),
                 cut_err(parse_any_str.verify_map(normalize_isis_pdu_str)),
             )
                 .map(|((_, s), v)| {
                     ParsedField::L7StringField("ISIS_PDU_TYPE", v, (s.start, s.end - s.start))
                 }),
-            (tag(Token::SysId), cut_err(parse_any_str)).map(|((_, s), v)| {
+            (tag(Token::Kw("sysid")), cut_err(parse_any_str)).map(|((_, s), v)| {
                 ParsedField::L7StringField("ISIS_SYS_ID", v, (s.start, s.end - s.start))
             }),
-            (tag(Token::Area), cut_err(parse_any_str)).map(|((_, s), v)| {
+            (tag(Token::Kw("area")), cut_err(parse_any_str)).map(|((_, s), v)| {
                 ParsedField::L7StringField("ISIS_AREA", v, (s.start, s.end - s.start))
             }),
-            (tag(Token::HoldTime), cut_err(parse_u16)).map(|((_, s), v)| {
+            (tag(Token::Kw("holdtime")), cut_err(parse_u16)).map(|((_, s), v)| {
                 ParsedField::L7U32Field("ISIS_HOLDTIME", u32::from(v), (s.start, s.end - s.start))
             }),
         )),
         alt((
-            (tag(Token::Priority), cut_err(parse_u8)).map(|((_, s), v)| {
+            (tag(Token::Kw("priority")), cut_err(parse_u8)).map(|((_, s), v)| {
                 ParsedField::L7U32Field("ISIS_PRIORITY", u32::from(v), (s.start, s.end - s.start))
             }),
-            (tag(Token::LanId), cut_err(parse_any_str)).map(|((_, s), v)| {
+            (tag(Token::Kw("lanid")), cut_err(parse_any_str)).map(|((_, s), v)| {
                 ParsedField::L7StringField("ISIS_LAN_ID", v, (s.start, s.end - s.start))
             }),
-            (tag(Token::CircuitType), cut_err(parse_u8)).map(|((_, s), v)| {
+            (tag(Token::Kw("circuittype")), cut_err(parse_u8)).map(|((_, s), v)| {
                 ParsedField::L7U32Field(
                     "ISIS_CIRCUIT_TYPE",
                     u32::from(v),
                     (s.start, s.end - s.start),
                 )
             }),
-            (tag(Token::Lifetime), cut_err(parse_u16)).map(|((_, s), v)| {
+            (tag(Token::Kw("lifetime")), cut_err(parse_u16)).map(|((_, s), v)| {
                 ParsedField::L7U32Field("ISIS_LIFETIME", u32::from(v), (s.start, s.end - s.start))
             }),
-            (tag(Token::SeqNum), cut_err(parse_u32)).map(|((_, s), v)| {
+            (tag(Token::Kw("seqnum")), cut_err(parse_u32)).map(|((_, s), v)| {
                 ParsedField::L7U32Field("ISIS_SEQ_NUM", v, (s.start, s.end - s.start))
             }),
-            (tag(Token::Hostname), cut_err(parse_any_str)).map(|((_, s), v)| {
+            (tag(Token::Kw("hostname")), cut_err(parse_any_str)).map(|((_, s), v)| {
                 ParsedField::L7StringField("ISIS_HOSTNAME", v, (s.start, s.end - s.start))
             }),
         )),

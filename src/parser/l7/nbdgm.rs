@@ -17,32 +17,32 @@ use crate::parser::{ParsedField, Stream, parse_str_val, parse_u32, tag};
 pub(crate) fn parse_nbdgm_field<'i, 'a>(input: &mut Stream<'i, 'a>) -> PResult<ParsedField<'a>> {
     alt((
         alt((
-            tag(Token::Nbdgm)
+            tag(Token::Kw("nbdgm"))
                 .map(|(_, s)| ParsedField::Protocol(Protocol::Nbdgm, (s.start, s.len()))),
-            tag(Token::DirectUnique).map(|(_, s)| {
+            tag(Token::Kw("directunique")).map(|(_, s)| {
                 ParsedField::L7StringField("NBDGM_MSG_TYPE", "directunique", (s.start, s.len()))
             }),
-            tag(Token::DirectGroup).map(|(_, s)| {
+            tag(Token::Kw("directgroup")).map(|(_, s)| {
                 ParsedField::L7StringField("NBDGM_MSG_TYPE", "directgroup", (s.start, s.len()))
             }),
-            tag(Token::Broadcast).map(|(_, s)| {
+            tag(Token::Kw("broadcast")).map(|(_, s)| {
                 ParsedField::L7StringField("NBDGM_MSG_TYPE", "broadcast", (s.start, s.len()))
             }),
-            tag(Token::ErrorKw).map(|(_, s)| {
+            tag(Token::Kw("error")).map(|(_, s)| {
                 ParsedField::L7StringField("NBDGM_MSG_TYPE", "error", (s.start, s.len()))
             }),
-            tag(Token::QueryReq).map(|(_, s)| {
+            tag(Token::Kw("queryreq")).map(|(_, s)| {
                 ParsedField::L7StringField("NBDGM_MSG_TYPE", "queryreq", (s.start, s.len()))
             }),
         )),
         alt((
-            (tag(Token::DgmId), cut_err(parse_u32)).map(|((_, s), v)| {
+            (tag(Token::Kw("dgmid")), cut_err(parse_u32)).map(|((_, s), v)| {
                 ParsedField::L7U32Field("NBDGM_DGMID", v, (s.start, s.end - s.start))
             }),
-            (tag(Token::SrcName), cut_err(parse_str_val)).map(|((_, s), v)| {
+            (tag(Token::Kw("srcname")), cut_err(parse_str_val)).map(|((_, s), v)| {
                 ParsedField::L7StringField("NBDGM_SRCNAME", v, (s.start, s.end - s.start))
             }),
-            (tag(Token::DstName), cut_err(parse_str_val)).map(|((_, s), v)| {
+            (tag(Token::Kw("dstname")), cut_err(parse_str_val)).map(|((_, s), v)| {
                 ParsedField::L7StringField("NBDGM_DSTNAME", v, (s.start, s.end - s.start))
             }),
         )),

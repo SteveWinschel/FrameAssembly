@@ -1,6 +1,7 @@
 #!/usr/bin/env sh
 # FrameAssembly POSIX Installer (https://frameassembly-lang.dev/)
 set -eu
+umask 077
 
 REPO="https://github.com/SteveWinschel/FrameAssembly"
 BIN="frameassembly"
@@ -11,7 +12,10 @@ DIR=""; OFF=""; SUM=""; DRY=0; NC=0; TMP=""
 log() { printf '[FrameAssembly] %s\n' "$*"; }
 err() { printf '[FrameAssembly ERROR] %s\n' "$*" >&2; }
 has() { command -v "$1" >/dev/null 2>&1; }
-trap '[ -z "${TMP:-}" ] || rm -rf -- "$TMP"' EXIT
+cleanup() { [ -z "${TMP:-}" ] || rm -rf -- "$TMP"; }
+trap cleanup EXIT
+trap 'exit 130' INT
+trap 'exit 143' TERM
 
 usage() {
     cat <<'EOF'
@@ -117,6 +121,7 @@ copy_comp() {
     for p in "frameassembly.bash:${xd}/bash-completion/completions/frameassembly" "_frameassembly:${zd}/_frameassembly" "frameassembly.fish:${xc}/fish/completions/frameassembly.fish"; do
         s="${cd}/${p%%:*}"; d="${p#*:}"
         if [ -f "$s" ] && mkdir -p "$(dirname "$d")" 2>/dev/null && cp -f "$s" "$d" 2>/dev/null; then
+            chmod 0644 "$d" 2>/dev/null || true
             copied=$((copied + 1))
         fi
     done

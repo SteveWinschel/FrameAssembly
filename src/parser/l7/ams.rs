@@ -19,46 +19,47 @@ use crate::parser::{ParsedField, Stream, parse_any_str, parse_u32, tag};
 pub(crate) fn parse_ams_field<'i, 'a>(input: &mut Stream<'i, 'a>) -> PResult<ParsedField<'a>> {
     alt((
         alt((
-            tag(Token::Ams).map(|(_, s)| ParsedField::Protocol(Protocol::Ams, (s.start, s.len()))),
-            tag(Token::ReadDeviceInfo).map(|(_, s)| {
+            tag(Token::Kw("ams"))
+                .map(|(_, s)| ParsedField::Protocol(Protocol::Ams, (s.start, s.len()))),
+            tag(Token::Kw("readdeviceinfo")).map(|(_, s)| {
                 ParsedField::L7StringField("AMS_CMD", "readdeviceinfo", (s.start, s.len()))
             }),
-            tag(Token::Read)
+            tag(Token::Kw("read"))
                 .map(|(_, s)| ParsedField::L7StringField("AMS_CMD", "read", (s.start, s.len()))),
-            tag(Token::Write)
+            tag(Token::Kw("write"))
                 .map(|(_, s)| ParsedField::L7StringField("AMS_CMD", "write", (s.start, s.len()))),
-            tag(Token::ReadState).map(|(_, s)| {
+            tag(Token::Kw("readstate")).map(|(_, s)| {
                 ParsedField::L7StringField("AMS_CMD", "readstate", (s.start, s.len()))
             }),
-            tag(Token::WriteCtrl).map(|(_, s)| {
+            tag(Token::Kw("writectrl")).map(|(_, s)| {
                 ParsedField::L7StringField("AMS_CMD", "writectrl", (s.start, s.len()))
             }),
-            tag(Token::ReadWrite).map(|(_, s)| {
+            tag(Token::Kw("readwrite")).map(|(_, s)| {
                 ParsedField::L7StringField("AMS_CMD", "readwrite", (s.start, s.len()))
             }),
-            tag(Token::Response)
+            tag(Token::Kw("response"))
                 .map(|(_, s)| ParsedField::L7Flag("AMS_RESPONSE", (s.start, s.len()))),
         )),
         alt((
-            (tag(Token::TargetNetId), cut_err(parse_any_str)).map(|((_, s), v)| {
+            (tag(Token::Kw("targetnetid")), cut_err(parse_any_str)).map(|((_, s), v)| {
                 ParsedField::L7StringField("AMS_TARGET_NET_ID", v, (s.start, s.end - s.start))
             }),
-            (tag(Token::SrcNetId), cut_err(parse_any_str)).map(|((_, s), v)| {
+            (tag(Token::Kw("srcnetid")), cut_err(parse_any_str)).map(|((_, s), v)| {
                 ParsedField::L7StringField("AMS_SRC_NET_ID", v, (s.start, s.end - s.start))
             }),
-            (tag(Token::DstAmsPort), cut_err(parse_u32)).map(|((_, s), v)| {
+            (tag(Token::Kw("dstamsport")), cut_err(parse_u32)).map(|((_, s), v)| {
                 ParsedField::L7U32Field("AMS_DST_PORT", v, (s.start, s.end - s.start))
             }),
-            (tag(Token::SrcAmsPort), cut_err(parse_u32)).map(|((_, s), v)| {
+            (tag(Token::Kw("srcamsport")), cut_err(parse_u32)).map(|((_, s), v)| {
                 ParsedField::L7U32Field("AMS_SRC_PORT", v, (s.start, s.end - s.start))
             }),
-            (tag(Token::IndexGroup), cut_err(parse_u32)).map(|((_, s), v)| {
+            (tag(Token::Kw("indexgroup")), cut_err(parse_u32)).map(|((_, s), v)| {
                 ParsedField::L7U32Field("AMS_INDEX_GROUP", v, (s.start, s.end - s.start))
             }),
-            (tag(Token::IndexOffset), cut_err(parse_u32)).map(|((_, s), v)| {
+            (tag(Token::Kw("indexoffset")), cut_err(parse_u32)).map(|((_, s), v)| {
                 ParsedField::L7U32Field("AMS_INDEX_OFFSET", v, (s.start, s.end - s.start))
             }),
-            (tag(Token::InvokeId), cut_err(parse_u32)).map(|((_, s), v)| {
+            (tag(Token::Kw("invokeid")), cut_err(parse_u32)).map(|((_, s), v)| {
                 ParsedField::L7U32Field("AMS_INVOKE_ID", v, (s.start, s.end - s.start))
             }),
         )),

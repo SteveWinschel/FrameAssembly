@@ -16,23 +16,23 @@ use crate::parser::{ParsedField, Stream, parse_u32, tag};
 /// Parses an EFM OAM (`efmoam`) protocol declaration or OAMPDU modifier.
 pub(crate) fn parse_efmoam_field<'i, 'a>(input: &mut Stream<'i, 'a>) -> PResult<ParsedField<'a>> {
     alt((
-        tag(Token::Efmoam)
+        tag(Token::Kw("efmoam"))
             .map(|(_, s)| ParsedField::Protocol(Protocol::Efmoam, (s.start, s.len()))),
-        tag(Token::Info)
+        tag(Token::Kw("info"))
             .map(|(_, s)| ParsedField::L7StringField("EFMOAM_CODE", "info", (s.start, s.len()))),
-        tag(Token::Event)
+        tag(Token::Kw("event"))
             .map(|(_, s)| ParsedField::L7StringField("EFMOAM_CODE", "event", (s.start, s.len()))),
-        tag(Token::VarReq)
+        tag(Token::Kw("varreq"))
             .map(|(_, s)| ParsedField::L7StringField("EFMOAM_CODE", "varreq", (s.start, s.len()))),
-        tag(Token::VarResp)
+        tag(Token::Kw("varresp"))
             .map(|(_, s)| ParsedField::L7StringField("EFMOAM_CODE", "varresp", (s.start, s.len()))),
-        tag(Token::Loopback).map(|(_, s)| {
+        tag(Token::Kw("loopback")).map(|(_, s)| {
             ParsedField::L7StringField("EFMOAM_CODE", "loopback", (s.start, s.len()))
         }),
-        (tag(Token::Flags), cut_err(parse_u32)).map(|((_, s), v)| {
+        (tag(Token::Kw("flags")), cut_err(parse_u32)).map(|((_, s), v)| {
             ParsedField::L7U32Field("EFMOAM_FLAGS", v, (s.start, s.end - s.start))
         }),
-        (tag(Token::Revision), cut_err(parse_u32)).map(|((_, s), v)| {
+        (tag(Token::Kw("revision")), cut_err(parse_u32)).map(|((_, s), v)| {
             ParsedField::L7U32Field("EFMOAM_REVISION", v, (s.start, s.end - s.start))
         }),
     ))

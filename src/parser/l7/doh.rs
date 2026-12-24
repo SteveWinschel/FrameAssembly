@@ -19,58 +19,60 @@ use crate::parser::{ParsedField, Stream, parse_any_str, parse_str_val, parse_u16
 pub(crate) fn parse_doh_field<'i, 'a>(input: &mut Stream<'i, 'a>) -> PResult<ParsedField<'a>> {
     alt((
         alt((
-            tag(Token::Doh).map(|(_, s)| ParsedField::Protocol(Protocol::Doh, (s.start, s.len()))),
-            tag(Token::Get)
+            tag(Token::Kw("doh"))
+                .map(|(_, s)| ParsedField::Protocol(Protocol::Doh, (s.start, s.len()))),
+            tag(Token::Kw("get"))
                 .map(|(_, s)| ParsedField::L7StringField("METHOD", "GET", (s.start, s.len()))),
-            tag(Token::Post)
+            tag(Token::Kw("post"))
                 .map(|(_, s)| ParsedField::L7StringField("METHOD", "POST", (s.start, s.len()))),
-            (tag(Token::Method), cut_err(parse_any_str)).map(|((_, s), v)| {
+            (tag(Token::Kw("method")), cut_err(parse_any_str)).map(|((_, s), v)| {
                 ParsedField::L7StringField("METHOD", v, (s.start, s.end - s.start))
             }),
-            (tag(Token::Uri), cut_err(parse_str_val)).map(|((_, s), v)| {
+            (tag(Token::Kw("uri")), cut_err(parse_str_val)).map(|((_, s), v)| {
                 ParsedField::L7StringField("URI", v, (s.start, s.end - s.start))
             }),
-            (tag(Token::HostHdr), cut_err(parse_str_val)).map(|((_, s), v)| {
+            (tag(Token::Kw("hosthdr")), cut_err(parse_str_val)).map(|((_, s), v)| {
                 ParsedField::L7StringField("HOST_HDR", v, (s.start, s.end - s.start))
             }),
-            (tag(Token::UserAgent), cut_err(parse_str_val)).map(|((_, s), v)| {
+            (tag(Token::Kw("useragent")), cut_err(parse_str_val)).map(|((_, s), v)| {
                 ParsedField::L7StringField("USER_AGENT", v, (s.start, s.end - s.start))
             }),
         )),
         alt((
-            (tag(Token::Status), cut_err(parse_u32)).map(|((_, s), v)| {
+            (tag(Token::Kw("status")), cut_err(parse_u32)).map(|((_, s), v)| {
                 ParsedField::L7U32Field("STATUS", v, (s.start, s.end - s.start))
             }),
-            (tag(Token::Reason), cut_err(parse_str_val)).map(|((_, s), v)| {
+            (tag(Token::Kw("reason")), cut_err(parse_str_val)).map(|((_, s), v)| {
                 ParsedField::L7StringField("REASON", v, (s.start, s.end - s.start))
             }),
-            tag(Token::Query).map(|(_, s)| ParsedField::L7Flag("QUERY", (s.start, s.len()))),
-            tag(Token::Response).map(|(_, s)| ParsedField::L7Flag("RESPONSE", (s.start, s.len()))),
-            (tag(Token::Txid), cut_err(parse_u32))
+            tag(Token::Kw("query")).map(|(_, s)| ParsedField::L7Flag("QUERY", (s.start, s.len()))),
+            tag(Token::Kw("response"))
+                .map(|(_, s)| ParsedField::L7Flag("RESPONSE", (s.start, s.len()))),
+            (tag(Token::Kw("txid")), cut_err(parse_u32))
                 .map(|((_, s), v)| ParsedField::L7U32Field("TXID", v, (s.start, s.end - s.start))),
-            (tag(Token::Flags), cut_err(parse_u32))
+            (tag(Token::Kw("flags")), cut_err(parse_u32))
                 .map(|((_, s), v)| ParsedField::L7U32Field("FLAGS", v, (s.start, s.end - s.start))),
-            (tag(Token::Qname), cut_err(parse_any_str)).map(|((_, s), v)| {
+            (tag(Token::Kw("qname")), cut_err(parse_any_str)).map(|((_, s), v)| {
                 ParsedField::L7StringField("QNAME", v, (s.start, s.end - s.start))
             }),
-            (tag(Token::Qtype), cut_err(parse_any_str)).map(|((_, s), v)| {
+            (tag(Token::Kw("qtype")), cut_err(parse_any_str)).map(|((_, s), v)| {
                 ParsedField::L7StringField("QTYPE", v, (s.start, s.end - s.start))
             }),
         )),
         alt((
-            (tag(Token::Rdata), cut_err(parse_any_str)).map(|((_, s), v)| {
+            (tag(Token::Kw("rdata")), cut_err(parse_any_str)).map(|((_, s), v)| {
                 ParsedField::L7StringField("RDATA", v, (s.start, s.end - s.start))
             }),
-            (tag(Token::Rcode), cut_err(parse_u32))
+            (tag(Token::Kw("rcode")), cut_err(parse_u32))
                 .map(|((_, s), v)| ParsedField::L7U32Field("RCODE", v, (s.start, s.end - s.start))),
-            (tag(Token::AnsTtl), cut_err(parse_u32)).map(|((_, s), v)| {
+            (tag(Token::Kw("ansttl")), cut_err(parse_u32)).map(|((_, s), v)| {
                 ParsedField::L7U32Field("ANS_TTL", v, (s.start, s.end - s.start))
             }),
-            tag(Token::Edns0).map(|(_, s)| ParsedField::L7Flag("EDNS0", (s.start, s.len()))),
-            (tag(Token::UdpSize), cut_err(parse_u16)).map(|((_, s), v)| {
+            tag(Token::Kw("edns0")).map(|(_, s)| ParsedField::L7Flag("EDNS0", (s.start, s.len()))),
+            (tag(Token::Kw("udpsize")), cut_err(parse_u16)).map(|((_, s), v)| {
                 ParsedField::L7U32Field("UDP_SIZE", u32::from(v), (s.start, s.end - s.start))
             }),
-            tag(Token::DoBit).map(|(_, s)| ParsedField::L7Flag("DO_BIT", (s.start, s.len()))),
+            tag(Token::Kw("dobit")).map(|(_, s)| ParsedField::L7Flag("DO_BIT", (s.start, s.len()))),
         )),
     ))
     .parse_next(input)

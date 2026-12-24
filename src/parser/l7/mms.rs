@@ -19,44 +19,45 @@ use crate::parser::{ParsedField, Stream, parse_any_str, parse_str_val, parse_u32
 pub(crate) fn parse_mms_field<'i, 'a>(input: &mut Stream<'i, 'a>) -> PResult<ParsedField<'a>> {
     alt((
         alt((
-            tag(Token::Mms).map(|(_, s)| ParsedField::Protocol(Protocol::Mms, (s.start, s.len()))),
-            tag(Token::Init).map(|(_, s)| {
+            tag(Token::Kw("mms"))
+                .map(|(_, s)| ParsedField::Protocol(Protocol::Mms, (s.start, s.len()))),
+            tag(Token::Kw("init")).map(|(_, s)| {
                 ParsedField::L7StringField("SERVICE", "initiate", (s.start, s.len()))
             }),
-            tag(Token::InitAck).map(|(_, s)| {
+            tag(Token::Kw("initack")).map(|(_, s)| {
                 ParsedField::L7StringField("SERVICE", "initiateresp", (s.start, s.len()))
             }),
-            tag(Token::GetNameList).map(|(_, s)| {
+            tag(Token::Kw("getnamelist")).map(|(_, s)| {
                 ParsedField::L7StringField("SERVICE", "getnamelist", (s.start, s.len()))
             }),
-            tag(Token::Read)
+            tag(Token::Kw("read"))
                 .map(|(_, s)| ParsedField::L7StringField("SERVICE", "read", (s.start, s.len()))),
-            tag(Token::Write)
+            tag(Token::Kw("write"))
                 .map(|(_, s)| ParsedField::L7StringField("SERVICE", "write", (s.start, s.len()))),
-            tag(Token::Report)
+            tag(Token::Kw("report"))
                 .map(|(_, s)| ParsedField::L7StringField("SERVICE", "report", (s.start, s.len()))),
-            tag(Token::Conclude).map(|(_, s)| {
+            tag(Token::Kw("conclude")).map(|(_, s)| {
                 ParsedField::L7StringField("SERVICE", "conclude", (s.start, s.len()))
             }),
         )),
         alt((
-            tag(Token::IsResponse)
+            tag(Token::Kw("isresponse"))
                 .map(|(_, s)| ParsedField::L7Flag("IS_RESPONSE", (s.start, s.len()))),
-            tag(Token::Response)
+            tag(Token::Kw("response"))
                 .map(|(_, s)| ParsedField::L7Flag("IS_RESPONSE", (s.start, s.len()))),
-            (tag(Token::Service), cut_err(parse_any_str)).map(|((_, s), v)| {
+            (tag(Token::Kw("service")), cut_err(parse_any_str)).map(|((_, s), v)| {
                 ParsedField::L7StringField("SERVICE", v, (s.start, s.end - s.start))
             }),
-            (tag(Token::InvokeId), cut_err(parse_u32)).map(|((_, s), v)| {
+            (tag(Token::Kw("invokeid")), cut_err(parse_u32)).map(|((_, s), v)| {
                 ParsedField::L7U32Field("MMS_INVOKE_ID", v, (s.start, s.end - s.start))
             }),
-            (tag(Token::Domain), cut_err(parse_str_val)).map(|((_, s), v)| {
+            (tag(Token::Kw("domain")), cut_err(parse_str_val)).map(|((_, s), v)| {
                 ParsedField::L7StringField("DOMAIN", v, (s.start, s.end - s.start))
             }),
-            (tag(Token::Item), cut_err(parse_str_val)).map(|((_, s), v)| {
+            (tag(Token::Kw("item")), cut_err(parse_str_val)).map(|((_, s), v)| {
                 ParsedField::L7StringField("ITEM", v, (s.start, s.end - s.start))
             }),
-            (tag(Token::Value), parse_u32)
+            (tag(Token::Kw("value")), parse_u32)
                 .map(|((_, s), v)| ParsedField::L7U32Field("VALUE", v, (s.start, s.end - s.start))),
         )),
     ))

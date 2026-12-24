@@ -16,16 +16,17 @@ use crate::parser::{ParsedField, Stream, parse_hex_bytes, parse_u8, parse_u32, t
 /// Parses an IPsec protocol declaration or parameter field.
 pub(crate) fn parse_ipsec_field<'i, 'a>(input: &mut Stream<'i, 'a>) -> PResult<ParsedField<'a>> {
     alt((
-        tag(Token::Ipsec).map(|(_, s)| ParsedField::Protocol(Protocol::Ipsec, (s.start, s.len()))),
-        (tag(Token::Spi), cut_err(parse_u32))
+        tag(Token::Kw("ipsec"))
+            .map(|(_, s)| ParsedField::Protocol(Protocol::Ipsec, (s.start, s.len()))),
+        (tag(Token::Kw("spi")), cut_err(parse_u32))
             .map(|((_, s), v)| ParsedField::Spi(v, (s.start, s.end - s.start))),
-        (tag(Token::Seq), cut_err(parse_u32))
+        (tag(Token::Kw("seq")), cut_err(parse_u32))
             .map(|((_, s), v)| ParsedField::Seq(v, (s.start, s.end - s.start))),
-        (tag(Token::Iv), cut_err(parse_hex_bytes))
+        (tag(Token::Kw("iv")), cut_err(parse_hex_bytes))
             .map(|((_, s), v)| ParsedField::Iv(v, (s.start, s.end - s.start))),
-        (tag(Token::Icv), cut_err(parse_hex_bytes))
+        (tag(Token::Kw("icv")), cut_err(parse_hex_bytes))
             .map(|((_, s), v)| ParsedField::Icv(v, (s.start, s.end - s.start))),
-        (tag(Token::NextHeader), cut_err(parse_u8))
+        (tag(Token::Kw("nextheader")), cut_err(parse_u8))
             .map(|((_, s), v)| ParsedField::NextHeader(v, (s.start, s.end - s.start))),
     ))
     .parse_next(input)

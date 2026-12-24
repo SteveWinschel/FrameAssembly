@@ -45,33 +45,33 @@ pub(crate) fn parse_s7commplus_field<'i, 'a>(
 ) -> PResult<ParsedField<'a>> {
     alt((
         alt((
-            tag(Token::S7commplus)
+            tag(Token::Kw("s7commplus"))
                 .map(|(_, s)| ParsedField::Protocol(Protocol::S7commplus, (s.start, s.len()))),
-            tag(Token::IsResponse)
+            tag(Token::Kw("isresponse"))
                 .map(|(_, s)| ParsedField::L7Flag("IS_RESPONSE", (s.start, s.len()))),
-            tag(Token::Response)
+            tag(Token::Kw("response"))
                 .map(|(_, s)| ParsedField::L7Flag("IS_RESPONSE", (s.start, s.len()))),
-            (tag(Token::Version), cut_err(parse_u32)).map(|((_, s), v)| {
+            (tag(Token::Kw("version")), cut_err(parse_u32)).map(|((_, s), v)| {
                 ParsedField::L7U32Field("S7PLUS_VERSION", v, (s.start, s.end - s.start))
             }),
-            (tag(Token::Opcode), cut_err(parse_s7plus_opcode)).map(|((_, s), v)| {
+            (tag(Token::Kw("opcode")), cut_err(parse_s7plus_opcode)).map(|((_, s), v)| {
                 ParsedField::L7U32Field("OPCODE", v, (s.start, s.end - s.start))
             }),
         )),
         alt((
-            (tag(Token::Func), parse_any_str).map(|((_, s), v)| {
+            (tag(Token::Kw("func")), parse_any_str).map(|((_, s), v)| {
                 ParsedField::L7StringField("FUNC", v, (s.start, s.end - s.start))
             }),
-            (tag(Token::SeqNum), cut_err(parse_u32)).map(|((_, s), v)| {
+            (tag(Token::Kw("seqnum")), cut_err(parse_u32)).map(|((_, s), v)| {
                 ParsedField::L7U32Field("S7PLUS_SEQ_NUM", v, (s.start, s.end - s.start))
             }),
-            (tag(Token::SessionId), cut_err(parse_u32)).map(|((_, s), v)| {
+            (tag(Token::Kw("sessionid")), cut_err(parse_u32)).map(|((_, s), v)| {
                 ParsedField::L7U64Field("SESSION_ID", v as u64, (s.start, s.end - s.start))
             }),
-            (tag(Token::Id), cut_err(parse_u32)).map(|((_, s), v)| {
+            (tag(Token::Kw("id")), cut_err(parse_u32)).map(|((_, s), v)| {
                 ParsedField::L7U32Field("OBJECT_ID", v, (s.start, s.end - s.start))
             }),
-            (tag(Token::Flags), cut_err(parse_u32))
+            (tag(Token::Kw("flags")), cut_err(parse_u32))
                 .map(|((_, s), v)| ParsedField::L7U32Field("FLAGS", v, (s.start, s.end - s.start))),
         )),
     ))

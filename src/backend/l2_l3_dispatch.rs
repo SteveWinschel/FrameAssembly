@@ -109,7 +109,7 @@ pub(crate) fn build_l3_stream_payload(
             };
             crate::builders::l3::build_openvpn_payload(ctx, &spec, payload_bytes).0
         }
-        _ => return None,
+        _ => crate::builders::l3::build_ext_l3_stream(stmt, ctx, payload_bytes)?,
     };
     Some((body, is_tcp))
 }
@@ -169,7 +169,13 @@ fn build_l2_l3_or_sctp_inner(
     }
 
     let emit_raw_ip = |body: &[u8], proto: u8| -> Result<Vec<u8>, String> {
-        let ip_pkt = build_ip_packet(src_ip, dst_ip, proto, effective_l3, body).map_err(err_msg)?;
+        let eff_body = if effective_l3.frag_offset.unwrap_or(0) > 0 {
+            payload_bytes
+        } else {
+            body
+        };
+        let ip_pkt =
+            build_ip_packet(src_ip, dst_ip, proto, effective_l3, eff_body).map_err(err_msg)?;
         Ok(build_ethernet_and_l2(
             src_mac,
             dst_mac,
@@ -674,7 +680,7 @@ fn build_l2_l3_or_sctp_inner(
             emit_udp(dst_ip, dst_mac, *src_port, *dst_port, &body)?
         }
         Protocol::Glbp => {
-            let (body, target_ip, _dport) = match &stmt.protocol_spec {
+            let (body, target_ip, default_port) = match &stmt.protocol_spec {
                 Some(ProtocolSpec::Glbp(spec)) => {
                     crate::builders::l3::build_glbp_payload(ctx, spec, payload_bytes)
                 }
@@ -692,11 +698,13 @@ fn build_l2_l3_or_sctp_inner(
             } else {
                 derive_mac(None, stmt.l2.dst_mac, Some(effective_dst_ip), false)
             };
+            let final_src_port = stmt.src_port.unwrap_or(default_port);
+            let final_dst_port = stmt.dst_port.unwrap_or(default_port);
             emit_udp(
                 effective_dst_ip,
                 effective_dst_mac,
-                *src_port,
-                *dst_port,
+                final_src_port,
+                final_dst_port,
                 &body,
             )?
         }
@@ -947,7 +955,31 @@ fn build_l2_l3_or_sctp_inner(
             };
             emit_raw_ip(&l4_payload, crate::builders::l4::UDPLITE_IP_PROTO)?
         }
-        _ => return Ok(None),
+        _ => {
+            if let Some(res) = crate::builders::l2::try_build_ext_l2(
+                stmt,
+                ctx,
+                payload_bytes,
+                *src_port,
+                *dst_port,
+                dispatch_ctx.final_seq,
+                dispatch_ctx.final_ack_num,
+            ) {
+                res?
+            } else if let Some(res) = crate::builders::l3::try_build_ext_l3_packet(
+                stmt,
+                ctx,
+                payload_bytes,
+                *src_port,
+                *dst_port,
+                dispatch_ctx.final_seq,
+                dispatch_ctx.final_ack_num,
+            ) {
+                res?
+            } else {
+                return Ok(None);
+            }
+        }
     };
 
     Ok(Some(packet))

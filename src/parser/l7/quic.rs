@@ -100,21 +100,23 @@ fn parse_quic_cid<'i, 'a>(
 pub(crate) fn parse_quic_field<'i, 'a>(input: &mut Stream<'i, 'a>) -> PResult<ParsedField<'a>> {
     alt((
         alt((
-            tag(Token::Quic)
+            tag(Token::Kw("quic"))
                 .map(|(_, s)| ParsedField::Protocol(Protocol::Quic, (s.start, s.len()))),
-            tag(Token::Initial).map(|(_, s)| ParsedField::L7Flag("INITIAL", (s.start, s.len()))),
-            tag(Token::ZeroRtt).map(|(_, s)| ParsedField::L7Flag("ZERO_RTT", (s.start, s.len()))),
-            tag(Token::Handshake)
+            tag(Token::Kw("initial"))
+                .map(|(_, s)| ParsedField::L7Flag("INITIAL", (s.start, s.len()))),
+            tag(Token::Kw("zerortt"))
+                .map(|(_, s)| ParsedField::L7Flag("ZERO_RTT", (s.start, s.len()))),
+            tag(Token::Kw("handshake"))
                 .map(|(_, s)| ParsedField::L7Flag("HANDSHAKE", (s.start, s.len()))),
-            tag(Token::Retry).map(|(_, s)| ParsedField::L7Flag("RETRY", (s.start, s.len()))),
-            tag(Token::Short).map(|(_, s)| ParsedField::L7Flag("SHORT", (s.start, s.len()))),
+            tag(Token::Kw("retry")).map(|(_, s)| ParsedField::L7Flag("RETRY", (s.start, s.len()))),
+            tag(Token::Kw("short")).map(|(_, s)| ParsedField::L7Flag("SHORT", (s.start, s.len()))),
         )),
         alt((
-            (tag(Token::Version), parse_u32).map(|((_, s), v)| {
+            (tag(Token::Kw("version")), parse_u32).map(|((_, s), v)| {
                 ParsedField::L7U32Field("VERSION", v, (s.start, s.end - s.start))
             }),
             move |input: &mut Stream<'i, 'a>| {
-                let (_, s) = tag(Token::Dcid).parse_next(input)?;
+                let (_, s) = tag(Token::Kw("dcid")).parse_next(input)?;
                 let kw_start = s.start;
                 cut_err(move |i: &mut Stream<'i, 'a>| {
                     parse_quic_cid(i, "DCID", "QUIC_DCID", kw_start)
@@ -122,23 +124,23 @@ pub(crate) fn parse_quic_field<'i, 'a>(input: &mut Stream<'i, 'a>) -> PResult<Pa
                 .parse_next(input)
             },
             move |input: &mut Stream<'i, 'a>| {
-                let (_, s) = tag(Token::Scid).parse_next(input)?;
+                let (_, s) = tag(Token::Kw("scid")).parse_next(input)?;
                 let kw_start = s.start;
                 cut_err(move |i: &mut Stream<'i, 'a>| {
                     parse_quic_cid(i, "SCID", "QUIC_SCID", kw_start)
                 })
                 .parse_next(input)
             },
-            (tag(Token::Token), parse_str_val).map(|((_, s), v)| {
+            (tag(Token::Kw("token")), parse_str_val).map(|((_, s), v)| {
                 ParsedField::L7StringField("TOKEN", v, (s.start, s.end - s.start))
             }),
-            (tag(Token::PktNum), cut_err(parse_u32)).map(|((_, s), v)| {
+            (tag(Token::Kw("pktnum")), cut_err(parse_u32)).map(|((_, s), v)| {
                 ParsedField::L7U32Field("PKT_NUM", v, (s.start, s.end - s.start))
             }),
-            (tag(Token::Sni), cut_err(parse_any_str)).map(|((_, s), v)| {
+            (tag(Token::Kw("sni")), cut_err(parse_any_str)).map(|((_, s), v)| {
                 ParsedField::L7StringField("SNI", v, (s.start, s.end - s.start))
             }),
-            (tag(Token::Alpn), cut_err(parse_any_str)).map(|((_, s), v)| {
+            (tag(Token::Kw("alpn")), cut_err(parse_any_str)).map(|((_, s), v)| {
                 ParsedField::L7StringField("ALPN", v, (s.start, s.end - s.start))
             }),
         )),

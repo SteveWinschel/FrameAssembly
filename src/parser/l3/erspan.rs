@@ -18,39 +18,39 @@ use crate::parser::{ParsedField, Stream, parse_u32, tag};
 pub(crate) fn parse_erspan_field<'i, 'a>(input: &mut Stream<'i, 'a>) -> PResult<ParsedField<'a>> {
     alt((
         alt((
-            tag(Token::Erspan)
+            tag(Token::Kw("erspan"))
                 .map(|(_, s)| ParsedField::Protocol(Protocol::Erspan, (s.start, s.len()))),
-            tag(Token::V2)
+            tag(Token::Kw("v2"))
                 .map(|(_, s)| ParsedField::L7U32Field("ERSPAN_VERSION", 2, (s.start, s.len()))),
-            tag(Token::V3)
+            tag(Token::Kw("v3"))
                 .map(|(_, s)| ParsedField::L7U32Field("ERSPAN_VERSION", 3, (s.start, s.len()))),
             (
-                tag(Token::Version),
+                tag(Token::Kw("version")),
                 cut_err(parse_u32.verify(|v| *v == 2 || *v == 3)),
             )
                 .map(|((_, s), v)| {
                     ParsedField::L7U32Field("ERSPAN_VERSION", v, (s.start, s.end - s.start))
                 }),
-            (tag(Token::SessionId), cut_err(parse_u32)).map(|((_, s), v)| {
+            (tag(Token::Kw("sessionid")), cut_err(parse_u32)).map(|((_, s), v)| {
                 ParsedField::L7U32Field("ERSPAN_SESSION_ID", v, (s.start, s.end - s.start))
             }),
-            (tag(Token::Vid), cut_err(parse_u32)).map(|((_, s), v)| {
+            (tag(Token::Kw("vid")), cut_err(parse_u32)).map(|((_, s), v)| {
                 ParsedField::L7U32Field("ERSPAN_VID", v, (s.start, s.end - s.start))
             }),
         )),
         alt((
-            (tag(Token::Cos), cut_err(parse_u32)).map(|((_, s), v)| {
+            (tag(Token::Kw("cos")), cut_err(parse_u32)).map(|((_, s), v)| {
                 ParsedField::L7U32Field("ERSPAN_COS", v, (s.start, s.end - s.start))
             }),
-            (tag(Token::GreSeq), cut_err(parse_u32))
+            (tag(Token::Kw("greseq")), cut_err(parse_u32))
                 .map(|((_, s), v)| ParsedField::GreSeq(v, (s.start, s.end - s.start))),
-            (tag(Token::Index), cut_err(parse_u32)).map(|((_, s), v)| {
+            (tag(Token::Kw("index")), cut_err(parse_u32)).map(|((_, s), v)| {
                 ParsedField::L7U32Field("ERSPAN_INDEX", v, (s.start, s.end - s.start))
             }),
-            (tag(Token::Timestamp), cut_err(parse_u32)).map(|((_, s), v)| {
+            (tag(Token::Kw("timestamp")), cut_err(parse_u32)).map(|((_, s), v)| {
                 ParsedField::L7U32Field("ERSPAN_TIMESTAMP", v, (s.start, s.end - s.start))
             }),
-            (tag(Token::Direction), cut_err(parse_u32)).map(|((_, s), v)| {
+            (tag(Token::Kw("direction")), cut_err(parse_u32)).map(|((_, s), v)| {
                 ParsedField::L7U32Field("ERSPAN_DIRECTION", v, (s.start, s.end - s.start))
             }),
         )),

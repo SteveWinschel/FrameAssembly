@@ -24,7 +24,7 @@ fn parse_rtcp_app_flag<'i, 'a>(input: &mut Stream<'i, 'a>) -> PResult<ParsedFiel
     {
         return Err(ErrMode::Backtrack(ContextError::new()));
     }
-    let (_, s) = tag(Token::App).parse_next(input)?;
+    let (_, s) = tag(Token::Kw("app")).parse_next(input)?;
     Ok(ParsedField::L7U32Field("PT", 204, (s.start, s.len())))
 }
 
@@ -32,45 +32,49 @@ fn parse_rtcp_app_flag<'i, 'a>(input: &mut Stream<'i, 'a>) -> PResult<ParsedFiel
 pub(crate) fn parse_rtcp_field<'i, 'a>(input: &mut Stream<'i, 'a>) -> PResult<ParsedField<'a>> {
     alt((
         alt((
-            tag(Token::Rtcp)
+            tag(Token::Kw("rtcp"))
                 .map(|(_, s)| ParsedField::Protocol(Protocol::Rtcp, (s.start, s.len()))),
-            tag(Token::Sr).map(|(_, s)| ParsedField::L7U32Field("PT", 200, (s.start, s.len()))),
-            tag(Token::Rr).map(|(_, s)| ParsedField::L7U32Field("PT", 201, (s.start, s.len()))),
-            tag(Token::Sdes).map(|(_, s)| ParsedField::L7U32Field("PT", 202, (s.start, s.len()))),
-            tag(Token::Bye).map(|(_, s)| ParsedField::L7U32Field("PT", 203, (s.start, s.len()))),
+            tag(Token::Kw("sr"))
+                .map(|(_, s)| ParsedField::L7U32Field("PT", 200, (s.start, s.len()))),
+            tag(Token::Kw("rr"))
+                .map(|(_, s)| ParsedField::L7U32Field("PT", 201, (s.start, s.len()))),
+            tag(Token::Kw("sdes"))
+                .map(|(_, s)| ParsedField::L7U32Field("PT", 202, (s.start, s.len()))),
+            tag(Token::Kw("bye"))
+                .map(|(_, s)| ParsedField::L7U32Field("PT", 203, (s.start, s.len()))),
             parse_rtcp_app_flag,
-            (tag(Token::Pt), cut_err(parse_u32))
+            (tag(Token::Kw("pt")), cut_err(parse_u32))
                 .map(|((_, s), v)| ParsedField::L7U32Field("PT", v, (s.start, s.end - s.start))),
         )),
         alt((
-            (tag(Token::Ssrc), cut_err(parse_u32))
+            (tag(Token::Kw("ssrc")), cut_err(parse_u32))
                 .map(|((_, s), v)| ParsedField::L7U32Field("SSRC", v, (s.start, s.end - s.start))),
-            (tag(Token::Timestamp), cut_err(parse_u32)).map(|((_, s), v)| {
+            (tag(Token::Kw("timestamp")), cut_err(parse_u32)).map(|((_, s), v)| {
                 ParsedField::L7U32Field("TIMESTAMP", v, (s.start, s.end - s.start))
             }),
-            (tag(Token::Packets), cut_err(parse_u32)).map(|((_, s), v)| {
+            (tag(Token::Kw("packets")), cut_err(parse_u32)).map(|((_, s), v)| {
                 ParsedField::L7U32Field("PACKETS", v, (s.start, s.end - s.start))
             }),
-            (tag(Token::Octets), cut_err(parse_u32)).map(|((_, s), v)| {
+            (tag(Token::Kw("octets")), cut_err(parse_u32)).map(|((_, s), v)| {
                 ParsedField::L7U32Field("OCTETS", v, (s.start, s.end - s.start))
             }),
-            (tag(Token::Fraction), cut_err(parse_u32)).map(|((_, s), v)| {
+            (tag(Token::Kw("fraction")), cut_err(parse_u32)).map(|((_, s), v)| {
                 ParsedField::L7U32Field("FRACTION", v, (s.start, s.end - s.start))
             }),
         )),
         alt((
-            (tag(Token::Lost), cut_err(parse_u32))
+            (tag(Token::Kw("lost")), cut_err(parse_u32))
                 .map(|((_, s), v)| ParsedField::L7U32Field("LOST", v, (s.start, s.end - s.start))),
-            (tag(Token::Jitter), cut_err(parse_u32)).map(|((_, s), v)| {
+            (tag(Token::Kw("jitter")), cut_err(parse_u32)).map(|((_, s), v)| {
                 ParsedField::L7U32Field("JITTER", v, (s.start, s.end - s.start))
             }),
-            (tag(Token::SeqNum), cut_err(parse_u32)).map(|((_, s), v)| {
+            (tag(Token::Kw("seqnum")), cut_err(parse_u32)).map(|((_, s), v)| {
                 ParsedField::L7U32Field("SEQ_NUM", v, (s.start, s.end - s.start))
             }),
-            (tag(Token::Cname), parse_str_val).map(|((_, s), v)| {
+            (tag(Token::Kw("cname")), parse_str_val).map(|((_, s), v)| {
                 ParsedField::L7StringField("CNAME", v, (s.start, s.end - s.start))
             }),
-            (tag(Token::Reason), cut_err(parse_str_val)).map(|((_, s), v)| {
+            (tag(Token::Kw("reason")), cut_err(parse_str_val)).map(|((_, s), v)| {
                 ParsedField::L7StringField("REASON", v, (s.start, s.end - s.start))
             }),
         )),

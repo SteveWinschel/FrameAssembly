@@ -19,55 +19,55 @@ use crate::parser::{ParsedField, Stream, parse_any_str, parse_str_val, parse_u32
 pub(crate) fn parse_mgcp_field<'i, 'a>(input: &mut Stream<'i, 'a>) -> PResult<ParsedField<'a>> {
     alt((
         alt((
-            tag(Token::Mgcp)
+            tag(Token::Kw("mgcp"))
                 .map(|(_, s)| ParsedField::Protocol(Protocol::Mgcp, (s.start, s.len()))),
-            tag(Token::Crcx)
+            tag(Token::Kw("crcx"))
                 .map(|(_, s)| ParsedField::L7StringField("METHOD", "CRCX", (s.start, s.len()))),
-            tag(Token::Mdcx)
+            tag(Token::Kw("mdcx"))
                 .map(|(_, s)| ParsedField::L7StringField("METHOD", "MDCX", (s.start, s.len()))),
-            tag(Token::Dlcx)
+            tag(Token::Kw("dlcx"))
                 .map(|(_, s)| ParsedField::L7StringField("METHOD", "DLCX", (s.start, s.len()))),
-            tag(Token::Rqnt)
+            tag(Token::Kw("rqnt"))
                 .map(|(_, s)| ParsedField::L7StringField("METHOD", "RQNT", (s.start, s.len()))),
-            tag(Token::Ntfy)
+            tag(Token::Kw("ntfy"))
                 .map(|(_, s)| ParsedField::L7StringField("METHOD", "NTFY", (s.start, s.len()))),
-            tag(Token::Auep)
+            tag(Token::Kw("auep"))
                 .map(|(_, s)| ParsedField::L7StringField("METHOD", "AUEP", (s.start, s.len()))),
-            tag(Token::Aucx)
+            tag(Token::Kw("aucx"))
                 .map(|(_, s)| ParsedField::L7StringField("METHOD", "AUCX", (s.start, s.len()))),
         )),
         alt((
-            tag(Token::Rsip)
+            tag(Token::Kw("rsip"))
                 .map(|(_, s)| ParsedField::L7StringField("METHOD", "RSIP", (s.start, s.len()))),
-            (tag(Token::Method), cut_err(parse_any_str)).map(|((_, s), v)| {
+            (tag(Token::Kw("method")), cut_err(parse_any_str)).map(|((_, s), v)| {
                 ParsedField::L7StringField("METHOD", v, (s.start, s.end - s.start))
             }),
-            (tag(Token::Txid), cut_err(parse_u32))
+            (tag(Token::Kw("txid")), cut_err(parse_u32))
                 .map(|((_, s), v)| ParsedField::L7U32Field("TXID", v, (s.start, s.end - s.start))),
-            (tag(Token::Endpoint), cut_err(parse_str_val)).map(|((_, s), v)| {
+            (tag(Token::Kw("endpoint")), cut_err(parse_str_val)).map(|((_, s), v)| {
                 ParsedField::L7StringField("ENDPOINT", v, (s.start, s.end - s.start))
             }),
-            (tag(Token::Status), cut_err(parse_u32)).map(|((_, s), v)| {
+            (tag(Token::Kw("status")), cut_err(parse_u32)).map(|((_, s), v)| {
                 ParsedField::L7U32Field("STATUS", v, (s.start, s.end - s.start))
             }),
-            (tag(Token::Reason), cut_err(parse_str_val)).map(|((_, s), v)| {
+            (tag(Token::Kw("reason")), cut_err(parse_str_val)).map(|((_, s), v)| {
                 ParsedField::L7StringField("REASON", v, (s.start, s.end - s.start))
             }),
         )),
         alt((
-            (tag(Token::CallId), cut_err(parse_any_str)).map(|((_, s), v)| {
+            (tag(Token::Kw("callid")), cut_err(parse_any_str)).map(|((_, s), v)| {
                 ParsedField::L7StringField("CALL_ID", v, (s.start, s.end - s.start))
             }),
-            (tag(Token::ConnId), cut_err(parse_any_str)).map(|((_, s), v)| {
+            (tag(Token::Kw("connid")), cut_err(parse_any_str)).map(|((_, s), v)| {
                 ParsedField::L7StringField("CONN_ID", v, (s.start, s.end - s.start))
             }),
-            (tag(Token::LocalOpts), cut_err(parse_str_val)).map(|((_, s), v)| {
+            (tag(Token::Kw("localopts")), cut_err(parse_str_val)).map(|((_, s), v)| {
                 ParsedField::L7StringField("LOCAL_OPTS", v, (s.start, s.end - s.start))
             }),
-            (tag(Token::Mode), cut_err(parse_any_str)).map(|((_, s), v)| {
+            (tag(Token::Kw("mode")), cut_err(parse_any_str)).map(|((_, s), v)| {
                 ParsedField::L7StringField("MODE", v, (s.start, s.end - s.start))
             }),
-            (tag(Token::Body), cut_err(parse_str_val)).map(|((_, s), v)| {
+            (tag(Token::Kw("body")), cut_err(parse_str_val)).map(|((_, s), v)| {
                 ParsedField::L7StringField("BODY", v, (s.start, s.end - s.start))
             }),
         )),

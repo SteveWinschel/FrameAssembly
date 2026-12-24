@@ -51,23 +51,24 @@ fn parse_ocsp_hex<'i, 'a>(input: &mut Stream<'i, 'a>) -> PResult<&'a str> {
 /// Parses an OCSP protocol declaration or modifier field from a token stream.
 pub(crate) fn parse_ocsp_field<'i, 'a>(input: &mut Stream<'i, 'a>) -> PResult<ParsedField<'a>> {
     alt((
-        tag(Token::Ocsp).map(|(_, s)| ParsedField::Protocol(Protocol::Ocsp, (s.start, s.len()))),
-        tag(Token::Request)
+        tag(Token::Kw("ocsp"))
+            .map(|(_, s)| ParsedField::Protocol(Protocol::Ocsp, (s.start, s.len()))),
+        tag(Token::Kw("request"))
             .map(|(_, s)| ParsedField::L7StringField("OCSP_KIND", "request", (s.start, s.len()))),
-        tag(Token::Response)
+        tag(Token::Kw("response"))
             .map(|(_, s)| ParsedField::L7StringField("OCSP_KIND", "response", (s.start, s.len()))),
-        (tag(Token::CertStatus), cut_err(parse_cert_status)).map(|((_, s), v)| {
+        (tag(Token::Kw("certstatus")), cut_err(parse_cert_status)).map(|((_, s), v)| {
             ParsedField::L7StringField("OCSP_CERT_STATUS", v, (s.start, s.end - s.start))
         }),
-        (tag(Token::Serial), cut_err(parse_ocsp_hex)).map(|((_, s), v)| {
+        (tag(Token::Kw("serial")), cut_err(parse_ocsp_hex)).map(|((_, s), v)| {
             ParsedField::L7StringField("OCSP_SERIAL", v, (s.start, s.end - s.start))
         }),
-        (tag(Token::IssuerKeyHash), cut_err(parse_ocsp_hex)).map(|((_, s), v)| {
+        (tag(Token::Kw("issuerkeyhash")), cut_err(parse_ocsp_hex)).map(|((_, s), v)| {
             ParsedField::L7StringField("OCSP_ISSUER_KEY_HASH", v, (s.start, s.end - s.start))
         }),
-        (tag(Token::Uri), cut_err(parse_str_val))
+        (tag(Token::Kw("uri")), cut_err(parse_str_val))
             .map(|((_, s), v)| ParsedField::L7StringField("URI", v, (s.start, s.end - s.start))),
-        (tag(Token::HostHdr), cut_err(parse_str_val)).map(|((_, s), v)| {
+        (tag(Token::Kw("hosthdr")), cut_err(parse_str_val)).map(|((_, s), v)| {
             ParsedField::L7StringField("HOST_HDR", v, (s.start, s.end - s.start))
         }),
     ))

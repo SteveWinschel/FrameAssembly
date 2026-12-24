@@ -19,32 +19,32 @@ use crate::parser::{ParsedField, Stream, parse_str_val, parse_u8, parse_u32, tag
 pub(crate) fn parse_amqp_field<'i, 'a>(input: &mut Stream<'i, 'a>) -> PResult<ParsedField<'a>> {
     alt((
         alt((
-            tag(Token::Amqp)
+            tag(Token::Kw("amqp"))
                 .map(|(_, s)| ParsedField::Protocol(Protocol::Amqp, (s.start, s.len()))),
-            (tag(Token::Version), cut_err(parse_u8)).map(|((_, s), v)| {
+            (tag(Token::Kw("version")), cut_err(parse_u8)).map(|((_, s), v)| {
                 ParsedField::L7U32Field("AMQP_VERSION", u32::from(v), (s.start, s.end - s.start))
             }),
-            tag(Token::ProtocolHeader)
+            tag(Token::Kw("protocolheader"))
                 .map(|(_, s)| ParsedField::L7Flag("PROTOCOL_HEADER", (s.start, s.len()))),
-            tag(Token::ConnectionStart)
+            tag(Token::Kw("connectionstart"))
                 .map(|(_, s)| ParsedField::L7Flag("CONNECTION_START", (s.start, s.len()))),
-            tag(Token::ChannelOpen)
+            tag(Token::Kw("channelopen"))
                 .map(|(_, s)| ParsedField::L7Flag("CHANNEL_OPEN", (s.start, s.len()))),
-            tag(Token::BasicPublish)
+            tag(Token::Kw("basicpublish"))
                 .map(|(_, s)| ParsedField::L7Flag("BASIC_PUBLISH", (s.start, s.len()))),
         )),
         alt((
-            tag(Token::BasicDeliver)
+            tag(Token::Kw("basicdeliver"))
                 .map(|(_, s)| ParsedField::L7Flag("BASIC_DELIVER", (s.start, s.len()))),
-            tag(Token::Heartbeat)
+            tag(Token::Kw("heartbeat"))
                 .map(|(_, s)| ParsedField::L7Flag("HEARTBEAT", (s.start, s.len()))),
-            (tag(Token::Channel), cut_err(parse_u32)).map(|((_, s), v)| {
+            (tag(Token::Kw("channel")), cut_err(parse_u32)).map(|((_, s), v)| {
                 ParsedField::L7U32Field("CHANNEL", v, (s.start, s.end - s.start))
             }),
-            (tag(Token::Exchange), cut_err(parse_str_val)).map(|((_, s), v)| {
+            (tag(Token::Kw("exchange")), cut_err(parse_str_val)).map(|((_, s), v)| {
                 ParsedField::L7StringField("EXCHANGE", v, (s.start, s.end - s.start))
             }),
-            (tag(Token::RoutingKey), cut_err(parse_str_val)).map(|((_, s), v)| {
+            (tag(Token::Kw("routingkey")), cut_err(parse_str_val)).map(|((_, s), v)| {
                 ParsedField::L7StringField("ROUTING_KEY", v, (s.start, s.end - s.start))
             }),
         )),

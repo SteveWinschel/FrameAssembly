@@ -16,11 +16,12 @@ use crate::parser::{ParsedField, Stream, parse_u32, tag};
 /// Parses an IEEE 802.1CB R-TAG protocol declaration or tag modifier field.
 pub(crate) fn parse_rtag_field<'i, 'a>(input: &mut Stream<'i, 'a>) -> PResult<ParsedField<'a>> {
     alt((
-        tag(Token::Rtag).map(|(_, s)| ParsedField::Protocol(Protocol::Rtag, (s.start, s.len()))),
-        (tag(Token::SeqNum), cut_err(parse_u32)).map(|((_, s), v)| {
+        tag(Token::Kw("rtag"))
+            .map(|(_, s)| ParsedField::Protocol(Protocol::Rtag, (s.start, s.len()))),
+        (tag(Token::Kw("seqnum")), cut_err(parse_u32)).map(|((_, s), v)| {
             ParsedField::L7U32Field("RTAG_SEQNUM", v, (s.start, s.end - s.start))
         }),
-        (tag(Token::InnerEtherType), cut_err(parse_u32)).map(|((_, s), v)| {
+        (tag(Token::Kw("innerethertype")), cut_err(parse_u32)).map(|((_, s), v)| {
             ParsedField::L7U32Field("RTAG_INNERETHERTYPE", v, (s.start, s.end - s.start))
         }),
     ))

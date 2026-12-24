@@ -19,48 +19,48 @@ use crate::parser::{ParsedField, Stream, parse_any_str, parse_u32, tag};
 pub(crate) fn parse_rocplus_field<'i, 'a>(input: &mut Stream<'i, 'a>) -> PResult<ParsedField<'a>> {
     alt((
         alt((
-            tag(Token::Rocplus)
+            tag(Token::Kw("rocplus"))
                 .map(|(_, s)| ParsedField::Protocol(Protocol::Rocplus, (s.start, s.len()))),
-            tag(Token::Read)
+            tag(Token::Kw("read"))
                 .map(|(_, s)| ParsedField::L7StringField("ROC_OPCODE", "read", (s.start, s.len()))),
-            tag(Token::Write).map(|(_, s)| {
+            tag(Token::Kw("write")).map(|(_, s)| {
                 ParsedField::L7StringField("ROC_OPCODE", "write", (s.start, s.len()))
             }),
-            tag(Token::ErrorKw).map(|(_, s)| {
+            tag(Token::Kw("error")).map(|(_, s)| {
                 ParsedField::L7StringField("ROC_OPCODE", "error", (s.start, s.len()))
             }),
-            (tag(Token::Opcode), cut_err(parse_any_str)).map(|((_, s), v)| {
+            (tag(Token::Kw("opcode")), cut_err(parse_any_str)).map(|((_, s), v)| {
                 ParsedField::L7StringField("ROC_OPCODE", v, (s.start, s.end - s.start))
             }),
-            (tag(Token::Func), cut_err(parse_any_str)).map(|((_, s), v)| {
+            (tag(Token::Kw("func")), cut_err(parse_any_str)).map(|((_, s), v)| {
                 ParsedField::L7StringField("ROC_OPCODE", v, (s.start, s.end - s.start))
             }),
         )),
         alt((
-            (tag(Token::Dst), cut_err(parse_u32)).map(|((_, s), v)| {
+            (tag(Token::Kw("dst")), cut_err(parse_u32)).map(|((_, s), v)| {
                 ParsedField::L7U32Field("ROC_DST", v, (s.start, s.end - s.start))
             }),
-            (tag(Token::Group), cut_err(parse_u32))
+            (tag(Token::Kw("group")), cut_err(parse_u32))
                 .map(|((_, s), v)| ParsedField::L7U32Field("GROUP", v, (s.start, s.end - s.start))),
-            (tag(Token::Src), cut_err(parse_u32)).map(|((_, s), v)| {
+            (tag(Token::Kw("src")), cut_err(parse_u32)).map(|((_, s), v)| {
                 ParsedField::L7U32Field("ROC_SRC", v, (s.start, s.end - s.start))
             }),
-            (tag(Token::Type), cut_err(parse_u32)).map(|((_, s), v)| {
+            (tag(Token::Kw("type")), cut_err(parse_u32)).map(|((_, s), v)| {
                 ParsedField::L7U32Field("ROC_TYPE", v, (s.start, s.end - s.start))
             }),
-            (tag(Token::Addr), cut_err(parse_u32)).map(|((_, s), v)| {
+            (tag(Token::Kw("addr")), cut_err(parse_u32)).map(|((_, s), v)| {
                 ParsedField::L7U32Field("ROC_ADDR", v, (s.start, s.end - s.start))
             }),
         )),
         alt((
-            (tag(Token::Param), cut_err(parse_u32)).map(|((_, s), v)| {
+            (tag(Token::Kw("param")), cut_err(parse_u32)).map(|((_, s), v)| {
                 ParsedField::L7U32Field("ROC_PARAM", v, (s.start, s.end - s.start))
             }),
-            (tag(Token::Value), cut_err(parse_u32))
+            (tag(Token::Kw("value")), cut_err(parse_u32))
                 .map(|((_, s), v)| ParsedField::L7U32Field("VALUE", v, (s.start, s.end - s.start))),
-            tag(Token::IsResponse)
+            tag(Token::Kw("isresponse"))
                 .map(|(_, s)| ParsedField::L7Flag("IS_RESPONSE", (s.start, s.len()))),
-            (tag(Token::Crc), cut_err(parse_u32))
+            (tag(Token::Kw("crc")), cut_err(parse_u32))
                 .map(|((_, s), v)| ParsedField::L7U32Field("CRC", v, (s.start, s.end - s.start))),
         )),
     ))

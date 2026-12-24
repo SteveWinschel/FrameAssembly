@@ -1,9 +1,9 @@
 ---
 title: "Recipes"
-description: "Standalone-compilable .frasm v3.7.0 recipes for SNMPv3 USM, Shadow IT/NDR, VLAN/QinQ, routing/SRv6, universal L4 carriers, OT/SCADA, and 5G core."
+description: "Standalone-compilable .frasm v3.8.0 recipes for SNMPv3 USM, Shadow IT/NDR, VLAN/QinQ, routing/SRv6, universal L4 carriers, OT/SCADA, and 5G core."
 ---
 
-Every `.frasm` snippet on this page compiles standalone with `frameassembly <file>.frasm` under `v3.7.0`.
+Every `.frasm` snippet on this page compiles standalone with `frameassembly <file>.frasm` under `v3.8.0`.
 
 ## 1. SNMPv3 `authPriv` Trap & Syslog Alert (Checkmk, Zabbix)
 
@@ -49,7 +49,7 @@ compile { shadow_it_audit(workstation, rogue_iot, sec_gateway, mdns_group) }
 
 ## 3. Layer 2 Switching, VLAN/QinQ, MPLS Stack, TSN & Bad FCS
 
-MAC-only hosts cover all `34` L2 protocols without assigning fake IP addresses:
+MAC-only hosts cover `212` of the `216` L2 protocols by default (`216` total including `sixlowpaneth`, `xip`, `ipxspx`, and `xnsspp`; excluding IP-encapsulated `hperm`, `llcudp`, `pwcesopsn`, and `pwsatopcw`) without assigning fake IP addresses:
 
 ```frameassembly
 host access_sw { mac 00:1b:21:aa:00:01 }

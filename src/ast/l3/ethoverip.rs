@@ -1,0 +1,72 @@
+//! Ethernet-over-IP (RFC 8986 IP Proto 143) (`ethoverip`) Abstract Syntax Tree definitions.
+//!
+//! Standard: RFC 8986 Section 4.10 / IANA IP Proto 143. Layer: `L3` (`L3Raw`).
+
+use crate::ast::field_bag::FieldVal;
+use core::net::IpAddr;
+
+/// Ethernet-over-IP (RFC 8986 IP Proto 143) (`ethoverip`) specification.
+#[derive(Debug, Clone, PartialEq, Eq, Default)]
+pub struct EthoveripSpec {
+    /// Inner Ethernet destination MAC (`innerdstmac`, range/enum: `MAC`).
+    pub innerdstmac: Option<[u8; 6]>,
+    /// Inner Ethernet source MAC (`innersrcmac`, range/enum: `MAC`).
+    pub innersrcmac: Option<[u8; 6]>,
+    /// Inner Ethernet EtherType (`innerethertype`, range/enum: `0..65535`).
+    pub innerethertype: Option<u16>,
+    /// Optional inner 802.1Q VLAN ID (`cvlan`, range/enum: `0..4095`).
+    pub cvlan: Option<u16>,
+    /// Optional inner VLAN PCP (`innerpcp`, range/enum: `0..7`).
+    pub innerpcp: Option<u8>,
+    /// Optional inner VLAN DEI (`innerdei`, range/enum: `bool`).
+    pub innerdei: Option<bool>,
+    /// Inner IPv4 source address (`innersrcip`, range/enum: `IPv4`).
+    pub innersrcip: Option<IpAddr>,
+    /// Inner IPv4 destination address (`innerdstip`, range/enum: `IPv4`).
+    pub innerdstip: Option<IpAddr>,
+    /// Inner IP protocol number (`innerproto`, range/enum: `0..255`).
+    pub innerproto: Option<u8>,
+    /// Inner L4 source port (`innersport`, range/enum: `0..65535`).
+    pub innersport: Option<u16>,
+    /// Inner L4 destination port (`innerdport`, range/enum: `0..65535`).
+    pub innerdport: Option<u16>,
+}
+
+impl<'a> EthoveripSpec {
+    /// Applies a single parsed `ethoverip` modifier onto this specification.
+    pub(crate) fn apply_mod(
+        &mut self,
+        name: &'static str,
+        val: &FieldVal<'a>,
+    ) -> Result<(), &'static str> {
+        match (name, val) {
+            ("innerdstmac", FieldVal::Mac(v)) => self.innerdstmac = Some(*v),
+            ("innersrcmac", FieldVal::Mac(v)) => self.innersrcmac = Some(*v),
+            ("innerethertype", FieldVal::U64(v)) => {
+                self.innerethertype =
+                    Some(u16::try_from(*v).map_err(|_| "innerethertype out of range")?)
+            }
+            ("cvlan", FieldVal::U64(v)) => {
+                self.cvlan = Some(u16::try_from(*v).map_err(|_| "cvlan out of range")?)
+            }
+            ("innerpcp", FieldVal::U64(v)) => {
+                self.innerpcp = Some(u8::try_from(*v).map_err(|_| "innerpcp out of range")?)
+            }
+            ("innerdei", FieldVal::Bool(v)) => self.innerdei = Some(*v),
+            ("innerdei", FieldVal::Flag) => self.innerdei = Some(true),
+            ("innersrcip", FieldVal::Ip(v)) => self.innersrcip = Some(*v),
+            ("innerdstip", FieldVal::Ip(v)) => self.innerdstip = Some(*v),
+            ("innerproto", FieldVal::U64(v)) => {
+                self.innerproto = Some(u8::try_from(*v).map_err(|_| "innerproto out of range")?)
+            }
+            ("innersport", FieldVal::U64(v)) => {
+                self.innersport = Some(u16::try_from(*v).map_err(|_| "innersport out of range")?)
+            }
+            ("innerdport", FieldVal::U64(v)) => {
+                self.innerdport = Some(u16::try_from(*v).map_err(|_| "innerdport out of range")?)
+            }
+            _ => return Err("invalid modifier value"),
+        }
+        Ok(())
+    }
+}

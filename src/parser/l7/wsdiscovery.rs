@@ -20,30 +20,30 @@ pub(crate) fn parse_wsdiscovery_field<'i, 'a>(
 ) -> PResult<ParsedField<'a>> {
     alt((
         alt((
-            tag(Token::Wsdiscovery)
+            tag(Token::Kw("wsdiscovery"))
                 .map(|(_, s)| ParsedField::Protocol(Protocol::Wsdiscovery, (s.start, s.len()))),
-            tag(Token::Probe)
+            tag(Token::Kw("probe"))
                 .map(|(_, s)| ParsedField::L7StringField("MSG_TYPE", "probe", (s.start, s.len()))),
-            tag(Token::Hello)
+            tag(Token::Kw("hello"))
                 .map(|(_, s)| ParsedField::L7StringField("MSG_TYPE", "hello", (s.start, s.len()))),
-            (tag(Token::MsgType), cut_err(parse_any_str)).map(|((_, s), v)| {
+            (tag(Token::Kw("msgtype")), cut_err(parse_any_str)).map(|((_, s), v)| {
                 ParsedField::L7StringField("MSG_TYPE", v, (s.start, s.end - s.start))
             }),
-            (tag(Token::MsgId), cut_err(parse_str_val)).map(|((_, s), v)| {
+            (tag(Token::Kw("msgid")), cut_err(parse_str_val)).map(|((_, s), v)| {
                 ParsedField::L7StringField("MSGID", v, (s.start, s.end - s.start))
             }),
         )),
         alt((
-            (tag(Token::Types), cut_err(parse_str_val)).map(|((_, s), v)| {
+            (tag(Token::Kw("types")), cut_err(parse_str_val)).map(|((_, s), v)| {
                 ParsedField::L7StringField("TYPES", v, (s.start, s.end - s.start))
             }),
-            (tag(Token::Scopes), cut_err(parse_str_val)).map(|((_, s), v)| {
+            (tag(Token::Kw("scopes")), cut_err(parse_str_val)).map(|((_, s), v)| {
                 ParsedField::L7StringField("SCOPES", v, (s.start, s.end - s.start))
             }),
-            (tag(Token::Xaddrs), cut_err(parse_str_val)).map(|((_, s), v)| {
+            (tag(Token::Kw("xaddrs")), cut_err(parse_str_val)).map(|((_, s), v)| {
                 ParsedField::L7StringField("XADDRS", v, (s.start, s.end - s.start))
             }),
-            (tag(Token::Addr), cut_err(parse_any_str)).map(|((_, s), v)| {
+            (tag(Token::Kw("addr")), cut_err(parse_any_str)).map(|((_, s), v)| {
                 ParsedField::L7StringField("WSD_ADDR", v, (s.start, s.end - s.start))
             }),
         )),

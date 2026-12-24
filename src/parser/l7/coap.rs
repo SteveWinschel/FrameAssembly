@@ -115,49 +115,49 @@ fn parse_coap_token<'i, 'a>(input: &mut Stream<'i, 'a>) -> PResult<Vec<u8>> {
 pub(crate) fn parse_coap_field<'i, 'a>(input: &mut Stream<'i, 'a>) -> PResult<ParsedField<'a>> {
     alt((
         alt((
-            tag(Token::Coap)
+            tag(Token::Kw("coap"))
                 .map(|(_, s)| ParsedField::Protocol(Protocol::Coap, (s.start, s.len()))),
-            tag(Token::Con)
+            tag(Token::Kw("con"))
                 .map(|(_, s)| ParsedField::L7StringField("MSG_TYPE", "CON", (s.start, s.len()))),
-            tag(Token::Non)
+            tag(Token::Kw("non"))
                 .map(|(_, s)| ParsedField::L7StringField("MSG_TYPE", "NON", (s.start, s.len()))),
-            tag(Token::Ack)
+            tag(Token::Kw("ack"))
                 .map(|(_, s)| ParsedField::L7StringField("MSG_TYPE", "ACK", (s.start, s.len()))),
-            tag(Token::Rst)
+            tag(Token::Kw("rst"))
                 .map(|(_, s)| ParsedField::L7StringField("MSG_TYPE", "RST", (s.start, s.len()))),
-            (tag(Token::MsgType), cut_err(parse_any_str)).map(|((_, s), v)| {
+            (tag(Token::Kw("msgtype")), cut_err(parse_any_str)).map(|((_, s), v)| {
                 ParsedField::L7StringField("MSG_TYPE", v, (s.start, s.end - s.start))
             }),
         )),
         alt((
-            tag(Token::Get)
+            tag(Token::Kw("get"))
                 .map(|(_, s)| ParsedField::L7StringField("CODE", "GET", (s.start, s.len()))),
-            tag(Token::Post)
+            tag(Token::Kw("post"))
                 .map(|(_, s)| ParsedField::L7StringField("CODE", "POST", (s.start, s.len()))),
-            tag(Token::Put)
+            tag(Token::Kw("put"))
                 .map(|(_, s)| ParsedField::L7StringField("CODE", "PUT", (s.start, s.len()))),
-            tag(Token::Delete)
+            tag(Token::Kw("delete"))
                 .map(|(_, s)| ParsedField::L7StringField("CODE", "DELETE", (s.start, s.len()))),
-            tag(Token::Created)
+            tag(Token::Kw("created"))
                 .map(|(_, s)| ParsedField::L7StringField("CODE", "CREATED", (s.start, s.len()))),
-            tag(Token::Changed)
+            tag(Token::Kw("changed"))
                 .map(|(_, s)| ParsedField::L7StringField("CODE", "CHANGED", (s.start, s.len()))),
-            tag(Token::NotFound)
+            tag(Token::Kw("notfound"))
                 .map(|(_, s)| ParsedField::L7StringField("CODE", "NOT_FOUND", (s.start, s.len()))),
         )),
         alt((
-            (tag(Token::Code), parse_any_str).map(|((_, s), v)| {
+            (tag(Token::Kw("code")), parse_any_str).map(|((_, s), v)| {
                 ParsedField::L7StringField("CODE", v, (s.start, s.end - s.start))
             }),
-            (tag(Token::MsgId), parse_u32)
+            (tag(Token::Kw("msgid")), parse_u32)
                 .map(|((_, s), v)| ParsedField::L7U32Field("MSGID", v, (s.start, s.end - s.start))),
-            (tag(Token::Token), parse_coap_token).map(|((_, s), bytes)| {
+            (tag(Token::Kw("token")), parse_coap_token).map(|((_, s), bytes)| {
                 ParsedField::L7BytesField("COAP_TOKEN", bytes, (s.start, s.end - s.start))
             }),
-            (tag(Token::UriPath), cut_err(parse_str_val)).map(|((_, s), v)| {
+            (tag(Token::Kw("uripath")), cut_err(parse_str_val)).map(|((_, s), v)| {
                 ParsedField::L7StringField("URI_PATH", v, (s.start, s.end - s.start))
             }),
-            (tag(Token::ContentFormat), cut_err(parse_u32)).map(|((_, s), v)| {
+            (tag(Token::Kw("contentformat")), cut_err(parse_u32)).map(|((_, s), v)| {
                 ParsedField::L7U32Field("CONTENT_FORMAT", v, (s.start, s.end - s.start))
             }),
         )),

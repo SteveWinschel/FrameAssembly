@@ -17,17 +17,18 @@ use crate::parser::{ParsedField, Stream, parse_ip, parse_u32, tag};
 /// Parses a Teredo (`teredo`) protocol declaration or tunnel header modifier.
 pub(crate) fn parse_teredo_field<'i, 'a>(input: &mut Stream<'i, 'a>) -> PResult<ParsedField<'a>> {
     alt((
-        tag(Token::Teredo)
+        tag(Token::Kw("teredo"))
             .map(|(_, s)| ParsedField::Protocol(Protocol::Teredo, (s.start, s.len()))),
-        tag(Token::Auth).map(|(_, s)| ParsedField::L7Flag("TEREDO_AUTH", (s.start, s.len()))),
-        tag(Token::Origin).map(|(_, s)| ParsedField::L7Flag("TEREDO_ORIGIN", (s.start, s.len()))),
-        (tag(Token::ClientPort), cut_err(parse_u32)).map(|((_, s), v)| {
+        tag(Token::Kw("auth")).map(|(_, s)| ParsedField::L7Flag("TEREDO_AUTH", (s.start, s.len()))),
+        tag(Token::Kw("origin"))
+            .map(|(_, s)| ParsedField::L7Flag("TEREDO_ORIGIN", (s.start, s.len()))),
+        (tag(Token::Kw("clientport")), cut_err(parse_u32)).map(|((_, s), v)| {
             ParsedField::L7U32Field("TEREDO_CLIENTPORT", v, (s.start, s.end - s.start))
         }),
-        (tag(Token::ClientIp), cut_err(parse_ip)).map(|((_, s), v)| {
+        (tag(Token::Kw("clientip")), cut_err(parse_ip)).map(|((_, s), v)| {
             ParsedField::L7IpField("TEREDO_CLIENTIP", v, (s.start, s.end - s.start))
         }),
-        (tag(Token::InnerIpv6), cut_err(parse_ip)).map(|((_, s), v)| {
+        (tag(Token::Kw("inneripv6")), cut_err(parse_ip)).map(|((_, s), v)| {
             ParsedField::L7IpField("TEREDO_INNERIPV6", v, (s.start, s.end - s.start))
         }),
     ))

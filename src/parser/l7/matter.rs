@@ -16,29 +16,29 @@ use crate::parser::{ParsedField, Stream, parse_u16, parse_u32, parse_u64, tag};
 /// Parses a `matter` protocol declaration, opcode selector flag, or MRP framing parameter.
 pub(crate) fn parse_matter_field<'i, 'a>(input: &mut Stream<'i, 'a>) -> PResult<ParsedField<'a>> {
     alt((
-        tag(Token::Matter)
+        tag(Token::Kw("matter"))
             .map(|(_, s)| ParsedField::Protocol(Protocol::Matter, (s.start, s.end - s.start))),
-        tag(Token::PbkdfParamReq).map(|(_, s)| {
+        tag(Token::Kw("pbkdfparamreq")).map(|(_, s)| {
             ParsedField::L7Flag("MATTER_PBKDF_PARAM_REQ", (s.start, s.end - s.start))
         }),
-        tag(Token::PbkdfParamResp).map(|(_, s)| {
+        tag(Token::Kw("pbkdfparamresp")).map(|(_, s)| {
             ParsedField::L7Flag("MATTER_PBKDF_PARAM_RESP", (s.start, s.end - s.start))
         }),
-        tag(Token::PasePake1)
+        tag(Token::Kw("pasepake1"))
             .map(|(_, s)| ParsedField::L7Flag("MATTER_PASE_PAKE1", (s.start, s.end - s.start))),
-        tag(Token::MrpAck)
+        tag(Token::Kw("mrpack"))
             .map(|(_, s)| ParsedField::L7Flag("MATTER_MRP_ACK", (s.start, s.end - s.start))),
-        (tag(Token::ExchangeId), cut_err(parse_u16)).map(|((_, s), v)| {
+        (tag(Token::Kw("exchangeid")), cut_err(parse_u16)).map(|((_, s), v)| {
             ParsedField::L7U32Field(
                 "MATTER_EXCHANGE_ID",
                 u32::from(v),
                 (s.start, s.end - s.start),
             )
         }),
-        (tag(Token::MsgCounter), cut_err(parse_u32)).map(|((_, s), v)| {
+        (tag(Token::Kw("msgcounter")), cut_err(parse_u32)).map(|((_, s), v)| {
             ParsedField::L7U32Field("MATTER_MSG_COUNTER", v, (s.start, s.end - s.start))
         }),
-        (tag(Token::SrcNodeId), cut_err(parse_u64)).map(|((_, s), v)| {
+        (tag(Token::Kw("srcnodeid")), cut_err(parse_u64)).map(|((_, s), v)| {
             ParsedField::L7U64Field("MATTER_SRC_NODE_ID", v, (s.start, s.end - s.start))
         }),
     ))

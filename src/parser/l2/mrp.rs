@@ -18,32 +18,33 @@ use crate::parser::{ParsedField, Stream, parse_mac, parse_u32, tag};
 pub(crate) fn parse_mrp_field<'i, 'a>(input: &mut Stream<'i, 'a>) -> PResult<ParsedField<'a>> {
     alt((
         alt((
-            tag(Token::Mrp).map(|(_, s)| ParsedField::Protocol(Protocol::Mrp, (s.start, s.len()))),
-            tag(Token::Test)
+            tag(Token::Kw("mrp"))
+                .map(|(_, s)| ParsedField::Protocol(Protocol::Mrp, (s.start, s.len()))),
+            tag(Token::Kw("test"))
                 .map(|(_, s)| ParsedField::L7StringField("MRP_TYPE", "test", (s.start, s.len()))),
-            tag(Token::TopologyChange).map(|(_, s)| {
+            tag(Token::Kw("topologychange")).map(|(_, s)| {
                 ParsedField::L7StringField("MRP_TYPE", "topologychange", (s.start, s.len()))
             }),
-            tag(Token::LinkDown).map(|(_, s)| {
+            tag(Token::Kw("linkdown")).map(|(_, s)| {
                 ParsedField::L7StringField("MRP_TYPE", "linkdown", (s.start, s.len()))
             }),
-            tag(Token::LinkUp)
+            tag(Token::Kw("linkup"))
                 .map(|(_, s)| ParsedField::L7StringField("MRP_TYPE", "linkup", (s.start, s.len()))),
         )),
         alt((
-            (tag(Token::Prio), cut_err(parse_u32)).map(|((_, s), v)| {
+            (tag(Token::Kw("prio")), cut_err(parse_u32)).map(|((_, s), v)| {
                 ParsedField::L7U32Field("MRP_PRIO", v, (s.start, s.end - s.start))
             }),
-            (tag(Token::Sa), cut_err(parse_mac)).map(|((_, s), v)| {
+            (tag(Token::Kw("sa")), cut_err(parse_mac)).map(|((_, s), v)| {
                 ParsedField::L7MacField("MRP_SA", v, (s.start, s.end - s.start))
             }),
-            (tag(Token::PortRole), cut_err(parse_u32)).map(|((_, s), v)| {
+            (tag(Token::Kw("portrole")), cut_err(parse_u32)).map(|((_, s), v)| {
                 ParsedField::L7U32Field("MRP_PORTROLE", v, (s.start, s.end - s.start))
             }),
-            (tag(Token::RingState), cut_err(parse_u32)).map(|((_, s), v)| {
+            (tag(Token::Kw("ringstate")), cut_err(parse_u32)).map(|((_, s), v)| {
                 ParsedField::L7U32Field("MRP_RINGSTATE", v, (s.start, s.end - s.start))
             }),
-            (tag(Token::SeqId), cut_err(parse_u32)).map(|((_, s), v)| {
+            (tag(Token::Kw("seqid")), cut_err(parse_u32)).map(|((_, s), v)| {
                 ParsedField::L7U32Field("MRP_SEQID", v, (s.start, s.end - s.start))
             }),
         )),

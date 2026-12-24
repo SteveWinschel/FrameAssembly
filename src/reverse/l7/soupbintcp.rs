@@ -1,0 +1,22 @@
+//! Nasdaq SoupBinTCP 4.0 (`soupbintcp`) reverse decompiler.
+//!
+//! Standard: Nasdaq SoupBinTCP 4.0 Specification (nasdaqtrader.com).
+
+use alloc::string::String;
+
+use crate::ast::Protocol;
+use crate::reverse::ProtocolDissection;
+
+/// Attempts to dissect a `soupbintcp` wire payload back into canonical `.frasm` tokens.
+pub(crate) fn dissect_soupbintcp(payload: &[u8]) -> Option<ProtocolDissection> {
+    let def = crate::builders::l7::soupbintcp::DEFAULT_BODY;
+    if payload.starts_with(def) {
+        return Some(ProtocolDissection {
+            protocol: Protocol::Soupbintcp,
+            tokens: String::from("soupbintcp"),
+            residual_payload: payload.get(def.len()..).unwrap_or(&[]).to_vec(),
+            explicit_transport: None,
+        });
+    }
+    None
+}

@@ -1,13 +1,13 @@
-# FrameAssembly - A language to create and edit PCAPs
+# FrameAssembly - A language for creating, editing & sanitizing PCAPs
 
 [![Try in Browser](https://img.shields.io/badge/Try%20in%20Browser-frameassembly--lang.dev-0ea5e9.svg)](https://frameassembly-lang.dev/)
 [![Learn FrameAssembly](https://img.shields.io/badge/Learn-frameassembly--lang.dev%2Flearn-8b5cf6.svg)](https://frameassembly-lang.dev/learn)
-[![VS Code Extension](https://img.shields.io/badge/VS%20Code-Extension%20v3.7.0-007ACC.svg)](https://marketplace.visualstudio.com/items?itemName=SteveWinschel.frameassembly-vscode)
+[![VS Code Extension](https://img.shields.io/badge/VS%20Code-Extension%20v3.8.0-007ACC.svg)](https://marketplace.visualstudio.com/items?itemName=SteveWinschel.frameassembly-vscode)
 [![Crates.io](https://img.shields.io/crates/v/frameassembly.svg)](https://crates.io/crates/frameassembly)
 [![Download for Windows, macOS and Linux](https://img.shields.io/badge/Download-Windows%20%C2%B7%20macOS%20%C2%B7%20Linux-16a34a.svg)](https://github.com/SteveWinschel/FrameAssembly/releases/latest)
 [![MIT License](https://img.shields.io/badge/License-MIT-blue.svg)](https://github.com/SteveWinschel/FrameAssembly/blob/main/LICENSE)
 
-[**Try in Browser**](https://frameassembly-lang.dev/) • [**Learn**](https://frameassembly-lang.dev/learn) • [**Docs**](https://frameassembly-lang.dev/docs) • [**Use Cases**](#use-cases) • [**Download & Install**](#download--install) • [**Quick CLI**](#quick-cli) • [**206 Protocols**](#supported-protocols-206)
+[**Try in Browser**](https://frameassembly-lang.dev/) • [**Learn**](https://frameassembly-lang.dev/learn) • [**Docs**](https://frameassembly-lang.dev/docs) • [**Use Cases**](#use-cases) • [**Download & Install**](#download--install) • [**Quick CLI**](#quick-cli) • [**1,175 Protocols**](#supported-protocols-1175)
 
 ## What Is FrameAssembly?
 
@@ -17,7 +17,7 @@ Have you ever wished you could describe traffic in a few lines of simple network
 
 Well, here you have it. It is fun and free to use (even commercially), as long as **I'm not liable for whatever you do with it** :)
 
-**Compilation works in both directions.** Compile FrameAssembly `.frasm` code into `.pcap` or `.pcapng` captures across **206 protocols**, or reverse captured `.pcap` / `.pcapng` traces back into `.frasm` code to anonymize, edit, and replay them with **`tcpreplay`**, **Wireshark**, **`tshark`**, **Suricata**, and **Zeek**.
+**Compilation works in both directions.** Compile FrameAssembly `.frasm` code into `.pcap` or `.pcapng` captures across **1,175 protocols**, or reverse captured `.pcap` / `.pcapng` traces back into `.frasm` code to anonymize, edit, and replay them with **`tcpreplay`**, **Wireshark**, **`tshark`**, **Suricata**, and **Zeek**.
 
 A complete TCP handshake plus an HTTP request, in a few lines:
 
@@ -91,7 +91,7 @@ flow shadow_it_audit(ws, iot, gw, mcast) {
     ws  -> gw    tcp syn srcport 53443 dstport 443 win 65535 mss 1460 wait 1ms
     ws  <- gw    tcp syn ack win 65535 mss 1460 wait 1ms
     ws  -> gw    tcp ack wait 1ms
-    ws  -> gw    tls clienthello sni "shadow-ai-upload.example.net" ciphersuite 4866 alpn "h2" wait 2ms
+    ws  -> gw    tls clienthello sni "shadow-ai-upload.example.net" ciphersuite 4866 alpn "h2" keyshare "x25519mlkem768" wait 2ms
     ws  <- gw    tls alert payload "BLOCKED_BY_SNI_POLICY" wait 2ms
     ws  -> gw    quic initial version 1 dcid "a1b2c3d4" scid "e5f60708" pktnum 1 payload "QUIC_SHADOW_SAAS" wait 2ms
     iot -> mcast mdns query qname "_airplay._tcp.local" qtype "ptr" wait 2ms
@@ -211,16 +211,16 @@ frameassembly update                        # updates installed binary to latest
 frameassembly -V && frameassembly -h        # version / help (also 'version' and 'help')
 ```
 
-## Supported Protocols (206)
+## Supported Protocols (1,175)
 
 | Layer | Count | Representative Protocols |
 | :--- | :---: | :--- |
-| **Layer 2** | 34 | `arp`, `vlan`, `qinq`, `mpls`, `lldp`, `stp`, `hsr`, `gptp` ... |
-| **Layer 3** | 39 | `icmp`, `ndp`, `gre`, `vxlan`, `ipsec`, `ospf`, `bgp`, `wireguard` ... |
-| **Layer 4** | 5 | `tcp`, `udp`, `sctp`, `dccp`, `udplite` |
-| **Layer 7** | 128 | `snmp3`, `dns`, `http`, `tls`, `quic`, `syslog`, `modbus`, `ngap` ... |
+| **Layer 2** | 221 | `arp`, `vlan`, `qinq`, `mpls`, `lldp`, `stp`, `hsr`, `gptp`, `pbb`, `trill`, `eth`, `llc`, `mctp`, `pldm`, `spdm` ... |
+| **Layer 3** | 138 | `icmp`, `ndp`, `gre`, `vxlan`, `ipsec`, `ospf`, `bgp`, `wireguard`, `hip`, `mipv6`, `rawip`, `isakmp`, `nvgre` ... |
+| **Layer 4** | 8 | `tcp`, `udp`, `sctp`, `dccp`, `udplite`, `cltp`, `ipxspx`, `xnsspp` |
+| **Layer 7** | 808 | `snmp3`, `dns`, `http`, `tls` (PQC `keyshare`), `quic`, `syslog`, `modbus`, `ngap`, `ntske`, `ohttp`, `uds`, `mavlink`, `derp` ... |
 
-Complete 206-protocol reference at [**frameassembly-lang.dev/docs**](https://frameassembly-lang.dev/docs). Using an LLM or coding agent to generate or sanitize `.frasm` captures? Point it at [**llms.txt**](https://frameassembly-lang.dev/llms.txt) or [**llms-full.txt**](https://frameassembly-lang.dev/llms-full.txt).
+Complete 1,175-protocol reference at [**frameassembly-lang.dev/docs**](https://frameassembly-lang.dev/docs). Using an LLM or coding agent to generate or sanitize `.frasm` captures? Point it at [**llms.txt**](https://frameassembly-lang.dev/llms.txt), [**llms-full.txt**](https://frameassembly-lang.dev/llms-full.txt), or the 55,000-row, 7-config ChatML/DPO/RLVR [**FrameAssembly AI Dataset**](https://huggingface.co/datasets/SteveWinschel/frameassembly-ai-dataset) on Hugging Face.
 
 ## License
 

@@ -9,23 +9,95 @@
 //! with `IfTsResol(9)` nanosecond resolution via [`serialize_pcapng`] and
 //! [`serialize_pcapng_with_metadata`].
 
-use pcap_file::pcap::{PcapHeader, PcapPacket, PcapWriter as ClassicPcapWriter};
+use pcap_file::pcap::{PcapHeader, PcapPacket, PcapTsResolution, PcapWriter as ClassicPcapWriter};
 use pcap_file::pcapng::PcapNgBlock;
 use pcap_file::pcapng::PcapNgWriter;
 use pcap_file::pcapng::blocks::enhanced_packet::{EnhancedPacketBlock, EnhancedPacketOption};
 use pcap_file::pcapng::blocks::interface_description::{
-    InterfaceDescriptionBlock, InterfaceDescriptionOption,
+    InterfaceDescriptionBlock, InterfaceDescriptionOption, InterfaceTsResolution,
 };
 use pcap_file::pcapng::blocks::name_resolution::{
     Ipv4Record, Ipv6Record, NameResolutionBlock, Record,
 };
-use pcap_file::{DataLink, Endianness, TsResolution};
+use pcap_file::pcapng::blocks::opt_common::CommonOption;
+use pcap_file::{DataLink, Endianness};
 use std::borrow::Cow;
 use std::net::IpAddr;
 use std::time::Duration;
 
 /// Default capture snapshot length (256 KiB, matching modern Wireshark/dumpcap defaults).
 const DEFAULT_SNAPLEN: u32 = 262_144;
+
+/// Standard libpcap/PCAPNG link-layer header type for Ethernet II (`LINKTYPE_ETHERNET = 1`).
+pub const LINKTYPE_ETHERNET: u32 = 1;
+
+/// Standard libpcap/PCAPNG link-layer header type for Linux cooked capture v2 (`LINKTYPE_LINUX_SLL2 = 276`).
+pub const LINKTYPE_LINUX_SLL2: u32 = 276;
+
+/// Converts a raw numeric link-layer header type (`LINKTYPE_*`) into a `pcap_file::DataLink`.
+fn datalink_from_u32(linktype: u32) -> DataLink {
+    match linktype {
+        LINKTYPE_ETHERNET => DataLink::ETHERNET,
+        LINKTYPE_LINUX_SLL2 => DataLink::LINUX_SLL2,
+        other => DataLink::from(other),
+    }
+}
+
+/// Validates that all frames in a classic `.pcap` share a single `DataLink` and returns it.
+fn resolve_single_classic_linktype(
+    mut linktypes: impl Iterator<Item = u32>,
+) -> Result<DataLink, String> {
+    let Some(first) = linktypes.next() else {
+        return Ok(DataLink::ETHERNET);
+    };
+    for next in linktypes {
+        if next != first {
+            return Err(alloc::format!(
+                "Classic PCAP (.pcap) supports only a single linktype per file (found mixed linktypes {first} and {next}, such as Ethernet and LINUX_SLL2 for MCTP); emit a .pcapng file instead"
+            ));
+        }
+    }
+    Ok(datalink_from_u32(first))
+}
+
+/// Builds deterministic ordered PCAPNG `IDB` linktypes and a `raw_linktype -> interface_id` map.
+///
+/// Places `ETHERNET` (`1`) at interface `0` and `LINUX_SLL2` (`276`) at interface `1` when both
+/// are present, `LINUX_SLL2` at interface `0` when captures are MCTP-only, and defaults to
+/// `ETHERNET` at interface `0` for empty captures.
+fn build_pcapng_interfaces(linktypes: &[u32]) -> (Vec<DataLink>, Vec<(u32, u32)>) {
+    if linktypes.is_empty() {
+        return (vec![DataLink::ETHERNET], vec![(LINKTYPE_ETHERNET, 0)]);
+    }
+    let has_eth = linktypes.contains(&LINKTYPE_ETHERNET);
+    let has_sll2 = linktypes.contains(&LINKTYPE_LINUX_SLL2);
+    let mut ordered_raw: Vec<u32> = Vec::new();
+    if has_eth {
+        ordered_raw.push(LINKTYPE_ETHERNET);
+    }
+    if has_sll2 {
+        ordered_raw.push(LINKTYPE_LINUX_SLL2);
+    }
+    for &lt in linktypes {
+        if !ordered_raw.contains(&lt) {
+            ordered_raw.push(lt);
+        }
+    }
+    let datalinks = ordered_raw.iter().copied().map(datalink_from_u32).collect();
+    let map = ordered_raw
+        .into_iter()
+        .enumerate()
+        .map(|(idx, lt)| (lt, idx as u32))
+        .collect();
+    (datalinks, map)
+}
+
+/// Looks up the PCAPNG `interface_id` for `linktype` inside `map`.
+fn lookup_interface_id(map: &[(u32, u32)], linktype: u32) -> u32 {
+    map.iter()
+        .find_map(|&(lt, id)| (lt == linktype).then_some(id))
+        .unwrap_or(0)
+}
 
 /// Returns `true` when `name` matches the reverse decompiler's synthetic `host<1..N>` identifiers.
 fn is_synthetic_reverse_host_name(name: &str) -> bool {
@@ -51,6 +123,7 @@ fn serialize_classic_pcap_slice<'a, I>(
     frames: I,
     count: usize,
     payload_hint: usize,
+    datalink: DataLink,
 ) -> Result<Vec<u8>, String>
 where
     I: Iterator<Item = (&'a [u8], u64)> + Clone,
@@ -59,12 +132,12 @@ where
         .clone()
         .any(|(_, timestamp_ns)| timestamp_ns % 1_000 != 0)
     {
-        TsResolution::NanoSecond
+        PcapTsResolution::NanoSecond
     } else {
-        TsResolution::MicroSecond
+        PcapTsResolution::MicroSecond
     };
     let header = PcapHeader {
-        datalink: DataLink::ETHERNET,
+        datalink,
         snaplen: DEFAULT_SNAPLEN,
         ts_resolution,
         endianness: Endianness::Little,
@@ -76,11 +149,12 @@ where
 
     for (packet_data, ts_nanos_total) in frames {
         let orig_len = checked_snaplen(packet_data.len(), "PCAP")?;
-        let packet = PcapPacket {
-            timestamp: Duration::from_nanos(ts_nanos_total),
+        let packet = PcapPacket::new(
+            Duration::from_nanos(ts_nanos_total),
             orig_len,
-            data: Cow::Borrowed(packet_data),
-        };
+            Cow::Borrowed(packet_data),
+        )
+        .map_err(|error| alloc::format!("Invalid classic PCAP packet: {}", error))?;
         writer
             .write_packet(&packet)
             .map_err(|error| alloc::format!("Failed to write classic PCAP packet: {}", error))?;
@@ -114,31 +188,61 @@ pub fn serialize_classic_pcap(frames: &[(Vec<u8>, u64)]) -> Result<Vec<u8>, Stri
             .map(|(frame_bytes, timestamp_ns)| (frame_bytes.as_slice(), *timestamp_ns)),
         frames.len(),
         payload_hint,
+        DataLink::ETHERNET,
     )
 }
 
-/// Serializes frame slices with optional packet comments and host NRB records into `PCAPNG`.
+/// Serializes `(frame_bytes, timestamp_ns, linktype)` tuples into an in-memory classic `.pcap`
+/// buffer, rejecting mixed-linktype captures with an actionable `.pcapng` suggestion.
+///
+/// # Errors
+/// Returns a descriptive `String` error if frames mix multiple linktypes or serialization fails.
+pub fn serialize_classic_pcap_with_linktypes(
+    frames: &[(Vec<u8>, u64, u32)],
+) -> Result<Vec<u8>, String> {
+    let datalink = resolve_single_classic_linktype(frames.iter().map(|(_, _, lt)| *lt))?;
+    let payload_hint: usize = frames
+        .iter()
+        .map(|(frame_bytes, _, _)| frame_bytes.len())
+        .sum();
+    serialize_classic_pcap_slice(
+        frames
+            .iter()
+            .map(|(frame_bytes, timestamp_ns, _)| (frame_bytes.as_slice(), *timestamp_ns)),
+        frames.len(),
+        payload_hint,
+        datalink,
+    )
+}
+
+/// Serializes frame slices with optional packet comments, per-frame linktypes, and host NRB records into `PCAPNG`.
 fn serialize_pcapng_iter<'a, I>(
     frames: I,
     count: usize,
     payload_hint: usize,
     hosts: &[(String, IpAddr)],
+    raw_linktypes: &[u32],
 ) -> Result<Vec<u8>, String>
 where
-    I: Iterator<Item = (&'a [u8], u64, Option<&'a str>)>,
+    I: Iterator<Item = (&'a [u8], u64, Option<&'a str>, u32)>,
 {
     let mut buffer = Vec::with_capacity(128 + count * 32 + payload_hint);
     let mut writer = PcapNgWriter::with_endianness(&mut buffer, Endianness::Little)
         .map_err(|error| alloc::format!("Failed to initialize PCAPNG writer: {}", error))?;
 
-    let interface = InterfaceDescriptionBlock {
-        linktype: DataLink::ETHERNET,
-        snaplen: DEFAULT_SNAPLEN,
-        options: vec![InterfaceDescriptionOption::IfTsResol(9)],
-    };
-    writer
-        .write_block(&interface.into_block())
-        .map_err(|error| alloc::format!("Failed to write PCAPNG interface block: {}", error))?;
+    let (interfaces, iface_map) = build_pcapng_interfaces(raw_linktypes);
+    for linktype in interfaces {
+        let interface = InterfaceDescriptionBlock {
+            linktype,
+            snaplen: DEFAULT_SNAPLEN,
+            options: vec![InterfaceDescriptionOption::IfTsResol(
+                InterfaceTsResolution::NANO,
+            )],
+        };
+        writer
+            .write_block(&interface.into_block())
+            .map_err(|error| alloc::format!("Failed to write PCAPNG interface block: {}", error))?;
+    }
 
     if !hosts.is_empty() {
         let mut records = Vec::with_capacity(hosts.len());
@@ -148,11 +252,11 @@ where
             }
             let record = match ip {
                 IpAddr::V4(ipv4) => Record::Ipv4(Ipv4Record {
-                    ip_addr: Cow::Owned(ipv4.octets().to_vec()),
+                    ip_addr: *ipv4,
                     names: vec![Cow::Borrowed(name.as_str())],
                 }),
                 IpAddr::V6(ipv6) => Record::Ipv6(Ipv6Record {
-                    ip_addr: Cow::Owned(ipv6.octets().to_vec()),
+                    ip_addr: *ipv6,
                     names: vec![Cow::Borrowed(name.as_str())],
                 }),
             };
@@ -171,16 +275,19 @@ where
         }
     }
 
-    for (packet_data, ts_nanos_total, comment) in frames {
+    for (packet_data, ts_nanos_total, comment, linktype) in frames {
         let original_len = checked_snaplen(packet_data.len(), "PCAPNG")?;
         let options = match comment {
             Some(text) if !text.is_empty() => {
-                vec![EnhancedPacketOption::Comment(Cow::Borrowed(text))]
+                vec![EnhancedPacketOption::Common(CommonOption::Comment(
+                    Cow::Borrowed(text),
+                ))]
             }
             _ => vec![],
         };
+        let interface_id = lookup_interface_id(&iface_map, linktype);
         let packet_block = EnhancedPacketBlock {
-            interface_id: 0,
+            interface_id,
             timestamp: Duration::from_nanos(ts_nanos_total),
             original_len,
             data: Cow::Borrowed(packet_data),
@@ -214,11 +321,17 @@ pub fn serialize_pcapng(frames: &[(Vec<u8>, u64)]) -> Result<Vec<u8>, String> {
         .map(|(frame_bytes, _)| frame_bytes.len())
         .sum();
     serialize_pcapng_iter(
-        frames
-            .iter()
-            .map(|(frame_bytes, timestamp_ns)| (frame_bytes.as_slice(), *timestamp_ns, None)),
+        frames.iter().map(|(frame_bytes, timestamp_ns)| {
+            (
+                frame_bytes.as_slice(),
+                *timestamp_ns,
+                None,
+                LINKTYPE_ETHERNET,
+            )
+        }),
         frames.len(),
         payload_hint,
+        &[],
         &[],
     )
 }
@@ -238,11 +351,49 @@ pub fn serialize_pcapng_with_metadata(
         .sum();
     serialize_pcapng_iter(
         frames.iter().map(|(frame_bytes, timestamp_ns, comment)| {
-            (frame_bytes.as_slice(), *timestamp_ns, comment.as_deref())
+            (
+                frame_bytes.as_slice(),
+                *timestamp_ns,
+                comment.as_deref(),
+                LINKTYPE_ETHERNET,
+            )
         }),
         frames.len(),
         payload_hint,
         hosts,
+        &[],
+    )
+}
+
+/// Serializes `(frame_bytes, timestamp_ns, comment, linktype)` tuples into a multi-IDB `PCAPNG`
+/// buffer emitting one `InterfaceDescriptionBlock` per distinct `linktype`.
+///
+/// # Errors
+/// Returns a descriptive `String` error if block serialization fails.
+pub fn serialize_pcapng_with_linktypes(
+    frames: &[(Vec<u8>, u64, Option<String>, u32)],
+    hosts: &[(String, IpAddr)],
+) -> Result<Vec<u8>, String> {
+    let payload_hint: usize = frames
+        .iter()
+        .map(|(frame_bytes, _, _, _)| frame_bytes.len())
+        .sum();
+    let linktypes: Vec<u32> = frames.iter().map(|(_, _, _, lt)| *lt).collect();
+    serialize_pcapng_iter(
+        frames
+            .iter()
+            .map(|(frame_bytes, timestamp_ns, comment, lt)| {
+                (
+                    frame_bytes.as_slice(),
+                    *timestamp_ns,
+                    comment.as_deref(),
+                    *lt,
+                )
+            }),
+        frames.len(),
+        payload_hint,
+        hosts,
+        &linktypes,
     )
 }
 
@@ -287,6 +438,7 @@ pub fn write_capture_file_with_metadata(
                 .map(|(frame_bytes, timestamp_ns, _)| (frame_bytes.as_slice(), *timestamp_ns)),
             frames.len(),
             payload_hint,
+            DataLink::ETHERNET,
         )?
     } else {
         serialize_pcapng_with_metadata(frames, hosts)?
@@ -295,8 +447,46 @@ pub fn write_capture_file_with_metadata(
         .map_err(|error| alloc::format!("Failed to write capture file '{}': {}", path, error))
 }
 
+/// Writes `(frame_bytes, timestamp_ns, comment, linktype)` tuples and host IP mappings to `path`,
+/// emitting single-linktype classic `.pcap` (rejecting mixed linktypes) or multi-IDB `PCAPNG`.
+///
+/// # Errors
+/// Returns a descriptive `String` error if mixed linktypes target `.pcap` or writing fails.
+pub fn write_capture_file_with_linktypes(
+    frames: &[(Vec<u8>, u64, Option<String>, u32)],
+    hosts: &[(String, IpAddr)],
+    path: &str,
+) -> Result<(), String> {
+    let is_classic_pcap =
+        path.len() >= 5 && path.as_bytes()[path.len() - 5..].eq_ignore_ascii_case(b".pcap");
+    let bytes = if is_classic_pcap {
+        let datalink = resolve_single_classic_linktype(frames.iter().map(|(_, _, _, lt)| *lt))?;
+        let payload_hint: usize = frames
+            .iter()
+            .map(|(frame_bytes, _, _, _)| frame_bytes.len())
+            .sum();
+        serialize_classic_pcap_slice(
+            frames
+                .iter()
+                .map(|(frame_bytes, timestamp_ns, _, _)| (frame_bytes.as_slice(), *timestamp_ns)),
+            frames.len(),
+            payload_hint,
+            datalink,
+        )?
+    } else {
+        serialize_pcapng_with_linktypes(frames, hosts)?
+    };
+    std::fs::write(path, &bytes)
+        .map_err(|error| alloc::format!("Failed to write capture file '{}': {}", path, error))
+}
+
 /// Unit tests for classic libpcap and PCAPNG serialization headers and metadata blocks.
 #[cfg(test)]
+#[allow(
+    clippy::unwrap_used,
+    clippy::expect_used,
+    reason = "unit test assertions"
+)]
 mod tests {
     use super::*;
     use core::net::Ipv4Addr;

@@ -2,8 +2,8 @@ cff-version: 1.2.0
 message: "If you use this dataset, please cite it using the metadata below."
 type: dataset
 title: "FrameAssembly AI Dataset"
-version: "3.7.0"
-date-released: "2026-12-20"
+version: "3.8.0"
+date-released: "2026-12-24"
 license: MIT
 authors:
   - family-names: "Winschel"
@@ -18,4 +18,5 @@ keywords:
   - networking
   - cybersecurity
   - dpo
+  - rlvr
   - benchmark

@@ -208,7 +208,7 @@ fn encode_ipv4_header_stack(
     let dscp = l3.dscp.unwrap_or(0) & 0x3F;
     let ecn = l3.ecn.unwrap_or(0) & 0x03;
     let tos = (dscp << 2) | ecn;
-    let ipid = l3.ipid.unwrap_or(0);
+    let ipid = l3.ipid.unwrap_or(0) as u16;
     let mut flags_and_offset: u16 = l3.frag_offset.unwrap_or(0) & 0x1FFF;
     if l3.df {
         flags_and_offset |= 0x4000;
@@ -310,7 +310,7 @@ fn encode_ipv6_header_stack(
         let frag_off = l3.frag_offset.unwrap_or(0) & 0x1FFF;
         let mf_bit = u16::from(l3.mf);
         let off_m = (frag_off << 3) | mf_bit;
-        let frag_id = u32::from(l3.ipid.unwrap_or(0));
+        let frag_id = l3.ipid.unwrap_or(0);
         header[pos] = next_header;
         header[pos + 1] = 0x00;
         header[pos + 2..pos + 4].copy_from_slice(&off_m.to_be_bytes());
@@ -480,7 +480,10 @@ fn encode_tcp_options(opts: &TcpOptions) -> Result<Vec<u8>, CompilerError> {
 }
 
 /// Encodes a complete TCP header (20..=60 bytes) with checksum onto a fixed 60-byte stack array.
-#[allow(clippy::too_many_arguments)]
+#[allow(
+    clippy::too_many_arguments,
+    reason = "mirrors TCP header wire fields directly to avoid wrapper struct allocation"
+)]
 fn encode_tcp_header_stack(
     src_ip: IpAddr,
     dst_ip: IpAddr,
@@ -582,7 +585,10 @@ fn encode_tcp_header_stack(
 }
 
 /// Constructs a complete TCP segment including options, flags, and pseudo-header checksum.
-#[allow(clippy::too_many_arguments)]
+#[allow(
+    clippy::too_many_arguments,
+    reason = "public wire-builder API mirroring TCP header fields"
+)]
 pub fn build_tcp_segment(
     src_ip: IpAddr,
     dst_ip: IpAddr,
@@ -613,7 +619,10 @@ pub fn build_tcp_segment(
 }
 
 /// Constructs a complete TCP segment with optional negative-testing checksum corruption.
-#[allow(clippy::too_many_arguments)]
+#[allow(
+    clippy::too_many_arguments,
+    reason = "public wire-builder API mirroring TCP header fields plus checksum corruption toggle"
+)]
 pub fn build_tcp_segment_with_opts(
     src_ip: IpAddr,
     dst_ip: IpAddr,
@@ -984,7 +993,10 @@ pub fn build_ieee8023_llc_frame(
 ///
 /// # Errors
 /// Returns `CompilerError::BackendError` if IP version matching fails or limits are exceeded.
-#[allow(clippy::too_many_arguments)]
+#[allow(
+    clippy::too_many_arguments,
+    reason = "public wire-packet assembly API accepting explicit L2/L3/L4 header structs"
+)]
 pub fn build_wire_packet(
     src_ip: IpAddr,
     dst_ip: IpAddr,
@@ -1166,7 +1178,10 @@ fn encode_ip_header_dual_stack(
 }
 
 /// Wraps a serialized Layer 4 segment in IPv4/IPv6 + Layer 2 headers in a single allocation.
-#[allow(clippy::too_many_arguments)]
+#[allow(
+    clippy::too_many_arguments,
+    reason = "internal single-allocation frame assembly helper taking header structs and payload slice"
+)]
 fn assemble_single_frame_with_l4_slice(
     src_ip: IpAddr,
     dst_ip: IpAddr,
@@ -1190,6 +1205,11 @@ fn assemble_single_frame_with_l4_slice(
 }
 
 #[cfg(test)]
+#[allow(
+    clippy::unwrap_used,
+    clippy::expect_used,
+    reason = "unit test assertions"
+)]
 mod tests {
     use super::*;
     use core::net::{Ipv4Addr, Ipv6Addr};

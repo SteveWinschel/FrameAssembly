@@ -17,13 +17,14 @@ use crate::parser::{ParsedField, Stream, parse_any_str, parse_ip, parse_u16, par
 /// Parses a RIP protocol declaration or table update field.
 pub(crate) fn parse_rip_field<'i, 'a>(input: &mut Stream<'i, 'a>) -> PResult<ParsedField<'a>> {
     alt((
-        tag(Token::Rip).map(|(_, s)| ParsedField::Protocol(Protocol::Rip, (s.start, s.len()))),
-        tag(Token::Request)
+        tag(Token::Kw("rip"))
+            .map(|(_, s)| ParsedField::Protocol(Protocol::Rip, (s.start, s.len()))),
+        tag(Token::Kw("request"))
             .map(|(_, s)| ParsedField::ArpOpcode(ArpOpcode::Request, (s.start, s.len()))),
-        alt((tag(Token::Reply), tag(Token::Response)))
+        alt((tag(Token::Kw("reply")), tag(Token::Kw("response"))))
             .map(|(_, s)| ParsedField::ArpOpcode(ArpOpcode::Reply, (s.start, s.len()))),
         (
-            tag(Token::Command),
+            tag(Token::Kw("command")),
             parse_any_str.verify_map(|s| {
                 if s == "1"
                     || s.eq_ignore_ascii_case("0x1")
@@ -46,13 +47,13 @@ pub(crate) fn parse_rip_field<'i, 'a>(input: &mut Stream<'i, 'a>) -> PResult<Par
             }),
         )
             .map(|((_, s), op)| ParsedField::ArpOpcode(op, (s.start, s.end - s.start))),
-        (tag(Token::Metric), cut_err(parse_u32))
+        (tag(Token::Kw("metric")), cut_err(parse_u32))
             .map(|((_, s), v)| ParsedField::Metric(v, (s.start, s.end - s.start))),
-        (tag(Token::Prefix), parse_ip)
+        (tag(Token::Kw("prefix")), parse_ip)
             .map(|((_, s), v)| ParsedField::PrefixVal(Some(v), None, (s.start, s.end - s.start))),
-        (tag(Token::NextHop), cut_err(parse_ip))
+        (tag(Token::Kw("nexthop")), cut_err(parse_ip))
             .map(|((_, s), v)| ParsedField::NextHop(v, (s.start, s.end - s.start))),
-        (tag(Token::Tag), parse_u16)
+        (tag(Token::Kw("tag")), parse_u16)
             .map(|((_, s), v)| ParsedField::TagVal(Some(v), None, (s.start, s.end - s.start))),
     ))
     .parse_next(input)

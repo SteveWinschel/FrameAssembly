@@ -16,21 +16,22 @@ use crate::parser::{ParsedField, Stream, parse_u32, tag};
 /// Parses an Ethernet POWERLINK protocol declaration or frame modifier field.
 pub(crate) fn parse_epl_field<'i, 'a>(input: &mut Stream<'i, 'a>) -> PResult<ParsedField<'a>> {
     alt((
-        tag(Token::Epl).map(|(_, s)| ParsedField::Protocol(Protocol::Epl, (s.start, s.len()))),
-        tag(Token::Soc)
+        tag(Token::Kw("epl"))
+            .map(|(_, s)| ParsedField::Protocol(Protocol::Epl, (s.start, s.len()))),
+        tag(Token::Kw("soc"))
             .map(|(_, s)| ParsedField::L7StringField("EPL_TYPE", "soc", (s.start, s.len()))),
-        tag(Token::Preq)
+        tag(Token::Kw("preq"))
             .map(|(_, s)| ParsedField::L7StringField("EPL_TYPE", "preq", (s.start, s.len()))),
-        tag(Token::Pres)
+        tag(Token::Kw("pres"))
             .map(|(_, s)| ParsedField::L7StringField("EPL_TYPE", "pres", (s.start, s.len()))),
-        tag(Token::Soa)
+        tag(Token::Kw("soa"))
             .map(|(_, s)| ParsedField::L7StringField("EPL_TYPE", "soa", (s.start, s.len()))),
-        tag(Token::Asnd)
+        tag(Token::Kw("asnd"))
             .map(|(_, s)| ParsedField::L7StringField("EPL_TYPE", "asnd", (s.start, s.len()))),
-        (tag(Token::DstNode), cut_err(parse_u32)).map(|((_, s), v)| {
+        (tag(Token::Kw("dstnode")), cut_err(parse_u32)).map(|((_, s), v)| {
             ParsedField::L7U32Field("EPL_DSTNODE", v, (s.start, s.end - s.start))
         }),
-        (tag(Token::SrcNode), cut_err(parse_u32)).map(|((_, s), v)| {
+        (tag(Token::Kw("srcnode")), cut_err(parse_u32)).map(|((_, s), v)| {
             ParsedField::L7U32Field("EPL_SRCNODE", v, (s.start, s.end - s.start))
         }),
     ))

@@ -77,35 +77,37 @@ fn parse_bacnet_real_bits<'i, 'a>(input: &mut Stream<'i, 'a>) -> PResult<(u32, u
 pub(crate) fn parse_bacnet_field<'i, 'a>(input: &mut Stream<'i, 'a>) -> PResult<ParsedField<'a>> {
     alt((
         alt((
-            tag(Token::Bacnet)
+            tag(Token::Kw("bacnet"))
                 .map(|(_, s)| ParsedField::Protocol(Protocol::Bacnet, (s.start, s.len()))),
-            tag(Token::Whois).map(|(_, s)| ParsedField::L7Flag("WHO_IS", (s.start, s.len()))),
-            tag(Token::IAm).map(|(_, s)| ParsedField::L7Flag("I_AM", (s.start, s.len()))),
-            tag(Token::ReadProperty)
+            tag(Token::Kw("whois")).map(|(_, s)| ParsedField::L7Flag("WHO_IS", (s.start, s.len()))),
+            tag(Token::Kw("iam")).map(|(_, s)| ParsedField::L7Flag("I_AM", (s.start, s.len()))),
+            tag(Token::Kw("readproperty"))
                 .map(|(_, s)| ParsedField::L7Flag("READ_PROPERTY", (s.start, s.len()))),
-            tag(Token::WriteProperty)
+            tag(Token::Kw("writeproperty"))
                 .map(|(_, s)| ParsedField::L7Flag("WRITE_PROPERTY", (s.start, s.len()))),
-            tag(Token::ComplexAck)
+            tag(Token::Kw("complexack"))
                 .map(|(_, s)| ParsedField::L7Flag("COMPLEX_ACK", (s.start, s.len()))),
         )),
         alt((
-            (tag(Token::InvokeId), cut_err(parse_u32)).map(|((_, s), v)| {
+            (tag(Token::Kw("invokeid")), cut_err(parse_u32)).map(|((_, s), v)| {
                 ParsedField::L7U32Field("INVOKE_ID", v, (s.start, s.end - s.start))
             }),
-            (tag(Token::ObjectType), cut_err(parse_u32)).map(|((_, s), v)| {
+            (tag(Token::Kw("objecttype")), cut_err(parse_u32)).map(|((_, s), v)| {
                 ParsedField::L7U32Field("OBJECT_TYPE", v, (s.start, s.end - s.start))
             }),
-            (tag(Token::ObjectInstance), cut_err(parse_u32)).map(|((_, s), v)| {
+            (tag(Token::Kw("objectinstance")), cut_err(parse_u32)).map(|((_, s), v)| {
                 ParsedField::L7U32Field("OBJECT_INSTANCE", v, (s.start, s.end - s.start))
             }),
-            (tag(Token::PropertyId), cut_err(parse_u32)).map(|((_, s), v)| {
+            (tag(Token::Kw("propertyid")), cut_err(parse_u32)).map(|((_, s), v)| {
                 ParsedField::L7U32Field("PROPERTY_ID", v, (s.start, s.end - s.start))
             }),
-            (tag(Token::Value), parse_u32)
+            (tag(Token::Kw("value")), parse_u32)
                 .map(|((_, s), v)| ParsedField::L7U32Field("VALUE", v, (s.start, s.end - s.start))),
-            (tag(Token::Real), cut_err(parse_bacnet_real_bits)).map(|((_, s), (bits, end))| {
-                ParsedField::L7U32Field("REAL_VALUE", bits, (s.start, end - s.start))
-            }),
+            (tag(Token::Kw("real")), cut_err(parse_bacnet_real_bits)).map(
+                |((_, s), (bits, end))| {
+                    ParsedField::L7U32Field("REAL_VALUE", bits, (s.start, end - s.start))
+                },
+            ),
         )),
     ))
     .parse_next(input)

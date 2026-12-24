@@ -14,8 +14,6 @@ use alloc::string::{String, ToString};
 use alloc::vec::Vec;
 use std::collections::HashMap;
 
-use logos::Logos;
-
 use crate::ast::{Direction, MplsSpec, Protocol, TcpFlag};
 use crate::lexer::Token;
 
@@ -43,6 +41,9 @@ pub(crate) struct VerifiedStatement {
 /// equality on Ethernet captures (accounting for trailing 4-byte IEEE 802.3 FCS stripped during
 /// normalization) and L2-MAC-independent byte equality (`bytes[12..]`) on L3-only linktypes.
 fn frames_match(synth_bytes: &[u8], packet: &DissectedPacket) -> bool {
+    if packet.linktype == crate::pcap::LINKTYPE_LINUX_SLL2 {
+        return synth_bytes.get(20..) == packet.raw_eth_frame.get(20..);
+    }
     if packet.is_l3_only {
         return synth_bytes.get(12..) == packet.raw_eth_frame.get(12..);
     }
@@ -160,7 +161,10 @@ fn extract_wire_l4_payload(eth: &[u8]) -> Option<&[u8]> {
 }
 
 /// Verifies a candidate `.frasm` statement against `packet` with an isolated one-shot cache.
-#[allow(dead_code)]
+#[allow(
+    dead_code,
+    reason = "retained convenience wrapper for isolated single-statement oracle checks"
+)]
 pub(crate) fn verify_with_oracle(
     packet: &DissectedPacket,
     caller: &DiscoveredHost,
@@ -433,10 +437,9 @@ fn statement_parses(
 
 /// Splits a statement body into `(body_without_wait, optional_wait_clause)`.
 fn split_wait_clause(stmt_body: &str) -> (&str, Option<&str>) {
-    let mut lexer = Token::lexer(stmt_body);
-    while let Some(Ok(tok)) = lexer.next() {
+    for (tok, span) in crate::lexer::lex_tokens_with_spans(stmt_body) {
         if matches!(tok, Token::Wait) {
-            let start = lexer.span().start;
+            let start = span.start;
             return (
                 stmt_body[..start].trim_end(),
                 Some(stmt_body[start..].trim()),
@@ -502,18 +505,14 @@ pub(crate) fn compile_single_statement(
 
 /// Checks whether `stmt_body` already contains a `payload` or `hexpayload` token.
 fn has_payload_token(stmt_body: &str) -> bool {
-    Token::lexer(stmt_body)
-        .flatten()
-        .any(|tok| matches!(tok, Token::Payload | Token::HexPayload))
+    crate::lexer::lex_tokens(stmt_body).any(|tok| matches!(tok, Token::Payload | Token::HexPayload))
 }
 
 /// Extracts a trailing `wait <n><unit>` modifier from `stmt_body` if present.
 fn extract_wait_suffix(stmt_body: &str) -> Option<String> {
-    let mut lexer = Token::lexer(stmt_body);
-    while let Some(Ok(tok)) = lexer.next() {
+    for (tok, span) in crate::lexer::lex_tokens_with_spans(stmt_body) {
         if matches!(tok, Token::Wait) {
-            let start = lexer.span().start;
-            return Some(stmt_body[start..].trim().to_string());
+            return Some(stmt_body[span.start..].trim().to_string());
         }
     }
     None
@@ -524,12 +523,10 @@ pub(crate) fn insert_before_wait(stmt_body: &str, modifier: &str) -> String {
     if modifier.is_empty() {
         return stmt_body.to_string();
     }
-    let mut lexer = Token::lexer(stmt_body);
-    while let Some(Ok(tok)) = lexer.next() {
+    for (tok, span) in crate::lexer::lex_tokens_with_spans(stmt_body) {
         if matches!(tok, Token::Wait) {
-            let start = lexer.span().start;
-            let prefix = stmt_body[..start].trim_end();
-            let suffix = stmt_body[start..].trim_start();
+            let prefix = stmt_body[..span.start].trim_end();
+            let suffix = stmt_body[span.start..].trim_start();
             return format!("{prefix} {modifier} {suffix}");
         }
     }
@@ -548,18 +545,18 @@ fn hydrate_elided_l4_fields(stmt_body: &str, pkt: &DissectedPacket) -> String {
     let mut seen_eigrp = false;
     let mut seen_sctp = false;
 
-    for (idx, tok) in Token::lexer(stmt_body).flatten().enumerate() {
-        if idx == 0 && matches!(tok, Token::Sctp) {
+    for (idx, tok) in crate::lexer::lex_tokens(stmt_body).enumerate() {
+        if idx == 0 && matches!(tok, Token::Kw("sctp")) {
             seen_sctp = true;
         }
         match tok {
-            Token::Netflow | Token::Ipfix => seen_netflow_ipfix = true,
-            Token::Tacacs => seen_tacacs = true,
-            Token::Eigrp => seen_eigrp = true,
-            Token::SrcPort if !seen_netflow_ipfix => has_srcport = true,
-            Token::DstPort if !seen_netflow_ipfix => has_dstport = true,
-            Token::Seq | Token::Tsn if !seen_tacacs && !seen_eigrp => has_seq = true,
-            Token::AckNum if !seen_eigrp => has_acknum = true,
+            Token::Kw("netflow") | Token::Kw("ipfix") => seen_netflow_ipfix = true,
+            Token::Kw("tacacs") => seen_tacacs = true,
+            Token::Kw("eigrp") => seen_eigrp = true,
+            Token::Kw("srcport") if !seen_netflow_ipfix => has_srcport = true,
+            Token::Kw("dstport") if !seen_netflow_ipfix => has_dstport = true,
+            Token::Kw("seq") | Token::Kw("tsn") if !seen_tacacs && !seen_eigrp => has_seq = true,
+            Token::Kw("acknum") if !seen_eigrp => has_acknum = true,
             _ => {}
         }
     }
@@ -973,14 +970,43 @@ fn build_emergency_fallback(
 ) -> String {
     let base = if caller.ip.is_some() && callee.ip.is_some() {
         let payload_modifier = format_payload_modifier(&pkt.l4_payload);
-        if payload_modifier.is_empty() {
+        if let Some(proto) = pkt.ip_proto
+            && !matches!(proto, 6 | 17 | 132 | 33 | 136)
+        {
+            if proto == 253 {
+                if payload_modifier.is_empty() {
+                    String::from("rawip")
+                } else {
+                    format!("rawip {payload_modifier}")
+                }
+            } else if payload_modifier.is_empty() {
+                format!("rawip proto {proto}")
+            } else {
+                format!("rawip proto {proto} {payload_modifier}")
+            }
+        } else if payload_modifier.is_empty() {
             String::from("udp")
         } else {
             format!("udp {payload_modifier}")
         }
     } else {
         let payload_modifier = format_payload_modifier(&pkt.l2_payload);
-        if payload_modifier.is_empty() {
+        if pkt.inner_ethertype >= 0x0600 {
+            if pkt.inner_ethertype == 0x88B5 {
+                if payload_modifier.is_empty() {
+                    String::from("eth")
+                } else {
+                    format!("eth {payload_modifier}")
+                }
+            } else if payload_modifier.is_empty() {
+                format!("eth ethertype 0x{:04x}", pkt.inner_ethertype)
+            } else {
+                format!(
+                    "eth ethertype 0x{:04x} {payload_modifier}",
+                    pkt.inner_ethertype
+                )
+            }
+        } else if payload_modifier.is_empty() {
             String::from("vlan 1")
         } else {
             format!("vlan 1 {payload_modifier}")

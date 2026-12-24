@@ -1,9 +1,9 @@
 [package]
 name = "frameassembly"
-version = "3.7.0"
+version = "3.8.0"
 edition = "2024"
 rust-version = "1.89"
-description = "A language to create or edit .pcap and .pcapng captures across 206 native L2-L7 protocols for Wireshark, tcpreplay, firewall, SNMP, and IDS testing."
+description = "A language to create, edit and sanitize .pcap and .pcapng captures across 1,175 native L2-L7 protocols"
 authors = ["Steve Winschel"]
 license = "MIT"
 documentation = "https://frameassembly-lang.dev/learn"
@@ -54,16 +54,13 @@ cbc = "0.2.1"
 cfb-mode = "0.9.1"
 des = "0.9.0"
 hmac = "0.13.0"
-logos = "0.14.4"
+logos = "0.15.1"
 md-5 = "0.11.0"
 miette = { version = "7.6.0", default-features = false }
-pcap-file = "2.0.0"
-rasn = "0.28.15"
-rasn-smi = "0.28.15"
-rasn-snmp = "0.28.15"
+pcap-file = "3.0.0"
 sha1 = "0.11.0"
 sha2 = "0.11.3"
-winnow = "1.0.5"
+winnow = { version = "1.0.5", default-features = false, features = ["std", "parser"] }
 
 [target.'cfg(not(target_arch = "wasm32"))'.dependencies]
 clap = "4.6.10"
@@ -97,3 +94,9 @@ unescaped_backticks = "warn"
 [lints.clippy]
 missing_docs_in_private_items = "warn"
 undocumented_unsafe_blocks = "warn"
+allow_attributes_without_reason = "warn"
+unwrap_used = "warn"
+expect_used = "warn"
+todo = "warn"
+unimplemented = "warn"
+dbg_macro = "warn"

@@ -35,14 +35,14 @@ fn parse_ppp_proto_name<'i, 'a>(input: &mut Stream<'i, 'a>) -> PResult<u16> {
 /// Parses a PPPoE Discovery code or Session stage keyword (with optional leading `type`).
 fn parse_pppoe_stage<'i, 'a>(input: &mut Stream<'i, 'a>) -> PResult<ParsedField<'a>> {
     let (opt_t, (val, s2)) = (
-        opt(tag(Token::Type)),
+        opt(tag(Token::Kw("type"))),
         alt((
-            tag(Token::Padi).map(|(_, s)| ("PADI", s)),
-            tag(Token::Pado).map(|(_, s)| ("PADO", s)),
-            tag(Token::Padr).map(|(_, s)| ("PADR", s)),
-            tag(Token::Pads).map(|(_, s)| ("PADS", s)),
-            tag(Token::Padt).map(|(_, s)| ("PADT", s)),
-            tag(Token::Session).map(|(_, s)| ("SESSION", s)),
+            tag(Token::Kw("padi")).map(|(_, s)| ("PADI", s)),
+            tag(Token::Kw("pado")).map(|(_, s)| ("PADO", s)),
+            tag(Token::Kw("padr")).map(|(_, s)| ("PADR", s)),
+            tag(Token::Kw("pads")).map(|(_, s)| ("PADS", s)),
+            tag(Token::Kw("padt")).map(|(_, s)| ("PADT", s)),
+            tag(Token::Kw("session")).map(|(_, s)| ("SESSION", s)),
         )),
     )
         .parse_next(input)?;
@@ -58,32 +58,32 @@ fn parse_pppoe_stage<'i, 'a>(input: &mut Stream<'i, 'a>) -> PResult<ParsedField<
 pub(crate) fn parse_pppoe_field<'i, 'a>(input: &mut Stream<'i, 'a>) -> PResult<ParsedField<'a>> {
     alt((
         alt((
-            tag(Token::Pppoe)
+            tag(Token::Kw("pppoe"))
                 .map(|(_, s)| ParsedField::Protocol(Protocol::Pppoe, (s.start, s.len()))),
             parse_pppoe_stage,
-            (tag(Token::SessionId), cut_err(parse_u16)).map(|((_, s), v)| {
+            (tag(Token::Kw("sessionid")), cut_err(parse_u16)).map(|((_, s), v)| {
                 ParsedField::L7U32Field(
                     "PPPOE_SESSION_ID",
                     u32::from(v),
                     (s.start, s.end - s.start),
                 )
             }),
-            (tag(Token::ServiceName), cut_err(parse_any_str)).map(|((_, s), v)| {
+            (tag(Token::Kw("servicename")), cut_err(parse_any_str)).map(|((_, s), v)| {
                 ParsedField::L7StringField("PPPOE_SERVICE_NAME", v, (s.start, s.end - s.start))
             }),
         )),
         alt((
-            (tag(Token::AcName), cut_err(parse_any_str)).map(|((_, s), v)| {
+            (tag(Token::Kw("acname")), cut_err(parse_any_str)).map(|((_, s), v)| {
                 ParsedField::L7StringField("PPPOE_AC_NAME", v, (s.start, s.end - s.start))
             }),
-            (tag(Token::HostUniq), cut_err(parse_hex_bytes)).map(|((_, s), v)| {
+            (tag(Token::Kw("hostuniq")), cut_err(parse_hex_bytes)).map(|((_, s), v)| {
                 ParsedField::L7BytesField("PPPOE_HOST_UNIQ", v, (s.start, s.end - s.start))
             }),
-            (tag(Token::AcCookie), cut_err(parse_hex_bytes)).map(|((_, s), v)| {
+            (tag(Token::Kw("accookie")), cut_err(parse_hex_bytes)).map(|((_, s), v)| {
                 ParsedField::L7BytesField("PPPOE_AC_COOKIE", v, (s.start, s.end - s.start))
             }),
             (
-                tag(Token::PppProto),
+                tag(Token::Kw("pppproto")),
                 cut_err(alt((parse_u16, parse_ppp_proto_name))),
             )
                 .map(|((_, s), v)| {

@@ -17,35 +17,35 @@ use crate::parser::{ParsedField, Stream, parse_str_val, parse_u32, tag};
 /// Parses a Telnet protocol declaration or IAC option field.
 pub(crate) fn parse_telnet_field<'i, 'a>(input: &mut Stream<'i, 'a>) -> PResult<ParsedField<'a>> {
     alt((
-        tag(Token::Telnet)
+        tag(Token::Kw("telnet"))
             .map(|(_, s)| ParsedField::Protocol(Protocol::Telnet, (s.start, s.len()))),
         (
-            tag(Token::Will),
-            opt(tag(Token::Option)),
+            tag(Token::Kw("will")),
+            opt(tag(Token::Kw("option"))),
             cut_err(parse_u32),
         )
             .map(|((_, s), _, v)| ParsedField::L7U32Field("WILL", v, (s.start, s.end - s.start))),
         (
-            tag(Token::Wont),
-            opt(tag(Token::Option)),
+            tag(Token::Kw("wont")),
+            opt(tag(Token::Kw("option"))),
             cut_err(parse_u32),
         )
             .map(|((_, s), _, v)| ParsedField::L7U32Field("WONT", v, (s.start, s.end - s.start))),
         (
-            tag(Token::DoCmd),
-            opt(tag(Token::Option)),
+            tag(Token::Kw("do")),
+            opt(tag(Token::Kw("option"))),
             cut_err(parse_u32),
         )
             .map(|((_, s), _, v)| ParsedField::L7U32Field("DO", v, (s.start, s.end - s.start))),
         (
-            tag(Token::Dont),
-            opt(tag(Token::Option)),
+            tag(Token::Kw("dont")),
+            opt(tag(Token::Kw("option"))),
             cut_err(parse_u32),
         )
             .map(|((_, s), _, v)| ParsedField::L7U32Field("DONT", v, (s.start, s.end - s.start))),
-        (tag(Token::Option), cut_err(parse_u32))
+        (tag(Token::Kw("option")), cut_err(parse_u32))
             .map(|((_, s), v)| ParsedField::L7U32Field("OPTION", v, (s.start, s.end - s.start))),
-        (tag(Token::Data), parse_str_val)
+        (tag(Token::Kw("data")), parse_str_val)
             .map(|((_, s), v)| ParsedField::L7StringField("DATA", v, (s.start, s.end - s.start))),
     ))
     .parse_next(input)

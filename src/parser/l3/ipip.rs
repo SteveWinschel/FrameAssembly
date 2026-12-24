@@ -18,32 +18,32 @@ use crate::parser::{ParsedField, Stream, parse_ip, parse_u32, tag};
 pub(crate) fn parse_ipip_field<'i, 'a>(input: &mut Stream<'i, 'a>) -> PResult<ParsedField<'a>> {
     alt((
         alt((
-            tag(Token::Ipip)
+            tag(Token::Kw("ipip"))
                 .map(|(_, s)| ParsedField::Protocol(Protocol::Ipip, (s.start, s.len()))),
-            tag(Token::V4)
+            tag(Token::Kw("v4"))
                 .map(|(_, s)| ParsedField::L7U32Field("IPIP_VERSION", 4, (s.start, s.len()))),
-            tag(Token::V6)
+            tag(Token::Kw("v6"))
                 .map(|(_, s)| ParsedField::L7U32Field("IPIP_VERSION", 6, (s.start, s.len()))),
             (
-                tag(Token::Version),
+                tag(Token::Kw("version")),
                 cut_err(parse_u32.verify(|v| *v == 4 || *v == 6)),
             )
                 .map(|((_, s), v)| {
                     ParsedField::L7U32Field("IPIP_VERSION", v, (s.start, s.end - s.start))
                 }),
-            (tag(Token::SrcIp), cut_err(parse_ip))
+            (tag(Token::Kw("srcip")), cut_err(parse_ip))
                 .map(|((_, s), v)| ParsedField::L7IpField("SRCIP", v, (s.start, s.end - s.start))),
         )),
         alt((
-            (tag(Token::DstIp), cut_err(parse_ip))
+            (tag(Token::Kw("dstip")), cut_err(parse_ip))
                 .map(|((_, s), v)| ParsedField::L7IpField("DSTIP", v, (s.start, s.end - s.start))),
-            (tag(Token::InnerTtl), cut_err(parse_u32)).map(|((_, s), v)| {
+            (tag(Token::Kw("innerttl")), cut_err(parse_u32)).map(|((_, s), v)| {
                 ParsedField::L7U32Field("INNER_TTL", v, (s.start, s.end - s.start))
             }),
-            (tag(Token::InnerDscp), cut_err(parse_u32)).map(|((_, s), v)| {
+            (tag(Token::Kw("innerdscp")), cut_err(parse_u32)).map(|((_, s), v)| {
                 ParsedField::L7U32Field("INNER_DSCP", v, (s.start, s.end - s.start))
             }),
-            (tag(Token::Proto), cut_err(parse_u32))
+            (tag(Token::Kw("proto")), cut_err(parse_u32))
                 .map(|((_, s), v)| ParsedField::L7U32Field("PROTO", v, (s.start, s.end - s.start))),
         )),
     ))

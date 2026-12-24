@@ -16,13 +16,14 @@ use crate::parser::{ParsedField, Stream, parse_any_str, parse_str_val, parse_u32
 /// Parses a gRPC protocol declaration or RPC call field.
 pub(crate) fn parse_grpc_field<'i, 'a>(input: &mut Stream<'i, 'a>) -> PResult<ParsedField<'a>> {
     alt((
-        tag(Token::Grpc).map(|(_, s)| ParsedField::Protocol(Protocol::Grpc, (s.start, s.len()))),
-        (tag(Token::Service), cut_err(parse_str_val)).map(|((_, s), v)| {
+        tag(Token::Kw("grpc"))
+            .map(|(_, s)| ParsedField::Protocol(Protocol::Grpc, (s.start, s.len()))),
+        (tag(Token::Kw("service")), cut_err(parse_str_val)).map(|((_, s), v)| {
             ParsedField::L7StringField("SERVICE", v, (s.start, s.end - s.start))
         }),
-        (tag(Token::Method), cut_err(parse_any_str))
+        (tag(Token::Kw("method")), cut_err(parse_any_str))
             .map(|((_, s), v)| ParsedField::L7StringField("METHOD", v, (s.start, s.end - s.start))),
-        (tag(Token::GrpcStatus), cut_err(parse_u32)).map(|((_, s), v)| {
+        (tag(Token::Kw("grpcstatus")), cut_err(parse_u32)).map(|((_, s), v)| {
             ParsedField::L7U32Field("GRPC_STATUS", v, (s.start, s.end - s.start))
         }),
     ))

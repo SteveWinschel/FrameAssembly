@@ -18,25 +18,29 @@ use crate::parser::{ParsedField, Stream, parse_any_str, parse_str_val, parse_u32
 pub(crate) fn parse_ptp_field<'i, 'a>(input: &mut Stream<'i, 'a>) -> PResult<ParsedField<'a>> {
     alt((
         alt((
-            tag(Token::Ptp).map(|(_, s)| ParsedField::Protocol(Protocol::Ptp, (s.start, s.len()))),
-            (tag(Token::MsgType), cut_err(parse_str_val)).map(|((_, s), v)| {
+            tag(Token::Kw("ptp"))
+                .map(|(_, s)| ParsedField::Protocol(Protocol::Ptp, (s.start, s.len()))),
+            (tag(Token::Kw("msgtype")), cut_err(parse_str_val)).map(|((_, s), v)| {
                 ParsedField::L7StringField("MSG_TYPE", v, (s.start, s.end - s.start))
             }),
-            tag(Token::Sync).map(|(_, s)| ParsedField::L7Flag("SYNC", (s.start, s.len()))),
-            tag(Token::DelayReq).map(|(_, s)| ParsedField::L7Flag("DELAY_REQ", (s.start, s.len()))),
-            tag(Token::FollowUp).map(|(_, s)| ParsedField::L7Flag("FOLLOW_UP", (s.start, s.len()))),
+            tag(Token::Kw("sync")).map(|(_, s)| ParsedField::L7Flag("SYNC", (s.start, s.len()))),
+            tag(Token::Kw("delayreq"))
+                .map(|(_, s)| ParsedField::L7Flag("DELAY_REQ", (s.start, s.len()))),
+            tag(Token::Kw("followup"))
+                .map(|(_, s)| ParsedField::L7Flag("FOLLOW_UP", (s.start, s.len()))),
         )),
         alt((
-            tag(Token::DelayResp)
+            tag(Token::Kw("delayresp"))
                 .map(|(_, s)| ParsedField::L7Flag("DELAY_RESP", (s.start, s.len()))),
-            tag(Token::Announce).map(|(_, s)| ParsedField::L7Flag("ANNOUNCE", (s.start, s.len()))),
-            (tag(Token::Domain), parse_u32).map(|((_, s), v)| {
+            tag(Token::Kw("announce"))
+                .map(|(_, s)| ParsedField::L7Flag("ANNOUNCE", (s.start, s.len()))),
+            (tag(Token::Kw("domain")), parse_u32).map(|((_, s), v)| {
                 ParsedField::L7U32Field("DOMAIN", v, (s.start, s.end - s.start))
             }),
-            (tag(Token::SeqId), cut_err(parse_u32)).map(|((_, s), v)| {
+            (tag(Token::Kw("seqid")), cut_err(parse_u32)).map(|((_, s), v)| {
                 ParsedField::L7U32Field("SEQ_ID", v, (s.start, s.end - s.start))
             }),
-            (tag(Token::ClockId), cut_err(parse_any_str)).map(|((_, s), v)| {
+            (tag(Token::Kw("clockid")), cut_err(parse_any_str)).map(|((_, s), v)| {
                 ParsedField::L7StringField("CLOCK_ID", v, (s.start, s.end - s.start))
             }),
         )),

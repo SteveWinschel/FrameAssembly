@@ -17,14 +17,15 @@ use crate::parser::{ParsedField, Stream, parse_any_str, parse_str_val, parse_u32
 /// Parses an FTP protocol declaration or command/reply field.
 pub(crate) fn parse_ftp_field<'i, 'a>(input: &mut Stream<'i, 'a>) -> PResult<ParsedField<'a>> {
     alt((
-        tag(Token::Ftp).map(|(_, s)| ParsedField::Protocol(Protocol::Ftp, (s.start, s.len()))),
-        (tag(Token::Cmd), cut_err(parse_any_str))
+        tag(Token::Kw("ftp"))
+            .map(|(_, s)| ParsedField::Protocol(Protocol::Ftp, (s.start, s.len()))),
+        (tag(Token::Kw("cmd")), cut_err(parse_any_str))
             .map(|((_, s), v)| ParsedField::L7StringField("CMD", v, (s.start, s.end - s.start))),
-        (tag(Token::Arg), cut_err(parse_str_val))
+        (tag(Token::Kw("arg")), cut_err(parse_str_val))
             .map(|((_, s), v)| ParsedField::L7StringField("ARG", v, (s.start, s.end - s.start))),
-        (tag(Token::Code), parse_u32)
+        (tag(Token::Kw("code")), parse_u32)
             .map(|((_, s), v)| ParsedField::L7U32Field("CODE", v, (s.start, s.end - s.start))),
-        (tag(Token::Reply), parse_str_val)
+        (tag(Token::Kw("reply")), parse_str_val)
             .map(|((_, s), v)| ParsedField::L7StringField("REPLY", v, (s.start, s.end - s.start))),
     ))
     .parse_next(input)

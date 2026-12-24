@@ -16,15 +16,15 @@ use crate::parser::{ParsedField, Stream, parse_u32, tag};
 /// Parses an EUROCONTROL ASTERIX protocol declaration, category, SAC, or SIC modifier field.
 pub(crate) fn parse_asterix_field<'i, 'a>(input: &mut Stream<'i, 'a>) -> PResult<ParsedField<'a>> {
     alt((
-        tag(Token::Asterix)
+        tag(Token::Kw("asterix"))
             .map(|(_, s)| ParsedField::Protocol(Protocol::Asterix, (s.start, s.len()))),
-        (tag(Token::Cat), cut_err(parse_u32)).map(|((_, s), v)| {
+        (tag(Token::Kw("cat")), cut_err(parse_u32)).map(|((_, s), v)| {
             ParsedField::L7U32Field("ASTERIX_CAT", v, (s.start, s.end - s.start))
         }),
-        (tag(Token::Sac), cut_err(parse_u32)).map(|((_, s), v)| {
+        (tag(Token::Kw("sac")), cut_err(parse_u32)).map(|((_, s), v)| {
             ParsedField::L7U32Field("ASTERIX_SAC", v, (s.start, s.end - s.start))
         }),
-        (tag(Token::Sic), cut_err(parse_u32)).map(|((_, s), v)| {
+        (tag(Token::Kw("sic")), cut_err(parse_u32)).map(|((_, s), v)| {
             ParsedField::L7U32Field("ASTERIX_SIC", v, (s.start, s.end - s.start))
         }),
     ))

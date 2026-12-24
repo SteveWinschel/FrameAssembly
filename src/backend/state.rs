@@ -356,6 +356,12 @@ pub(crate) fn default_dst_port(protocol: &Protocol, pdu_type: Option<&SnmpPduTyp
         | Protocol::Srv6
         | Protocol::Erspan
         | Protocol::Rsvp => 0,
+        other => match other {
+            Protocol::Dua | Protocol::Bicc | Protocol::Nbap | Protocol::Q931 | Protocol::Rtcdc => {
+                50000
+            }
+            _ => other.meta().default_port.unwrap_or(0),
+        },
     }
 }
 

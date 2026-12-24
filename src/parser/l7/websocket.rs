@@ -19,23 +19,23 @@ pub(crate) fn parse_websocket_field<'i, 'a>(
     input: &mut Stream<'i, 'a>,
 ) -> PResult<ParsedField<'a>> {
     alt((
-        tag(Token::Websocket)
+        tag(Token::Kw("websocket"))
             .map(|(_, s)| ParsedField::Protocol(Protocol::Websocket, (s.start, s.len()))),
-        tag(Token::Text)
+        tag(Token::Kw("text"))
             .map(|(_, s)| ParsedField::L7StringField("OPCODE", "TEXT", (s.start, s.len()))),
-        tag(Token::Binary)
+        tag(Token::Kw("binary"))
             .map(|(_, s)| ParsedField::L7StringField("OPCODE", "BINARY", (s.start, s.len()))),
-        tag(Token::Ping)
+        tag(Token::Kw("ping"))
             .map(|(_, s)| ParsedField::L7StringField("OPCODE", "PING", (s.start, s.len()))),
-        tag(Token::Pong)
+        tag(Token::Kw("pong"))
             .map(|(_, s)| ParsedField::L7StringField("OPCODE", "PONG", (s.start, s.len()))),
-        tag(Token::Close)
+        tag(Token::Kw("close"))
             .map(|(_, s)| ParsedField::L7StringField("OPCODE", "CLOSE", (s.start, s.len()))),
-        (tag(Token::Opcode), cut_err(parse_any_str))
+        (tag(Token::Kw("opcode")), cut_err(parse_any_str))
             .map(|((_, s), v)| ParsedField::L7StringField("OPCODE", v, (s.start, s.end - s.start))),
-        (tag(Token::FinBit), cut_err(parse_u32))
+        (tag(Token::Kw("finbit")), cut_err(parse_u32))
             .map(|((_, s), v)| ParsedField::L7U32Field("FIN_BIT", v, (s.start, s.end - s.start))),
-        (tag(Token::MaskKey), cut_err(parse_u32))
+        (tag(Token::Kw("maskkey")), cut_err(parse_u32))
             .map(|((_, s), v)| ParsedField::L7U32Field("MASK_KEY", v, (s.start, s.end - s.start))),
     ))
     .parse_next(input)

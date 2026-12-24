@@ -17,23 +17,23 @@ use crate::parser::{ParsedField, Stream, parse_hex_bytes, parse_u8, parse_u32, p
 /// Parses a MACsec protocol declaration or SecTAG/ICV field.
 pub(crate) fn parse_macsec_field<'i, 'a>(input: &mut Stream<'i, 'a>) -> PResult<ParsedField<'a>> {
     alt((
-        tag(Token::Macsec)
+        tag(Token::Kw("macsec"))
             .map(|(_, s)| ParsedField::Protocol(Protocol::Macsec, (s.start, s.len()))),
-        (tag(Token::Tci), cut_err(parse_u8)).map(|((_, s), v)| {
+        (tag(Token::Kw("tci")), cut_err(parse_u8)).map(|((_, s), v)| {
             ParsedField::L7U32Field("MACSEC_TCI", u32::from(v), (s.start, s.end - s.start))
         }),
-        (tag(Token::An), cut_err(parse_u8)).map(|((_, s), v)| {
+        (tag(Token::Kw("an")), cut_err(parse_u8)).map(|((_, s), v)| {
             ParsedField::L7U32Field("MACSEC_AN", u32::from(v), (s.start, s.end - s.start))
         }),
-        (tag(Token::Sl), cut_err(parse_u8)).map(|((_, s), v)| {
+        (tag(Token::Kw("sl")), cut_err(parse_u8)).map(|((_, s), v)| {
             ParsedField::L7U32Field("MACSEC_SL", u32::from(v), (s.start, s.end - s.start))
         }),
-        (tag(Token::Pn), cut_err(parse_u32))
+        (tag(Token::Kw("pn")), cut_err(parse_u32))
             .map(|((_, s), v)| ParsedField::L7U32Field("MACSEC_PN", v, (s.start, s.end - s.start))),
-        (tag(Token::Sci), cut_err(parse_u64)).map(|((_, s), v)| {
+        (tag(Token::Kw("sci")), cut_err(parse_u64)).map(|((_, s), v)| {
             ParsedField::L7U64Field("MACSEC_SCI", v, (s.start, s.end - s.start))
         }),
-        (tag(Token::Icv), cut_err(parse_hex_bytes))
+        (tag(Token::Kw("icv")), cut_err(parse_hex_bytes))
             .map(|((_, s), v)| ParsedField::Icv(v, (s.start, s.end - s.start))),
     ))
     .parse_next(input)

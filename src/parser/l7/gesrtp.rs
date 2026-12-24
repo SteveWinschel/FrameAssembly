@@ -53,49 +53,49 @@ fn parse_gesrtp_area<'i, 'a>(input: &mut Stream<'i, 'a>) -> PResult<u32> {
 pub(crate) fn parse_gesrtp_field<'i, 'a>(input: &mut Stream<'i, 'a>) -> PResult<ParsedField<'a>> {
     alt((
         alt((
-            tag(Token::Gesrtp)
+            tag(Token::Kw("gesrtp"))
                 .map(|(_, s)| ParsedField::Protocol(Protocol::Gesrtp, (s.start, s.len()))),
-            tag(Token::Init).map(|(_, s)| {
+            tag(Token::Kw("init")).map(|(_, s)| {
                 ParsedField::L7StringField("GESRTP_PTYPE", "init", (s.start, s.len()))
             }),
-            tag(Token::InitAck).map(|(_, s)| {
+            tag(Token::Kw("initack")).map(|(_, s)| {
                 ParsedField::L7StringField("GESRTP_PTYPE", "initack", (s.start, s.len()))
             }),
-            tag(Token::Request).map(|(_, s)| {
+            tag(Token::Kw("request")).map(|(_, s)| {
                 ParsedField::L7StringField("GESRTP_PTYPE", "request", (s.start, s.len()))
             }),
-            tag(Token::Response).map(|(_, s)| {
+            tag(Token::Kw("response")).map(|(_, s)| {
                 ParsedField::L7StringField("GESRTP_PTYPE", "response", (s.start, s.len()))
             }),
-            (tag(Token::Type), cut_err(parse_any_str)).map(|((_, s), v)| {
+            (tag(Token::Kw("type")), cut_err(parse_any_str)).map(|((_, s), v)| {
                 ParsedField::L7StringField("GESRTP_PTYPE", v, (s.start, s.end - s.start))
             }),
         )),
         alt((
-            tag(Token::Read)
+            tag(Token::Kw("read"))
                 .map(|(_, s)| ParsedField::L7StringField("FUNC", "readsysmem", (s.start, s.len()))),
-            tag(Token::Write).map(|(_, s)| {
+            tag(Token::Kw("write")).map(|(_, s)| {
                 ParsedField::L7StringField("FUNC", "writesysmem", (s.start, s.len()))
             }),
-            (tag(Token::Func), cut_err(parse_any_str)).map(|((_, s), v)| {
+            (tag(Token::Kw("func")), cut_err(parse_any_str)).map(|((_, s), v)| {
                 ParsedField::L7StringField("FUNC", v, (s.start, s.end - s.start))
             }),
-            (tag(Token::SeqNum), cut_err(parse_u32)).map(|((_, s), v)| {
+            (tag(Token::Kw("seqnum")), cut_err(parse_u32)).map(|((_, s), v)| {
                 ParsedField::L7U32Field("SEQ_NUM", v, (s.start, s.end - s.start))
             }),
-            (tag(Token::Area), parse_u32)
+            (tag(Token::Kw("area")), parse_u32)
                 .map(|((_, s), v)| ParsedField::L7U32Field("AREA", v, (s.start, s.end - s.start))),
-            (tag(Token::Area), cut_err(parse_gesrtp_area))
+            (tag(Token::Kw("area")), cut_err(parse_gesrtp_area))
                 .map(|((_, s), v)| ParsedField::L7U32Field("AREA", v, (s.start, s.end - s.start))),
         )),
         alt((
-            (tag(Token::Addr), cut_err(parse_u32))
+            (tag(Token::Kw("addr")), cut_err(parse_u32))
                 .map(|((_, s), v)| ParsedField::L7U32Field("ADDR", v, (s.start, s.end - s.start))),
-            (tag(Token::Count), cut_err(parse_u32))
+            (tag(Token::Kw("count")), cut_err(parse_u32))
                 .map(|((_, s), v)| ParsedField::L7U32Field("COUNT", v, (s.start, s.end - s.start))),
-            (tag(Token::Value), cut_err(parse_u32))
+            (tag(Token::Kw("value")), cut_err(parse_u32))
                 .map(|((_, s), v)| ParsedField::L7U32Field("VALUE", v, (s.start, s.end - s.start))),
-            (tag(Token::Status), cut_err(parse_u32)).map(|((_, s), v)| {
+            (tag(Token::Kw("status")), cut_err(parse_u32)).map(|((_, s), v)| {
                 ParsedField::L7U32Field("STATUS", v, (s.start, s.end - s.start))
             }),
         )),

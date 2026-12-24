@@ -58,15 +58,24 @@
         ]
       },
       {
-        "group": "Protocol Reference (206)",
+        "group": "Protocol Reference (1,175)",
         "pages": [
-          "protocols/layer-2",
-          "protocols/layer-3",
-          "protocols/layer-4",
-          "protocols/layer-7-snmp-infra",
-          "protocols/layer-7-web-telecom",
-          "protocols/layer-7-mail-auth-db",
-          "protocols/layer-7-industrial-ot"
+          "protocols/l2-switching-core",
+          "protocols/l2-industrial-san-mesh",
+          "protocols/l3-core-tunnels",
+          "protocols/l3-routing-multicast",
+          "protocols/l4-transport",
+          "protocols/l7-classic-internet",
+          "protocols/l7-web-api-rpc-security",
+          "protocols/l7-mail-dir-auth-windows",
+          "protocols/l7-storage-fs-vcs",
+          "protocols/l7-databases-brokers-cloud",
+          "protocols/l7-telemetry-mgmt-obs",
+          "protocols/l7-telecom-3gpp-voip",
+          "protocols/l7-industrial-ot-grid",
+          "protocols/l7-iot-wireless-health-print",
+          "protocols/l7-media-proav-gaming-chat",
+          "protocols/l7-finance-aero-enterprise"
         ]
       },
       {

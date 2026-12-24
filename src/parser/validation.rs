@@ -100,6 +100,22 @@ fn is_udp_packet(protocol: &Protocol, transport: Option<TransportProto>) -> bool
     {
         return true;
     }
+    if (*protocol as usize) >= 206 {
+        let meta = protocol.meta();
+        return match transport {
+            Some(TransportProto::Udp) => true,
+            Some(_) => false,
+            None => {
+                matches!(
+                    meta.transport,
+                    crate::ast::registry::TransportClass::L3Udp
+                        | crate::ast::registry::TransportClass::L3UdpOptional
+                        | crate::ast::registry::TransportClass::L7Udp
+                ) || (meta.transport == crate::ast::registry::TransportClass::L7DualTcpUdp
+                    && !meta.default_tcp)
+            }
+        };
+    }
     is_l7_protocol(protocol) && !crate::backend::is_tcp_protocol(protocol, transport)
 }
 
@@ -1318,6 +1334,58 @@ fn validate_frame_statement(stmt: &FrameStatement, src: &str) -> Result<(), Comp
                 }
             }
         }
+        Protocol::Tls => {
+            if let Some(ProtocolSpec::Tls(spec)) = &stmt.protocol_spec
+                && let Some(ks) = spec.keyshare
+            {
+                let lower = ks.to_ascii_lowercase();
+                if !matches!(
+                    lower.as_str(),
+                    "x25519"
+                        | "x25519mlkem768"
+                        | "secp256r1mlkem768"
+                        | "secp384r1mlkem1024"
+                        | "mlkem768"
+                        | "mlkem1024"
+                ) {
+                    return sem_err(
+                        src,
+                        stmt.span,
+                        alloc::format!(
+                            "Invalid tls keyshare group '{ks}'; expected one of: x25519, x25519mlkem768, secp256r1mlkem768, secp384r1mlkem1024, mlkem768, mlkem1024"
+                        ),
+                    );
+                }
+            }
+        }
+        Protocol::Gopherplus => {
+            if let Some(ProtocolSpec::Gopherplus(spec)) = &stmt.protocol_spec
+                && let Some(flag) = spec.plusflag
+                && !matches!(flag.as_bytes().first(), Some(b'+' | b'$' | b'!'))
+            {
+                return sem_err(
+                    src,
+                    stmt.span,
+                    alloc::format!(
+                        "Invalid gopherplus plusflag '{flag}'; must start with '+', '$', or '!'"
+                    ),
+                );
+            }
+        }
+        Protocol::Afp => {
+            if let Some(ProtocolSpec::Afp(spec)) = &stmt.protocol_spec
+                && let Some(cmd) = spec.dsicmd
+                && !matches!(cmd, 2 | 6)
+            {
+                return sem_err(
+                    src,
+                    stmt.span,
+                    alloc::format!(
+                        "Invalid afp dsicmd {cmd}; AFP over DSI requires command 2 (DSICommand) or 6 (DSIWrite) — use 'dsi' for control commands"
+                    ),
+                );
+            }
+        }
         _ => {}
     }
 
@@ -1333,8 +1401,10 @@ fn validate_statement_endpoints(
 ) -> Result<(), CompilerError> {
     let proto_name = alloc::format!("{:?}", stmt.protocol).to_ascii_lowercase();
     if protocol_requires_ip(&stmt.protocol)
-        || (matches!(stmt.protocol, Protocol::Profinet | Protocol::Ethercat)
-            && stmt.l4.transport == Some(TransportProto::Udp))
+        || (matches!(
+            stmt.protocol.meta().transport,
+            crate::ast::registry::TransportClass::L2OptionalUdp
+        ) && stmt.l4.transport == Some(TransportProto::Udp))
     {
         for h in [caller_host, callee_host] {
             if h.ip.is_none() {
@@ -1375,6 +1445,19 @@ fn validate_statement_endpoints(
                 ),
             );
         }
+        if let Some(ipid) = stmt.l3.ipid
+            && ip1.is_ipv4()
+            && ipid > u32::from(u16::MAX)
+        {
+            return sem_err(
+                src,
+                stmt.span,
+                alloc::format!(
+                    "Invalid IPv4 ipid 0x{ipid:x} on host '{}' (IPv4 Identification must be 0..=65535; 32-bit ipid is IPv6-only)",
+                    caller_host.name
+                ),
+            );
+        }
         if stmt.raw_flowlabel.is_some() && ip1.is_ipv4() {
             return sem_err(
                 src,
@@ -1395,6 +1478,7 @@ fn validate_statement_endpoints(
                 ),
             );
         }
+        let meta = crate::ast::registry::protocol_meta(stmt.protocol);
         match stmt.protocol {
             Protocol::Igmp if ip1.is_ipv6() => {
                 return sem_err(
@@ -1426,12 +1510,24 @@ fn validate_statement_endpoints(
                     ),
                 );
             }
-            Protocol::Srv6 if ip1.is_ipv4() => {
+            _ if meta.is_ipv4_only() && ip1.is_ipv6() => {
                 return sem_err(
                     src,
                     stmt.span,
                     alloc::format!(
-                        "Protocol 'srv6' requires IPv6 endpoints ('{}' is IPv4 {ip1})",
+                        "Protocol '{}' requires IPv4 endpoints ('{}' is IPv6 {ip1})",
+                        meta.keyword,
+                        caller_host.name
+                    ),
+                );
+            }
+            _ if meta.is_ipv6_only() && ip1.is_ipv4() => {
+                return sem_err(
+                    src,
+                    stmt.span,
+                    alloc::format!(
+                        "Protocol '{}' requires IPv6 endpoints ('{}' is IPv4 {ip1})",
+                        meta.keyword,
                         caller_host.name
                     ),
                 );

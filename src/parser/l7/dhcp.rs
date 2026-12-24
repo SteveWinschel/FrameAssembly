@@ -19,44 +19,48 @@ use crate::parser::{ParsedField, Stream, parse_ip, parse_mac, parse_str_val, par
 pub(crate) fn parse_dhcp_field<'i, 'a>(input: &mut Stream<'i, 'a>) -> PResult<ParsedField<'a>> {
     alt((
         alt((
-            tag(Token::Dhcp)
+            tag(Token::Kw("dhcp"))
                 .map(|(_, s)| ParsedField::Protocol(Protocol::Dhcp, (s.start, s.len()))),
-            tag(Token::Discover).map(|(_, s)| ParsedField::L7Flag("DISCOVER", (s.start, s.len()))),
-            tag(Token::Solicit).map(|(_, s)| ParsedField::L7Flag("SOLICIT", (s.start, s.len()))),
-            tag(Token::Offer).map(|(_, s)| ParsedField::L7Flag("OFFER", (s.start, s.len()))),
-            tag(Token::Advertise)
+            tag(Token::Kw("discover"))
+                .map(|(_, s)| ParsedField::L7Flag("DISCOVER", (s.start, s.len()))),
+            tag(Token::Kw("solicit"))
+                .map(|(_, s)| ParsedField::L7Flag("SOLICIT", (s.start, s.len()))),
+            tag(Token::Kw("offer")).map(|(_, s)| ParsedField::L7Flag("OFFER", (s.start, s.len()))),
+            tag(Token::Kw("advertise"))
                 .map(|(_, s)| ParsedField::L7Flag("ADVERTISE", (s.start, s.len()))),
-            tag(Token::Request).map(|(_, s)| ParsedField::L7Flag("REQUEST", (s.start, s.len()))),
-            tag(Token::Ack).map(|(_, s)| ParsedField::L7Flag("ACK", (s.start, s.len()))),
-            tag(Token::Reply).map(|(_, s)| ParsedField::L7Flag("REPLY", (s.start, s.len()))),
+            tag(Token::Kw("request"))
+                .map(|(_, s)| ParsedField::L7Flag("REQUEST", (s.start, s.len()))),
+            tag(Token::Kw("ack")).map(|(_, s)| ParsedField::L7Flag("ACK", (s.start, s.len()))),
+            tag(Token::Kw("reply")).map(|(_, s)| ParsedField::L7Flag("REPLY", (s.start, s.len()))),
         )),
         alt((
-            tag(Token::Release).map(|(_, s)| ParsedField::L7Flag("RELEASE", (s.start, s.len()))),
-            (tag(Token::Xid), cut_err(parse_u32))
+            tag(Token::Kw("release"))
+                .map(|(_, s)| ParsedField::L7Flag("RELEASE", (s.start, s.len()))),
+            (tag(Token::Kw("xid")), cut_err(parse_u32))
                 .map(|((_, s), v)| ParsedField::Xid(v, (s.start, s.end - s.start))),
-            (tag(Token::Ciaddr), cut_err(parse_ip))
+            (tag(Token::Kw("ciaddr")), cut_err(parse_ip))
                 .map(|((_, s), v)| ParsedField::L7IpField("CIADDR", v, (s.start, s.end - s.start))),
-            (tag(Token::Yiaddr), cut_err(parse_ip))
+            (tag(Token::Kw("yiaddr")), cut_err(parse_ip))
                 .map(|((_, s), v)| ParsedField::L7IpField("YIADDR", v, (s.start, s.end - s.start))),
-            (tag(Token::Siaddr), cut_err(parse_ip))
+            (tag(Token::Kw("siaddr")), cut_err(parse_ip))
                 .map(|((_, s), v)| ParsedField::L7IpField("SIADDR", v, (s.start, s.end - s.start))),
-            (tag(Token::Chaddr), cut_err(parse_mac)).map(|((_, s), v)| {
+            (tag(Token::Kw("chaddr")), cut_err(parse_mac)).map(|((_, s), v)| {
                 ParsedField::L7MacField("CHADDR", v, (s.start, s.end - s.start))
             }),
-            (tag(Token::Hostname), cut_err(parse_str_val)).map(|((_, s), v)| {
+            (tag(Token::Kw("hostname")), cut_err(parse_str_val)).map(|((_, s), v)| {
                 ParsedField::L7StringField("HOSTNAME", v, (s.start, s.end - s.start))
             }),
         )),
         alt((
-            (tag(Token::DnsServer), cut_err(parse_ip)).map(|((_, s), v)| {
+            (tag(Token::Kw("dnsserver")), cut_err(parse_ip)).map(|((_, s), v)| {
                 ParsedField::L7IpField("DNS_SERVER", v, (s.start, s.end - s.start))
             }),
-            (tag(Token::Router), cut_err(parse_ip))
+            (tag(Token::Kw("router")), cut_err(parse_ip))
                 .map(|((_, s), v)| ParsedField::L7IpField("ROUTER", v, (s.start, s.end - s.start))),
-            (tag(Token::SubnetMask), cut_err(parse_ip)).map(|((_, s), v)| {
+            (tag(Token::Kw("subnetmask")), cut_err(parse_ip)).map(|((_, s), v)| {
                 ParsedField::L7IpField("SUBNET_MASK", v, (s.start, s.end - s.start))
             }),
-            (tag(Token::LeaseTime), cut_err(parse_u32)).map(|((_, s), v)| {
+            (tag(Token::Kw("leasetime")), cut_err(parse_u32)).map(|((_, s), v)| {
                 ParsedField::L7U32Field("LEASE_TIME", v, (s.start, s.end - s.start))
             }),
         )),

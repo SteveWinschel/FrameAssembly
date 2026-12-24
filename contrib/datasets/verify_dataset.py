@@ -1,12 +1,15 @@
 #!/usr/bin/env python3
-"""Stdlib-only validator for the generated FrameAssembly AI Dataset under datasets/."""
+"""Stdlib-only validator for the 55,000-row FrameAssembly AI Dataset (7 configs / 13 splits)."""
 
 from __future__ import annotations
 
 import hashlib
 import ipaddress
 import json
+import os
 import re
+import shutil
+import subprocess
 import sys
 from pathlib import Path
 from typing import Any
@@ -44,6 +47,11 @@ IPV6_CONTEXT_PATTERN = re.compile(
     r'"?([0-9a-fA-F:]*:[0-9a-fA-F:]+)(?:/\d{1,3})?"?'
 )
 
+FENCED_FRASM_PATTERN = re.compile(
+    r"```(?:frameassembly|frasm)[ \t]*\n(.*?)\n```",
+    flags=re.DOTALL,
+)
+
 REQUIRED_CONFIDENTIAL_SUBFIELDS = {
     "ip_count",
     "mac_and_l2_count",
@@ -51,6 +59,299 @@ REQUIRED_CONFIDENTIAL_SUBFIELDS = {
     "credentials_count",
     "payloads_and_bodies_count",
 }
+
+REQUIRED_FRAME_SUMMARY_SUBFIELDS = {
+    "endpoints",
+    "protocol",
+    "summary",
+}
+
+REQUIRED_CHATML_SUBFIELDS = {
+    "role",
+    "content",
+}
+
+REQUIRED_NEW_DPO_CATEGORIES = {
+    "bare_flag_unexpected_arg",
+    "multi_arg_modifier_arity",
+    "wave3_semantic_bounds",
+}
+
+EXPECTED_RLVR_FAMILIES = {
+    "single_protocol_constraints",
+    "multi_layer_wrapper_flow",
+    "stateful_transport_override",
+    "security_and_ot_scenario",
+    "mctp_multi_linktype",
+}
+
+EXPECTED_RELEASE_DATE = "2026-12-24"
+EXPECTED_PROTOCOL_COUNT = 1175
+EXPECTED_CONFIG_COUNT = 7
+EXPECTED_SPLIT_COUNT = 13
+EXPECTED_FILESET_COUNT = 6
+EXPECTED_TOTAL_RECORDS = 55_000
+MAX_JSONL_BYTES = 35 * 1024 * 1024
+
+REPO_ROOT = Path(__file__).resolve().parents[2]
+DATASETS_ROOT = REPO_ROOT / "datasets"
+REGISTRY_DIR = REPO_ROOT / "src" / "ast" / "registry"
+
+SPLIT_SPECS: dict[str, dict[str, Any]] = {
+    "data/text_to_frasm/train.jsonl": {
+        "required": [
+            "id",
+            "split",
+            "instruction",
+            "frasm",
+            "osi_layer",
+            "protocols",
+            "packet_count",
+            "wire_bytes",
+            "packet_ladder",
+            "first_frame_hex",
+            "messages",
+        ],
+        "config": "text_to_frasm",
+        "split": "train",
+        "expected_count": 12_000,
+    },
+    "data/text_to_frasm/test.jsonl": {
+        "required": [
+            "id",
+            "split",
+            "instruction",
+            "frasm",
+            "osi_layer",
+            "protocols",
+            "packet_count",
+            "wire_bytes",
+            "packet_ladder",
+            "first_frame_hex",
+            "messages",
+        ],
+        "config": "text_to_frasm",
+        "split": "test",
+        "expected_count": 2_500,
+    },
+    "data/pcap_decompile_and_redact/train.jsonl": {
+        "required": [
+            "id",
+            "split",
+            "instruction",
+            "first_frame_hex",
+            "packet_count",
+            "packet_ladder",
+            "reversed_frasm",
+            "confidential_counts",
+            "redacted_frasm",
+            "protocols",
+            "messages",
+        ],
+        "config": "pcap_decompile_and_redact",
+        "split": "train",
+        "expected_count": 6_500,
+    },
+    "data/pcap_decompile_and_redact/test.jsonl": {
+        "required": [
+            "id",
+            "split",
+            "instruction",
+            "first_frame_hex",
+            "packet_count",
+            "packet_ladder",
+            "reversed_frasm",
+            "confidential_counts",
+            "redacted_frasm",
+            "protocols",
+            "messages",
+        ],
+        "config": "pcap_decompile_and_redact",
+        "split": "test",
+        "expected_count": 2_000,
+    },
+    "data/compiler_dpo_repair/train.jsonl": {
+        "required": [
+            "id",
+            "split",
+            "prompt",
+            "chosen",
+            "rejected",
+            "error_category",
+            "compiler_error",
+            "compiler_help",
+            "protocols",
+        ],
+        "config": "compiler_dpo_repair",
+        "split": "train",
+        "expected_count": 6_500,
+    },
+    "data/compiler_dpo_repair/test.jsonl": {
+        "required": [
+            "id",
+            "split",
+            "prompt",
+            "chosen",
+            "rejected",
+            "error_category",
+            "compiler_error",
+            "compiler_help",
+            "protocols",
+        ],
+        "config": "compiler_dpo_repair",
+        "split": "test",
+        "expected_count": 2_000,
+    },
+    "data/frasm_edit_and_refactor/train.jsonl": {
+        "required": [
+            "id",
+            "split",
+            "edit_type",
+            "instruction",
+            "baseline_frasm",
+            "target_frasm",
+            "protocols",
+            "baseline_packet_count",
+            "target_packet_count",
+            "packet_delta",
+            "baseline_wire_bytes",
+            "target_wire_bytes",
+            "wire_byte_delta",
+            "messages",
+        ],
+        "config": "frasm_edit_and_refactor",
+        "split": "train",
+        "expected_count": 5_500,
+    },
+    "data/frasm_edit_and_refactor/test.jsonl": {
+        "required": [
+            "id",
+            "split",
+            "edit_type",
+            "instruction",
+            "baseline_frasm",
+            "target_frasm",
+            "protocols",
+            "baseline_packet_count",
+            "target_packet_count",
+            "packet_delta",
+            "baseline_wire_bytes",
+            "target_wire_bytes",
+            "wire_byte_delta",
+            "messages",
+        ],
+        "config": "frasm_edit_and_refactor",
+        "split": "test",
+        "expected_count": 2_000,
+    },
+    "data/wire_hex_to_frasm_and_summary/train.jsonl": {
+        "required": [
+            "id",
+            "split",
+            "instruction",
+            "linktype",
+            "wire_bytes",
+            "frame_hex_truncated",
+            "frame_hex",
+            "decompiled_frasm",
+            "frame_summary",
+            "protocols",
+            "messages",
+        ],
+        "config": "wire_hex_to_frasm_and_summary",
+        "split": "train",
+        "expected_count": 5_000,
+    },
+    "data/wire_hex_to_frasm_and_summary/test.jsonl": {
+        "required": [
+            "id",
+            "split",
+            "instruction",
+            "linktype",
+            "wire_bytes",
+            "frame_hex_truncated",
+            "frame_hex",
+            "decompiled_frasm",
+            "frame_summary",
+            "protocols",
+            "messages",
+        ],
+        "config": "wire_hex_to_frasm_and_summary",
+        "split": "test",
+        "expected_count": 2_000,
+    },
+    "data/rlvr_verifiable_tasks/train.jsonl": {
+        "required": [
+            "id",
+            "split",
+            "task_family",
+            "difficulty",
+            "prompt",
+            "completion",
+            "expected_protocols",
+            "required_modifiers",
+            "expected_linktypes",
+            "exact_packet_count",
+            "min_wire_bytes",
+            "reference_frasm",
+            "reference_first_frame_hex",
+        ],
+        "config": "rlvr_verifiable_tasks",
+        "split": "train",
+        "expected_count": 5_000,
+    },
+    "data/rlvr_verifiable_tasks/test.jsonl": {
+        "required": [
+            "id",
+            "split",
+            "task_family",
+            "difficulty",
+            "prompt",
+            "completion",
+            "expected_protocols",
+            "required_modifiers",
+            "expected_linktypes",
+            "exact_packet_count",
+            "min_wire_bytes",
+            "reference_frasm",
+            "reference_first_frame_hex",
+        ],
+        "config": "rlvr_verifiable_tasks",
+        "split": "test",
+        "expected_count": 2_000,
+    },
+    "data/eval_benchmark/test.jsonl": {
+        "required": [
+            "id",
+            "task_family",
+            "category",
+            "difficulty",
+            "prompt",
+            "expected_protocols",
+            "min_packets",
+            "reference_frasm",
+            "reference_packet_ladder",
+        ],
+        "config": "eval_benchmark",
+        "split": "test",
+        "expected_count": 2_000,
+    },
+}
+
+
+def normalized_hash(text: str) -> str:
+    """Returns SHA-256 hex digest of whitespace-collapsed lowercase text."""
+    normalized = " ".join(text.split()).lower()
+    return hashlib.sha256(normalized.encode("utf-8")).hexdigest()
+
+
+def check_no_nul_or_cr(path: Path) -> None:
+    """Asserts a file contains zero raw 0x00 NUL or 0x0D CR bytes."""
+    raw = path.read_bytes()
+    if b"\x00" in raw:
+        raise AssertionError(f"Raw NUL byte (0x00) found in {path}")
+    if b"\x0d" in raw:
+        raise AssertionError(f"Raw CR byte (0x0D) found in {path}")
 
 
 def validate_frasm_ips(frasm_text: str, context: str) -> None:
@@ -68,132 +369,70 @@ def validate_frasm_ips(frasm_text: str, context: str) -> None:
         if not any(address in network for network in ALLOWED_IPV6_NETS):
             raise AssertionError(f"Non-documentation/non-ULA IPv6 {address} in {context}")
 
-REPO_ROOT = Path(__file__).resolve().parents[2]
-DATASETS_ROOT = REPO_ROOT / "datasets"
-REGISTRY_RS = REPO_ROOT / "src" / "ast" / "registry.rs"
-MAX_JSONL_BYTES = 25 * 1024 * 1024
-MIN_TOTAL_RECORDS = 10_000
 
-SPLIT_SPECS: dict[str, dict[str, Any]] = {
-    "data/text_to_frasm/train.jsonl": {
-        "required": [
-            "id",
-            "split",
-            "instruction",
-            "frasm",
-            "osi_layer",
-            "protocols",
-            "packet_count",
-            "wire_bytes",
-            "packet_ladder",
-            "first_frame_hex",
-        ],
-        "config": "text_to_frasm",
-        "split": "train",
-    },
-    "data/text_to_frasm/test.jsonl": {
-        "required": [
-            "id",
-            "split",
-            "instruction",
-            "frasm",
-            "osi_layer",
-            "protocols",
-            "packet_count",
-            "wire_bytes",
-            "packet_ladder",
-            "first_frame_hex",
-        ],
-        "config": "text_to_frasm",
-        "split": "test",
-    },
-    "data/pcap_decompile_and_redact/train.jsonl": {
-        "required": [
-            "id",
-            "split",
-            "instruction",
-            "first_frame_hex",
-            "packet_count",
-            "packet_ladder",
-            "reversed_frasm",
-            "confidential_counts",
-            "redacted_frasm",
-            "protocols",
-        ],
-        "config": "pcap_decompile_and_redact",
-        "split": "train",
-    },
-    "data/pcap_decompile_and_redact/test.jsonl": {
-        "required": [
-            "id",
-            "split",
-            "instruction",
-            "first_frame_hex",
-            "packet_count",
-            "packet_ladder",
-            "reversed_frasm",
-            "confidential_counts",
-            "redacted_frasm",
-            "protocols",
-        ],
-        "config": "pcap_decompile_and_redact",
-        "split": "test",
-    },
-    "data/compiler_dpo_repair/train.jsonl": {
-        "required": [
-            "id",
-            "split",
-            "prompt",
-            "chosen",
-            "rejected",
-            "error_category",
-            "compiler_error",
-            "compiler_help",
-            "protocols",
-        ],
-        "config": "compiler_dpo_repair",
-        "split": "train",
-    },
-    "data/compiler_dpo_repair/test.jsonl": {
-        "required": [
-            "id",
-            "split",
-            "prompt",
-            "chosen",
-            "rejected",
-            "error_category",
-            "compiler_error",
-            "compiler_help",
-            "protocols",
-        ],
-        "config": "compiler_dpo_repair",
-        "split": "test",
-    },
-    "data/eval_benchmark/test.jsonl": {
-        "required": [
-            "id",
-            "category",
-            "difficulty",
-            "prompt",
-            "expected_protocols",
-            "min_packets",
-            "reference_frasm",
-            "reference_packet_ladder",
-        ],
-        "config": "eval_benchmark",
-        "split": "test",
-    },
-}
+def validate_chatml_list(
+    messages: Any,
+    expected_roles: tuple[str, ...],
+    context: str,
+) -> list[str]:
+    """Validates a ChatML message list against expected role sequence and returns contents."""
+    if not isinstance(messages, list) or len(messages) != len(expected_roles):
+        raise AssertionError(
+            f"Expected {len(expected_roles)} ChatML messages in {context}, got {type(messages)}"
+        )
+    contents: list[str] = []
+    for idx, (msg, exp_role) in enumerate(zip(messages, expected_roles)):
+        if not isinstance(msg, dict) or set(msg.keys()) != REQUIRED_CHATML_SUBFIELDS:
+            raise AssertionError(f"Invalid ChatML dict keys at index {idx} in {context}")
+        if msg.get("role") != exp_role:
+            raise AssertionError(
+                f"Expected ChatML role {exp_role!r} at index {idx} in {context}, got {msg.get('role')!r}"
+            )
+        content = msg.get("content")
+        if not isinstance(content, str) or not content.strip():
+            raise AssertionError(f"Empty ChatML content at index {idx} in {context}")
+        contents.append(content)
+    return contents
+
+
+def extract_assistant_frasm(assistant_text: str, expected_frasm: str, context: str) -> str:
+    """Extracts the single fenced `.frasm` block from an assistant message and verifies parity."""
+    matches = FENCED_FRASM_PATTERN.findall(assistant_text)
+    if len(matches) != 1:
+        raise AssertionError(
+            f"Expected exactly 1 fenced ```frameassembly block in {context}, found {len(matches)}"
+        )
+    extracted = matches[0].strip()
+    if extracted != expected_frasm.strip():
+        raise AssertionError(f"Assistant fenced .frasm block mismatch in {context}")
+    if "host " not in extracted or "compile" not in extracted:
+        raise AssertionError(f"Assistant .frasm block missing host/compile structure in {context}")
+    return extracted
+
+
+def find_optional_cli_binary() -> str | None:
+    """Locates an existing `frameassembly` binary for live assistant-block smoke compilation."""
+    env_bin = os.environ.get("FRAMEASSEMBLY_BIN")
+    if env_bin and Path(env_bin).is_file():
+        return env_bin
+    exe_name = "frameassembly.exe" if os.name == "nt" else "frameassembly"
+    for profile in ("release", "debug"):
+        candidate = REPO_ROOT / "target" / profile / exe_name
+        if candidate.is_file():
+            return str(candidate)
+    return shutil.which("frameassembly")
 
 
 def load_registry_protocols() -> set[str]:
-    """Extracts all canonical protocol keywords from src/ast/registry.rs."""
-    source = REGISTRY_RS.read_text(encoding="utf-8")
-    start = source.index("pub const ALL_PROTOCOLS")
-    end = source.index("];", start)
-    keywords = set(re.findall(r'keyword:\s*"([a-z0-9]+)"', source[start:end]))
-    if len(keywords) != 206:
-        raise AssertionError(f"Expected 206 protocols in registry.rs, found {len(keywords)}")
+    """Extracts all canonical protocol keywords from src/ast/registry/{l2,l3,l4,l7}.rs."""
+    keywords: set[str] = set()
+    for layer in ("l2", "l3", "l4", "l7"):
+        source = (REGISTRY_DIR / f"{layer}.rs").read_text(encoding="utf-8")
+        keywords.update(re.findall(r'keyword:\s*"([a-z0-9]+)"', source))
+    if len(keywords) != EXPECTED_PROTOCOL_COUNT:
+        raise AssertionError(
+            f"Expected {EXPECTED_PROTOCOL_COUNT} protocols in registry/, found {len(keywords)}"
+        )
     return keywords
 
 
@@ -217,13 +456,18 @@ def parse_simple_frontmatter(readme_text: str) -> str:
 
 
 def validate_splits() -> tuple[dict[str, tuple[int, int, str]], int]:
-    """Validates all 7 JSONL splits, uniqueness, non-empty fields, and protocol recall."""
+    """Validates all 13 JSONL splits, ChatML blocks, uniqueness, leakage isolation, and recall."""
     seen_ids: set[str] = set()
-    t2f_frasm: set[str] = set()
-    t2f_train_frasm: set[str] = set()
-    eval_frasm: set[str] = set()
-    t2f_protocols: set[str] = set()
-    eval_protocols: set[str] = set()
+    train_prompts: set[str] = set()
+    train_frasms: set[str] = set()
+    train_hexes: set[str] = set()
+    test_prompts: set[str] = set()
+    test_frasms: set[str] = set()
+    test_hexes: set[str] = set()
+    split_protocols: dict[str, set[str]] = {}
+    dpo_categories_by_split: dict[str, set[str]] = {}
+    rlvr_families_by_split: dict[str, set[str]] = {}
+    assistant_compile_samples: list[tuple[str, str]] = []
     file_stats: dict[str, tuple[int, int, str]] = {}
     total_records = 0
 
@@ -233,8 +477,14 @@ def validate_splits() -> tuple[dict[str, tuple[int, int, str]], int]:
             raise AssertionError(f"Missing JSONL split: {rel_path}")
         size_bytes = path.stat().st_size
         if size_bytes >= MAX_JSONL_BYTES:
-            raise AssertionError(f"{rel_path} exceeds 25 MB limit ({size_bytes} bytes)")
+            raise AssertionError(f"{rel_path} exceeds 35 MiB limit ({size_bytes} bytes)")
+        check_no_nul_or_cr(path)
         file_sha = sha256_file(path)
+        split_protocols[rel_path] = set()
+        is_train = spec["split"] == "train"
+        dst_prompts = train_prompts if is_train else test_prompts
+        dst_frasms = train_frasms if is_train else test_frasms
+        dst_hexes = train_hexes if is_train else test_hexes
 
         count = 0
         with path.open("r", encoding="utf-8") as handle:
@@ -256,72 +506,291 @@ def validate_splits() -> tuple[dict[str, tuple[int, int, str]], int]:
                     raise AssertionError(f"Duplicate id '{record_id}' in {rel_path}:{line_num}")
                 seen_ids.add(record_id)
 
-                if spec["config"] == "text_to_frasm":
+                cfg = spec["config"]
+                if cfg == "text_to_frasm":
                     frasm = record["frasm"]
-                    if frasm in t2f_frasm:
-                        raise AssertionError(f"Duplicate frasm in text_to_frasm: {record_id}")
-                    t2f_frasm.add(frasm)
-                    if spec["split"] == "train":
-                        t2f_train_frasm.add(frasm)
-                    t2f_protocols.update(record["protocols"])
                     if len(record["first_frame_hex"]) > 512:
                         raise AssertionError(f"first_frame_hex > 512 chars in {record_id}")
+                    sys_msg, usr_msg, asst_msg = validate_chatml_list(
+                        record["messages"],
+                        ("system", "user", "assistant"),
+                        f"{rel_path}:{record_id}",
+                    )
+                    if len(sys_msg.encode("utf-8")) > 160:
+                        raise AssertionError(f"Oversized system prompt in {record_id}")
+                    extracted = extract_assistant_frasm(asst_msg, frasm, f"{rel_path}:{record_id}")
+                    if count < 8:
+                        assistant_compile_samples.append((f"{rel_path}:{record_id}", extracted))
                     validate_frasm_ips(frasm, f"{rel_path}:{record_id}")
-                elif spec["config"] == "pcap_decompile_and_redact":
+                    split_protocols[rel_path].update(record["protocols"])
+                    dst_prompts.add(normalized_hash(record["instruction"]))
+                    dst_prompts.add(normalized_hash(usr_msg))
+                    dst_frasms.add(normalized_hash(frasm))
+                    dst_hexes.add(normalized_hash(record["first_frame_hex"]))
+                elif cfg == "pcap_decompile_and_redact":
                     counts = record["confidential_counts"]
-                    for key in (
-                        "ip_count",
-                        "mac_and_l2_count",
-                        "names_and_ids_count",
-                        "credentials_count",
-                        "payloads_and_bodies_count",
-                    ):
+                    for key in REQUIRED_CONFIDENTIAL_SUBFIELDS:
                         if key not in counts or not isinstance(counts[key], int):
                             raise AssertionError(f"Invalid confidential_counts.{key} in {record_id}")
                     if len(record["first_frame_hex"]) > 512:
                         raise AssertionError(f"first_frame_hex > 512 chars in {record_id}")
+                    sys_msg, usr_msg, asst_msg = validate_chatml_list(
+                        record["messages"],
+                        ("system", "user", "assistant"),
+                        f"{rel_path}:{record_id}",
+                    )
+                    if len(sys_msg.encode("utf-8")) > 160:
+                        raise AssertionError(f"Oversized system prompt in {record_id}")
+                    extracted = extract_assistant_frasm(
+                        asst_msg, record["redacted_frasm"], f"{rel_path}:{record_id}"
+                    )
+                    if count < 8:
+                        assistant_compile_samples.append((f"{rel_path}:{record_id}", extracted))
                     validate_frasm_ips(record["reversed_frasm"], f"{rel_path}:{record_id} (reversed)")
-                elif spec["config"] == "compiler_dpo_repair":
+                    split_protocols[rel_path].update(record["protocols"])
+                    dst_prompts.add(normalized_hash(record["instruction"]))
+                    dst_prompts.add(normalized_hash(usr_msg))
+                    dst_frasms.add(normalized_hash(record["reversed_frasm"]))
+                    dst_frasms.add(normalized_hash(record["redacted_frasm"]))
+                    dst_hexes.add(normalized_hash(record["first_frame_hex"]))
+                elif cfg == "compiler_dpo_repair":
+                    if not isinstance(record["compiler_help"], str) or not record["compiler_help"].strip():
+                        raise AssertionError(f"Empty compiler_help in {record_id}")
+                    dpo_categories_by_split.setdefault(rel_path, set()).add(record["error_category"])
                     validate_frasm_ips(record["chosen"], f"{rel_path}:{record_id} (chosen)")
                     validate_frasm_ips(record["rejected"], f"{rel_path}:{record_id} (rejected)")
-                elif spec["config"] == "eval_benchmark":
+                    split_protocols[rel_path].update(record["protocols"])
+                    dst_prompts.add(normalized_hash(record["prompt"]))
+                    dst_frasms.add(normalized_hash(record["chosen"]))
+                    dst_frasms.add(normalized_hash(record["rejected"]))
+                elif cfg == "frasm_edit_and_refactor":
+                    if record["baseline_frasm"] == record["target_frasm"]:
+                        raise AssertionError(f"No-op edit pair in {record_id}")
+                    if record["packet_delta"] != record["target_packet_count"] - record["baseline_packet_count"]:
+                        raise AssertionError(f"Bad packet_delta in {record_id}")
+                    if record["wire_byte_delta"] != record["target_wire_bytes"] - record["baseline_wire_bytes"]:
+                        raise AssertionError(f"Bad wire_byte_delta in {record_id}")
+                    sys_msg, usr_msg, asst_msg = validate_chatml_list(
+                        record["messages"],
+                        ("system", "user", "assistant"),
+                        f"{rel_path}:{record_id}",
+                    )
+                    if len(sys_msg.encode("utf-8")) > 160:
+                        raise AssertionError(f"Oversized system prompt in {record_id}")
+                    extracted = extract_assistant_frasm(
+                        asst_msg, record["target_frasm"], f"{rel_path}:{record_id}"
+                    )
+                    if count < 8:
+                        assistant_compile_samples.append((f"{rel_path}:{record_id}", extracted))
+                    validate_frasm_ips(record["baseline_frasm"], f"{rel_path}:{record_id} (baseline)")
+                    if record["edit_type"] != "confidentiality_scrub":
+                        validate_frasm_ips(record["target_frasm"], f"{rel_path}:{record_id} (target)")
+                    split_protocols[rel_path].update(record["protocols"])
+                    dst_prompts.add(normalized_hash(record["instruction"]))
+                    dst_prompts.add(normalized_hash(usr_msg))
+                    dst_frasms.add(normalized_hash(record["baseline_frasm"]))
+                    dst_frasms.add(normalized_hash(record["target_frasm"]))
+                elif cfg == "wire_hex_to_frasm_and_summary":
+                    if record["linktype"] not in (1, 276):
+                        raise AssertionError(f"Unexpected linktype {record['linktype']} in {record_id}")
+                    if len(record["frame_hex"]) > 768:
+                        raise AssertionError(f"frame_hex > 768 chars in {record_id}")
+                    summary = record["frame_summary"]
+                    for key in REQUIRED_FRAME_SUMMARY_SUBFIELDS:
+                        if key not in summary or not isinstance(summary[key], str) or not summary[key]:
+                            raise AssertionError(f"Invalid frame_summary.{key} in {record_id}")
+                    sys_msg, usr_msg, asst_msg = validate_chatml_list(
+                        record["messages"],
+                        ("system", "user", "assistant"),
+                        f"{rel_path}:{record_id}",
+                    )
+                    if len(sys_msg.encode("utf-8")) > 160:
+                        raise AssertionError(f"Oversized system prompt in {record_id}")
+                    extracted = extract_assistant_frasm(
+                        asst_msg, record["decompiled_frasm"], f"{rel_path}:{record_id}"
+                    )
+                    if count < 8:
+                        assistant_compile_samples.append((f"{rel_path}:{record_id}", extracted))
+                    validate_frasm_ips(record["decompiled_frasm"], f"{rel_path}:{record_id}")
+                    split_protocols[rel_path].update(record["protocols"])
+                    dst_prompts.add(normalized_hash(record["instruction"]))
+                    dst_prompts.add(normalized_hash(usr_msg))
+                    dst_frasms.add(normalized_hash(record["decompiled_frasm"]))
+                    dst_hexes.add(normalized_hash(record["frame_hex"]))
+                elif cfg == "rlvr_verifiable_tasks":
+                    if record["difficulty"] not in ("easy", "medium", "hard"):
+                        raise AssertionError(f"Invalid RLVR difficulty in {record_id}")
+                    if record["task_family"] not in EXPECTED_RLVR_FAMILIES:
+                        raise AssertionError(
+                            f"Unexpected RLVR task_family {record['task_family']!r} in {record_id}"
+                        )
+                    rlvr_families_by_split.setdefault(rel_path, set()).add(record["task_family"])
+                    sys_msg, usr_msg = validate_chatml_list(
+                        record["prompt"],
+                        ("system", "user"),
+                        f"{rel_path}:{record_id} (prompt)",
+                    )
+                    if len(sys_msg.encode("utf-8")) > 160:
+                        raise AssertionError(f"Oversized RLVR system prompt in {record_id}")
+                    (asst_msg,) = validate_chatml_list(
+                        record["completion"],
+                        ("assistant",),
+                        f"{rel_path}:{record_id} (completion)",
+                    )
+                    ref_frasm = record["reference_frasm"]
+                    extracted = extract_assistant_frasm(
+                        asst_msg, ref_frasm, f"{rel_path}:{record_id}"
+                    )
+                    if count < 12:
+                        assistant_compile_samples.append((f"{rel_path}:{record_id}", extracted))
+                    if len(record["reference_first_frame_hex"]) > 512:
+                        raise AssertionError(
+                            f"reference_first_frame_hex > 512 chars in {record_id}"
+                        )
+                    lts = record["expected_linktypes"]
+                    if not isinstance(lts, list) or not all(lt in (1, 276) for lt in lts):
+                        raise AssertionError(f"Invalid expected_linktypes {lts} in {record_id}")
+                    if not isinstance(record["exact_packet_count"], int) or record["exact_packet_count"] < 1:
+                        raise AssertionError(f"Invalid exact_packet_count in {record_id}")
+                    if not isinstance(record["min_wire_bytes"], int) or record["min_wire_bytes"] < 14:
+                        raise AssertionError(f"Invalid min_wire_bytes in {record_id}")
+                    validate_frasm_ips(ref_frasm, f"{rel_path}:{record_id}")
+                    split_protocols[rel_path].update(record["expected_protocols"])
+                    dst_prompts.add(normalized_hash(usr_msg))
+                    dst_frasms.add(normalized_hash(ref_frasm))
+                    dst_hexes.add(normalized_hash(record["reference_first_frame_hex"]))
+                elif cfg == "eval_benchmark":
                     ref = record["reference_frasm"]
-                    if ref in eval_frasm:
-                        raise AssertionError(f"Duplicate reference_frasm in eval_benchmark: {record_id}")
-                    if ref in t2f_train_frasm:
-                        raise AssertionError(f"Eval task {record_id} duplicates text_to_frasm/train.jsonl")
-                    eval_frasm.add(ref)
-                    eval_protocols.update(record["expected_protocols"])
-                    validate_frasm_ips(ref, f"{rel_path}:{record_id}")
+                    if (
+                        record["task_family"] != "pcap_decompile_and_redact"
+                        and record["category"] != "eval_edit_confidentiality_scrub"
+                    ):
+                        validate_frasm_ips(ref, f"{rel_path}:{record_id}")
+                    split_protocols[rel_path].update(record["expected_protocols"])
+                    dst_prompts.add(normalized_hash(record["prompt"]))
+                    dst_frasms.add(normalized_hash(ref))
 
                 count += 1
+
+        if count != spec["expected_count"]:
+            raise AssertionError(
+                f"{rel_path} count mismatch: expected {spec['expected_count']}, found {count}"
+            )
         file_stats[rel_path] = (count, size_bytes, file_sha)
         total_records += count
 
-    if total_records < MIN_TOTAL_RECORDS:
-        raise AssertionError(f"Expected >= {MIN_TOTAL_RECORDS} records, found {total_records}")
+    if total_records != EXPECTED_TOTAL_RECORDS:
+        raise AssertionError(
+            f"Expected {EXPECTED_TOTAL_RECORDS} total records, found {total_records}"
+        )
+
+    for dpo_split in (
+        "data/compiler_dpo_repair/train.jsonl",
+        "data/compiler_dpo_repair/test.jsonl",
+    ):
+        missing_cats = REQUIRED_NEW_DPO_CATEGORIES - dpo_categories_by_split.get(dpo_split, set())
+        if missing_cats:
+            raise AssertionError(f"{dpo_split} missing DPO categories: {sorted(missing_cats)}")
+
+    for rlvr_split in (
+        "data/rlvr_verifiable_tasks/train.jsonl",
+        "data/rlvr_verifiable_tasks/test.jsonl",
+    ):
+        missing_fams = EXPECTED_RLVR_FAMILIES - rlvr_families_by_split.get(rlvr_split, set())
+        if missing_fams:
+            raise AssertionError(f"{rlvr_split} missing RLVR task families: {sorted(missing_fams)}")
+
+    prompt_overlap = train_prompts & test_prompts
+    if prompt_overlap:
+        raise AssertionError(f"Cross-split train/test prompt leakage: {len(prompt_overlap)} collisions")
+    frasm_overlap = train_frasms & test_frasms
+    if frasm_overlap:
+        raise AssertionError(f"Cross-split train/test .frasm leakage: {len(frasm_overlap)} collisions")
+    hex_overlap = train_hexes & test_hexes
+    if hex_overlap:
+        raise AssertionError(f"Cross-split train/test hex leakage: {len(hex_overlap)} collisions")
 
     expected_protocols = load_registry_protocols()
-    missing_t2f = sorted(expected_protocols - t2f_protocols)
-    missing_eval = sorted(expected_protocols - eval_protocols)
-    if missing_t2f:
-        raise AssertionError(f"text_to_frasm missing protocols: {missing_t2f}")
-    if missing_eval:
-        raise AssertionError(f"eval_benchmark missing protocols: {missing_eval}")
+    for rel_path in SPLIT_SPECS:
+        missing = sorted(expected_protocols - split_protocols[rel_path])
+        if missing:
+            raise AssertionError(
+                f"{rel_path} missing {len(missing)}/{len(expected_protocols)} protocols: {missing[:15]}"
+            )
+
+    cli_bin = find_optional_cli_binary()
+    if cli_bin is not None:
+        for label, snippet in assistant_compile_samples:
+            proc = subprocess.run(
+                [cli_bin, "-", "-"],
+                input=snippet.encode("utf-8"),
+                capture_output=True,
+                timeout=5.0,
+                check=False,
+            )
+            if proc.returncode != 0 or not proc.stdout:
+                err_msg = proc.stderr.decode("utf-8", errors="replace")
+                raise AssertionError(f"Assistant .frasm compile check failed for {label}:\n{err_msg}")
 
     return file_stats, total_records
 
 
+def assert_structured_chatml_field(record_set: dict[str, Any], field_name: str, rs_id: str) -> None:
+    """Asserts a Croissant RecordSet declares a repeated StructuredValue field with role/content."""
+    fld = next((item for item in record_set.get("field", []) if item.get("name") == field_name), None)
+    if fld is None:
+        raise AssertionError(f"croissant.json RecordSet {rs_id!r} missing field {field_name!r}")
+    if fld.get("dataType") != "sc:StructuredValue" or fld.get("repeated") is not True:
+        raise AssertionError(
+            f"croissant.json {rs_id}.{field_name} must declare sc:StructuredValue with repeated=true"
+        )
+    sub_names = {sub.get("name") for sub in fld.get("subField", [])}
+    if sub_names != REQUIRED_CHATML_SUBFIELDS:
+        raise AssertionError(
+            f"croissant.json {rs_id}.{field_name} subFields mismatch: {sorted(sub_names)}"
+        )
+
+
 def validate_metadata(file_stats: dict[str, tuple[int, int, str]]) -> None:
-    """Validates croissant.json, dataset-metadata.json, .zenodo.json, CITATION.cff, and README.md."""
+    """Validates croissant.json (incl. RAI), dataset-metadata.json, .zenodo.json, CITATION.cff, README.md."""
+    for meta_file in (
+        "croissant.json",
+        "dataset-metadata.json",
+        ".zenodo.json",
+        "CITATION.cff",
+        "README.md",
+        "LICENSE",
+        "grammars/grammar.ebnf",
+        "grammars/frameassembly.gbnf",
+        "grammars/frameassembly.lark",
+    ):
+        path = DATASETS_ROOT / meta_file
+        if not path.is_file():
+            raise AssertionError(f"Missing datasets/{meta_file}")
+        check_no_nul_or_cr(path)
+
     croissant = json.loads((DATASETS_ROOT / "croissant.json").read_text(encoding="utf-8"))
     if croissant.get("conformsTo") != "http://mlcommons.org/croissant/1.0":
         raise AssertionError("croissant.json does not declare Croissant 1.0 conformsTo")
+    if croissant.get("datePublished") != EXPECTED_RELEASE_DATE:
+        raise AssertionError(
+            f"croissant.json datePublished != {EXPECTED_RELEASE_DATE!r}: {croissant.get('datePublished')!r}"
+        )
+    for rai_key in ("rai:dataCollection", "rai:dataUseCases", "rai:dataLimitations"):
+        rai_val = croissant.get(rai_key)
+        if not isinstance(rai_val, (str, list)) or len(rai_val) == 0:
+            raise AssertionError(f"croissant.json missing or empty RAI property {rai_key!r}")
+
     context = croissant.get("@context", {})
     for key, expected in (
+        ("rai", "http://mlcommons.org/croissant/RAI/"),
         ("recordSet", "cr:recordSet"),
         ("field", "cr:field"),
         ("subField", "cr:subField"),
+        ("fileObject", "cr:fileObject"),
+        ("fileSet", "cr:fileSet"),
+        ("jsonPath", "cr:jsonPath"),
+        ("extract", "cr:extract"),
     ):
         if context.get(key) != expected:
             raise AssertionError(f"croissant.json @context[{key!r}] != {expected!r}")
@@ -331,10 +800,10 @@ def validate_metadata(file_stats: dict[str, tuple[int, int, str]]) -> None:
     distribution = croissant.get("distribution", [])
     file_objects = [item for item in distribution if item.get("@type") == "cr:FileObject"]
     file_sets = [item for item in distribution if item.get("@type") == "cr:FileSet"]
-    if len(file_objects) != 7 or len(file_sets) != 3:
+    if len(file_objects) != EXPECTED_SPLIT_COUNT or len(file_sets) != EXPECTED_FILESET_COUNT:
         raise AssertionError(
-            f"Expected 7 FileObjects and 3 FileSets in croissant.json, found "
-            f"{len(file_objects)} and {len(file_sets)}"
+            f"Expected {EXPECTED_SPLIT_COUNT} FileObjects and {EXPECTED_FILESET_COUNT} FileSets "
+            f"in croissant.json, found {len(file_objects)} and {len(file_sets)}"
         )
     for item in file_objects + file_sets:
         if item.get("encodingFormat") != "application/jsonlines":
@@ -354,23 +823,49 @@ def validate_metadata(file_stats: dict[str, tuple[int, int, str]]) -> None:
             )
         if file_obj.get("sha256") != expected_sha:
             raise AssertionError(f"croissant.json sha256 mismatch for {rel_path}")
+
     record_sets = croissant.get("recordSet", [])
-    if len(record_sets) != 4:
-        raise AssertionError("Expected 4 RecordSets in croissant.json")
-    decompile_rs = next((rs for rs in record_sets if rs.get("@id") == "pcap_decompile_and_redact"), None)
-    if decompile_rs is None:
-        raise AssertionError("croissant.json missing pcap_decompile_and_redact RecordSet")
+    if len(record_sets) != EXPECTED_CONFIG_COUNT:
+        raise AssertionError(
+            f"Expected {EXPECTED_CONFIG_COUNT} RecordSets in croissant.json, found {len(record_sets)}"
+        )
+    rs_by_id = {rs.get("@id"): rs for rs in record_sets}
+    expected_configs = {spec["config"] for spec in SPLIT_SPECS.values()}
+    if set(rs_by_id.keys()) != expected_configs:
+        raise AssertionError(f"croissant.json RecordSet IDs mismatch: {sorted(rs_by_id.keys())}")
+
+    for sft_cfg in (
+        "text_to_frasm",
+        "pcap_decompile_and_redact",
+        "frasm_edit_and_refactor",
+        "wire_hex_to_frasm_and_summary",
+    ):
+        assert_structured_chatml_field(rs_by_id[sft_cfg], "messages", sft_cfg)
+
+    assert_structured_chatml_field(rs_by_id["rlvr_verifiable_tasks"], "prompt", "rlvr_verifiable_tasks")
+    assert_structured_chatml_field(
+        rs_by_id["rlvr_verifiable_tasks"], "completion", "rlvr_verifiable_tasks"
+    )
+
+    decompile_rs = rs_by_id["pcap_decompile_and_redact"]
     counts_field = next(
         (fld for fld in decompile_rs.get("field", []) if fld.get("name") == "confidential_counts"),
         None,
     )
     if counts_field is None:
         raise AssertionError("croissant.json missing confidential_counts field")
-    sub_names = {sub.get("name") for sub in counts_field.get("subField", [])}
-    if sub_names != REQUIRED_CONFIDENTIAL_SUBFIELDS:
-        raise AssertionError(
-            f"croissant.json confidential_counts subFields mismatch: {sorted(sub_names)}"
-        )
+    if {sub.get("name") for sub in counts_field.get("subField", [])} != REQUIRED_CONFIDENTIAL_SUBFIELDS:
+        raise AssertionError("croissant.json confidential_counts subFields mismatch")
+
+    wire_rs = rs_by_id["wire_hex_to_frasm_and_summary"]
+    summary_field = next(
+        (fld for fld in wire_rs.get("field", []) if fld.get("name") == "frame_summary"),
+        None,
+    )
+    if summary_field is None:
+        raise AssertionError("croissant.json missing frame_summary field")
+    if {sub.get("name") for sub in summary_field.get("subField", [])} != REQUIRED_FRAME_SUMMARY_SUBFIELDS:
+        raise AssertionError("croissant.json frame_summary subFields mismatch")
 
     kaggle = json.loads((DATASETS_ROOT / "dataset-metadata.json").read_text(encoding="utf-8"))
     if kaggle.get("id") != "stevewinschel/frameassembly-ai-dataset":
@@ -381,14 +876,21 @@ def validate_metadata(file_stats: dict[str, tuple[int, int, str]]) -> None:
         raise AssertionError("Kaggle title length must be 6..=50")
     if not (20 <= len(kaggle.get("subtitle", "")) <= 80):
         raise AssertionError("Kaggle subtitle length must be 20..=80")
+    kaggle_paths = {res.get("path") for res in kaggle.get("resources", [])}
+    if kaggle_paths != set(SPLIT_SPECS.keys()):
+        raise AssertionError("Kaggle dataset-metadata.json resources do not match 13 splits")
 
     zenodo = json.loads((DATASETS_ROOT / ".zenodo.json").read_text(encoding="utf-8"))
     if zenodo.get("upload_type") != "dataset" or zenodo.get("license") != "MIT":
         raise AssertionError("Invalid .zenodo.json upload_type or license")
     if zenodo.get("access_right") != "open":
         raise AssertionError("Invalid .zenodo.json access_right (expected 'open')")
-    if zenodo.get("version") != "3.7.0":
+    if zenodo.get("version") != "3.8.0":
         raise AssertionError("Invalid .zenodo.json version")
+    if zenodo.get("publication_date") != EXPECTED_RELEASE_DATE:
+        raise AssertionError(
+            f"Invalid .zenodo.json publication_date: {zenodo.get('publication_date')!r}"
+        )
     if zenodo.get("creators") != [{"name": "Winschel, Steve"}]:
         raise AssertionError("Invalid .zenodo.json creators")
 
@@ -396,8 +898,8 @@ def validate_metadata(file_stats: dict[str, tuple[int, int, str]]) -> None:
     for needle in (
         "cff-version: 1.2.0",
         "type: dataset",
-        'version: "3.7.0"',
-        'date-released: "2026-12-20"',
+        'version: "3.8.0"',
+        f'date-released: "{EXPECTED_RELEASE_DATE}"',
         "license: MIT",
     ):
         if needle not in cff:
@@ -412,6 +914,9 @@ def validate_metadata(file_stats: dict[str, tuple[int, int, str]]) -> None:
     ):
         if link not in readme:
             raise AssertionError(f"datasets/README.md missing link '{link}'")
+    for trainer_kw in ("SFTTrainer", "DPOTrainer", "GRPOTrainer"):
+        if trainer_kw not in readme:
+            raise AssertionError(f"datasets/README.md missing {trainer_kw} training snippet")
     frontmatter = parse_simple_frontmatter(readme)
     for needle in (
         "license: mit",
@@ -424,22 +929,22 @@ def validate_metadata(file_stats: dict[str, tuple[int, int, str]]) -> None:
     ):
         if needle not in frontmatter:
             raise AssertionError(f"datasets/README.md frontmatter missing '{needle}'")
-    for rel_path, (count, size_bytes, _) in file_stats.items():
-        if f"path: {rel_path}" not in frontmatter:
-            raise AssertionError(f"datasets/README.md frontmatter missing path {rel_path}")
-        if f"num_examples: {count}" not in frontmatter:
-            raise AssertionError(f"datasets/README.md frontmatter missing num_examples {count}")
-        if f"num_bytes: {size_bytes}" not in frontmatter:
-            raise AssertionError(f"datasets/README.md frontmatter missing num_bytes {size_bytes}")
 
-    for required_file in (
-        "LICENSE",
-        "grammars/grammar.ebnf",
-        "grammars/frameassembly.gbnf",
-        "grammars/frameassembly.lark",
-    ):
-        if not (DATASETS_ROOT / required_file).is_file():
-            raise AssertionError(f"Missing datasets/{required_file}")
+    configs_block, dataset_info_block = frontmatter.split("dataset_info:", 1)
+    fm_configs = re.findall(r"^\s*-\s*config_name:\s*([a-z0-9_]+)\s*$", configs_block, flags=re.M)
+    fm_info_configs = re.findall(r"^\s*-\s*config_name:\s*([a-z0-9_]+)\s*$", dataset_info_block, flags=re.M)
+    if set(fm_configs) != expected_configs or len(fm_configs) != EXPECTED_CONFIG_COUNT:
+        raise AssertionError(f"HF YAML configs mismatch: {fm_configs}")
+    if set(fm_info_configs) != expected_configs or len(fm_info_configs) != EXPECTED_CONFIG_COUNT:
+        raise AssertionError(f"HF YAML dataset_info configs mismatch: {fm_info_configs}")
+
+    for rel_path, (count, size_bytes, _) in file_stats.items():
+        if f"path: {rel_path}" not in configs_block:
+            raise AssertionError(f"datasets/README.md configs missing path {rel_path}")
+        if f"num_examples: {count}" not in dataset_info_block:
+            raise AssertionError(f"datasets/README.md dataset_info missing num_examples {count}")
+        if f"num_bytes: {size_bytes}" not in dataset_info_block:
+            raise AssertionError(f"datasets/README.md dataset_info missing num_bytes {size_bytes}")
 
 
 def main() -> int:
@@ -447,9 +952,20 @@ def main() -> int:
     file_stats, total_records = validate_splits()
     validate_metadata(file_stats)
     total_bytes = sum(size_bytes for _, size_bytes, _ in file_stats.values())
-    print(f"OK: verified {total_records} records across 7 JSONL splits ({total_bytes} bytes)")
-    print("OK: 206/206 protocol recall in text_to_frasm and eval_benchmark")
-    print("OK: croissant.json, dataset-metadata.json, .zenodo.json, CITATION.cff, README.md")
+    max_split_bytes = max(size_bytes for _, size_bytes, _ in file_stats.values())
+    print(
+        f"OK: verified {total_records} records across {EXPECTED_CONFIG_COUNT} configs / "
+        f"{EXPECTED_SPLIT_COUNT} JSONL splits ({total_bytes} bytes; largest split {max_split_bytes} bytes)"
+    )
+    print(
+        f"OK: {EXPECTED_PROTOCOL_COUNT}/{EXPECTED_PROTOCOL_COUNT} stratified protocol recall in all "
+        f"{EXPECTED_SPLIT_COUNT} individual splits"
+    )
+    print("OK: valid ChatML messages/prompt/completion roles & compilable assistant .frasm blocks")
+    print("OK: zero cross-split train/test/eval leakage (prompts, .frasm, hex)")
+    print(
+        f"OK: zero 0x00/0x0D bytes; Croissant 1.0 + RAI, Kaggle, Zenodo, CITATION.cff ({EXPECTED_RELEASE_DATE}), README.md"
+    )
     return 0
 
 

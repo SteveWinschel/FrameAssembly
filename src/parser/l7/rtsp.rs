@@ -18,35 +18,35 @@ use crate::parser::{ParsedField, Stream, parse_any_str, parse_str_val, parse_u32
 pub(crate) fn parse_rtsp_field<'i, 'a>(input: &mut Stream<'i, 'a>) -> PResult<ParsedField<'a>> {
     alt((
         alt((
-            tag(Token::Rtsp)
+            tag(Token::Kw("rtsp"))
                 .map(|(_, s)| ParsedField::Protocol(Protocol::Rtsp, (s.start, s.len()))),
-            tag(Token::Options)
+            tag(Token::Kw("options"))
                 .map(|(_, s)| ParsedField::L7StringField("METHOD", "OPTIONS", (s.start, s.len()))),
-            tag(Token::Describe)
+            tag(Token::Kw("describe"))
                 .map(|(_, s)| ParsedField::L7StringField("METHOD", "DESCRIBE", (s.start, s.len()))),
-            tag(Token::Setup)
+            tag(Token::Kw("setup"))
                 .map(|(_, s)| ParsedField::L7StringField("METHOD", "SETUP", (s.start, s.len()))),
-            tag(Token::Play)
+            tag(Token::Kw("play"))
                 .map(|(_, s)| ParsedField::L7StringField("METHOD", "PLAY", (s.start, s.len()))),
-            tag(Token::Teardown)
+            tag(Token::Kw("teardown"))
                 .map(|(_, s)| ParsedField::L7StringField("METHOD", "TEARDOWN", (s.start, s.len()))),
         )),
         alt((
-            (tag(Token::Method), cut_err(parse_any_str)).map(|((_, s), v)| {
+            (tag(Token::Kw("method")), cut_err(parse_any_str)).map(|((_, s), v)| {
                 ParsedField::L7StringField("METHOD", v, (s.start, s.end - s.start))
             }),
-            (tag(Token::Uri), cut_err(parse_str_val)).map(|((_, s), v)| {
+            (tag(Token::Kw("uri")), cut_err(parse_str_val)).map(|((_, s), v)| {
                 ParsedField::L7StringField("URI", v, (s.start, s.end - s.start))
             }),
-            (tag(Token::Cseq), cut_err(parse_u32))
+            (tag(Token::Kw("cseq")), cut_err(parse_u32))
                 .map(|((_, s), v)| ParsedField::L7U32Field("CSEQ", v, (s.start, s.end - s.start))),
-            (tag(Token::TransportHdr), cut_err(parse_str_val)).map(|((_, s), v)| {
+            (tag(Token::Kw("transporthdr")), cut_err(parse_str_val)).map(|((_, s), v)| {
                 ParsedField::L7StringField("TRANSPORT_HDR", v, (s.start, s.end - s.start))
             }),
-            (tag(Token::Session), cut_err(parse_str_val)).map(|((_, s), v)| {
+            (tag(Token::Kw("session")), cut_err(parse_str_val)).map(|((_, s), v)| {
                 ParsedField::L7StringField("SESSION", v, (s.start, s.end - s.start))
             }),
-            (tag(Token::Status), parse_u32).map(|((_, s), v)| {
+            (tag(Token::Kw("status")), parse_u32).map(|((_, s), v)| {
                 ParsedField::L7U32Field("STATUS", v, (s.start, s.end - s.start))
             }),
         )),

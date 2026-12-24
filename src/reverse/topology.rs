@@ -109,7 +109,10 @@ pub(crate) fn derive_host_mac(
 }
 
 /// Mirrors `src/backend/mod.rs::derive_mac` using legacy `(is_caller)` ordering (`host1`/`host2`).
-#[allow(dead_code)]
+#[allow(
+    dead_code,
+    reason = "legacy caller/callee MAC derivation wrapper retained for parity checks"
+)]
 pub(crate) fn derive_mac(
     host_mac: Option<[u8; 6]>,
     stmt_mac: Option<[u8; 6]>,

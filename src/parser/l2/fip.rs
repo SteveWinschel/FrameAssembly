@@ -17,23 +17,24 @@ use crate::parser::{ParsedField, Stream, parse_mac, parse_u32, tag};
 /// Parses a FIP (`fip`) protocol declaration or descriptor modifier.
 pub(crate) fn parse_fip_field<'i, 'a>(input: &mut Stream<'i, 'a>) -> PResult<ParsedField<'a>> {
     alt((
-        tag(Token::Fip).map(|(_, s)| ParsedField::Protocol(Protocol::Fip, (s.start, s.len()))),
-        tag(Token::VlanReq).map(|(_, s)| {
+        tag(Token::Kw("fip"))
+            .map(|(_, s)| ParsedField::Protocol(Protocol::Fip, (s.start, s.len()))),
+        tag(Token::Kw("vlanreq")).map(|(_, s)| {
             ParsedField::L7StringField("FIP_MSG_TYPE", "vlanreq", (s.start, s.len()))
         }),
-        tag(Token::VlanRep).map(|(_, s)| {
+        tag(Token::Kw("vlanrep")).map(|(_, s)| {
             ParsedField::L7StringField("FIP_MSG_TYPE", "vlanrep", (s.start, s.len()))
         }),
-        tag(Token::Sol)
+        tag(Token::Kw("sol"))
             .map(|(_, s)| ParsedField::L7StringField("FIP_MSG_TYPE", "sol", (s.start, s.len()))),
-        tag(Token::Adv)
+        tag(Token::Kw("adv"))
             .map(|(_, s)| ParsedField::L7StringField("FIP_MSG_TYPE", "adv", (s.start, s.len()))),
-        tag(Token::Flogi)
+        tag(Token::Kw("flogi"))
             .map(|(_, s)| ParsedField::L7StringField("FIP_MSG_TYPE", "flogi", (s.start, s.len()))),
-        (tag(Token::FcfMac), cut_err(parse_mac)).map(|((_, s), v)| {
+        (tag(Token::Kw("fcfmac")), cut_err(parse_mac)).map(|((_, s), v)| {
             ParsedField::L7MacField("FIP_FCFMAC", v, (s.start, s.end - s.start))
         }),
-        (tag(Token::VlanId), cut_err(parse_u32)).map(|((_, s), v)| {
+        (tag(Token::Kw("vlanid")), cut_err(parse_u32)).map(|((_, s), v)| {
             ParsedField::L7U32Field("FIP_VLANID", v, (s.start, s.end - s.start))
         }),
     ))

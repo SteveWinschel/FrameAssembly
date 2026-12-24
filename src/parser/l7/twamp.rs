@@ -23,83 +23,84 @@ use crate::parser::{
 pub(crate) fn parse_twamp_field<'i, 'a>(input: &mut Stream<'i, 'a>) -> PResult<ParsedField<'a>> {
     alt((
         alt((
-            tag(Token::Twamp)
+            tag(Token::Kw("twamp"))
                 .map(|(_, s)| ParsedField::Protocol(Protocol::Twamp, (s.start, s.len()))),
-            tag(Token::Sender)
+            tag(Token::Kw("sender"))
                 .map(|(_, s)| ParsedField::L7StringField("MSG_TYPE", "SENDER", (s.start, s.len()))),
-            tag(Token::Reflector).map(|(_, s)| {
+            tag(Token::Kw("reflector")).map(|(_, s)| {
                 ParsedField::L7StringField("MSG_TYPE", "REFLECTOR", (s.start, s.len()))
             }),
-            tag(Token::Greeting).map(|(_, s)| {
+            tag(Token::Kw("greeting")).map(|(_, s)| {
                 ParsedField::L7StringField("MSG_TYPE", "GREETING", (s.start, s.len()))
             }),
-            tag(Token::SetupResponse).map(|(_, s)| {
+            tag(Token::Kw("setupresponse")).map(|(_, s)| {
                 ParsedField::L7StringField("MSG_TYPE", "SETUPRESPONSE", (s.start, s.len()))
             }),
-            tag(Token::ServerStart).map(|(_, s)| {
+            tag(Token::Kw("serverstart")).map(|(_, s)| {
                 ParsedField::L7StringField("MSG_TYPE", "SERVERSTART", (s.start, s.len()))
             }),
-            tag(Token::RequestSession).map(|(_, s)| {
+            tag(Token::Kw("requestsession")).map(|(_, s)| {
                 ParsedField::L7StringField("MSG_TYPE", "REQUESTSESSION", (s.start, s.len()))
             }),
         )),
         alt((
-            tag(Token::AcceptSession).map(|(_, s)| {
+            tag(Token::Kw("acceptsession")).map(|(_, s)| {
                 ParsedField::L7StringField("MSG_TYPE", "ACCEPTSESSION", (s.start, s.len()))
             }),
-            tag(Token::StartSessions).map(|(_, s)| {
+            tag(Token::Kw("startsessions")).map(|(_, s)| {
                 ParsedField::L7StringField("MSG_TYPE", "STARTSESSIONS", (s.start, s.len()))
             }),
-            tag(Token::StartAck).map(|(_, s)| {
+            tag(Token::Kw("startack")).map(|(_, s)| {
                 ParsedField::L7StringField("MSG_TYPE", "STARTACK", (s.start, s.len()))
             }),
-            tag(Token::StopSessions).map(|(_, s)| {
+            tag(Token::Kw("stopsessions")).map(|(_, s)| {
                 ParsedField::L7StringField("MSG_TYPE", "STOPSESSIONS", (s.start, s.len()))
             }),
-            (tag(Token::MsgType), cut_err(parse_any_str)).map(|((_, s), v)| {
+            (tag(Token::Kw("msgtype")), cut_err(parse_any_str)).map(|((_, s), v)| {
                 ParsedField::L7StringField("MSG_TYPE", v, (s.start, s.end - s.start))
             }),
-            (tag(Token::SeqNum), cut_err(parse_u32)).map(|((_, s), v)| {
+            (tag(Token::Kw("seqnum")), cut_err(parse_u32)).map(|((_, s), v)| {
                 ParsedField::L7U32Field("SEQ_NUM", v, (s.start, s.end - s.start))
             }),
-            (tag(Token::Timestamp), cut_err(parse_u64)).map(|((_, s), v)| {
+            (tag(Token::Kw("timestamp")), cut_err(parse_u64)).map(|((_, s), v)| {
                 ParsedField::L7U64Field("TWAMP_TIMESTAMP", v, (s.start, s.end - s.start))
             }),
         )),
         alt((
-            (tag(Token::ErrorEstimate), cut_err(parse_u32)).map(|((_, s), v)| {
+            (tag(Token::Kw("errorestimate")), cut_err(parse_u32)).map(|((_, s), v)| {
                 ParsedField::L7U32Field("ERROR_ESTIMATE", v, (s.start, s.end - s.start))
             }),
-            (tag(Token::SenderTtl), cut_err(parse_u32)).map(|((_, s), v)| {
+            (tag(Token::Kw("senderttl")), cut_err(parse_u32)).map(|((_, s), v)| {
                 ParsedField::L7U32Field("SENDER_TTL", v, (s.start, s.end - s.start))
             }),
-            (tag(Token::Mode), cut_err(parse_u32)).map(|((_, s), v)| {
+            (tag(Token::Kw("mode")), cut_err(parse_u32)).map(|((_, s), v)| {
                 ParsedField::L7U32Field("TWAMP_MODE", v, (s.start, s.end - s.start))
             }),
-            (tag(Token::Count), cut_err(parse_u32)).map(|((_, s), v)| {
+            (tag(Token::Kw("count")), cut_err(parse_u32)).map(|((_, s), v)| {
                 ParsedField::L7U32Field("TWAMP_COUNT", v, (s.start, s.end - s.start))
             }),
-            (tag(Token::Status), cut_err(parse_u32)).map(|((_, s), v)| {
+            (tag(Token::Kw("status")), cut_err(parse_u32)).map(|((_, s), v)| {
                 ParsedField::L7U32Field("STATUS", v, (s.start, s.end - s.start))
             }),
-            (tag(Token::Port), cut_err(parse_u32))
+            (tag(Token::Kw("port")), cut_err(parse_u32))
                 .map(|((_, s), v)| ParsedField::L7U32Field("PORT", v, (s.start, s.end - s.start))),
-            (tag(Token::Padding), cut_err(parse_u32)).map(|((_, s), v)| {
+            (tag(Token::Kw("padding")), cut_err(parse_u32)).map(|((_, s), v)| {
                 ParsedField::L7U32Field("PADDING", v, (s.start, s.end - s.start))
             }),
         )),
         alt((
-            tag(Token::Stamp).map(|(_, s)| ParsedField::L7Flag("TWAMP_STAMP", (s.start, s.len()))),
-            (tag(Token::Ssid), cut_err(parse_u32)).map(|((_, s), v)| {
+            tag(Token::Kw("stamp"))
+                .map(|(_, s)| ParsedField::L7Flag("TWAMP_STAMP", (s.start, s.len()))),
+            (tag(Token::Kw("ssid")), cut_err(parse_u32)).map(|((_, s), v)| {
                 ParsedField::L7U32Field("TWAMP_SSID", v, (s.start, s.end - s.start))
             }),
-            (tag(Token::TlvType), cut_err(parse_u32)).map(|((_, s), v)| {
+            (tag(Token::Kw("tlvtype")), cut_err(parse_u32)).map(|((_, s), v)| {
                 ParsedField::L7U32Field("TWAMP_TLV_TYPE", v, (s.start, s.end - s.start))
             }),
-            (tag(Token::TlvFlags), cut_err(parse_u32)).map(|((_, s), v)| {
+            (tag(Token::Kw("tlvflags")), cut_err(parse_u32)).map(|((_, s), v)| {
                 ParsedField::L7U32Field("TWAMP_TLV_FLAGS", v, (s.start, s.end - s.start))
             }),
-            (tag(Token::TlvValue), cut_err(parse_hex_bytes)).map(|((_, s), v)| {
+            (tag(Token::Kw("tlvvalue")), cut_err(parse_hex_bytes)).map(|((_, s), v)| {
                 ParsedField::L7BytesField("TWAMP_TLV_VALUE", v, (s.start, s.end - s.start))
             }),
         )),

@@ -30,6 +30,7 @@ pub(crate) mod l2;
 pub(crate) mod l3;
 pub(crate) mod l4;
 pub(crate) mod l7;
+pub(crate) mod schema;
 pub(crate) mod statement;
 pub(crate) mod validation;
 
@@ -57,6 +58,21 @@ pub(crate) fn tag<'i, 'a: 'i>(
     any.verify_map(
         move |(t, span, _): (Token<'a>, core::ops::Range<usize>, &'a str)| {
             if t == expected { Some((t, span)) } else { None }
+        },
+    )
+}
+
+/// Matches any built-in keyword token whose source slice matches one of `expected`.
+pub(crate) fn tag_kw_any<'i, 'a: 'i>(
+    expected: &'static [&'static str],
+) -> impl Parser<Stream<'i, 'a>, (Token<'a>, core::ops::Range<usize>), ErrMode<ContextError>> {
+    any.verify_map(
+        move |(t, span, slice): (Token<'a>, core::ops::Range<usize>, &'a str)| {
+            if t.is_keyword() && expected.contains(&slice) {
+                Some((t, span))
+            } else {
+                None
+            }
         },
     )
 }
@@ -290,6 +306,22 @@ pub(crate) fn parse_i32<'i, 'a>(input: &mut Stream<'i, 'a>) -> PResult<i32> {
                 i32::from_str_radix(hex, 16).ok()
             } else {
                 i32::from_str(s).ok()
+            }
+        } else {
+            None
+        }
+    })
+    .parse_next(input)
+}
+
+/// Parses an `i64` signed integer.
+pub(crate) fn parse_i64<'i, 'a>(input: &mut Stream<'i, 'a>) -> PResult<i64> {
+    any.verify_map(|(t, _, _)| {
+        if let Token::Number(s) = t {
+            if let Some(hex) = s.strip_prefix("0x").or_else(|| s.strip_prefix("0X")) {
+                i64::from_str_radix(hex, 16).ok()
+            } else {
+                i64::from_str(s).ok()
             }
         } else {
             None
@@ -1017,7 +1049,7 @@ fn diagnose_parse_error<'a>(
             .take_while(|(t, _, _)| {
                 !matches!(t, Token::RightArrow | Token::LeftArrow | Token::LBrace)
             })
-            .any(|(t, _, _)| *t == Token::Fip);
+            .any(|(t, _, _)| *t == Token::Kw("fip"));
         if (in_fip || !matches!(lower.as_str(), "vlan_id" | "inner_vlan_id"))
             && let Some(kw) = crate::lexer::suggest_normalized_keyword(raw_slice)
         {
@@ -1188,7 +1220,8 @@ fn diagnose_parse_error<'a>(
             span,
         );
     }
-    if matches!(tok, Token::Number(_)) && err_idx >= 1 && tokens[err_idx - 1].0 == Token::Ack {
+    if matches!(tok, Token::Number(_)) && err_idx >= 1 && tokens[err_idx - 1].0 == Token::Kw("ack")
+    {
         return (
             alloc::format!(
                 "Syntax error: unexpected number '{}' after 'ack'. In .frasm, 'ack' alone is a TCP flag; did you mean 'acknum {}' to set the acknowledgment number?",
@@ -1271,7 +1304,8 @@ fn diagnose_parse_error<'a>(
             span,
         );
     }
-    if matches!(tok, Token::Number(_)) && err_idx >= 2 && tokens[err_idx - 2].0 == Token::Qinq {
+    if matches!(tok, Token::Number(_)) && err_idx >= 2 && tokens[err_idx - 2].0 == Token::Kw("qinq")
+    {
         return (
             alloc::format!(
                 "Syntax error: missing 'innervlan' keyword before inner VLAN ID '{}'. Write: qinq {} innervlan {}",
@@ -1300,7 +1334,7 @@ fn diagnose_parse_error<'a>(
     ) && err_idx >= 1
     {
         let prev_tok = &tokens[err_idx - 1].0;
-        if matches!(prev_tok, Token::Dcid | Token::Scid) {
+        if matches!(prev_tok, Token::Kw("dcid") | Token::Kw("scid")) {
             return (
                 alloc::format!(
                     "Syntax error: invalid QUIC connection ID '{}' (expected even-length hex up to 20 bytes)",
@@ -1309,7 +1343,7 @@ fn diagnose_parse_error<'a>(
                 span,
             );
         }
-        if *prev_tok == Token::Area {
+        if *prev_tok == Token::Kw("area") {
             return (
                 alloc::format!(
                     "Syntax error: invalid S7comm area '{}' (expected numeric 0..=255 or PE, I, PA, Q, MK, M, DB, CT, C, TM, T)",
@@ -1318,7 +1352,7 @@ fn diagnose_parse_error<'a>(
                 span,
             );
         }
-        if *prev_tok == Token::Command {
+        if *prev_tok == Token::Kw("command") {
             return (
                 alloc::format!(
                     "Syntax error: invalid command '{}' (expected request/1 or response/2 for RIP)",
@@ -1327,7 +1361,7 @@ fn diagnose_parse_error<'a>(
                 span,
             );
         }
-        if *prev_tok == Token::Real {
+        if *prev_tok == Token::Kw("real") {
             return (
                 alloc::format!(
                     "Syntax error: invalid BACnet real '{}' (expected a finite floating-point number)",
@@ -1345,26 +1379,26 @@ fn diagnose_parse_error<'a>(
         };
         if err_idx >= 1 {
             let prev_tok = &tokens[err_idx - 1].0;
-            if *prev_tok == Token::Precision {
+            if *prev_tok == Token::Kw("precision") {
                 return (
                     alloc::format!("NTP precision {raw_slice} out of range (-128..=127)"),
                     span,
                 );
             }
-            if *prev_tok == Token::Acks {
+            if *prev_tok == Token::Kw("acks") {
                 return (
                     alloc::format!("{prev_kw} {raw_slice} out of range (-32768..=32767)"),
                     span,
                 );
             }
-            if *prev_tok == Token::ErrCode {
+            if *prev_tok == Token::Kw("errcode") {
                 let in_kafka = tokens[..err_idx]
                     .iter()
                     .rev()
                     .take_while(|(t, _, _)| {
                         !matches!(t, Token::RightArrow | Token::LeftArrow | Token::LBrace)
                     })
-                    .any(|(t, _, _)| *t == Token::Kafka);
+                    .any(|(t, _, _)| *t == Token::Kw("kafka"));
                 if in_kafka {
                     return (
                         alloc::format!("{prev_kw} {raw_slice} out of range (-32768..=32767)"),
@@ -1374,7 +1408,10 @@ fn diagnose_parse_error<'a>(
             }
             if matches!(
                 prev_tok,
-                Token::Etype | Token::MsgId | Token::CorrelationId | Token::Partition
+                Token::Kw("etype")
+                    | Token::Kw("msgid")
+                    | Token::Kw("correlationid")
+                    | Token::Kw("partition")
             ) && num_str.starts_with('-')
             {
                 return (
@@ -1396,26 +1433,30 @@ fn diagnose_parse_error<'a>(
         if err_idx >= 1 {
             let prev_tok = &tokens[err_idx - 1].0;
             let range_msg = match prev_tok {
-                Token::SrcPort | Token::DstPort => {
+                Token::Kw("srcport") | Token::Kw("dstport") => {
                     Some(alloc::format!("port {raw_slice} out of range (0..=65535)"))
                 }
-                Token::Vlan => Some(alloc::format!(
+                Token::Kw("vlan") => Some(alloc::format!(
                     "VLAN ID {raw_slice} out of range (0..=4095)"
                 )),
-                Token::Qinq => Some(alloc::format!(
+                Token::Kw("qinq") => Some(alloc::format!(
                     "QinQ VLAN ID {raw_slice} out of range (0..=4095)"
                 )),
-                Token::InnerVlan => Some(alloc::format!(
+                Token::Kw("innervlan") => Some(alloc::format!(
                     "QinQ innervlan ID {raw_slice} out of range (0..=4095)"
                 )),
-                Token::Pcp => Some(alloc::format!("PCP {raw_slice} out of range (0..=7)")),
-                Token::Dei => Some(alloc::format!("DEI {raw_slice} out of range (0..=1)")),
-                Token::Exp => Some(alloc::format!("MPLS exp {raw_slice} out of range (0..=7)")),
-                Token::Bos => Some(alloc::format!("MPLS bos {raw_slice} out of range (0..=1)")),
-                Token::Dscp => Some(alloc::format!("DSCP {raw_slice} out of range (0..=63)")),
-                Token::Ecn => Some(alloc::format!("ECN {raw_slice} out of range (0..=3)")),
-                Token::Ttl => Some(alloc::format!("TTL {raw_slice} out of range (0..=255)")),
-                Token::Flags => {
+                Token::Kw("pcp") => Some(alloc::format!("PCP {raw_slice} out of range (0..=7)")),
+                Token::Kw("dei") => Some(alloc::format!("DEI {raw_slice} out of range (0..=1)")),
+                Token::Kw("exp" | "tc") => {
+                    Some(alloc::format!("MPLS exp {raw_slice} out of range (0..=7)"))
+                }
+                Token::Kw("bos") => {
+                    Some(alloc::format!("MPLS bos {raw_slice} out of range (0..=1)"))
+                }
+                Token::Kw("dscp") => Some(alloc::format!("DSCP {raw_slice} out of range (0..=63)")),
+                Token::Kw("ecn") => Some(alloc::format!("ECN {raw_slice} out of range (0..=3)")),
+                Token::Kw("ttl") => Some(alloc::format!("TTL {raw_slice} out of range (0..=255)")),
+                Token::Kw("flags") => {
                     let is_u32_flags = tokens[..err_idx]
                         .iter()
                         .rev()
@@ -1423,7 +1464,10 @@ fn diagnose_parse_error<'a>(
                             !matches!(t, Token::RightArrow | Token::LeftArrow | Token::LBrace)
                         })
                         .any(|(t, _, _)| {
-                            matches!(t, Token::Memcached | Token::Mongodb | Token::Ntlm)
+                            matches!(
+                                t,
+                                Token::Kw("memcached") | Token::Kw("mongodb") | Token::Kw("ntlm")
+                            )
                         });
                     let is_u16_flags = tokens[..err_idx]
                         .iter()
@@ -1434,14 +1478,14 @@ fn diagnose_parse_error<'a>(
                         .any(|(t, _, _)| {
                             matches!(
                                 t,
-                                Token::Dns
-                                    | Token::Mdns
-                                    | Token::Doh
-                                    | Token::Llmnr
-                                    | Token::Nbns
-                                    | Token::L2tp
-                                    | Token::Tns
-                                    | Token::Efmoam
+                                Token::Kw("dns")
+                                    | Token::Kw("mdns")
+                                    | Token::Kw("doh")
+                                    | Token::Kw("llmnr")
+                                    | Token::Kw("nbns")
+                                    | Token::Kw("l2tp")
+                                    | Token::Kw("tns")
+                                    | Token::Kw("efmoam")
                             )
                         });
                     let max_bound = if is_u32_flags {
@@ -1455,55 +1499,55 @@ fn diagnose_parse_error<'a>(
                         "{prev_kw} {raw_slice} out of range (0..={max_bound})"
                     ))
                 }
-                Token::MplsTtl
-                | Token::Wscale
-                | Token::NextHeader
-                | Token::NextPayload
-                | Token::MaxResp
-                | Token::OptType
-                | Token::Diag
-                | Token::Mult
-                | Token::TableId
-                | Token::Vrid
-                | Token::State
-                | Token::ActorState
-                | Token::PartnerState
-                | Token::Version
-                | Token::EapCode
-                | Token::EapId
-                | Token::EapMethod
-                | Token::Group
-                | Token::Type => Some(alloc::format!(
+                Token::Kw("mplsttl")
+                | Token::Kw("wscale")
+                | Token::Kw("nextheader")
+                | Token::Kw("nextpayload")
+                | Token::Kw("maxresp")
+                | Token::Kw("opttype")
+                | Token::Kw("diag")
+                | Token::Kw("mult")
+                | Token::Kw("tableid")
+                | Token::Kw("vrid")
+                | Token::Kw("state")
+                | Token::Kw("actorstate")
+                | Token::Kw("partnerstate")
+                | Token::Kw("version")
+                | Token::Kw("eapcode")
+                | Token::Kw("eapid")
+                | Token::Kw("eapmethod")
+                | Token::Kw("group")
+                | Token::Kw("type") => Some(alloc::format!(
                     "{prev_kw} {raw_slice} out of range (0..=255)"
                 )),
-                Token::Win
-                | Token::Window
-                | Token::Urgent
-                | Token::Mss
-                | Token::IpId
-                | Token::FragOffset
-                | Token::EtherType
-                | Token::Stream
-                | Token::Ssn
-                | Token::MaxAge
-                | Token::HelloTime
-                | Token::ForwardDelay
-                | Token::ActorKey
-                | Token::ActorPort
-                | Token::PartnerKey
-                | Token::PartnerPort
-                | Token::RouterLifetime
-                | Token::MaxRespDelay
-                | Token::OptClass
-                | Token::ProtocolType
-                | Token::HelloInterval
-                | Token::HoldTime
-                | Token::AdvInt
-                | Token::Priority
-                | Token::Id
-                | Token::GreProto
-                | Token::UdpSize
-                | Token::Tag => Some(alloc::format!(
+                Token::Kw("win")
+                | Token::Kw("window")
+                | Token::Kw("urgent")
+                | Token::Kw("mss")
+                | Token::Kw("ipid")
+                | Token::Kw("fragoffset")
+                | Token::Kw("ethertype")
+                | Token::Kw("stream")
+                | Token::Kw("ssn")
+                | Token::Kw("maxage")
+                | Token::Kw("hellotime")
+                | Token::Kw("forwarddelay")
+                | Token::Kw("actorkey")
+                | Token::Kw("actorport")
+                | Token::Kw("partnerkey")
+                | Token::Kw("partnerport")
+                | Token::Kw("routerlifetime")
+                | Token::Kw("maxrespdelay")
+                | Token::Kw("optclass")
+                | Token::Kw("protocoltype")
+                | Token::Kw("hellointerval")
+                | Token::Kw("holdtime")
+                | Token::Kw("advint")
+                | Token::Kw("priority")
+                | Token::Kw("id")
+                | Token::Kw("greproto")
+                | Token::Kw("udpsize")
+                | Token::Kw("tag") => Some(alloc::format!(
                     "{prev_kw} {raw_slice} out of range (0..=65535)"
                 )),
                 Token::Ident(_)
@@ -1591,7 +1635,10 @@ fn diagnose_parse_error<'a>(
             ) {
                 break;
             }
-            if matches!(prev_token, Token::Vlan | Token::Qinq | Token::Mpls) {
+            if matches!(
+                prev_token,
+                Token::Kw("vlan") | Token::Kw("qinq") | Token::Kw("mpls")
+            ) {
                 fallback_l2_tag.get_or_insert(*prev_slice);
             }
             let probe = &tokens[scan_idx..=scan_idx];
@@ -1603,7 +1650,7 @@ fn diagnose_parse_error<'a>(
         let from_l2_wrapper = active_proto.is_none() && fallback_l2_tag.is_some();
         if let Some(proto_kw) = active_proto.or(fallback_l2_tag) {
             if proto_kw.eq_ignore_ascii_case("coap")
-                && *tok == Token::Token
+                && *tok == Token::Kw("token")
                 && tokens.get(err_idx + 1).is_some_and(|(t, _, _)| {
                     matches!(t, Token::StringLit(_) | Token::Number(_) | Token::Ident(_))
                 })
@@ -1613,7 +1660,7 @@ fn diagnose_parse_error<'a>(
                     span,
                 );
             }
-            if proto_kw.eq_ignore_ascii_case("rip") && *tok == Token::Command {
+            if proto_kw.eq_ignore_ascii_case("rip") && *tok == Token::Kw("command") {
                 return (
                     "Syntax error: invalid RIP command (expected request/1 or response/2)"
                         .to_string(),

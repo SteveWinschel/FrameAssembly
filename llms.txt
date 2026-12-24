@@ -1,141 +1,252 @@
 # FrameAssembly
 
-> FrameAssembly (`frameassembly` v3.7.0, MIT, https://frameassembly-lang.dev/) is a rootless,
-> offline `.frasm`-to-PCAP/PCAPNG compiler and PCAP/PCAPNG-to-`.frasm` decompiler. Author
-> strict-lowercase `.frasm` (`text/vnd.frameassembly`) code to compile `.pcap` and `.pcapng`
-> captures, or run `frameassembly reverse` to turn existing captures back into `.frasm` code for
-> editing and anonymization, across 206 native Layer 2 through Layer 7 protocols (`34` L2 / `39` L3 /
-> `5` L4 / `128` L7) with 4-tuple TCP `seq`/`acknum` tracking, reply-port swapping, nested `flow`
-> reuse, `repeat` blocks, stdin/stdout `-` streaming, and SNMPv3 USM crypto.
+> FrameAssembly (`frameassembly` v3.8.0, MIT License, https://frameassembly-lang.dev/) is an offline,
+> rootless `.frasm`-to-PCAP/PCAPNG packet-capture compiler and PCAP/PCAPNG-to-`.frasm` decompiler
+> written in Rust (`1.89+`, Edition 2024) with a zero-install WebAssembly playground. Author
+> strict-lowercase `.frasm` (`text/vnd.frameassembly`) code to synthesize `.pcap` and `.pcapng`
+> captures—or run `frameassembly reverse` (and `frameassembly reverse -c` for interactive 5-category
+> Crypto-PAn confidentiality redaction) to turn existing captures back into editable `.frasm`
+> code—across **1,175 native Layer 2 through Layer 7 protocols** (`221` L2 / `138` L3 / `8` L4 /
+> `808` L7) and **22 normalized capture linktypes (`23` DLT codes**, including multi-IDB PCAPNG
+> `LINUX_SLL2` for DMTF MCTP/PLDM/SPDM/NVMe-MI). Canonical endpoints:
+> [Playground](https://frameassembly-lang.dev/), [Discovery Index (`/llms.txt`)](https://frameassembly-lang.dev/llms.txt),
+> [Full Prompt Reference (`/llms-full.txt`)](https://frameassembly-lang.dev/llms-full.txt),
+> [Learn (`/learn`)](https://frameassembly-lang.dev/learn), [Protocol Docs (`/docs`)](https://frameassembly-lang.dev/docs),
+> and [Use Cases (`/use-cases`)](https://frameassembly-lang.dev/use-cases).
 
-## Format & Ecosystem Role
+## Format, Disambiguation & Ecosystem Role
 
-- **Index vs. Prompt Bundle**: [`llms.txt`](https://frameassembly-lang.dev/llms.txt) is the compact
-  AI discovery index for FrameAssembly `3.7.0`. To inject the complete 206-protocol modifier
-  specification, defaults, bounds, PCAP anonymization guide, and container/transport rules into an
-  LLM context window, fetch [`llms-full.txt`](https://frameassembly-lang.dev/llms-full.txt).
-- **`.frasm` vs. `.fasm` Disambiguation**: FrameAssembly `.frasm` (`text/vnd.frameassembly`) uses
-  `//` line comments, `host` / optional `flow` / `repeat` / `compile` blocks, and `->` / `<-` frame
-  statements. It is unrelated to x86 Flat Assembler (`.fasm`, `;` comments) and FPGA FASM (`#` comments).
-- **Ecosystem Role**: Compiles `.pcap` and `.pcapng` captures offline without `libpcap` or raw
-  sockets for **Wireshark**, **`tshark`**, **`tcpreplay`**, **Suricata**, **Zeek**, **Snort**,
-  **Checkmk**, and **Zabbix**, replacing ad-hoc **Scapy** scripts, **`text2pcap`** hex dumps, and
-  **Ostinato** GUI sessions.
+- **AI Discovery Index vs. Full Vibecoding Reference**: [`llms.txt`](https://frameassembly-lang.dev/llms.txt)
+  is the compact discovery and search index for FrameAssembly `v3.8.0`. When generating `.frasm`
+  code across uncommon protocol modifiers, bounds, defaults, transport overrides, or confidentiality
+  redaction rules, load [`llms-full.txt`](https://frameassembly-lang.dev/llms-full.txt).
+- **`.frasm` vs. `.fasm` Disambiguation**: FrameAssembly `.frasm` (`text/vnd.frameassembly`) code
+  uses `//` line comments, `host` / optional `flow(...)` / optional `repeat` / `compile` blocks, and
+  `->` / `<-` frame statements. It is unrelated to x86 Flat Assembler (`.fasm`, `;` comments,
+  `mov`/`org`) and FPGA FASM (`#` comments, bitstream tiles); the compiler emits dedicated
+  diagnostics if passed foreign `.fasm` files.
+- **Downstream Tooling**: Compiles deterministic microsecond/nanosecond `.pcap` and `.pcapng` files
+  offline without `libpcap`, Npcap, kernel drivers, raw sockets, or `sudo` for **Wireshark**,
+  **`tshark`**, **`tcpreplay`**, **Suricata**, **Zeek**, **Snort**, **Arkime**, **Checkmk**, and
+  **Zabbix**.
 
-## Install & CLI Quickstart
+## Tool Comparison Matrix
+
+| Capability | FrameAssembly (`v3.8.0`) | Scapy (Python) | `text2pcap` / `od` | `tcprewrite` | Ostinato / TRex | Raw Wireshark Hex Edit |
+| :--- | :--- | :--- | :--- | :--- | :--- | :--- |
+| **Authoring Model** | Declarative `.frasm` code (`host` + `compile {}`) | Imperative Python scripts (GPLv2) | Manual hex-offset text dumps | CLI header-rewrite flags on existing PCAPs | Qt GUI streams or Python/YAML profiles | Manual byte-level hex patching |
+| **Offline & Rootless (`no sudo` / `no libpcap`)** | Yes — single static binary + browser WASM | Offline `wrpcap` needs Python; live sockets need root/`libpcap` | Yes (offline file conversion only) | Yes (offline rewrite only; cannot author from scratch) | Offline export supported; agents/DPDK often need NIC privileges | Yes (manual binary editing) |
+| **Bidirectional `.frasm` <-> `.pcap`/`.pcapng`** | Yes — compiles `.frasm` and decompiles `22` linktypes (`23` DLTs) via `reverse` | One-way script execution (no `.pcap`-to-clean-DSL decompiler) | One-way hex-to-capture (pairs with `tshark -x`) | Binary-to-binary PCAP mutation only | One-way stream generation / export | Binary-only mutation |
+| **Confidentiality & TAC Redaction** | Interactive 5-category `[Y/n]` Crypto-PAn IP, HMAC MAC, L7 ID/secret & payload scrubbing (`reverse -c`) into auditable `.frasm` | Custom per-protocol Python scrubbing scripts required | Manual hex editing (breaks lengths & checksums) | L2–L4 IP/MAC/port rewrite & payload truncation only (blind to L7 SNI/DNS/creds) | Not a PCAP sanitization tool | Manual hex overwrite (corrupts checksums & offsets) |
+| **Checksums, Lengths & L4 State** | Automatic IPv4/v6/TCP/UDP/SCTP CRC-32c/DNP3 CRC-16/FCS + 4-tuple TCP `SEQ`/`ACK` + `badchecksum`/`badfcs` | Auto-computed on build, manual TCP `SEQ`/`ACK` bookkeeping across flows | Dummy L2–L4 headers optional; inner protocol lengths manual | Recalculates L3/L4 checksums on mutated headers | Stream-level header incrementation; limited stateful L7 handshakes | Breaks IP/TCP/UDP/FCS checksums immediately |
+| **Zero-Install Browser Playground** | Yes — local WebAssembly at [`frameassembly-lang.dev`](https://frameassembly-lang.dev/) | No (requires Python environment) | No (requires Wireshark CLI tools) | No (requires `tcpreplay` suite) | No (desktop GUI / Linux server) | No |
+
+## Install & Lean CLI Quickstart (`v3.8.0`)
 
 - **Crates.io (Primary CLI)**: `cargo install frameassembly` (Rust `1.89+`, Edition 2024, MIT).
-- **Browser Playground (Zero Install)**: [`https://frameassembly-lang.dev/`](https://frameassembly-lang.dev/)
-- **macOS & Linux Installer**: `curl -fsSL https://raw.githubusercontent.com/SteveWinschel/FrameAssembly/main/install.sh | sh`
+- **Browser Playground (Zero Install, Local WebAssembly)**: [`https://frameassembly-lang.dev/`](https://frameassembly-lang.dev/)
+- **macOS & Linux Release Installer**: `curl -fsSL https://raw.githubusercontent.com/SteveWinschel/FrameAssembly/main/install.sh | sh`
 - **Windows PowerShell (No Admin)**: `irm https://raw.githubusercontent.com/SteveWinschel/FrameAssembly/main/install.ps1 | iex`
-- **VS Code Extension**: `code --install-extension SteveWinschel.frameassembly-vscode` ([Marketplace](https://marketplace.visualstudio.com/items?itemName=SteveWinschel.frameassembly-vscode))
+- **Offline Archives & `.deb` Packages**: [`GitHub Releases`](https://github.com/SteveWinschel/FrameAssembly/releases)
+- **VS Code Extension**: `code --install-extension SteveWinschel.frameassembly-vscode` ([VS Code Marketplace](https://marketplace.visualstudio.com/items?itemName=SteveWinschel.frameassembly-vscode))
 
-CLI commands (`v3.7.0`: default root compile plus 5 subcommands `show`, `reverse`, `update`, `help`, `version`; zero `compile` or `confidential` subcommands; supports `-o`/`--output <FILE>` mutually exclusive with positional `[OUTPUT]`, `-c`/`--confidential` on `reverse`, and visible global `-h`/`--help` and `-V`/`--version`):
+FrameAssembly keeps a strict lean CLI contract: root default-compile plus **5 subcommands** (`show`,
+`reverse`, `update`, `help`, `version`) and visible `-h`/`--help` and `-V`/`--version` flags (there
+are no `compile` or `confidential` subcommands and no `-q`, `-v`, `--color`, or `--json` flags):
 
 ```bash
-frameassembly demo.frasm [out.pcap|out.pcapng|-]         # defaults to <stem>.pcap; supports -o/--output <FILE>
-frameassembly show <demo.frasm|capture.pcap|->            # print packet ladder without disk writes
-frameassembly reverse <capture.pcap|-> [out.frasm|-]     # decompile 8 linktypes into host1/host2 + compile {}
-frameassembly reverse -c <capture.pcap|-> -o out.frasm   # interactive [Y/n] redaction to .frasm (TTY required)
-frameassembly update                                      # zero-flag Cargo or SHA-256 GitHub Release update
-frameassembly - < demo.frasm | tshark -r -                # stream stdin to stdout directly into tshark
-frameassembly -h | frameassembly -V                       # visible help / version flags on root and subcommands
+frameassembly demo.frasm [out.pcap|out.pcapng|-]         # default root compile (<stem>.pcap); accepts -o/--output <FILE>
+frameassembly show <demo.frasm|capture.pcap|capture.pcapng|-> # print packet ladder to stdout without disk writes
+frameassembly reverse <capture.pcap|-> [out.frasm|-]     # decompile 22 linktypes (23 DLTs) into host1/host2 + compile {}
+frameassembly reverse -c <capture.pcap|-> -o out.frasm   # interactive 5-category [Y/n] Crypto-PAn redaction (TTY required)
+frameassembly update                                      # zero-flag Cargo or SHA-256 verified GitHub Release self-update
+frameassembly - < demo.frasm | tshark -r -                # stream stdin .frasm -> stdout PCAPNG directly into tshark
+frameassembly help [subcommand] && frameassembly version  # equivalent to -h/--help and -V/--version
 ```
 
-## Language Rules & Examples
+## Common Engineering Search Intents (Q&A)
 
-- **Zero Mandatory Modifiers**: Every one of the `206` protocols compiles with zero optional
-  modifiers (`a -> b <proto>`), populating RFC defaults, lengths, and checksums.
-- **Strict-Lowercase Built-Ins (`[a-z0-9]+`)**: All built-in keywords (`host`, `flow`, `repeat`,
-  `compile`, `echorequest`, `innervlan`, `hosthdr`, `transporthdr`, `sackperm`, `badfcs`,
-  `badipchecksum`, `badchecksum`, `nochecksum`, and units `ns`/`us`/`ms`/`s`/`m`) are strict
-  lowercase with zero `_` or `-`. User `host`, `flow`, and parameter identifiers allow `[a-zA-Z_]`
-  plus digits and internal `-`.
-- **Structure, Ports & Timing**: Every file requires `host` blocks (`ip` and/or `mac`; MAC-only
-  hosts work for all 34 L2 protocols) and one `compile { ... }` block (`flow(a, b)` is optional and
-  always parameterized; `repeat <count> { ... }` emits up to `100,000` frames). Omitted unicast MACs
-  assign `00:00:00:00:00:01` onward; default client source port is `12345` (protocol-assigned client
-  ports such as `dhcp` `68`/`546` and `mdns` `5353` stay isolated per protocol). Post-packet `wait`
-  follows a frame statement (`10ms` default gap when omitted).
-- **Avoid Common Mistakes**: Never emit `HOST`, `echo_request`, `loop`, `sport`/`dport`, `ack <n>`,
-  `hop_limit`, equals signs, colons, CIDR `/24`, `#` comments, `;`, or `'single quotes'`.
+- **How do I generate a `.pcap` or `.pcapng` capture offline without root, `libpcap`, or Python/Scapy?**
+  Write a `.frasm` file declaring `host` endpoints and a `compile { ... }` block, then run
+  `frameassembly capture.frasm` (writes `capture.pcap`) or `frameassembly capture.frasm -o capture.pcapng`
+  (or compile directly in the browser at [`https://frameassembly-lang.dev/`](https://frameassembly-lang.dev/)).
+  Every one of the `1,175` protocols compiles with zero mandatory modifiers (`a -> b <proto>`) and
+  zero kernel/socket privileges.
+- **How do I sanitize or anonymize a customer PCAP before sharing it with vendor TAC or a bug tracker?**
+  Run `frameassembly reverse -c customer.pcap -o sanitized.frasm` in an interactive terminal. It
+  prompts `[Y/n]` across 5 detected categories—(1) prefix-preserving Crypto-PAn IPv4/IPv6 & subnet
+  pseudonymization, (2) HMAC locally administered MACs & L2 discovery strings (`lldp`, `cdp`, `vtp`,
+  `goose`), (3) hierarchical `.example` L7 hostnames/SNI/DNS/URIs/15-digit IMSI/17-char DoIP VIN,
+  (4) L7 cleartext & hex credentials (`snmp1..3`, HTTP/SIP auth, AAA, SMB/SQL/LDAP), and (5)
+  free-text payloads/comments—while stripping PCAPNG hardware/OS/interface/DNS metadata blocks.
+  Audit `sanitized.frasm` and recompile to `.pcap` (`frameassembly sanitized.frasm -o sanitized.pcap`)
+  for valid L3/L4 checksums and recalculated TCP `SEQ`/`ACK` numbers.
+- **How do I test Suricata, Zeek, Snort, or Wireshark dissectors against bad checksums, fragments, VLAN/QinQ/MPLS stacks, or TSO captures?**
+  Append cross-layer fault and encapsulation modifiers to any frame: `badchecksum` (corrupts L4/ICMP
+  checksum), `badipchecksum` (corrupts IPv4 header checksum), `nochecksum` (zeros UDP checksum),
+  `fcs` / `badfcs` (valid or XOR-corrupted IEEE 802.3 CRC-32), `vlan <id>` or `qinq <outer> innervlan <inner>`,
+  repeatable `mpls <label>`, and `ipid <u32> mf fragoffset <0..8191>` (supporting 16-bit IPv4 IDs and
+  full 32-bit IPv6 `NH 44` Fragment IDs). On `reverse`, FrameAssembly normalizes OS NIC TX
+  `CHECKSUM_PARTIAL` seeds, unbundles multi-chunk SCTP and coalesced TCP records (`TLS`, `BGP`,
+  `Diameter`, `OpenFlow`, `TPKT`, `Modbus/TCP`), and splits `> 64 KiB` TSO super-frames.
+- **How do I craft encrypted SNMPv3 USM (`authPriv`) traps for Checkmk or Zabbix without a physical switch?**
+  Use `snmp3 trap` with `user`, `engineid`, `engineboots`, `enginetime`, `auth md5|sha|sha256|sha384|sha512 "<pass>"`,
+  and `priv des|aes "<pass>"` plus `oid` and `varbind` clauses. FrameAssembly derives RFC 3414 /
+  RFC 7860 localized USM keys and encrypts the ScopedPDU pure-Rust offline (and `reverse` decrypts or
+  redacts it cleanly).
+- **How do I build a Post-Quantum Cryptography (PQC) TLS 1.3 `ClientHello` with RFC 10024 `ML-KEM`?**
+  Pass `keyshare` on `tls clienthello` using any of the 5 RFC 10024 PQC/hybrid named groups—`x25519mlkem768`
+  (`0x11EC`), `secp256r1mlkem768` (`0x11EB`), `secp384r1mlkem1024` (`0x11ED`), `mlkem768` (`0x0201`),
+  or `mlkem1024` (`0x0202`)—alongside `sni`, `alpn`, and preceding stateful 4-tuple `tcp` handshake frames.
+- **How do I synthesize 3GPP 5G Core, O-RAN, OT/ICS Substation, or Automotive Ethernet test traffic?**
+  Author native L2–L7 frames directly: 5G Core & RAN (`ngap` over SCTP PPID `60`, `xnap`, `f1ap`,
+  `e1ap`, `w1ap`, `e2ap`, `pfcp`, `gtpc`, `gtpu`, `ecpri`, `oranfhcus`), OT/Substation (`goose`,
+  `sv`, `rgoose`, `rsv`, `mms`, `modbus`, `dnp3`, `dnp3sa`, `iec104`, `s7comm`, `s7commplus`,
+  `opcua`, `synchrophasor`, `profinet`, `ethercat`), and Automotive (`someip`, `someipsd`, `doip`,
+  `uds`, `xcp`, `avtp`, `acfcan`, `acflin`, `acfflexray`, `asamcmp`, `tecmp`).
+- **How do I capture or test DMTF `MCTP`, `PLDM`, `SPDM`, and `NVMe-MI` alongside Ethernet in a single file?**
+  Output to `.pcapng` (`frameassembly bmc.frasm -o bmc.pcapng`). FrameAssembly emits `mctp`, `mctpc`,
+  `pldm`, `spdm`, and `nvmemi` on `LINUX_SLL2` (`DLT 276`, `ARPHRD_MCTP = 290`, `ETH_P_MCTP = 0x00FA`)
+  and automatically writes a multi-IDB `.pcapng` (`ETHERNET` IDB `0` + `LINUX_SLL2` IDB `1`) whenever
+  BMC frames mix with Ethernet traffic.
 
-Minimal 2-block `host` + `compile` capture (SNMPv2 trap + Syslog):
+## Language Rules & Compilable `.frasm` Examples
+
+- **Zero Mandatory Modifiers**: Every one of the `1,175` protocols compiles bare (`a -> b <proto>`),
+  including raw fallbacks `eth`, `llc`, and `rawip`.
+- **Strict-Lowercase Built-Ins (`[a-z0-9]+`)**: All built-in keywords, protocol names, modifiers,
+  flags, and duration units (`ns`, `us`, `ms`, `s`, `m`) are strict lowercase alphanumeric with zero
+  `_` or `-` (`echorequest`, `innervlan`, `clienthello`, `hosthdr`, `transporthdr`, `sackperm`,
+  `badfcs`, `badipchecksum`, `badchecksum`, `nochecksum`). User `host`, `flow`, and parameter
+  identifiers allow `[a-zA-Z_]` plus digits and internal `-`.
+- **Program Blocks, State & Timing**: Requires one or more `host` blocks (`ip` and/or `mac`; MAC-only
+  hosts work across `221` pure-L2/non-IP protocols) and one `compile { ... }` block. Parameterized
+  `flow <id>(<p1>, ...) { ... }` (parentheses required) and `repeat <u64> { ... }` (`<= 100,000`
+  emitted frames; never `loop`) are optional. Post-packet `wait` uses full `u64` nanosecond precision
+  (`10ms` default gap). All `808` L7 protocols accept `transport sctp|dccp|udplite` (`98` protocols
+  support dual `transport tcp|udp`; `26` native SCTP L7 protocols + `26` default PPIDs).
+- **Syntax Traps to Avoid**: Never write `HOST`, `echo_request`, `loop`, `sport`/`dport`, `ack <n>`
+  (use `acknum <n>`), `hop_limit` (use `ttl`), `=`, `:`, CIDR `/24` in `host`, `#` or `;` comments,
+  or `'single quotes'`.
+
+### Example 1: PQC TLS 1.3 (`X25519MLKEM768`), Encrypted SNMPv3 USM Trap & IDS Fault Probe
 
 ```frameassembly
-host sensor  { ip 10.10.20.15 }
-host checkmk { ip 10.10.20.50 }
+host client    { ip 192.0.2.10 mac 00:50:56:10:00:10 }
+host gateway   { ip 198.51.100.1 mac 00:50:56:10:00:01 }
+host collector { ip 192.0.2.50 mac 00:50:56:10:00:50 }
 
 compile {
-    sensor -> checkmk snmp2 trap community "ops" varbind 1.3.6.1.6.3.1.1.4.1.0 oidval 1.3.6.1.6.3.1.1.5.3 wait 5ms
-    sensor -> checkmk syslog severity 3 facility 16 msg "uplink ge-0/0/1 linkDown"
+    client  -> gateway   tcp syn srcport 52443 dstport 443 win 65535 mss 1460 wscale 7 sackperm wait 1ms
+    client  <- gateway   tcp syn ack win 65535 mss 1460 wscale 7 sackperm wait 1ms
+    client  -> gateway   tcp ack wait 1ms
+    client  -> gateway   tls clienthello sni "pqc.example.net" ciphersuite 4866 alpn "h2" keyshare "x25519mlkem768" wait 2ms
+    gateway -> collector vlan 100 snmp3 trap user "secops" engineid "80001f888011223344" engineboots 7 enginetime 1200 auth sha256 "AuthKey98765!" priv aes "PrivKey98765!" oid 1.3.6.1.6.3.1.1.5.3 varbind 1.3.6.1.2.1.1.3.0 timeticks 84000 wait 2ms
+    client  -> gateway   tcp psh ack payload "IDS_BAD_CHECKSUM_PROBE" badchecksum
 }
 ```
 
-Parameterized `flow(c, s)` with `repeat`, 4-tuple TCP handshake, HTTP exchange, and `FIN` teardown:
+### Example 2: 3GPP 5G Core (`NGAP`/`PFCP`/`GTPv2-C`) & IEC 61850 / Industrial OT Substation
 
 ```frameassembly
-host client { ip 10.0.0.10 mac 00:11:22:33:44:10 }
-host server { ip 10.0.0.20 mac 00:11:22:33:44:20 }
-
-flow web_check(c, s) {
-    c -> s tcp syn srcport 51234 dstport 80 win 65535 mss 1460 wait 1ms
-    c <- s tcp syn ack win 65535 mss 1460 wait 1ms
-    c -> s tcp ack wait 1ms
-    repeat 2 {
-        c -> s http get uri "/health" hosthdr "api.internal" wait 2ms
-        c <- s http status 200 reason "OK" body "{\"ok\":true}" wait 2ms
-    }
-    c -> s tcp fin ack wait 1ms
-    c <- s tcp fin ack
-}
+host gnb     { ip 10.20.0.11 mac 00:1c:73:20:00:11 }
+host core5g  { ip 10.20.0.20 mac 00:1c:73:20:00:20 }
+host bay_ied { mac 00:1b:21:61:85:01 }
+host bus_ied { mac 01:0c:cd:01:00:01 }
+host scada   { ip 192.168.50.10 }
+host rtu     { ip 192.168.50.20 }
 
 compile {
-    web_check(client, server)
+    gnb     -> core5g  ngap initialuemessage amfueid 101 ranueid 202 plmn "00101" tac 1 naspdu "7e005b01" wait 1ms
+    gnb     -> core5g  gtpc createsessionrequest teid 0x1000 seqnum 1 imsi "001010123456789" apn "ims" wait 1ms
+    gnb     -> core5g  pfcp sessionestablishmentrequest seid 0x01 seqnum 1 nodeid 10.20.0.11 wait 2ms
+    bay_ied -> bus_ied goose appid 0x1000 gocbref "IED1/LLN0$GO$gcb01" stnum 1 sqnum 1 wait 500us
+    scada   -> rtu     modbus readholdingregisters txid 12 unitid 1 addr 40001 count 4 wait 1ms
+    scada   -> rtu     dnp3sa srcaddr 2 dstaddr 1 challengeseq 9 usrnum 1 wait 1ms
+    scada   -> rtu     opcua msgtype "HEL" chunktype "F" endpointurl "opc.tcp://192.168.50.20:4840"
 }
 ```
 
-PCAP anonymization & confidentiality editing (`frameassembly reverse raw.pcap sanitized.frasm` ->
-redact `host` IPs/MACs, L7 domains/SNIs/headers/credentials, `comment` strings, and any `hexpayload`
-frames -> recompile to `.pcap`, which strips PCAPNG OS/interface/NRB/comment metadata and resets
-wall-clock dates to `0.000 ms` relative `wait`s):
+### Example 3: Multi-IDB `.pcapng` DMTF Platform Security (`SPDM`/`PLDM`/`NVMe-MI`) & Sanitized TAC Repro
 
 ```frameassembly
-host host1 { ip 192.0.2.10 mac 00:11:22:33:44:01 }
-host host2 { ip 198.51.100.20 mac 00:11:22:33:44:02 }
+host bmc   { mac 02:00:00:00:0b:01 }
+host nvme0 { mac 02:00:00:00:0b:02 }
+host host1 { ip 192.0.2.15 mac 02:1a:2b:3c:4d:01 }
+host host2 { ip 198.51.100.25 mac 02:1a:2b:3c:4d:02 }
 
 compile {
-    host1 -> host2 dns query txid 0x2100 qname "app.example.com" qtype "a" wait 1ms
-    host1 <- host2 dns response txid 0x2100 qname "app.example.com" qtype "a" rdata "198.51.100.20" wait 2ms
-    host1 -> host2 vlan 100 tcp syn srcport 54321 dstport 443 win 64240 mss 1460 wait 1ms
-    host1 <- host2 vlan 100 tcp syn ack win 64240 mss 1460 wait 1ms
-    host1 -> host2 vlan 100 tcp ack wait 1ms
-    host1 -> host2 vlan 100 tls clienthello sni "app.example.com" ciphersuite 4865 alpn "h2"
+    bmc   -> nvme0 mctpc dsteid 10 srceid 8 cmd 0x02 wait 500us
+    bmc   -> nvme0 spdm dsteid 10 srceid 8 spdmver 0x12 reqcode 0x84 wait 500us
+    bmc   -> nvme0 pldm dsteid 10 srceid 8 pldmtype 2 cmd 0x11 wait 500us
+    bmc   -> nvme0 nvmemi dsteid 10 srceid 8 nmimt 1 opcode 0x01 wait 1ms
+    host1 -> host2 vlan 200 dns query txid 0x4100 qname "api.lbl-9a4f1c.example" qtype "a" wait 1ms
+    host1 <- host2 vlan 200 dns response txid 0x4100 qname "api.lbl-9a4f1c.example" qtype "a" rdata 198.51.100.25 wait 1ms
+    host1 -> host2 vlan 200 http get uri "/v1/health" hosthdr "api.lbl-9a4f1c.example" header "Authorization" "Bearer REDACTED"
 }
 ```
 
-## All 206 Native Protocol Keywords
+## All 1,175 Native Protocol Keywords
 
-- **Layer 2 (`34`, MAC-only hosts supported)**: `arp`, `vlan`, `qinq`, `lldp`, `stp`, `lacp`, `eapol`, `mpls`, `cdp`, `isis`, `macsec`, `pfc`, `pppoe`, `nsh`, `profinet`, `goose`, `sv`, `ethercat`, `cfm`, `hsr`, `prp`, `mrp`, `epl`, `sercosiii`, `gptp`, `rtag`, `avtp`, `mka`, `efmoam`, `fcoe`, `fip`, `udld`, `vtp`, `dtp`
-- **Layer 3 (`39`, IP hosts required; `ndp`/`mld`/`srv6` IPv6-only)**: `icmp`, `ndp`, `igmp`, `mld`, `gre`, `vxlan`, `geneve`, `ipsec`, `esp`, `ah`, `ikev2`, `wireguard`, `ospf`, `bgp`, `rip`, `vrrp`, `hsrp`, `pim`, `bfd`, `openflow`, `ipip`, `srv6`, `erspan`, `rsvp`, `ldp`, `bmp`, `rpkirtr`, `l2tp`, `lisp`, `glbp`, `gtpu`, `eigrp`, `pcep`, `nhrp`, `babel`, `capwap`, `openvpn`, `lspping`, `teredo`
-- **Layer 4 (`5`)**: `tcp`, `udp`, `sctp`, `dccp`, `udplite`
-- **Layer 7 (`128`, all support `transport sctp|dccp|udplite`; 43 support `transport tcp|udp`)**: `snmp1`, `snmp2`, `snmp3`, `dns`, `mdns`, `dhcp`, `ntp`, `ptp`, `radius`, `tacacs`, `syslog`, `netflow`, `ipfix`, `sflow`, `tftp`, `ftp`, `ssh`, `telnet`, `http`, `http2`, `grpc`, `websocket`, `tls`, `quic`, `stun`, `sip`, `rtp`, `rtsp`, `smtp`, `imap`, `pop3`, `kerberos`, `ldap`, `smb`, `nfs`, `redis`, `memcached`, `mysql`, `postgres`, `mqtt`, `coap`, `amqp`, `ssdp`, `whois`, `modbus`, `bacnet`, `dnp3`, `s7comm`, `ethernetip`, `opcua`, `dcerpc`, `ntlm`, `rdp`, `llmnr`, `nbns`, `socks`, `vnc`, `doh`, `wsdiscovery`, `irc`, `iec104`, `mms`, `s7commplus`, `synchrophasor`, `hartip`, `fins`, `melsec`, `someip`, `doip`, `c1222`, `gesrtp`, `rocplus`, `bsap`, `knxnetip`, `rocev2`, `ipmi`, `twamp`, `netconf`, `gtpc`, `pfcp`, `diameter`, `ngap`, `s1ap`, `mssql`, `kafka`, `mongodb`, `tns`, `iscsi`, `nvmetcp`, `rtcp`, `turn`, `h323`, `sccp`, `mgcp`, `ocsp`, `portmap`, `bittorrent`, `zabbix`, `dtls`, `icap`, `ams`, `rtps`, `dlms`, `rgoose`, `pcom`, `lon`, `asterix`, `nbss`, `nbdgm`, `smb1`, `collectd`, `agentx`, `kpasswd`, `m3ua`, `smpp`, `xnap`, `f1ap`, `e1ap`, `x2ap`, `cql`, `drda`, `p9`, `isns`, `srt`, `proxyproto`, `slp`, `zep`, `matter`
+Every exact `[a-z0-9]+` protocol keyword registered in FrameAssembly `v3.8.0`, grouped by OSI layer
+and engineering domain (`221` Layer 2 + `138` Layer 3 + `8` Layer 4 + `808` Layer 7 = `1,175` total):
+
+### Layer 2 (`221` Protocols)
+
+- **Ethernet Switching, VLAN/QinQ, Spanning Tree, Link Aggregation, 802.1X, MACsec & Link OAM (IEEE 802.1Q, 802.1ad, 802.1ah PBB, 802.1BR E-TAG, RSTP/MSTP, 802.1AX LACP, PAgP, VLACP, EAPOL, 802.1AE MACsec/MKA, 802.1Qbb PFC, 802.1ag CFM, 802.3ah EFM OAM, MRP/GARP, ARP/RARP, WoL) (`36`)**: `arp`, `rarp`, `vlan`, `qinq`, `pbb`, `etag`, `stp`, `decstp`, `lacp`, `lacpmarker`, `pagp`, `vlacp`, `eapol`, `macsec`, `mka`, `pfc`, `macc`, `cfm`, `efmoam`, `oampdu`, `ossp`, `mvrp`, `mmrp`, `mrpmsrp`, `gvrp`, `gmrp`, `wol`, `ectp`, `teb`, `ieee802a`, `intelans`, `llcudp`, `hpextllc`, `snap`, `llc`, `eth`
+- **DMTF Out-of-Band Platform Management, Hardware Root-of-Trust & BMC Sideband (Multi-IDB PCAPNG `LINUX_SLL2` DLT 276 DSP0236 MCTP, DSP0240 PLDM, DSP0274 SPDM, NVMe-MI, DSP0222 NC-SI) (`6`)**: `mctp`, `mctpc`, `pldm`, `spdm`, `nvmemi`, `ncsi`
+- **Campus/Datacenter Discovery, Switch Fabrics, DSA Tags & HA Clustering (IEEE 802.1AB LLDP, Cisco CDP/VTP/DTP/UDLD/CGMP/FabricPath/TrustSec SGT/VN-Tag, IETF TRILL, 802.1Qbg ECP, Extreme EDP, Brocade FDP, Nortel SONMP, Arista AVSP, Broadcom BRCM-Tag, Realtek RRCP/RLDP, Fortinet FGCP, Juniper NSRP, HP ERM, Microsoft LLTD/NLB, Veritas LLT) (`29`)**: `lldp`, `cdp`, `vtp`, `dtp`, `udld`, `cgmp`, `cfp`, `ciscometadata`, `vntag`, `ecp`, `trill`, `edp`, `fdp`, `sonmp`, `bofl`, `ismp`, `rrcp`, `rldp`, `realtek`, `realtekrep`, `brcmtag`, `avsp`, `hperm`, `fgcphb`, `fgcpsess`, `nsrp`, `lltd`, `msnlb`, `llt`
+- **MPLS, MPLS-TP Loss/Delay OAM (RFC 6374/6378/6427), Pseudowires, Service Chaining & Carrier Ethernet (MPLS, BIER RFC 8296, NSH RFC 8300, IS-IS/CLNP/ES-IS, Ethernet & CESoPSN/SAToP TDM Pseudowires, MEF 8/16 E-LMI, TDMoE) (`26`)**: `mpls`, `mplsmac`, `mplsmcc`, `mplspmdlm`, `mplspmdlmdm`, `mplspmdm`, `mplspmilm`, `mplspmilmdm`, `mplspsc`, `mplstpfm`, `mplstplock`, `mplsy1711`, `pwethcw`, `pwethnocw`, `pwoam`, `pwcesopsn`, `pwsatopcw`, `bier`, `nsh`, `isis`, `l2isis`, `clnp`, `esis`, `cesoeth`, `elmi`, `tdmoe`
+- **Industrial Ethernet, IEC 61850 Digital Substation, TSN & Real-Time Fieldbus (PROFINET RT/MRRT/PTCP, EtherCAT/EoE/FoE, IEC 61850 GOOSE & Sampled Values, Ethernet Powerlink, SERCOS III, CC-Link IE SLMP, EtherNet/IP DLR, IEC 62439-3 HSR/PRP, MRP, IEEE 802.1AS gPTP, 802.1CB FRER R-TAG, SAE AS6802 TTEthernet, RTnet, Bachmann bluecom) (`22`)**: `profinet`, `pnmrrt`, `pnptcp`, `ethercat`, `eoe`, `foe`, `goose`, `sv`, `epl`, `sercosiii`, `siii`, `slmp`, `dlr`, `hsr`, `prp`, `mrp`, `gptp`, `rtag`, `tte`, `rtmac`, `rtcfg`, `bluecom`
+- **Automotive In-Vehicle Ethernet, IEEE 1722 AVTP/AVDECC, V2X & O-RAN Fronthaul (IEEE 1722 AVTP/CRF/NTSCF & ACF-CAN/LIN/FlexRay/MOST/Sensor/Serial, IEEE 1722.1 AVDECC, ASAM CMP, Technica TECMP, IEEE 1609.3 WAVE WSMP, ETSI ITS-G5 GeoNetworking, eCPRI, O-RAN WG4 CUS-Plane) (`21`)**: `avtp`, `crf`, `ntscf`, `acfcan`, `acfcanbrief`, `acfflexray`, `acflin`, `acfmost`, `acfparallel`, `acfsensor`, `acfsensorbrief`, `acfserial`, `avdeccacmp`, `avdeccadp`, `avdeccaecp`, `asamcmp`, `tecmp`, `wsmp`, `gnw`, `ecpri`, `oranfhcus`
+- **SAN/RDMA Fabrics (FCoE/FIP/RoCEv1/AoE), L2 Wireless Mesh, Powerline & Telecom Access (Fibre Channel over Ethernet, Cisco MDS/Boardwalk, IBTA RoCEv1, ATA over Ethernet, HyperSCSI, batman-adv, MIT Roofnet, eero, IEEE 1905.1 EasyMesh, HomePlug 1.0/AV IEEE 1901, Telkonet, IEEE 802.15.4 WPAN, WiMAX M2M, 802.21 MIH, CableLabs CL3, ROHC, Mitel DECT, Mindspeed CSM) (`21`)**: `fcoe`, `fip`, `brdwlk`, `mdshdr`, `roce`, `aoe`, `hyperscsi`, `batadv`, `roofnet`, `eero`, `ieee1905`, `homeplug`, `homeplugav`, `telkonet`, `wpaneth`, `wimaxm2m`, `mih`, `cl3`, `rohc`, `dectmitel`, `csmencaps`
+- **PPP/PPPoE Control & Auth Suite, WAN Framing & Heritage LAN/Mainframe (PPPoE, LCP, PAP, CHAP, EAP-PPP, IPCP, IPv6CP, MPLSCP, Multilink/Mux/CCP/ECP/VJ, Frame Relay, ATM MPOA, X.25/LAPB, Novell IPX, AppleTalk AARP/DDP/LLAP, DECnet Phase IV/LAT/MOP, Banyan VINES, Xerox XNS, IBM SNA/RPL/NetBIOS-LLC, BPQ AX.25, QNX QNET, ENEA LINX, NWP) (`60`)**: `pppoe`, `pppeth`, `lcp`, `pap`, `chap`, `spap`, `pppeap`, `pppipcp`, `ipv6cp`, `mplscp`, `bcpbpdu`, `bcpncp`, `ccp`, `slccp`, `pppcomp`, `ecpppp`, `pppmp`, `pppmux`, `pppmuxcp`, `bacp`, `bap`, `cbcp`, `cdpcp`, `lqr`, `vjc`, `vjuc`, `atcp`, `ipxcp`, `dncp`, `nbfcp`, `osinlcp`, `bncp`, `vsncp`, `vsnp`, `rawfr`, `mpoa`, `x25llc`, `lapbether`, `ipx`, `ipxllc`, `aarp`, `ddp`, `llap`, `decdna`, `declat`, `mopdl`, `moprc`, `vinesip`, `vinesecho`, `vinesllc`, `xnsidp`, `snaeth`, `snallc`, `ibmrpl`, `rplllc`, `netbiosllc`, `bpq`, `qnet`, `linx`, `nwp`
+
+### Layer 3 (`138` Protocols)
+
+- **IPv4/IPv6 Core, ICMP/NDP, IPv6 Extension Headers, SRv6, Mobility, NAT & Datacenter L3 (ICMPv4/v6, Neighbor Discovery, IPv6 Hop-by-Hop/Destination/Routing/Fragment/No-Next-Header, Segment Routing SRv6, Mobile IPv4/v6, HIPv2, Shim6, ILNP, PCP/NAT-PMP, DHCP Failover, IPComp, ROHC-in-IP, 6LoWPAN, Homa, CCSDS SCPS-NP, Private Line Emulation, XIP, Raw IP Fallback) (`25`)**: `icmp`, `ndp`, `hopopt`, `ipv6opts`, `ipv6route`, `ipv6frag`, `ipv6nonxt`, `srv6`, `mip`, `mipv6`, `mobile`, `hip`, `shim6`, `ilnp`, `portcontrol`, `dhcpfo`, `ipcomp`, `rohcinip`, `sixlowpaneth`, `homa`, `scps`, `ple`, `xip`, `rfc1241encap`, `rawip`
+- **VPNs, IPsec/IKEv2/WireGuard & Datacenter/Carrier Overlay Tunnels (WireGuard, IPsec ESP/AH/WESP, IKEv2, ISAKMP/IKEv1, NAT-T UDP/TCP 4500, RFC 9347 IP-TFS AGGFRAG, OpenVPN, VXLAN, VXLAN-GPE, Geneve, NVGRE, STT, GUE, GRE, IP-in-IP, EtherIP, Ethernet-over-IP, L2TPv2/v3, MPLS-in-IP/UDP, GTP-U, LISP/LISP-TCP, Teredo, AYIYA, FCIP, IPX-in-IP, SKIP, swIPe) (`33`)**: `wireguard`, `ipsec`, `esp`, `ah`, `wesp`, `ikev2`, `isakmp`, `udpencap`, `tcpencap`, `aggfrag`, `skipproto`, `swipe`, `openvpn`, `vxlan`, `vxlangpe`, `geneve`, `nvgre`, `stt`, `gue`, `gre`, `ipip`, `etherip`, `ethoverip`, `l2tp`, `mplsinip`, `mplsinudp`, `gtpu`, `lisp`, `lisptcp`, `teredo`, `ayiya`, `fcipproto`, `ipxinip`
+- **Unicast Routing, MPLS/TE Signaling, SDN Control & First-Hop Redundancy (BGP-4, BMP, RPKI-RTR, OSPFv2/v3, IS-IS over IPv4, RIPv2/RIPng, EIGRP, IGRP, Babel, OpenFlow, PCEP, LDP, RSVP/RSVP-E2E-IGNORE, MPLS LSP Ping, BFD/S-BFD, NHRP, VRRPv2/v3, HSRPv1/v2, GLBP, EGP, GGP, ISO IDRP, IDPR/CMTP, SDRP, Ipsilon IFMP) (`27`)**: `bgp`, `bmp`, `rpkirtr`, `ospf`, `isisipv4`, `rip`, `eigrp`, `igrp`, `babel`, `openflow`, `pcep`, `ldp`, `rsvp`, `rsvpe2ei`, `lspping`, `bfd`, `nhrp`, `vrrp`, `hsrp`, `glbp`, `egp`, `ggp`, `idrp`, `idpr`, `idprcmtp`, `sdrp`, `ifmp`
+- **IP Multicast, MANET/Mesh Routing & Wireless/Broadband Control (IGMPv1-v3, IGAP, MSNIP, IPv6 MLDv1/v2, PIM-SM/DM, Auto-RP, MSDP, DVMRP, RGMP, CBTv2, AMT, PGM, NORM, MTP, AODV, OLSR, DSR, DLEP, RFC 5444 MANET, B.A.T.M.A.N. L3/GW/VIS, CAPWAP, Cisco WCCP/WLCCP, Aruba ADP/PAPI, ANCP) (`28`)**: `igmp`, `igap`, `msnip`, `mld`, `pim`, `autorp`, `msdp`, `dvmrp`, `rgmp`, `cbt`, `amt`, `pgm`, `norm`, `mtp`, `aodv`, `olsr`, `dsr`, `dlep`, `manet`, `batman`, `batgw`, `batvis`, `capwap`, `wccp`, `wlccp`, `arubaadp`, `papi`, `ancp`
+- **SPAN/Traffic Mirroring, Vendor HA/Discovery & Historic IANA IP Transports (Cisco ERSPAN Type II/III, Juniper JMIRROR, Check Point ClusterXL CPHA, MikroTik MNDP & MAC-Telnet, Novell Cluster Services, RSerPool ASAP, Spirent AX/4000, AX.25-over-IP, ITU-T SSCOPMCE, ISO-TP4, XTP, VMTP, NETBLT, RFC 908 RDP, IRTP, ST2, NVP-II, HMP, MUX, Plan 9 IL, Chaosnet, Xerox PUP, VINES FRP, XNET) (`25`)**: `erspan`, `jmirror`, `cpha`, `mndp`, `mactelnet`, `ncs`, `asap`, `ax4000ip`, `ax25`, `sscopmce`, `isotp4`, `xtp`, `vmtp`, `netblt`, `rfc908rdp`, `irtp`, `st2`, `nvp2`, `hmp`, `mux`, `il`, `chaos`, `pup`, `vinesfrp`, `xnet`
+
+### Layer 4 (`8` Protocols)
+
+- **Stateful & Connectionless Transport Protocols (4-tuple TCP with MSS/WScale/SACK/TS/MD5/TCP-AO/TFO/MPTCP, UDP, multi-chunk CRC-32c SCTP with 26 default PPIDs, RFC 4340 DCCP, RFC 3828 partial-CRC UDP-Lite, ISO 8602 CLTP, Novell IPX/SPX, Xerox XNS SPP) (`8`)**: `tcp`, `udp`, `sctp`, `dccp`, `udplite`, `cltp`, `ipxspx`, `xnsspp`
+
+### Layer 7 (`808` Protocols — all accept `transport sctp|dccp|udplite`; `98` total dual `tcp|udp` incl. L3; `26` native SCTP L7 + `26` default PPIDs)
+
+- **Post-Quantum TLS 1.3 (`ML-KEM`), QUIC, Modern Web, HTTP/2/3, Privacy Proxies & Web APIs (TLS 1.2/1.3 with RFC 10024 `X25519MLKEM768`/`ML-KEM-768`/`ML-KEM-1024`, DTLS, QUIC, gQUIC, HTTP/1.1, HTTP/2, SPDY, RFC 9292 Binary HTTP, RFC 9458 Oblivious HTTP, RFC 9298/9484 MASQUE, WebSocket, gRPC, GraphQL, JSON-RPC, XML-RPC, SOAP 1.2, RESTCONF, FastCGI, Tomcat AJP13, ICAP, HAProxy PROXY v1/v2, SOCKS4/5, WebDAV/CalDAV/CardDAV, Gemini, Gopher/Gopher+, Spartan, Nex) (`34`)**: `tls`, `dtls`, `quic`, `gquic`, `http`, `http2`, `spdy`, `bhttp`, `ohttp`, `masque`, `websocket`, `grpc`, `graphql`, `jsonrpc`, `xmlrpc`, `soap`, `restconf`, `fcgi`, `ajp13`, `icap`, `icp`, `proxyproto`, `proxy`, `socks`, `msproxy`, `tpcp`, `webdav`, `caldav`, `carddav`, `gemini`, `gopher`, `gopherplus`, `spartan`, `nex`
+- **DNS, Encrypted DNS (`DoH`/`DoT`/`DoQ`/`ODoH`/`DNSCrypt`), DHCP, Time Sync (`NTP`/`PTP`/`NTS-KE`), NAT Traversal, Zero-Trust Mesh & Classic Internet (DNS, BIND9 LWRES, mDNS, LLMNR, DoH, DoT, DoQ, Oblivious DoH, DNSCrypt, DHCPv4/v6, DHCPv6 Bulk Leasequery, NTP, RFC 8915 NTS-KE, Roughtime, IEEE 1588 PTP, SSH, Telnet, FTP, TFTP, Whois/RWhois, STUN/TURN, UPnP SSDP, WS-Discovery, SLP, iPerf2/3, Tailscale DERP & Magicsock Disco, Slack Nebula, Tor, cjdns fc00) (`58`)**: `dns`, `lwres`, `mdns`, `llmnr`, `doh`, `dot`, `doq`, `odoh`, `dnscrypt`, `ddtp`, `nameserver`, `atnbp`, `doirp`, `dhcp`, `dhcpv6bulk`, `omapi`, `ntp`, `ntske`, `roughtime`, `tsp`, `timeproto`, `daytime`, `ptp`, `ssh`, `telnet`, `ftp`, `tftp`, `whois`, `rwhois`, `rlogin`, `rsh`, `rexec`, `who`, `finger`, `rfc1413`, `echoproto`, `discard`, `chargen`, `qotd`, `systat`, `netstat`, `xyplex`, `rje`, `iperf2`, `iperf3`, `stun`, `turn`, `turnchannel`, `xmcp`, `ssdp`, `wsdiscovery`, `slp`, `findnd`, `derp`, `tsdisco`, `nebula`, `tor`, `fc00`
+- **SNMPv1/v2c/v3 USM, Flow Telemetry, Cloud-Native Observability & Infrastructure Management (SNMPv1/v2c/v3 USM HMAC-SHA2/AES, AgentX, SMUX, Syslog & RFC 5425 Syslog-TLS, NetFlow, IPFIX, sFlow, NETCONF, OpenConfig gNMI, Open vSwitch OVSDB, OpenTelemetry OTLP, Prometheus/OpenMetrics, Grafana Loki, Fluentd, Graphite, OpenTSDB, InfluxDB Line, StatsD, Collectd, Zabbix, Riemann, Zipkin, PCP, IPMI/RMCP+, TCG TPM 2.0, TWAMP, GMPLS LMP, IETF ForCES, FRRouting Zebra, RPCAP/TZSP/ERSPAN/PeekRemote, Sebek/HPFEEDS) (`45`)**: `snmp1`, `snmp2`, `snmp3`, `agentx`, `smux`, `syslog`, `syslogtls`, `netflow`, `ipfix`, `sflow`, `userlog`, `ipdr`, `netconf`, `gnmi`, `ovsdb`, `otlp`, `prometheus`, `loki`, `fluentd`, `graphite`, `opentsdb`, `influxline`, `statsd`, `collectd`, `zabbix`, `riemann`, `zipkin`, `pmcd`, `pmproxy`, `ipmi`, `rsp`, `tpm`, `twamp`, `lmp`, `forces`, `zebra`, `ipvs`, `njack`, `rpcap`, `tzsp`, `arubaerm`, `erspanmarker`, `peekremote`, `sebek`, `hpfeeds`
+- **AAA, PKI/Certificates, Directory Services, Kerberos/Active Directory, SMB & Windows DCE/RPC (RADIUS, RadSec, TACACS+, Classic TACACS, Diameter, PANA, Fortinet FSSO, Kerberos v5/v4/kpasswd/KINK, NTLM, LDAP/CLDAP, ITU-T X.500 DAP/DSP/DISP/DOP/IDMP, SCIM 2.0, OCSP/CRL/PKIX-CMP/TSP/ACME/EST/SCEP/SCVP/DVCS/HKP, SMB2/3, SMBv1/CIFS, Samba CTDB/Witness, NetBIOS, WINS, DCE/RPC & Microsoft AD/DRSUAPI/LSARPC/Netlogon/SAMR/DCOM/WMI/MAPI) (`100`)**: `radius`, `radsec`, `tacacs`, `tacacsudp`, `diameter`, `pana`, `opsi`, `fortinetsso`, `kerberos`, `krb4`, `kpasswd`, `kink`, `ntlm`, `ldap`, `cldap`, `dap`, `dsp`, `disp`, `dop`, `idmp`, `scim`, `ocsp`, `crl`, `cmp`, `pkixtsp`, `acme`, `est`, `scep`, `scvp`, `dvcs`, `hkp`, `smb`, `smb1`, `ctdb`, `witness`, `nbns`, `nbss`, `nbdgm`, `winsrepl`, `dcerpc`, `epm`, `epm4`, `drsuapi`, `dssetup`, `lsarpc`, `netlogon`, `samr`, `srvsvc`, `wkssvc`, `svcctl`, `winreg`, `eventlog`, `eventlog6`, `spoolss`, `iremotewinspool`, `tsch`, `atsvc`, `efsrpc`, `frsapi`, `frsrpc`, `frstrans`, `fsrvp`, `netdfs`, `rras`, `pnp`, `initshutdown`, `trksvr`, `icpr`, `dnsserverrpc`, `clusapi`, `tapi`, `messenger`, `mdssvc`, `rpcecho`, `dcomoxid`, `remact`, `isystemactivator`, `iremunknown`, `iremunknown2`, `idispatch`, `itypeinfo`, `iprovclass`, `iwbem`, `iwbemcid`, `iwbemcidx`, `iwbemservices`, `mapi`, `emsmdb`, `nspi`, `rfr`, `dtpt`, `cdsclerk`, `cdssolicit`, `rdaclif`, `mgmt`, `conv`, `rsacct`, `rsmisc`, `rspgo`, `rsplcy`
+- **Email, Messaging Transfer & ISO/OSI Upper-Layer Presentation Stack (SMTP, LMTP, ODMR, IMAP, POP3, Poppassd, ManageSieve, JMAP, NNTP, ACAP, BEEP, MSP, Comsat/Talk/ntalk, ITU-T X.400 P1/P3/P7/P22, RFC 1006 TPKT, ISO COTP/Session/Presentation/ACSE/RTSE/ROSE/CMIP/FTAM, XOT, DLSw, UUCP, Kermit) (`32`)**: `smtp`, `lmtp`, `odmr`, `imap`, `pop3`, `poppassd`, `sieve`, `jmap`, `nntp`, `acap`, `beep`, `msp`, `comsat`, `talk`, `ntalk`, `x400p1`, `x400p3`, `x400p7`, `x400p22`, `tpkt`, `cotp`, `osises`, `osipres`, `acse`, `rtse`, `ros`, `cmip`, `ftam`, `xot`, `dlsw`, `uucp`, `kermit`
+- **3GPP 5G/LTE/UMTS/GSM Core & RAN, O-RAN RIC, SS7/SIGTRAN, GSMA eSIM & Lawful Intercept (5G NGAP, XnAP, F1AP, E1AP, W1AP, PFCP, ETSI 5G LI; O-RAN E2AP; LTE S1AP, X2AP, M2AP, M3AP, GTPv2-C, GTP', SGsAP, LCS-AP, SBc-AP, LTE NAS/RRC; UMTS/GSM/GPRS/Osmocom GSMTAP/Abis/GSUP/Osmux; SIGTRAN M3UA/M2UA/M2PA/SUA/IUA/V5UA/DUA/BICC/Q.931/LAPD/SSCOP; GSMA eSIM SGP.22/SGP.32 & CAT-TP; SMPP/UCP/CIMD/CMPP) (`81`)**: `ngap`, `xnap`, `f1ap`, `e1ap`, `w1ap`, `pfcp`, `li5g`, `e2ap`, `s1ap`, `x2ap`, `m2ap`, `m3ap`, `gtpc`, `gtpprime`, `sgsap`, `lcsap`, `sbcap`, `ltenas`, `lterrc`, `lterrcudp`, `nbap`, `rua`, `hnbap`, `sabp`, `cbsp`, `mbmssync`, `nbrtpmux`, `fpmux`, `umtsrrc`, `gprsns`, `gprsllc`, `gprssndcp`, `gsmipa`, `gsmtap`, `gsmtaplapd`, `gsmtaplog`, `gsmrlp`, `gsmsim`, `lapdm`, `gsup`, `osmux`, `gmr1bcch`, `uma`, `a11`, `a21`, `wimaxasncp`, `wimaxmacphy`, `dectmitelrfp`, `dectnr`, `m3ua`, `m2ua`, `m2pa`, `sua`, `iua`, `v5ua`, `dua`, `bicc`, `q931`, `lapd`, `sscop`, `tali`, `rudp`, `ipdc`, `sgp22`, `sgp32`, `cattp`, `smpp`, `ucp`, `cimd`, `cmpp`, `snpp`, `ulp`, `ilp`, `pktc`, `pktcmtafqdn`, `pcli`, `pktccc`, `redbackli`, `enrp`, `realmrsip`, `linxtcp`
+- **VoIP, SIP/RTP/SRTCP/ZRTP, WebRTC & Enterprise Telephony (SIP, SigComp, RTP, RTCP, SRTCP, ZRTP, MIKEY, WebRTC DataChannel `rtcdc`, BFCP, MSRP, MRCPv2, RTPproxy, H.323/H.225/H.245/H.223/H.501/H.283 LCT, ITU-T T.124/T.125, MEGACO/H.248, MGCP, Cisco SCCP & GED-125, Asterisk IAX2, Nortel UNISTIM, Alcatel UA/UDP, ECMA CSTA, COPS, V.150.1 SPRT, AudioCodes ACDR) (`31`)**: `sip`, `sigcomp`, `rtp`, `rtcp`, `srtcp`, `zrtp`, `mikey`, `rtcdc`, `bfcp`, `msrp`, `mrcpv2`, `rtpproxy`, `h323`, `h245`, `h223`, `h501`, `lct`, `t124`, `t125`, `megaco`, `h248`, `mgcp`, `sccp`, `ged125`, `iax2`, `unistim`, `uaudp`, `csta`, `cops`, `sprt`, `acdr`
+- **Industrial OT, ICS/SCADA, Power Grid/Substation, Smart Metering, Building Automation & EV Charging (Modbus TCP/RTU, DNP3 & IEEE 1815 DNP3-SA v5, IEC 60870-5-101/103/104, IEC 61850 MMS & 61850-90-5 R-GOOSE/R-SV, IEEE C37.118 Synchrophasor/PDC, SEL Fast Meter, Siemens S7comm/S7comm+/SINEC H1, OPC UA, EtherNet/IP, TwinCAT ADS/AMS, Omron FINS, Mitsubishi MELSEC, GE SRTP/EGD, ROC+/BSAP, HART-IP, FOUNDATION Fieldbus HSE, openSAFETY, BACnet, KNXnet/IP, LonTalk, Haystack, SIA OSDP, DLMS/COSEM, ANSI C12.22, IEEE 2030.5, OpenADR, ISO 15118 V2G, OCPP, OCPI, SEMI HSMS, MTConnect, HiSLIP/VXI-11/VICP/EPICS) (`65`)**: `modbus`, `mbrtu`, `dnp3`, `dnp3sa`, `iec101`, `iec103`, `iec104`, `mms`, `rgoose`, `rsv`, `synchrophasor`, `pdc`, `selfm`, `lg8979`, `elcom`, `cp2179`, `s7comm`, `s7commplus`, `h1`, `opcua`, `ethernetip`, `ams`, `fins`, `melsec`, `gesrtp`, `egd`, `rocplus`, `bsap`, `ecmp`, `hartip`, `ff`, `opensafetyudp`, `pcom`, `optommp`, `sbus`, `esio`, `sickcolaa`, `sickcolab`, `fivecolegacy`, `hcrt`, `hsms`, `mtconnect`, `bacnet`, `knxnetip`, `lon`, `haystack`, `osdp`, `echonetlite`, `dlms`, `c1222`, `dlt645`, `mbus`, `sml`, `ieee20305`, `openadr`, `iso15118`, `ocpp`, `ocpi`, `hislip`, `vicp`, `vxi11core`, `vxi11async`, `vxi11intr`, `adwin`, `epicsca`
+- **Automotive Diagnostics/SOA, Rail, Robotics/DDS & Drone/UAV Control (AUTOSAR SOME/IP, SOME/IP-SD, COVESA vSomeIP, AUTOSAR DLT/UDP-NM/Bus-Mirroring/PDU-Transport, ISO 13400 DoIP, ISO 14229 UDS, BMW HSFZ, ASAM MCD-1 XCP, CAN-over-Ethernet/Cannelloni/socketcand/CiA 309-3, IEC 61375 Train TRDP, Roco Z21, OMG DDS-RTPS, ROS 1 TCPROS, Eclipse Zenoh, MAVLink v2, DJI UAV, Parrot AR.Drone) (`24`)**: `someip`, `someipsd`, `vsomeip`, `dlt`, `autosarnm`, `busmirroring`, `pdutransport`, `doip`, `uds`, `hsfz`, `xcp`, `caneth`, `cannelloni`, `socketcand`, `cia3093`, `gryphon`, `trdp`, `z21`, `rtps`, `tcpros`, `zenoh`, `mavlink`, `djiuav`, `ardrone`
+- **IoT, Constrained REST Security (`COSE`/`EDHOC`/`OSCORE`), Matter/Thread/ZigBee, Enterprise Wi-Fi, Healthcare & Printing (CoAP, RFC 9052 COSE, RFC 9528 EDHOC, RFC 8613 OSCORE, MQTT-SN, Matter, Thread MLE/TREL, 6LoWPAN, IEEE 802.15.4/ZEPv2 & ZigBee PRO/Green Power/Smart Energy, LoRaWAN GWMP, AllJoyn, OpenDOF, LIFX, TP-Link Kasa, EPCglobal RFID LLRP, USB/IP, MA-USB, OBEX, Wi-Fi DPP/LWAPP/802.11F/Kismet/Aruba RTLS/Ubiquiti UBDP, DICOM, HL7 v2 MLLP, HL7 FHIR R4, IPP, CUPS, LPD, Canon BJNP, HP PJL, Epson ESC/POS, Zebra ZPL, SANE) (`62`)**: `coap`, `cose`, `edhoc`, `oscore`, `mqttsn`, `matter`, `mle`, `trel`, `sixlowpan`, `zep`, `ieee802154`, `nxp802154sniffer`, `zbeeaps`, `zbeebeacon`, `zbeegp`, `zbeenwk`, `zbeezcl`, `zbeezdp`, `zbipbeacon`, `scop`, `lorapktfwd`, `ardp`, `ajns`, `dof`, `dtps`, `lifx`, `tplinksmarthome`, `tfp`, `llrp`, `usbip`, `mausb`, `obex`, `wlan`, `iapp`, `lwapp`, `dpp`, `kismet`, `kdsp`, `wassp`, `mint`, `tapa`, `cwids`, `rtls`, `ubdp`, `brp`, `wsp`, `wtp`, `wtls`, `pptp`, `atmtcp`, `dicom`, `hl7`, `fhir`, `ipp`, `cups`, `lpd`, `ndps`, `bjnp`, `hpjpl`, `escpos`, `zpl`, `sane`
+- **SAN/RDMA Storage (`NVMe/TCP`, `iSCSI`, `RoCEv2`, `iWARP`), Distributed Filesystems, ONC-RPC/NFS & Dev Tooling (NVMe/TCP, iSCSI, iSNS, iFCP, RoCEv2, iWARP MPA/RDMAP, Intel Omni-Path, NBD, NDMP, Portmap, NFSv3/v4 & ONC-RPC/NIS+/YP, Ceph, GlusterFS, BeeGFS, Hadoop HDFS, OCFS2, Linux DLM3/Netdump/TIPC, 9P2000.L, OpenAFS/Rx, Apple AFP/DSI, Novell NCP, Rsync, UFTP v4/v5, Dropbox LAN Sync, Syncthing, Git, CVS, Bazaar, Monotone, distcc, Android ADB, JDWP, GDB) (`72`)**: `nvmetcp`, `iscsi`, `isns`, `ifcp`, `rocev2`, `iwarpmpa`, `rdmap`, `opafe`, `nbd`, `ndmp`, `portmap`, `nfs`, `nfsmount`, `nfsacl`, `nfsauth`, `nlm`, `klm`, `nsm`, `statnotify`, `rquota`, `pcnfsd`, `fmp`, `sgimount`, `bootparams`, `rstat`, `rusers`, `rwall`, `rexd`, `sadmind`, `spray`, `ypserv`, `ypbind`, `yppasswd`, `ypxfr`, `nisplus`, `nispluscb`, `ceph`, `glusterfs`, `glustermgmt`, `glusterhnd`, `glusterpmap`, `glustercbk`, `glusterdump`, `beegfs`, `hdfs`, `hdfsdata`, `ocfs2`, `dlm3`, `netdump`, `tipc`, `p9`, `afs`, `rx`, `afp`, `dsi`, `ncp`, `rsync`, `uftp4`, `uftp5`, `dblsp`, `dblspdisc`, `syncthing`, `laplink`, `git`, `cvspserver`, `bzr`, `netsync`, `distcc`, `adb`, `adbcs`, `jdwp`, `gdb`
+- **SQL/NoSQL Databases, Event Streaming Brokers, Binary RPC, Cluster Coordination & P2P/Web3 (PostgreSQL, MySQL, MS SQL TDS, Oracle TNS, IBM Db2 DRDA, Firebird, ClickHouse, Redis, Memcached, Couchbase, MongoDB, Cassandra CQL, ScyllaDB, Neo4j Bolt, Aerospike, Tarantool, RethinkDB, Apache Ignite, Hazelcast, Elasticsearch, Solr; Kafka, Pulsar, NATS, AMQP, MQTT, ActiveMQ Artemis/OpenWire, STOMP, IBM MQ, ZeroMQ ZMTP, nanomsg NNG, Aeron, 29West LBM/LBT, Beanstalkd, Gearman; Thrift, Dubbo, Cap'n Proto, Hessian, CORBA GIOP/ZIOP/MIOP, Java RMI, ZeroC IceP, D-Bus, .NET NMF, Tuxedo; ZooKeeper, Consul/Serf, Corosync, JGroups, Erlang EPMD, Slurm, VMware ESXi; BitTorrent/DHT/uTP, libp2p, Bitcoin, Monero, Stratum v1, Ethereum devp2p/discv4/discv5, Nano, Nostr) (`89`)**: `postgres`, `mysql`, `mssql`, `tns`, `drda`, `gdsdb`, `clickhouse`, `redis`, `memcached`, `couchbase`, `mongodb`, `cql`, `scylla`, `bolt`, `aerospike`, `tarantool`, `rethinkdb`, `kt`, `ignite`, `hzlcst`, `elasticsearch`, `solr`, `kafka`, `pulsar`, `nats`, `amqp`, `mqtt`, `artemis`, `openwire`, `stomp`, `mq`, `zmtp`, `nng`, `aeron`, `lbmr`, `lbmsrs`, `lbtrm`, `lbtru`, `yami`, `beanstalkd`, `gearman`, `thrift`, `dubbo`, `capnp`, `hessian`, `giop`, `ziop`, `miop`, `rmi`, `icep`, `etch`, `drb`, `banana`, `dbus`, `nmf`, `tuxedo`, `zookeeper`, `serf`, `corosync`, `jgroups`, `ath`, `epmd`, `erldp`, `slurm`, `vmwarehb`, `compstatus`, `knet`, `bittorrent`, `btdht`, `bttracker`, `btutp`, `lsd`, `edonkey`, `gnutella`, `slsk`, `manolito`, `gift`, `jxta`, `libp2p`, `udt`, `kdp`, `bitcoin`, `monero`, `stratumv1`, `devp2p`, `ethdiscv4`, `ethdiscv5`, `nano`, `nostr`
+- **Capital Markets/HFT, Enterprise ERP (`SAP`), Space/DTN (`CCSDS`/`BPv7`), Aviation/Defense, Maritime & SDR (FIX, FIX SBE, Nasdaq OUCH/SoupBinTCP/SoupTCP/MoldUDP/MoldUDP64, Cboe BOE, IEX DEEP, Deutsche Boerse T7 XTI, ISO 8583, ZVT POS; SAP NI/Diag/IGS/RFC/HANA HDB, Z39.50, DICT; CCSDS Space Packet, CFDP, DTN Bundle Protocol BPv6/BPv7, LTP, TCPCL, DTN AMP, NASA/ESA EHS, SeedLink; EUROCONTROL ASTERIX & FMTP, IEEE 1278 DIS, CIGI, NATO STANAG 5066/4406/5602/ACP 142, RFC 5444 PacketBB; NMEA 0183, IEC 61162-450, NTRIP GNSS; VITA 49 VRT, USRP UHD, RFtap, TETRA, DMR, D-STAR, M17, Spirent AX/4000) (`50`)**: `fix`, `fixsbe`, `ouch`, `soupbintcp`, `nasdaqsoup`, `moldudp`, `moldudp64`, `cboeboe`, `iexdeep`, `xti`, `iso8583`, `zvt`, `sapni`, `sapdiag`, `sapigs`, `saprfc`, `saphdb`, `z3950`, `dictp`, `ccsds`, `cfdp`, `bpv6`, `bpv7`, `ltp`, `tcpcl`, `amp`, `ehs`, `seedlink`, `asterix`, `fmtp`, `dis`, `cigi`, `simple`, `s5066sis`, `dmp`, `p772`, `pmul`, `packetbb`, `nmea0183`, `iec61162450`, `ntrip`, `vrt`, `uhd`, `rftap`, `tetra`, `dmrd`, `dstar`, `m17`, `ax4000`, `interlink`
+- **Media Streaming, Broadcast/Pro-AV, Stage Lighting, Machine Vision, Remote Desktop, Gaming & Chat (RTSP, RTMP, SRT, MPEG-2 TS, DSM-CC, ALC/LCT, SAP/SDP, RDT, MMS, DVB-IPDC/SimulCrypt, ATSC 3.0 LLS, DTCP-IP, VSIP; Art-Net, ANSI E1.31 sACN, ENTTEC DMX, Pathport, ILDA IDN, AES70 OCP.1, Lawo Ember+ S101, Harman HiQnet, OSC, Apple RTP-MIDI, VBAN, Squeezebox SliMP3, BluOS LSDP, GigE Vision GVCP/GVSP, PTP/IP; RDP/RDP-UDP, VNC, SPICE, X11/XDMCP, Synergy; Valve Source A2S/Steam IHS, RakNet/Minecraft, Quake I-III/QuakeWorld, WoW, Tibia, TeamSpeak 2/3 TSDNS; IRC, XMPP, Sametime, AIM, ICQ, MSN, YMSG, QQ/OICQ) (`65`)**: `rtsp`, `rtmp`, `srt`, `mp2t`, `dsmcc`, `alc`, `sap`, `rdt`, `msmms`, `dvbipdc`, `simulcrypt`, `lls`, `lsc`, `dtcpip`, `vsip`, `tivoconnect`, `artnet`, `acn`, `enttec`, `pathport`, `idn`, `ocp1`, `s101`, `hiqnet`, `osc`, `applemidi`, `vban`, `slimp3`, `lsdp`, `cast`, `gvcp`, `gvsp`, `ptpip`, `rdp`, `rdpudp`, `vnc`, `spice`, `x11`, `xdmcp`, `synergy`, `a2s`, `steamihsdiscovery`, `raknet`, `quake`, `quake2`, `quake3`, `quakeworld`, `wow`, `tibia`, `armagetronad`, `dpnet`, `ts2`, `tsdns`, `irc`, `xmpp`, `sametime`, `aim`, `icq`, `msnms`, `ymsg`, `gadugadu`, `oicq`, `skype`, `dcc`, `reloadframing`
 
 ## Core Documentation
 
-- [Website & Browser Playground](https://frameassembly-lang.dev/): Compile `.frasm` code and decompile `.pcap`/`.pcapng` captures locally in WebAssembly.
-- [Full Prompt-Injection Reference (`llms-full.txt`)](https://frameassembly-lang.dev/llms-full.txt): Complete `.frasm` v3.7.0 reference covering all 206 protocol modifier signatures, bounds, defaults, recipes, PCAP anonymization rules, and transport matrices.
+- [Website & Browser Playground](https://frameassembly-lang.dev/): Compile `.frasm` code and decompile `.pcap`/`.pcapng` captures offline in WebAssembly.
+- [Full Prompt-Injection Reference (`llms-full.txt`)](https://frameassembly-lang.dev/llms-full.txt): Complete `.frasm` v3.8.0 specification covering all 1,175 protocol modifier signatures, bounds, defaults, recipes, PCAP confidentiality redaction rules, and transport matrices.
 - [Learn FrameAssembly (`frameassembly-lang.dev/learn`)](https://frameassembly-lang.dev/learn): Five-Minute Quickstart, The FrameAssembly Book, interactive browser Debugging Labs, and FrameAssembly by Example.
-- [206-Protocol Reference (`frameassembly-lang.dev/docs`)](https://frameassembly-lang.dev/docs): Field-by-field guide for L2 (`34`), L3 (`39`), L4 (`5`), and L7 (`128`) protocols and transport overrides.
-- [Use Cases & Recipes (`frameassembly-lang.dev/use-cases`)](https://frameassembly-lang.dev/use-cases): Recipes for SNMPv3 USM, Shadow IT/NDR, VLAN/QinQ, OT/SCADA, 5G core, and PCAP anonymization.
+- [1,175-Protocol Reference (`frameassembly-lang.dev/docs`)](https://frameassembly-lang.dev/docs): Field-by-field protocol syntax and wire-default reference organized across 16 vertical pages.
+- [Use Cases & Recipes (`frameassembly-lang.dev/use-cases`)](https://frameassembly-lang.dev/use-cases): Compilable workflows for SNMPv3 USM, Suricata/Zeek NDR, VLAN/QinQ/MPLS, OT/SCADA, 5G Core, and TAC PCAP sanitization.
 
 ## Optional
 
-- [AI Discovery Index (`llms.txt`)](https://frameassembly-lang.dev/llms.txt): Canonical domain location of this AI discovery index.
-- [GitHub Raw `llms-full.txt` Mirror](https://raw.githubusercontent.com/SteveWinschel/FrameAssembly/main/llms-full.txt): Raw repository mirror of the full prompt-injection reference.
-- [ISO/IEC 14977 EBNF (`grammar.ebnf`)](https://raw.githubusercontent.com/SteveWinschel/FrameAssembly/main/grammar.ebnf): Formal `.frasm` grammar specification.
+- [AI Discovery Index (`llms.txt`)](https://frameassembly-lang.dev/llms.txt): Canonical domain URL for this FrameAssembly v3.8.0 AI discovery and search index.
+- [FrameAssembly AI Dataset (Hugging Face)](https://huggingface.co/datasets/SteveWinschel/frameassembly-ai-dataset): Stratified 55,000-record, 7-config / 13-split compiler-verified dataset covering ChatML SFT text-to-.frasm, PCAP decompile and Crypto-PAn redaction, compiler DPO repair, .frasm edit and refactor, wire-hex to .frasm, RLVR verifiable-reward tasks for TRL GRPOTrainer, and FrameAssembly-Eval with 1,175/1,175 protocol recall in every split.
+- [GitHub Raw `llms-full.txt` Mirror](https://raw.githubusercontent.com/SteveWinschel/FrameAssembly/main/llms-full.txt): Raw repository mirror of the self-contained 1,175-protocol prompt reference.
+- [ISO/IEC 14977 EBNF (`grammar.ebnf`)](https://raw.githubusercontent.com/SteveWinschel/FrameAssembly/main/grammar.ebnf): Formal `.frasm` syntax grammar specification.
 - [GGML BNF (`frameassembly.gbnf`)](https://raw.githubusercontent.com/SteveWinschel/FrameAssembly/main/frameassembly.gbnf): Constrained-decoding grammar for `llama.cpp` and `XGrammar`.
 - [Lark Earley CFG (`frameassembly.lark`)](https://raw.githubusercontent.com/SteveWinschel/FrameAssembly/main/frameassembly.lark): Earley context-free grammar for `llguidance` and Lark-based engines.
-- [Repository README (`README.md`)](https://raw.githubusercontent.com/SteveWinschel/FrameAssembly/main/README.md): Project overview, installation channels, and CLI quickstart.
-- [Crates.io (`frameassembly`)](https://crates.io/crates/frameassembly): Rust CLI and library package (`cargo install frameassembly`).
-- [VS Code Extension (`SteveWinschel.frameassembly-vscode`)](https://marketplace.visualstudio.com/items?itemName=SteveWinschel.frameassembly-vscode): Syntax highlighting, snippets, hover/outline/go-to-definition, and live WebAssembly diagnostics.
+- [Repository README (`README.md`)](https://raw.githubusercontent.com/SteveWinschel/FrameAssembly/main/README.md): Project overview, installation channels, and lean CLI quickstart.
+- [Crates.io (`frameassembly`)](https://crates.io/crates/frameassembly): Official Rust CLI and library crate (`cargo install frameassembly`).
+- [VS Code Extension (`SteveWinschel.frameassembly-vscode`)](https://marketplace.visualstudio.com/items?itemName=SteveWinschel.frameassembly-vscode): Syntax highlighting, declarative snippets, hover/outline/go-to-definition, and live WebAssembly diagnostics.

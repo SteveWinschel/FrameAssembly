@@ -17,7 +17,7 @@ use crate::parser::{ParsedField, Stream, tag};
 /// Parses an AH protocol declaration or IPsec parameter field.
 pub(crate) fn parse_ah_field<'i, 'a>(input: &mut Stream<'i, 'a>) -> PResult<ParsedField<'a>> {
     alt((
-        tag(Token::Ah).map(|(_, s)| ParsedField::Protocol(Protocol::Ah, (s.start, s.len()))),
+        tag(Token::Kw("ah")).map(|(_, s)| ParsedField::Protocol(Protocol::Ah, (s.start, s.len()))),
         super::ipsec::parse_ipsec_field,
     ))
     .parse_next(input)

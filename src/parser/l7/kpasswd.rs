@@ -16,18 +16,18 @@ use crate::parser::{ParsedField, Stream, parse_u32, tag};
 /// Parses a `kpasswd` protocol declaration or RFC 3244 header modifier.
 pub(crate) fn parse_kpasswd_field<'i, 'a>(input: &mut Stream<'i, 'a>) -> PResult<ParsedField<'a>> {
     alt((
-        tag(Token::Kpasswd)
+        tag(Token::Kw("kpasswd"))
             .map(|(_, s)| ParsedField::Protocol(Protocol::Kpasswd, (s.start, s.len()))),
-        tag(Token::Request).map(|(_, s)| {
+        tag(Token::Kw("request")).map(|(_, s)| {
             ParsedField::L7StringField("KPASSWD_MSG_TYPE", "request", (s.start, s.len()))
         }),
-        tag(Token::Reply).map(|(_, s)| {
+        tag(Token::Kw("reply")).map(|(_, s)| {
             ParsedField::L7StringField("KPASSWD_MSG_TYPE", "reply", (s.start, s.len()))
         }),
-        (tag(Token::Version), cut_err(parse_u32)).map(|((_, s), v)| {
+        (tag(Token::Kw("version")), cut_err(parse_u32)).map(|((_, s), v)| {
             ParsedField::L7U32Field("KPASSWD_VERSION", v, (s.start, s.end - s.start))
         }),
-        (tag(Token::ResultCode), cut_err(parse_u32)).map(|((_, s), v)| {
+        (tag(Token::Kw("resultcode")), cut_err(parse_u32)).map(|((_, s), v)| {
             ParsedField::L7U32Field("KPASSWD_RESULTCODE", v, (s.start, s.end - s.start))
         }),
     ))

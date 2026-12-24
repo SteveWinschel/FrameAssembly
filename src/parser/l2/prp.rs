@@ -17,17 +17,18 @@ use crate::parser::{ParsedField, Stream, parse_mac, parse_u32, tag};
 /// Parses an IEC 62439-3 PRP protocol declaration or Supervision modifier field.
 pub(crate) fn parse_prp_field<'i, 'a>(input: &mut Stream<'i, 'a>) -> PResult<ParsedField<'a>> {
     alt((
-        tag(Token::Prp).map(|(_, s)| ParsedField::Protocol(Protocol::Prp, (s.start, s.len()))),
-        tag(Token::DuplicateAccept).map(|(_, s)| {
+        tag(Token::Kw("prp"))
+            .map(|(_, s)| ParsedField::Protocol(Protocol::Prp, (s.start, s.len()))),
+        tag(Token::Kw("duplicateaccept")).map(|(_, s)| {
             ParsedField::L7StringField("PRP_TYPE", "duplicateaccept", (s.start, s.len()))
         }),
-        tag(Token::DuplicateDiscard).map(|(_, s)| {
+        tag(Token::Kw("duplicatediscard")).map(|(_, s)| {
             ParsedField::L7StringField("PRP_TYPE", "duplicatediscard", (s.start, s.len()))
         }),
-        (tag(Token::SeqNum), cut_err(parse_u32)).map(|((_, s), v)| {
+        (tag(Token::Kw("seqnum")), cut_err(parse_u32)).map(|((_, s), v)| {
             ParsedField::L7U32Field("PRP_SEQNUM", v, (s.start, s.end - s.start))
         }),
-        (tag(Token::MacAddressKw), cut_err(parse_mac)).map(|((_, s), v)| {
+        (tag(Token::Kw("macaddress")), cut_err(parse_mac)).map(|((_, s), v)| {
             ParsedField::L7MacField("PRP_MACADDRESS", v, (s.start, s.end - s.start))
         }),
     ))

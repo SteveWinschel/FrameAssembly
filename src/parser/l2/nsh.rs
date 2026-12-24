@@ -37,18 +37,19 @@ fn nsh_next_proto_code(raw: &str) -> Option<u32> {
 pub(crate) fn parse_nsh_field<'i, 'a>(input: &mut Stream<'i, 'a>) -> PResult<ParsedField<'a>> {
     alt((
         alt((
-            tag(Token::Nsh).map(|(_, s)| ParsedField::Protocol(Protocol::Nsh, (s.start, s.len()))),
-            (tag(Token::Version), cut_err(parse_u32)).map(|((_, s), v)| {
+            tag(Token::Kw("nsh"))
+                .map(|(_, s)| ParsedField::Protocol(Protocol::Nsh, (s.start, s.len()))),
+            (tag(Token::Kw("version")), cut_err(parse_u32)).map(|((_, s), v)| {
                 ParsedField::L7U32Field("NSH_VERSION", v, (s.start, s.end - s.start))
             }),
-            tag(Token::Oam).map(|(_, s)| ParsedField::L7Flag("NSH_OAM", (s.start, s.len()))),
-            (tag(Token::MdType), cut_err(parse_u32)).map(|((_, s), v)| {
+            tag(Token::Kw("oam")).map(|(_, s)| ParsedField::L7Flag("NSH_OAM", (s.start, s.len()))),
+            (tag(Token::Kw("mdtype")), cut_err(parse_u32)).map(|((_, s), v)| {
                 ParsedField::L7U32Field("NSH_MD_TYPE", v, (s.start, s.end - s.start))
             }),
         )),
         alt((
             (
-                tag(Token::NextProto),
+                tag(Token::Kw("nextproto")),
                 cut_err(alt((
                     parse_u32,
                     parse_any_str
@@ -59,13 +60,13 @@ pub(crate) fn parse_nsh_field<'i, 'a>(input: &mut Stream<'i, 'a>) -> PResult<Par
                 .map(|((_, s), v)| {
                     ParsedField::L7U32Field("NSH_NEXT_PROTO", v, (s.start, s.end - s.start))
                 }),
-            (tag(Token::Spi), cut_err(parse_u32)).map(|((_, s), v)| {
+            (tag(Token::Kw("spi")), cut_err(parse_u32)).map(|((_, s), v)| {
                 ParsedField::L7U32Field("NSH_SPI", v, (s.start, s.end - s.start))
             }),
-            (tag(Token::Si), cut_err(parse_u32)).map(|((_, s), v)| {
+            (tag(Token::Kw("si")), cut_err(parse_u32)).map(|((_, s), v)| {
                 ParsedField::L7U32Field("NSH_SI", v, (s.start, s.end - s.start))
             }),
-            (tag(Token::ContextVal), cut_err(parse_hex_bytes)).map(|((_, s), b)| {
+            (tag(Token::Kw("context")), cut_err(parse_hex_bytes)).map(|((_, s), b)| {
                 ParsedField::L7BytesField("NSH_CONTEXT", b, (s.start, s.end - s.start))
             }),
         )),

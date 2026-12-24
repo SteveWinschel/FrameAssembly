@@ -18,25 +18,28 @@ use crate::parser::{ParsedField, Stream, parse_i32, parse_str_val, tag};
 pub(crate) fn parse_kerberos_field<'i, 'a>(input: &mut Stream<'i, 'a>) -> PResult<ParsedField<'a>> {
     alt((
         alt((
-            tag(Token::Kerberos)
+            tag(Token::Kw("kerberos"))
                 .map(|(_, s)| ParsedField::Protocol(Protocol::Kerberos, (s.start, s.len()))),
-            tag(Token::AsReq).map(|(_, s)| ParsedField::L7Flag("AS_REQ", (s.start, s.len()))),
-            tag(Token::AsRep).map(|(_, s)| ParsedField::L7Flag("AS_REP", (s.start, s.len()))),
-            tag(Token::TgsReq).map(|(_, s)| ParsedField::L7Flag("TGS_REQ", (s.start, s.len()))),
-            tag(Token::TgsRep).map(|(_, s)| ParsedField::L7Flag("TGS_REP", (s.start, s.len()))),
+            tag(Token::Kw("asreq")).map(|(_, s)| ParsedField::L7Flag("AS_REQ", (s.start, s.len()))),
+            tag(Token::Kw("asrep")).map(|(_, s)| ParsedField::L7Flag("AS_REP", (s.start, s.len()))),
+            tag(Token::Kw("tgsreq"))
+                .map(|(_, s)| ParsedField::L7Flag("TGS_REQ", (s.start, s.len()))),
+            tag(Token::Kw("tgsrep"))
+                .map(|(_, s)| ParsedField::L7Flag("TGS_REP", (s.start, s.len()))),
         )),
         alt((
-            tag(Token::KrbError).map(|(_, s)| ParsedField::L7Flag("KRB_ERROR", (s.start, s.len()))),
-            (tag(Token::Realm), cut_err(parse_str_val)).map(|((_, s), v)| {
+            tag(Token::Kw("krberror"))
+                .map(|(_, s)| ParsedField::L7Flag("KRB_ERROR", (s.start, s.len()))),
+            (tag(Token::Kw("realm")), cut_err(parse_str_val)).map(|((_, s), v)| {
                 ParsedField::L7StringField("REALM", v, (s.start, s.end - s.start))
             }),
-            (tag(Token::Cname), cut_err(parse_str_val)).map(|((_, s), v)| {
+            (tag(Token::Kw("cname")), cut_err(parse_str_val)).map(|((_, s), v)| {
                 ParsedField::L7StringField("CNAME", v, (s.start, s.end - s.start))
             }),
-            (tag(Token::Sname), cut_err(parse_str_val)).map(|((_, s), v)| {
+            (tag(Token::Kw("sname")), cut_err(parse_str_val)).map(|((_, s), v)| {
                 ParsedField::L7StringField("SNAME", v, (s.start, s.end - s.start))
             }),
-            (tag(Token::Etype), cut_err(parse_i32))
+            (tag(Token::Kw("etype")), cut_err(parse_i32))
                 .map(|((_, s), v)| ParsedField::L7I32Field("ETYPE", v, (s.start, s.end - s.start))),
         )),
     ))

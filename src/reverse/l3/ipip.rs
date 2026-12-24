@@ -48,7 +48,7 @@ pub(crate) fn dissect_ipip(
         push_if(&mut tokens, "proto", v6.next_header, expected_proto);
         sd(Protocol::Ipip, tokens, residual)
     } else {
-        let Some(v4) = super::ip::extract_ipv4_l3(bytes) else {
+        let Some(v4) = super::ip::extract_ipv4_l3(bytes, false) else {
             return sd(Protocol::Ipip, tokens, bytes.to_vec());
         };
         if outer_is_ipv6 {

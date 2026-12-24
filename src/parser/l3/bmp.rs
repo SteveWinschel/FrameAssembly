@@ -21,47 +21,48 @@ use crate::parser::{
 pub(crate) fn parse_bmp_field<'i, 'a>(input: &mut Stream<'i, 'a>) -> PResult<ParsedField<'a>> {
     alt((
         alt((
-            tag(Token::Bmp).map(|(_, s)| ParsedField::Protocol(Protocol::Bmp, (s.start, s.len()))),
-            tag(Token::Routemon).map(|(_, s)| {
+            tag(Token::Kw("bmp"))
+                .map(|(_, s)| ParsedField::Protocol(Protocol::Bmp, (s.start, s.len()))),
+            tag(Token::Kw("routemon")).map(|(_, s)| {
                 ParsedField::L7StringField("BMP_TYPE", "ROUTEMON", (s.start, s.len()))
             }),
-            tag(Token::StatsReport).map(|(_, s)| {
+            tag(Token::Kw("statsreport")).map(|(_, s)| {
                 ParsedField::L7StringField("BMP_TYPE", "STATSREPORT", (s.start, s.len()))
             }),
-            tag(Token::PeerDown).map(|(_, s)| {
+            tag(Token::Kw("peerdown")).map(|(_, s)| {
                 ParsedField::L7StringField("BMP_TYPE", "PEERDOWN", (s.start, s.len()))
             }),
-            tag(Token::PeerUp)
+            tag(Token::Kw("peerup"))
                 .map(|(_, s)| ParsedField::L7StringField("BMP_TYPE", "PEERUP", (s.start, s.len()))),
-            tag(Token::Initiation).map(|(_, s)| {
+            tag(Token::Kw("initiation")).map(|(_, s)| {
                 ParsedField::L7StringField("BMP_TYPE", "INITIATION", (s.start, s.len()))
             }),
-            tag(Token::Termination).map(|(_, s)| {
+            tag(Token::Kw("termination")).map(|(_, s)| {
                 ParsedField::L7StringField("BMP_TYPE", "TERMINATION", (s.start, s.len()))
             }),
         )),
         alt((
-            (tag(Token::Version), parse_u8)
+            (tag(Token::Kw("version")), parse_u8)
                 .map(|((_, s), v)| ParsedField::VersionByte(v, (s.start, s.end - s.start))),
-            (tag(Token::PeerType), cut_err(parse_u8)).map(|((_, s), v)| {
+            (tag(Token::Kw("peertype")), cut_err(parse_u8)).map(|((_, s), v)| {
                 ParsedField::L7U32Field("BMP_PEER_TYPE", u32::from(v), (s.start, s.end - s.start))
             }),
-            (tag(Token::Flags), parse_u8)
+            (tag(Token::Kw("flags")), parse_u8)
                 .map(|((_, s), v)| ParsedField::FlagsByte(v, (s.start, s.end - s.start))),
-            (tag(Token::PeerIp), cut_err(parse_ip)).map(|((_, s), v)| {
+            (tag(Token::Kw("peerip")), cut_err(parse_ip)).map(|((_, s), v)| {
                 ParsedField::L7IpField("BMP_PEER_IP", v, (s.start, s.end - s.start))
             }),
-            (tag(Token::Asn), parse_u32)
+            (tag(Token::Kw("asn")), parse_u32)
                 .map(|((_, s), v)| ParsedField::Asn(v, (s.start, s.end - s.start))),
         )),
         alt((
-            (tag(Token::BgpId), parse_ip)
+            (tag(Token::Kw("bgpid")), parse_ip)
                 .map(|((_, s), v)| ParsedField::BgpId(v, (s.start, s.end - s.start))),
-            (tag(Token::SysName), parse_str_val)
+            (tag(Token::Kw("sysname")), parse_str_val)
                 .map(|((_, s), v)| ParsedField::SysName(v, (s.start, s.end - s.start))),
-            (tag(Token::SysDesc), parse_str_val)
+            (tag(Token::Kw("sysdesc")), parse_str_val)
                 .map(|((_, s), v)| ParsedField::SysDesc(v, (s.start, s.end - s.start))),
-            (tag(Token::Reason), parse_u16).map(|((_, s), v)| {
+            (tag(Token::Kw("reason")), parse_u16).map(|((_, s), v)| {
                 ParsedField::L7U32Field("BMP_REASON", u32::from(v), (s.start, s.end - s.start))
             }),
         )),

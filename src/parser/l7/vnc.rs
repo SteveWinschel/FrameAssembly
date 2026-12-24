@@ -19,35 +19,36 @@ use crate::parser::{ParsedField, Stream, parse_any_str, parse_str_val, parse_u32
 pub(crate) fn parse_vnc_field<'i, 'a>(input: &mut Stream<'i, 'a>) -> PResult<ParsedField<'a>> {
     alt((
         alt((
-            tag(Token::Vnc).map(|(_, s)| ParsedField::Protocol(Protocol::Vnc, (s.start, s.len()))),
-            (tag(Token::MsgType), cut_err(parse_any_str)).map(|((_, s), v)| {
+            tag(Token::Kw("vnc"))
+                .map(|(_, s)| ParsedField::Protocol(Protocol::Vnc, (s.start, s.len()))),
+            (tag(Token::Kw("msgtype")), cut_err(parse_any_str)).map(|((_, s), v)| {
                 ParsedField::L7StringField("MSG_TYPE", v, (s.start, s.end - s.start))
             }),
-            (tag(Token::Version), cut_err(parse_str_val)).map(|((_, s), v)| {
+            (tag(Token::Kw("version")), cut_err(parse_str_val)).map(|((_, s), v)| {
                 ParsedField::L7StringField("VERSION", v, (s.start, s.end - s.start))
             }),
-            (tag(Token::SecurityType), cut_err(parse_u32)).map(|((_, s), v)| {
+            (tag(Token::Kw("securitytype")), cut_err(parse_u32)).map(|((_, s), v)| {
                 ParsedField::L7U32Field("SECURITY_TYPE", v, (s.start, s.end - s.start))
             }),
-            (tag(Token::Width), cut_err(parse_u32))
+            (tag(Token::Kw("width")), cut_err(parse_u32))
                 .map(|((_, s), v)| ParsedField::L7U32Field("WIDTH", v, (s.start, s.end - s.start))),
-            (tag(Token::Height), cut_err(parse_u32)).map(|((_, s), v)| {
+            (tag(Token::Kw("height")), cut_err(parse_u32)).map(|((_, s), v)| {
                 ParsedField::L7U32Field("HEIGHT", v, (s.start, s.end - s.start))
             }),
         )),
         alt((
-            (tag(Token::Desktop), cut_err(parse_str_val)).map(|((_, s), v)| {
+            (tag(Token::Kw("desktop")), cut_err(parse_str_val)).map(|((_, s), v)| {
                 ParsedField::L7StringField("DESKTOP", v, (s.start, s.end - s.start))
             }),
-            (tag(Token::Key), cut_err(parse_u32)).map(|((_, s), v)| {
+            (tag(Token::Kw("key")), cut_err(parse_u32)).map(|((_, s), v)| {
                 ParsedField::L7U32Field("VNC_KEY", v, (s.start, s.end - s.start))
             }),
-            (tag(Token::Flags), cut_err(parse_u32)).map(|((_, s), v)| {
+            (tag(Token::Kw("flags")), cut_err(parse_u32)).map(|((_, s), v)| {
                 ParsedField::L7U32Field("VNC_FLAGS", v, (s.start, s.end - s.start))
             }),
-            (tag(Token::Xpos), cut_err(parse_u32))
+            (tag(Token::Kw("xpos")), cut_err(parse_u32))
                 .map(|((_, s), v)| ParsedField::L7U32Field("XPOS", v, (s.start, s.end - s.start))),
-            (tag(Token::Ypos), cut_err(parse_u32))
+            (tag(Token::Kw("ypos")), cut_err(parse_u32))
                 .map(|((_, s), v)| ParsedField::L7U32Field("YPOS", v, (s.start, s.end - s.start))),
         )),
     ))

@@ -18,38 +18,38 @@ use crate::parser::{ParsedField, Stream, parse_u32, parse_u64, tag};
 pub(crate) fn parse_openvpn_field<'i, 'a>(input: &mut Stream<'i, 'a>) -> PResult<ParsedField<'a>> {
     alt((
         alt((
-            tag(Token::Openvpn)
+            tag(Token::Kw("openvpn"))
                 .map(|(_, s)| ParsedField::Protocol(Protocol::Openvpn, (s.start, s.len()))),
-            tag(Token::Hardresetclientv2).map(|(_, s)| {
+            tag(Token::Kw("hardresetclientv2")).map(|(_, s)| {
                 ParsedField::L7StringField("OPENVPN_TYPE", "hardresetclientv2", (s.start, s.len()))
             }),
-            tag(Token::Hardresetserverv2).map(|(_, s)| {
+            tag(Token::Kw("hardresetserverv2")).map(|(_, s)| {
                 ParsedField::L7StringField("OPENVPN_TYPE", "hardresetserverv2", (s.start, s.len()))
             }),
-            tag(Token::Controlv1).map(|(_, s)| {
+            tag(Token::Kw("controlv1")).map(|(_, s)| {
                 ParsedField::L7StringField("OPENVPN_TYPE", "controlv1", (s.start, s.len()))
             }),
-            tag(Token::Ackv1).map(|(_, s)| {
+            tag(Token::Kw("ackv1")).map(|(_, s)| {
                 ParsedField::L7StringField("OPENVPN_TYPE", "ackv1", (s.start, s.len()))
             }),
-            tag(Token::Datav1).map(|(_, s)| {
+            tag(Token::Kw("datav1")).map(|(_, s)| {
                 ParsedField::L7StringField("OPENVPN_TYPE", "datav1", (s.start, s.len()))
             }),
         )),
         alt((
-            tag(Token::Datav2).map(|(_, s)| {
+            tag(Token::Kw("datav2")).map(|(_, s)| {
                 ParsedField::L7StringField("OPENVPN_TYPE", "datav2", (s.start, s.len()))
             }),
-            (tag(Token::Keyid), cut_err(parse_u32)).map(|((_, s), v)| {
+            (tag(Token::Kw("keyid")), cut_err(parse_u32)).map(|((_, s), v)| {
                 ParsedField::L7U32Field("OPENVPN_KEYID", v, (s.start, s.end - s.start))
             }),
-            (tag(Token::SessionId), cut_err(parse_u64)).map(|((_, s), v)| {
+            (tag(Token::Kw("sessionid")), cut_err(parse_u64)).map(|((_, s), v)| {
                 ParsedField::L7U64Field("OPENVPN_SESSIONID", v, (s.start, s.len()))
             }),
-            (tag(Token::PktId), cut_err(parse_u32)).map(|((_, s), v)| {
+            (tag(Token::Kw("pktid")), cut_err(parse_u32)).map(|((_, s), v)| {
                 ParsedField::L7U32Field("OPENVPN_PKTID", v, (s.start, s.end - s.start))
             }),
-            (tag(Token::PeerId), cut_err(parse_u32)).map(|((_, s), v)| {
+            (tag(Token::Kw("peerid")), cut_err(parse_u32)).map(|((_, s), v)| {
                 ParsedField::L7U32Field("OPENVPN_PEERID", v, (s.start, s.end - s.start))
             }),
         )),

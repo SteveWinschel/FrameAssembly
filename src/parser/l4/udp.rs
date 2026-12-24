@@ -14,7 +14,7 @@ use crate::parser::{ParsedField, Stream, tag};
 
 /// Parses a UDP protocol declaration.
 pub(crate) fn parse_udp_field<'i, 'a>(input: &mut Stream<'i, 'a>) -> PResult<ParsedField<'a>> {
-    tag(Token::Udp)
+    tag(Token::Kw("udp"))
         .map(|(_, s)| ParsedField::Protocol(Protocol::Udp, (s.start, s.len())))
         .parse_next(input)
 }

@@ -156,3 +156,137 @@ pub use vrrp::*;
 pub use vxlan::*;
 #[doc(inline)]
 pub use wireguard::*;
+
+// Extended v3.8.0 L3 builders
+pub mod amt;
+pub mod ancp;
+pub mod aodv;
+pub mod arubaadp;
+pub mod asap;
+pub mod autorp;
+pub mod ax25;
+pub mod ayiya;
+pub mod batman;
+pub mod cpha;
+pub mod dhcpfo;
+pub mod dlep;
+pub mod dsr;
+pub mod dvmrp;
+pub mod etherip;
+pub mod ethoverip;
+pub mod hip;
+pub mod igrp;
+pub mod ipcomp;
+pub mod jmirror;
+pub mod mactelnet;
+pub mod mip;
+pub mod mipv6;
+pub mod mndp;
+pub mod mplsinip;
+pub mod mplsinudp;
+pub mod msdp;
+pub mod olsr;
+pub mod papi;
+pub mod pgm;
+pub mod portcontrol;
+pub mod rgmp;
+pub mod shim6;
+pub mod vinesfrp;
+pub mod wccp;
+pub mod wlccp;
+pub mod xtp;
+
+// Extended 1,175-protocol builder modules
+pub mod aggfrag;
+pub mod ax4000ip;
+pub mod batgw;
+pub mod batvis;
+pub mod cbt;
+pub mod chaos;
+pub mod cltp;
+pub mod egp;
+pub mod fcipproto;
+pub mod ggp;
+pub mod gue;
+pub mod hmp;
+pub mod homa;
+pub mod hopopt;
+pub mod idpr;
+pub mod idprcmtp;
+pub mod idrp;
+pub mod ifmp;
+pub mod igap;
+pub mod il;
+pub mod ilnp;
+pub mod ipv6frag;
+pub mod ipv6nonxt;
+pub mod ipv6opts;
+pub mod ipv6route;
+pub mod ipxinip;
+pub mod irtp;
+pub mod isakmp;
+pub mod isisipv4;
+pub mod isotp4;
+pub mod lisptcp;
+pub mod manet;
+pub mod mobile;
+pub mod msnip;
+pub mod mtp;
+pub mod mux;
+pub mod ncs;
+pub mod netblt;
+pub mod norm;
+pub mod nvgre;
+pub mod nvp2;
+pub mod ple;
+pub mod pup;
+pub mod rawip;
+pub mod rfc1241encap;
+pub mod rfc908rdp;
+pub mod rohcinip;
+pub mod rsvpe2ei;
+pub mod scps;
+pub mod sdrp;
+pub mod sixlowpaneth;
+pub mod skipproto;
+pub mod sscopmce;
+pub mod st2;
+pub mod stt;
+pub mod swipe;
+pub mod tcpencap;
+pub mod udpencap;
+pub mod vmtp;
+pub mod vxlangpe;
+pub mod wesp;
+pub mod xip;
+pub mod xnet;
+
+mod dispatch_ip_a_m;
+mod dispatch_ip_n_z;
+mod dispatch_stream;
+
+pub(crate) use dispatch_stream::build_ext_l3_stream;
+
+/// Attempts to build a complete Ethernet frame for any extended raw-IP or UDP Layer 3 protocol.
+pub(crate) fn try_build_ext_l3_packet(
+    stmt: &crate::ast::FrameStatement<'_>,
+    ctx: &crate::builders::WireContext<'_>,
+    payload_bytes: &[u8],
+    src_port: u16,
+    dst_port: u16,
+    seq: Option<u32>,
+    ack_num: Option<u32>,
+) -> Option<Result<alloc::vec::Vec<u8>, alloc::string::String>> {
+    dispatch_ip_a_m::try_build_l3_ip_a_m(stmt, ctx, payload_bytes, src_port, dst_port, seq, ack_num)
+        .or_else(|| {
+            dispatch_ip_n_z::try_build_l3_ip_n_z(
+                stmt,
+                ctx,
+                payload_bytes,
+                src_port,
+                dst_port,
+                seq,
+                ack_num,
+            )
+        })
+}

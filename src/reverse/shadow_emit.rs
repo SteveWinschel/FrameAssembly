@@ -15,8 +15,6 @@ use core::fmt::Write as _;
 use core::net::{IpAddr, Ipv4Addr};
 use std::collections::HashMap;
 
-use logos::Logos;
-
 use crate::ast::{Direction, Protocol, SnmpPduType, TcpFlag, TransportProto};
 use crate::backend::is_tcp_protocol;
 use crate::backend::state::{
@@ -133,58 +131,60 @@ impl ExistingTokens {
         let mut seen_tacacs = false;
         let mut seen_eigrp = false;
         let mut seen_srt_or_zep = false;
-        for tok in Token::lexer(tokens_str).flatten() {
+        for tok in crate::lexer::lex_tokens(tokens_str) {
             match tok {
-                Token::Netflow | Token::Ipfix => seen_netflow_ipfix = true,
-                Token::Tacacs => seen_tacacs = true,
-                Token::Eigrp => seen_eigrp = true,
-                Token::Srt | Token::Zep => seen_srt_or_zep = true,
-                Token::Ack if seen_eigrp || seen_srt_or_zep => {}
-                Token::Syn
-                | Token::Ack
-                | Token::Fin
-                | Token::Rst
-                | Token::Psh
-                | Token::Urg
-                | Token::Ece
-                | Token::Cwr => out.has_tcp_flags = true,
-                Token::Mss => out.has_mss = true,
-                Token::Wscale => out.has_wscale = true,
-                Token::SackPerm => out.has_sack_perm = true,
-                Token::Tsval => out.has_tsval = true,
-                Token::Tsecr => out.has_tsecr = true,
-                Token::TcpAo => out.has_tcp_ao = true,
-                Token::Mptcp => out.has_mptcp = true,
-                Token::SackBlock => out.has_sack_block = true,
-                Token::TcpMd5 => out.has_tcp_md5 = true,
-                Token::Tfo => out.has_tfo = true,
-                Token::NoChecksum => out.has_no_checksum = true,
-                Token::BadChecksum => out.has_bad_checksum = true,
-                Token::BadIpChecksum => out.has_bad_ip_checksum = true,
+                Token::Kw("netflow") | Token::Kw("ipfix") => seen_netflow_ipfix = true,
+                Token::Kw("tacacs") => seen_tacacs = true,
+                Token::Kw("eigrp") => seen_eigrp = true,
+                Token::Kw("srt") | Token::Kw("zep") => seen_srt_or_zep = true,
+                Token::Kw("ack") if seen_eigrp || seen_srt_or_zep => {}
+                Token::Kw("syn")
+                | Token::Kw("ack")
+                | Token::Kw("fin")
+                | Token::Kw("rst")
+                | Token::Kw("psh")
+                | Token::Kw("urg")
+                | Token::Kw("ece")
+                | Token::Kw("cwr") => out.has_tcp_flags = true,
+                Token::Kw("mss") => out.has_mss = true,
+                Token::Kw("wscale") => out.has_wscale = true,
+                Token::Kw("sackperm") => out.has_sack_perm = true,
+                Token::Kw("tsval") => out.has_tsval = true,
+                Token::Kw("tsecr") => out.has_tsecr = true,
+                Token::Kw("tcpao") => out.has_tcp_ao = true,
+                Token::Kw("mptcp") => out.has_mptcp = true,
+                Token::Kw("sackblock") => out.has_sack_block = true,
+                Token::Kw("tcpmd5") => out.has_tcp_md5 = true,
+                Token::Kw("tfo") => out.has_tfo = true,
+                Token::Kw("nochecksum") => out.has_no_checksum = true,
+                Token::Kw("badchecksum") => out.has_bad_checksum = true,
+                Token::Kw("badipchecksum") => out.has_bad_ip_checksum = true,
                 Token::Transport => out.has_transport = true,
-                Token::SrcPort if !seen_netflow_ipfix => out.has_srcport = true,
-                Token::DstPort if !seen_netflow_ipfix => out.has_dstport = true,
-                Token::Seq | Token::Tsn if !seen_tacacs && !seen_eigrp => out.has_seq = true,
-                Token::AckNum if !seen_eigrp => out.has_acknum = true,
-                Token::Win => out.has_win = true,
-                Token::Urgent => out.has_urgent = true,
-                Token::SrcMac => out.has_srcmac = true,
-                Token::DstMac => out.has_dstmac = true,
-                Token::EtherType => out.has_ethertype = true,
-                Token::Vlan => out.has_vlan = true,
-                Token::Qinq => out.has_qinq = true,
-                Token::Mpls => out.has_mpls = true,
-                Token::Fcs => out.has_fcs = true,
-                Token::BadFcs => out.has_badfcs = true,
-                Token::Ttl => out.has_ttl = true,
-                Token::Dscp => out.has_dscp = true,
-                Token::Ecn => out.has_ecn = true,
-                Token::FlowLabel => out.has_flowlabel = true,
-                Token::IpId => out.has_ipid = true,
-                Token::Df => out.has_df = true,
-                Token::Mf => out.has_mf = true,
-                Token::FragOffset => out.has_fragoffset = true,
-                Token::RouterAlert => out.has_routeralert = true,
+                Token::Kw("srcport") if !seen_netflow_ipfix => out.has_srcport = true,
+                Token::Kw("dstport") if !seen_netflow_ipfix => out.has_dstport = true,
+                Token::Kw("seq") | Token::Kw("tsn") if !seen_tacacs && !seen_eigrp => {
+                    out.has_seq = true
+                }
+                Token::Kw("acknum") if !seen_eigrp => out.has_acknum = true,
+                Token::Kw("win") => out.has_win = true,
+                Token::Kw("urgent") => out.has_urgent = true,
+                Token::Kw("srcmac") => out.has_srcmac = true,
+                Token::Kw("dstmac") => out.has_dstmac = true,
+                Token::Kw("ethertype") => out.has_ethertype = true,
+                Token::Kw("vlan") => out.has_vlan = true,
+                Token::Kw("qinq") => out.has_qinq = true,
+                Token::Kw("mpls") => out.has_mpls = true,
+                Token::Kw("fcs") => out.has_fcs = true,
+                Token::Kw("badfcs") => out.has_badfcs = true,
+                Token::Kw("ttl") => out.has_ttl = true,
+                Token::Kw("dscp") => out.has_dscp = true,
+                Token::Kw("ecn") => out.has_ecn = true,
+                Token::Kw("flowlabel") => out.has_flowlabel = true,
+                Token::Kw("ipid") => out.has_ipid = true,
+                Token::Kw("df") => out.has_df = true,
+                Token::Kw("mf") => out.has_mf = true,
+                Token::Kw("fragoffset") => out.has_fragoffset = true,
+                Token::Kw("routeralert") => out.has_routeralert = true,
                 Token::Payload | Token::HexPayload => out.has_payload = true,
                 _ => {}
             }
@@ -329,8 +329,9 @@ fn format_host_line(host: &DiscoveredHost) -> String {
     format!("host {} {{ {} }}", host.name, parts.join(" "))
 }
 
-/// Quantizes an inter-packet nanosecond delta into a `wait <u32><unit>` modifier string,
-/// returning `None` when `delta_ns == 10_000_000` (`10ms` default).
+/// Quantizes an inter-packet nanosecond delta into a `wait <u64><unit>` modifier string,
+/// returning `None` when `delta_ns == 10_000_000` (`10ms` default) and preserving full `u64`
+/// nanosecond precision without lossy down-scaling above `u32::MAX` (`4.29s`).
 fn quantize_wait_delta(delta_ns: u64) -> Option<String> {
     if delta_ns == DEFAULT_WAIT_NS {
         return None;
@@ -343,42 +344,33 @@ fn quantize_wait_delta(delta_ns: u64) -> Option<String> {
     const NS_PER_MS: u64 = 1_000_000;
     const NS_PER_S: u64 = 1_000_000_000;
     const NS_PER_M: u64 = 60_000_000_000;
-    let max_u32 = u32::MAX as u64;
 
-    if delta_ns.is_multiple_of(NS_PER_M) && delta_ns / NS_PER_M <= max_u32 {
+    if delta_ns.is_multiple_of(NS_PER_M) {
         return Some(format!("wait {}m", delta_ns / NS_PER_M));
     }
-    if delta_ns.is_multiple_of(NS_PER_S) && delta_ns / NS_PER_S <= max_u32 {
+    if delta_ns.is_multiple_of(NS_PER_S) {
         return Some(format!("wait {}s", delta_ns / NS_PER_S));
     }
-    if delta_ns.is_multiple_of(NS_PER_MS) && delta_ns / NS_PER_MS <= max_u32 {
+    if delta_ns.is_multiple_of(NS_PER_MS) {
         return Some(format!("wait {}ms", delta_ns / NS_PER_MS));
     }
-    if delta_ns.is_multiple_of(NS_PER_US) && delta_ns / NS_PER_US <= max_u32 {
+    if delta_ns.is_multiple_of(NS_PER_US) {
         return Some(format!("wait {}us", delta_ns / NS_PER_US));
     }
-    if delta_ns <= max_u32 {
-        return Some(format!("wait {delta_ns}ns"));
-    }
-
-    // Scaling fallback when `delta_ns > u32::MAX` and not an exact unit multiple.
-    if delta_ns / NS_PER_US <= max_u32 {
-        Some(format!("wait {}us", delta_ns / NS_PER_US))
-    } else if delta_ns / NS_PER_MS <= max_u32 {
-        Some(format!("wait {}ms", delta_ns / NS_PER_MS))
-    } else if delta_ns / NS_PER_S <= max_u32 {
-        Some(format!("wait {}s", delta_ns / NS_PER_S))
-    } else {
-        Some(format!("wait {}m", (delta_ns / NS_PER_M).min(max_u32)))
-    }
+    Some(format!("wait {delta_ns}ns"))
 }
 
 /// Returns `true` when `tokens_str` selects an H.225.0 RAS operation (`grq`/`gcf`/`rrq`/`rcf`/`drq`/`dcf`).
 fn is_h323_ras_tokens(tokens_str: &str) -> bool {
-    Token::lexer(tokens_str).flatten().any(|token| {
+    crate::lexer::lex_tokens(tokens_str).any(|token| {
         matches!(
             token,
-            Token::Grq | Token::Gcf | Token::Rrq | Token::Rcf | Token::Drq | Token::Dcf
+            Token::Kw("grq")
+                | Token::Kw("gcf")
+                | Token::Kw("rrq")
+                | Token::Kw("rcf")
+                | Token::Kw("drq")
+                | Token::Kw("dcf")
         )
     })
 }
@@ -387,16 +379,16 @@ fn is_h323_ras_tokens(tokens_str: &str) -> bool {
 fn is_lisp_control_tokens(tokens_str: &str) -> bool {
     let mut has_data = false;
     let mut has_ctrl = false;
-    for token in Token::lexer(tokens_str).flatten() {
-        if matches!(token, Token::Data) {
+    for token in crate::lexer::lex_tokens(tokens_str) {
+        if matches!(token, Token::Kw("data")) {
             has_data = true;
         } else if matches!(
             token,
-            Token::MapRequest
-                | Token::MapReply
-                | Token::MapRegister
-                | Token::MapNotify
-                | Token::Ecm
+            Token::Kw("maprequest")
+                | Token::Kw("mapreply")
+                | Token::Kw("mapregister")
+                | Token::Kw("mapnotify")
+                | Token::Kw("ecm")
         ) {
             has_ctrl = true;
         }
@@ -407,30 +399,26 @@ fn is_lisp_control_tokens(tokens_str: &str) -> bool {
 /// Returns `true` when `tokens_str` explicitly selects L2TPv3 (`v3` or `version 3`).
 fn is_l2tp_v3_tokens(tokens_str: &str) -> bool {
     let mut saw_version = false;
-    for token in Token::lexer(tokens_str).flatten() {
-        if matches!(token, Token::V3) {
+    for token in crate::lexer::lex_tokens(tokens_str) {
+        if matches!(token, Token::Kw("v3")) {
             return true;
         }
         if saw_version && matches!(token, Token::Number("3")) {
             return true;
         }
-        saw_version = matches!(token, Token::Version);
+        saw_version = matches!(token, Token::Kw("version"));
     }
     false
 }
 
 /// Returns `true` when `tokens_str` selects Seamless BFD (`sbfd`, UDP port `7784`).
 fn is_bfd_sbfd_tokens(tokens_str: &str) -> bool {
-    Token::lexer(tokens_str)
-        .flatten()
-        .any(|token| matches!(token, Token::Sbfd))
+    crate::lexer::lex_tokens(tokens_str).any(|token| matches!(token, Token::Kw("sbfd")))
 }
 
 /// Returns `true` when `tokens_str` selects CAPWAP data tunnel frames (`data`, UDP port `5247`).
 fn is_capwap_data_tokens(tokens_str: &str) -> bool {
-    Token::lexer(tokens_str)
-        .flatten()
-        .any(|token| matches!(token, Token::Data))
+    crate::lexer::lex_tokens(tokens_str).any(|token| matches!(token, Token::Kw("data")))
 }
 
 /// Mirrors `src/backend/mod.rs::statement_uses_tcp` using reverse token metadata.
@@ -454,10 +442,14 @@ fn stage1_default_dst_port(protocol: &Protocol, tokens_str: &str) -> u16 {
         protocol,
         Protocol::Snmp1 | Protocol::Snmp2 | Protocol::Snmp3
     ) {
-        let is_request_or_resp = Token::lexer(tokens_str).flatten().any(|t| {
+        let is_request_or_resp = crate::lexer::lex_tokens(tokens_str).any(|t| {
             matches!(
                 t,
-                Token::Get | Token::GetNext | Token::GetBulk | Token::Set | Token::Response
+                Token::Kw("get")
+                    | Token::Kw("getnext")
+                    | Token::Kw("getbulk")
+                    | Token::Kw("set")
+                    | Token::Kw("response")
             )
         });
         Some(if is_request_or_resp {
@@ -539,10 +531,13 @@ fn l7_builder_port_overrides(
             }),
         ),
         Protocol::Dhcp => {
-            let is_server_reply = Token::lexer(tokens_str).flatten().any(|t| {
+            let is_server_reply = crate::lexer::lex_tokens(tokens_str).any(|t| {
                 matches!(
                     t,
-                    Token::Offer | Token::Ack | Token::Advertise | Token::Reply
+                    Token::Kw("offer")
+                        | Token::Kw("ack")
+                        | Token::Kw("advertise")
+                        | Token::Kw("reply")
                 )
             });
             let (sport, dport) = match (is_ipv6, is_server_reply) {
@@ -554,9 +549,12 @@ fn l7_builder_port_overrides(
             (Some(sport), Some(dport))
         }
         Protocol::Ptp => {
-            let is_general = Token::lexer(tokens_str)
-                .flatten()
-                .any(|t| matches!(t, Token::FollowUp | Token::DelayResp | Token::Announce));
+            let is_general = crate::lexer::lex_tokens(tokens_str).any(|t| {
+                matches!(
+                    t,
+                    Token::Kw("followup") | Token::Kw("delayresp") | Token::Kw("announce")
+                )
+            });
             let ptp_port = if is_general { 320 } else { 319 };
             if dir == Direction::RightToLeft {
                 (Some(ptp_port), None)
@@ -565,25 +563,23 @@ fn l7_builder_port_overrides(
             }
         }
         Protocol::Radius => {
-            let port = Token::lexer(tokens_str)
-                .flatten()
+            let port = crate::lexer::lex_tokens(tokens_str)
                 .find_map(|t| match t {
-                    Token::AccountingRequest | Token::AccountingResponse => Some(1813),
-                    Token::DisconnectRequest
-                    | Token::DisconnectAck
-                    | Token::DisconnectNak
-                    | Token::CoaRequest
-                    | Token::CoaAck
-                    | Token::CoaNak => Some(3799),
+                    Token::Kw("accountingrequest") | Token::Kw("accountingresponse") => Some(1813),
+                    Token::Kw("disconnectrequest")
+                    | Token::Kw("disconnectack")
+                    | Token::Kw("disconnectnak")
+                    | Token::Kw("coarequest")
+                    | Token::Kw("coaack")
+                    | Token::Kw("coanak") => Some(3799),
                     _ => None,
                 })
                 .unwrap_or(1812);
             (None, Some(port))
         }
         Protocol::Zabbix => {
-            let is_trapper = Token::lexer(tokens_str)
-                .flatten()
-                .any(|t| matches!(t, Token::ActiveChecks | Token::SenderData));
+            let is_trapper = crate::lexer::lex_tokens(tokens_str)
+                .any(|t| matches!(t, Token::Kw("activechecks") | Token::Kw("senderdata")));
             (None, Some(if is_trapper { 10051 } else { 10050 }))
         }
         Protocol::Ethernetip
@@ -697,9 +693,7 @@ fn predict_wire_ports(
 
 /// Returns `true` when `tokens_str` selects an SCTP `DATA` chunk (`data`).
 fn is_sctp_data_tokens(tokens_str: &str) -> bool {
-    Token::lexer(tokens_str)
-        .flatten()
-        .any(|t| matches!(t, Token::Data))
+    crate::lexer::lex_tokens(tokens_str).any(|t| matches!(t, Token::Kw("data")))
 }
 
 /// Returns `true` when the emitted `.frasm` statement tracks stateful 4-tuple SCTP `DATA` TSNs.
@@ -737,18 +731,18 @@ fn detect_unredacted_hexpayload_warning(
 ) -> Option<String> {
     let mut has_hex = false;
     let mut is_raw_stepdown = false;
-    for (token_index, token) in Token::lexer(emitted_body).flatten().enumerate() {
+    for (token_index, token) in crate::lexer::lex_tokens(emitted_body).enumerate() {
         if token_index == 0
             && matches!(
                 token,
-                Token::Tcp
-                    | Token::Udp
-                    | Token::Sctp
-                    | Token::Dccp
-                    | Token::Udplite
-                    | Token::Vlan
-                    | Token::Qinq
-                    | Token::Mpls
+                Token::Kw("tcp")
+                    | Token::Kw("udp")
+                    | Token::Kw("sctp")
+                    | Token::Kw("dccp")
+                    | Token::Kw("udplite")
+                    | Token::Kw("vlan")
+                    | Token::Kw("qinq")
+                    | Token::Kw("mpls")
             )
         {
             is_raw_stepdown = true;
@@ -839,7 +833,10 @@ fn detect_unredacted_hexpayload_warning(
 
 /// Builds the candidate statement body (everything after `<caller> ->|<- <callee> `) with
 /// shadow-state field elision applied.
-#[allow(clippy::too_many_arguments)]
+#[allow(
+    clippy::too_many_arguments,
+    reason = "reads packet metadata and shadow-state tables without allocating a transient context struct"
+)]
 fn build_candidate_statement_body(
     packet: &DissectedPacket,
     caller: &DiscoveredHost,
@@ -1342,7 +1339,10 @@ fn build_candidate_statement_body(
 
 /// Updates the shadow `EndpointPairPorts`, `TcpStreamState`, and `SctpAssocState` tables after
 /// `verified_body` is selected by the oracle, mirroring `execute_statement` in `src/backend/mod.rs`.
-#[allow(clippy::too_many_arguments)]
+#[allow(
+    clippy::too_many_arguments,
+    reason = "updates shadow port/TCP/SCTP state tables in place mirroring execute_statement"
+)]
 fn update_shadow_state_after_statement(
     packet: &DissectedPacket,
     caller: &DiscoveredHost,
@@ -1354,16 +1354,16 @@ fn update_shadow_state_after_statement(
     sctp_associations: &mut HashMap<Canonical4Tuple, SctpAssocState>,
 ) {
     let scanned = ExistingTokens::scan(verified_body);
-    let first_token = Token::lexer(verified_body).flatten().next();
+    let first_token = crate::lexer::lex_tokens(verified_body).next();
     let effective_protocol = match first_token {
-        Some(Token::Tcp) => Protocol::Tcp,
-        Some(Token::Udp) => Protocol::Udp,
-        Some(Token::Sctp) => Protocol::Sctp,
-        Some(Token::Dccp) => Protocol::Dccp,
-        Some(Token::Udplite) => Protocol::Udplite,
-        Some(Token::Vlan) => Protocol::Vlan,
-        Some(Token::Qinq) => Protocol::Qinq,
-        Some(Token::Mpls) => Protocol::Mpls,
+        Some(Token::Kw("tcp")) => Protocol::Tcp,
+        Some(Token::Kw("udp")) => Protocol::Udp,
+        Some(Token::Kw("sctp")) => Protocol::Sctp,
+        Some(Token::Kw("dccp")) => Protocol::Dccp,
+        Some(Token::Kw("udplite")) => Protocol::Udplite,
+        Some(Token::Kw("vlan")) => Protocol::Vlan,
+        Some(Token::Kw("qinq")) => Protocol::Qinq,
+        Some(Token::Kw("mpls")) => Protocol::Mpls,
         _ => packet.dissection.protocol,
     };
 

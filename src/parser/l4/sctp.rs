@@ -19,46 +19,47 @@ use crate::parser::{ParsedField, Stream, parse_any_str, parse_u16, parse_u32, ta
 /// Parses an SCTP protocol declaration or transport parameter field.
 pub(crate) fn parse_sctp_field<'i, 'a>(input: &mut Stream<'i, 'a>) -> PResult<ParsedField<'a>> {
     alt((
-        tag(Token::Sctp).map(|(_, s)| ParsedField::Protocol(Protocol::Sctp, (s.start, s.len()))),
-        (tag(Token::Vtag), cut_err(parse_u32))
+        tag(Token::Kw("sctp"))
+            .map(|(_, s)| ParsedField::Protocol(Protocol::Sctp, (s.start, s.len()))),
+        (tag(Token::Kw("vtag")), cut_err(parse_u32))
             .map(|((_, s), v)| ParsedField::Vtag(v, (s.start, s.end - s.start))),
-        (tag(Token::Stream), cut_err(parse_u16))
+        (tag(Token::Kw("stream")), cut_err(parse_u16))
             .map(|((_, s), v)| ParsedField::Stream(v, (s.start, s.end - s.start))),
-        (tag(Token::Ssn), cut_err(parse_u16))
+        (tag(Token::Kw("ssn")), cut_err(parse_u16))
             .map(|((_, s), v)| ParsedField::Ssn(v, (s.start, s.end - s.start))),
-        (tag(Token::Ppid), cut_err(parse_u32))
+        (tag(Token::Kw("ppid")), cut_err(parse_u32))
             .map(|((_, s), v)| ParsedField::Ppid(v, (s.start, s.end - s.start))),
-        (tag(Token::Tsn), cut_err(parse_u32))
+        (tag(Token::Kw("tsn")), cut_err(parse_u32))
             .map(|((_, s), v)| ParsedField::Tsn(v, (s.start, s.end - s.start))),
-        (tag(Token::Chunk), cut_err(parse_any_str))
+        (tag(Token::Kw("chunk")), cut_err(parse_any_str))
             .map(|((_, s), v)| ParsedField::Chunk(v.to_string(), (s.start, s.end - s.start))),
         alt((
-            tag(Token::Data)
+            tag(Token::Kw("data"))
                 .map(|(_, s)| ParsedField::Chunk("DATA".to_string(), (s.start, s.len()))),
-            tag(Token::Init)
+            tag(Token::Kw("init"))
                 .map(|(_, s)| ParsedField::Chunk("INIT".to_string(), (s.start, s.len()))),
-            tag(Token::InitAck)
+            tag(Token::Kw("initack"))
                 .map(|(_, s)| ParsedField::Chunk("INIT_ACK".to_string(), (s.start, s.len()))),
-            tag(Token::Sack)
+            tag(Token::Kw("sack"))
                 .map(|(_, s)| ParsedField::Chunk("SACK".to_string(), (s.start, s.len()))),
-            tag(Token::Heartbeat)
+            tag(Token::Kw("heartbeat"))
                 .map(|(_, s)| ParsedField::Chunk("HEARTBEAT".to_string(), (s.start, s.len()))),
         )),
         alt((
-            tag(Token::HeartbeatAck)
+            tag(Token::Kw("heartbeatack"))
                 .map(|(_, s)| ParsedField::Chunk("HEARTBEAT_ACK".to_string(), (s.start, s.len()))),
-            tag(Token::Abort)
+            tag(Token::Kw("abort"))
                 .map(|(_, s)| ParsedField::Chunk("ABORT".to_string(), (s.start, s.len()))),
-            tag(Token::Shutdown)
+            tag(Token::Kw("shutdown"))
                 .map(|(_, s)| ParsedField::Chunk("SHUTDOWN".to_string(), (s.start, s.len()))),
-            tag(Token::ShutdownAck)
+            tag(Token::Kw("shutdownack"))
                 .map(|(_, s)| ParsedField::Chunk("SHUTDOWN_ACK".to_string(), (s.start, s.len()))),
-            tag(Token::ShutdownComplete).map(|(_, s)| {
+            tag(Token::Kw("shutdowncomplete")).map(|(_, s)| {
                 ParsedField::Chunk("SHUTDOWN_COMPLETE".to_string(), (s.start, s.len()))
             }),
-            tag(Token::CookieEcho)
+            tag(Token::Kw("cookieecho"))
                 .map(|(_, s)| ParsedField::Chunk("COOKIE_ECHO".to_string(), (s.start, s.len()))),
-            tag(Token::CookieAck)
+            tag(Token::Kw("cookieack"))
                 .map(|(_, s)| ParsedField::Chunk("COOKIE_ACK".to_string(), (s.start, s.len()))),
         )),
     ))

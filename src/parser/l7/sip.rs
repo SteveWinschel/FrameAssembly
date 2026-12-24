@@ -19,58 +19,62 @@ use crate::parser::{ParsedField, Stream, parse_any_str, parse_str_val, parse_u32
 pub(crate) fn parse_sip_field<'i, 'a>(input: &mut Stream<'i, 'a>) -> PResult<ParsedField<'a>> {
     alt((
         alt((
-            tag(Token::Sip).map(|(_, s)| ParsedField::Protocol(Protocol::Sip, (s.start, s.len()))),
-            tag(Token::Invite)
+            tag(Token::Kw("sip"))
+                .map(|(_, s)| ParsedField::Protocol(Protocol::Sip, (s.start, s.len()))),
+            tag(Token::Kw("invite"))
                 .map(|(_, s)| ParsedField::L7StringField("METHOD", "INVITE", (s.start, s.len()))),
-            tag(Token::Ack)
+            tag(Token::Kw("ack"))
                 .map(|(_, s)| ParsedField::L7StringField("METHOD", "ACK", (s.start, s.len()))),
-            tag(Token::Bye)
+            tag(Token::Kw("bye"))
                 .map(|(_, s)| ParsedField::L7StringField("METHOD", "BYE", (s.start, s.len()))),
-            tag(Token::Cancel)
+            tag(Token::Kw("cancel"))
                 .map(|(_, s)| ParsedField::L7StringField("METHOD", "CANCEL", (s.start, s.len()))),
-            tag(Token::Register)
+            tag(Token::Kw("register"))
                 .map(|(_, s)| ParsedField::L7StringField("METHOD", "REGISTER", (s.start, s.len()))),
-            tag(Token::Options)
+            tag(Token::Kw("options"))
                 .map(|(_, s)| ParsedField::L7StringField("METHOD", "OPTIONS", (s.start, s.len()))),
-            (tag(Token::Method), cut_err(parse_any_str)).map(|((_, s), v)| {
+            (tag(Token::Kw("method")), cut_err(parse_any_str)).map(|((_, s), v)| {
                 ParsedField::L7StringField("METHOD", v, (s.start, s.end - s.start))
             }),
-            (tag(Token::Uri), cut_err(parse_str_val)).map(|((_, s), v)| {
+            (tag(Token::Kw("uri")), cut_err(parse_str_val)).map(|((_, s), v)| {
                 ParsedField::L7StringField("URI", v, (s.start, s.end - s.start))
             }),
         )),
         alt((
-            (tag(Token::From), cut_err(parse_str_val)).map(|((_, s), v)| {
+            (tag(Token::Kw("from")), cut_err(parse_str_val)).map(|((_, s), v)| {
                 ParsedField::L7StringField("FROM", v, (s.start, s.end - s.start))
             }),
-            (tag(Token::To), cut_err(parse_str_val))
+            (tag(Token::Kw("to")), cut_err(parse_str_val))
                 .map(|((_, s), v)| ParsedField::L7StringField("TO", v, (s.start, s.end - s.start))),
-            (tag(Token::CallId), cut_err(parse_str_val)).map(|((_, s), v)| {
+            (tag(Token::Kw("callid")), cut_err(parse_str_val)).map(|((_, s), v)| {
                 ParsedField::L7StringField("CALL_ID", v, (s.start, s.end - s.start))
             }),
-            (tag(Token::Cseq), cut_err(parse_u32))
+            (tag(Token::Kw("cseq")), cut_err(parse_u32))
                 .map(|((_, s), v)| ParsedField::L7U32Field("CSEQ", v, (s.start, s.end - s.start))),
-            (tag(Token::Via), cut_err(parse_str_val)).map(|((_, s), v)| {
+            (tag(Token::Kw("via")), cut_err(parse_str_val)).map(|((_, s), v)| {
                 ParsedField::L7StringField("VIA", v, (s.start, s.end - s.start))
             }),
         )),
         alt((
-            (tag(Token::Contact), cut_err(parse_str_val)).map(|((_, s), v)| {
+            (tag(Token::Kw("contact")), cut_err(parse_str_val)).map(|((_, s), v)| {
                 ParsedField::L7StringField("CONTACT", v, (s.start, s.end - s.start))
             }),
-            (tag(Token::ContentType), cut_err(parse_str_val)).map(|((_, s), v)| {
+            (tag(Token::Kw("contenttype")), cut_err(parse_str_val)).map(|((_, s), v)| {
                 ParsedField::L7StringField("CONTENT_TYPE", v, (s.start, s.end - s.start))
             }),
-            (tag(Token::Status), parse_u32).map(|((_, s), v)| {
+            (tag(Token::Kw("status")), parse_u32).map(|((_, s), v)| {
                 ParsedField::L7U32Field("STATUS", v, (s.start, s.end - s.start))
             }),
-            (tag(Token::Reason), cut_err(parse_str_val)).map(|((_, s), v)| {
+            (tag(Token::Kw("reason")), cut_err(parse_str_val)).map(|((_, s), v)| {
                 ParsedField::L7StringField("REASON", v, (s.start, s.end - s.start))
             }),
-            (tag(Token::Body), cut_err(parse_str_val)).map(|((_, s), v)| {
+            (tag(Token::Kw("body")), cut_err(parse_str_val)).map(|((_, s), v)| {
                 ParsedField::L7StringField("BODY", v, (s.start, s.end - s.start))
             }),
-            (tag(Token::Header), cut_err((parse_str_val, parse_str_val)))
+            (
+                tag(Token::Kw("header")),
+                cut_err((parse_str_val, parse_str_val)),
+            )
                 .map(|((_, s), (k, v))| ParsedField::L7Header(k, v, (s.start, s.end - s.start))),
         )),
     ))

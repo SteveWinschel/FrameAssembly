@@ -16,16 +16,18 @@ use crate::parser::{ParsedField, Stream, parse_u32, tag};
 /// Parses an HTTP/2 protocol declaration or frame field.
 pub(crate) fn parse_http2_field<'i, 'a>(input: &mut Stream<'i, 'a>) -> PResult<ParsedField<'a>> {
     alt((
-        tag(Token::Http2).map(|(_, s)| ParsedField::Protocol(Protocol::Http2, (s.start, s.len()))),
-        tag(Token::Preface).map(|(_, s)| ParsedField::L7Flag("PREFACE", (s.start, s.len()))),
-        tag(Token::Settings).map(|(_, s)| ParsedField::L7Flag("SETTINGS", (s.start, s.len()))),
-        tag(Token::Headers).map(|(_, s)| ParsedField::L7Flag("HEADERS", (s.start, s.len()))),
-        tag(Token::Data).map(|(_, s)| ParsedField::L7Flag("DATA", (s.start, s.len()))),
-        tag(Token::WindowUpdate)
+        tag(Token::Kw("http2"))
+            .map(|(_, s)| ParsedField::Protocol(Protocol::Http2, (s.start, s.len()))),
+        tag(Token::Kw("preface")).map(|(_, s)| ParsedField::L7Flag("PREFACE", (s.start, s.len()))),
+        tag(Token::Kw("settings"))
+            .map(|(_, s)| ParsedField::L7Flag("SETTINGS", (s.start, s.len()))),
+        tag(Token::Kw("headers")).map(|(_, s)| ParsedField::L7Flag("HEADERS", (s.start, s.len()))),
+        tag(Token::Kw("data")).map(|(_, s)| ParsedField::L7Flag("DATA", (s.start, s.len()))),
+        tag(Token::Kw("windowupdate"))
             .map(|(_, s)| ParsedField::L7Flag("WINDOW_UPDATE", (s.start, s.len()))),
-        tag(Token::Ping).map(|(_, s)| ParsedField::L7Flag("PING", (s.start, s.len()))),
-        tag(Token::Goaway).map(|(_, s)| ParsedField::L7Flag("GOAWAY", (s.start, s.len()))),
-        (tag(Token::StreamId), cut_err(parse_u32))
+        tag(Token::Kw("ping")).map(|(_, s)| ParsedField::L7Flag("PING", (s.start, s.len()))),
+        tag(Token::Kw("goaway")).map(|(_, s)| ParsedField::L7Flag("GOAWAY", (s.start, s.len()))),
+        (tag(Token::Kw("streamid")), cut_err(parse_u32))
             .map(|((_, s), v)| ParsedField::L7U32Field("STREAM_ID", v, (s.start, s.end - s.start))),
     ))
     .parse_next(input)

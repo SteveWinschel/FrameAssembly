@@ -18,18 +18,18 @@ pub(crate) fn parse_sercosiii_field<'i, 'a>(
     input: &mut Stream<'i, 'a>,
 ) -> PResult<ParsedField<'a>> {
     alt((
-        tag(Token::Sercosiii)
+        tag(Token::Kw("sercosiii"))
             .map(|(_, s)| ParsedField::Protocol(Protocol::Sercosiii, (s.start, s.len()))),
-        tag(Token::Mst)
+        tag(Token::Kw("mst"))
             .map(|(_, s)| ParsedField::L7StringField("SERCOSIII_TYPE", "mst", (s.start, s.len()))),
-        tag(Token::Mdt)
+        tag(Token::Kw("mdt"))
             .map(|(_, s)| ParsedField::L7StringField("SERCOSIII_TYPE", "mdt", (s.start, s.len()))),
-        tag(Token::At)
+        tag(Token::Kw("at"))
             .map(|(_, s)| ParsedField::L7StringField("SERCOSIII_TYPE", "at", (s.start, s.len()))),
-        (tag(Token::Phase), cut_err(parse_u32)).map(|((_, s), v)| {
+        (tag(Token::Kw("phase")), cut_err(parse_u32)).map(|((_, s), v)| {
             ParsedField::L7U32Field("SERCOSIII_PHASE", v, (s.start, s.end - s.start))
         }),
-        (tag(Token::CycleCnt), cut_err(parse_u32)).map(|((_, s), v)| {
+        (tag(Token::Kw("cyclecnt")), cut_err(parse_u32)).map(|((_, s), v)| {
             ParsedField::L7U32Field("SERCOSIII_CYCLECNT", v, (s.start, s.end - s.start))
         }),
     ))

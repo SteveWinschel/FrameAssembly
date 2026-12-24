@@ -19,32 +19,32 @@ use crate::parser::{ParsedField, Stream, parse_any_str, parse_str_val, parse_u32
 pub(crate) fn parse_opcua_field<'i, 'a>(input: &mut Stream<'i, 'a>) -> PResult<ParsedField<'a>> {
     alt((
         alt((
-            tag(Token::Opcua)
+            tag(Token::Kw("opcua"))
                 .map(|(_, s)| ParsedField::Protocol(Protocol::Opcua, (s.start, s.len()))),
-            (tag(Token::MsgType), cut_err(parse_any_str)).map(|((_, s), v)| {
+            (tag(Token::Kw("msgtype")), cut_err(parse_any_str)).map(|((_, s), v)| {
                 ParsedField::L7StringField("MSG_TYPE", v, (s.start, s.end - s.start))
             }),
-            (tag(Token::ChunkType), cut_err(parse_any_str)).map(|((_, s), v)| {
+            (tag(Token::Kw("chunktype")), cut_err(parse_any_str)).map(|((_, s), v)| {
                 ParsedField::L7StringField("CHUNK_TYPE", v, (s.start, s.end - s.start))
             }),
-            (tag(Token::SecureChannelId), cut_err(parse_u32)).map(|((_, s), v)| {
+            (tag(Token::Kw("securechannelid")), cut_err(parse_u32)).map(|((_, s), v)| {
                 ParsedField::L7U32Field("SECURE_CHANNEL_ID", v, (s.start, s.end - s.start))
             }),
-            (tag(Token::TokenId), cut_err(parse_u32)).map(|((_, s), v)| {
+            (tag(Token::Kw("tokenid")), cut_err(parse_u32)).map(|((_, s), v)| {
                 ParsedField::L7U32Field("TOKEN_ID", v, (s.start, s.end - s.start))
             }),
         )),
         alt((
-            (tag(Token::SeqNum), cut_err(parse_u32)).map(|((_, s), v)| {
+            (tag(Token::Kw("seqnum")), cut_err(parse_u32)).map(|((_, s), v)| {
                 ParsedField::L7U32Field("SEQ_NUM", v, (s.start, s.end - s.start))
             }),
-            (tag(Token::ReqId), parse_u32).map(|((_, s), v)| {
+            (tag(Token::Kw("reqid")), parse_u32).map(|((_, s), v)| {
                 ParsedField::L7U32Field("REQ_ID", v, (s.start, s.end - s.start))
             }),
-            (tag(Token::EndpointUrl), cut_err(parse_str_val)).map(|((_, s), v)| {
+            (tag(Token::Kw("endpointurl")), cut_err(parse_str_val)).map(|((_, s), v)| {
                 ParsedField::L7StringField("ENDPOINT_URL", v, (s.start, s.end - s.start))
             }),
-            (tag(Token::NodeId), cut_err(parse_any_str)).map(|((_, s), v)| {
+            (tag(Token::Kw("nodeid")), cut_err(parse_any_str)).map(|((_, s), v)| {
                 ParsedField::L7StringField("NODE_ID", v, (s.start, s.end - s.start))
             }),
         )),

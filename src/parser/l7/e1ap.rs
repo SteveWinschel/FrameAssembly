@@ -16,21 +16,21 @@ use crate::parser::{ParsedField, Stream, parse_str_val, parse_u8, tag};
 /// Parses an `e1ap` protocol keyword, procedure flag, or CU-UP modifier.
 pub(crate) fn parse_e1ap_field<'i, 'a>(input: &mut Stream<'i, 'a>) -> PResult<ParsedField<'a>> {
     alt((
-        tag(Token::E1ap)
+        tag(Token::Kw("e1ap"))
             .map(|(_, s)| ParsedField::Protocol(Protocol::E1ap, (s.start, s.end - s.start))),
-        tag(Token::E1SetupReq)
+        tag(Token::Kw("e1setupreq"))
             .map(|(_, s)| ParsedField::L7Flag("E1AP_E1_SETUP_REQ", (s.start, s.end - s.start))),
-        tag(Token::E1SetupResp)
+        tag(Token::Kw("e1setupresp"))
             .map(|(_, s)| ParsedField::L7Flag("E1AP_E1_SETUP_RESP", (s.start, s.end - s.start))),
-        tag(Token::Reset)
+        tag(Token::Kw("reset"))
             .map(|(_, s)| ParsedField::L7Flag("E1AP_RESET", (s.start, s.end - s.start))),
-        tag(Token::BearerCtxSetupReq).map(|(_, s)| {
+        tag(Token::Kw("bearerctxsetupreq")).map(|(_, s)| {
             ParsedField::L7Flag("E1AP_BEARER_CTX_SETUP_REQ", (s.start, s.end - s.start))
         }),
-        (tag(Token::TransId), cut_err(parse_u8)).map(|((_, s), v)| {
+        (tag(Token::Kw("transid")), cut_err(parse_u8)).map(|((_, s), v)| {
             ParsedField::L7U32Field("E1AP_TRANS_ID", u32::from(v), (s.start, s.end - s.start))
         }),
-        (tag(Token::GnbCuUpName), cut_err(parse_str_val)).map(|((_, s), v)| {
+        (tag(Token::Kw("gnbcuupname")), cut_err(parse_str_val)).map(|((_, s), v)| {
             ParsedField::L7StringField("E1AP_GNB_CU_UP_NAME", v, (s.start, s.end - s.start))
         }),
     ))

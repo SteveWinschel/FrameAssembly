@@ -19,52 +19,52 @@ use crate::parser::{ParsedField, Stream, parse_any_str, parse_u8, parse_u16, par
 pub(crate) fn parse_dcerpc_field<'i, 'a>(input: &mut Stream<'i, 'a>) -> PResult<ParsedField<'a>> {
     alt((
         alt((
-            tag(Token::Dcerpc)
+            tag(Token::Kw("dcerpc"))
                 .map(|(_, s)| ParsedField::Protocol(Protocol::Dcerpc, (s.start, s.len()))),
-            tag(Token::Bind)
+            tag(Token::Kw("bind"))
                 .map(|(_, s)| ParsedField::L7StringField("DCERPC_PDU", "BIND", (s.start, s.len()))),
-            tag(Token::BindAck).map(|(_, s)| {
+            tag(Token::Kw("bindack")).map(|(_, s)| {
                 ParsedField::L7StringField("DCERPC_PDU", "BINDACK", (s.start, s.len()))
             }),
-            tag(Token::BindNak).map(|(_, s)| {
+            tag(Token::Kw("bindnak")).map(|(_, s)| {
                 ParsedField::L7StringField("DCERPC_PDU", "BINDNAK", (s.start, s.len()))
             }),
-            tag(Token::Request).map(|(_, s)| {
+            tag(Token::Kw("request")).map(|(_, s)| {
                 ParsedField::L7StringField("DCERPC_PDU", "REQUEST", (s.start, s.len()))
             }),
-            tag(Token::Response).map(|(_, s)| {
+            tag(Token::Kw("response")).map(|(_, s)| {
                 ParsedField::L7StringField("DCERPC_PDU", "RESPONSE", (s.start, s.len()))
             }),
-            tag(Token::Fault).map(|(_, s)| {
+            tag(Token::Kw("fault")).map(|(_, s)| {
                 ParsedField::L7StringField("DCERPC_PDU", "FAULT", (s.start, s.len()))
             }),
-            tag(Token::AlterContext).map(|(_, s)| {
+            tag(Token::Kw("altercontext")).map(|(_, s)| {
                 ParsedField::L7StringField("DCERPC_PDU", "ALTERCONTEXT", (s.start, s.len()))
             }),
         )),
         alt((
-            (tag(Token::MsgType), cut_err(parse_any_str)).map(|((_, s), v)| {
+            (tag(Token::Kw("msgtype")), cut_err(parse_any_str)).map(|((_, s), v)| {
                 ParsedField::L7StringField("DCERPC_PDU", v, (s.start, s.end - s.start))
             }),
-            (tag(Token::Uuid), cut_err(parse_any_str)).map(|((_, s), v)| {
+            (tag(Token::Kw("uuid")), cut_err(parse_any_str)).map(|((_, s), v)| {
                 ParsedField::L7StringField("DCERPC_UUID", v, (s.start, s.end - s.start))
             }),
-            (tag(Token::Vers), cut_err(parse_any_str)).map(|((_, s), v)| {
+            (tag(Token::Kw("vers")), cut_err(parse_any_str)).map(|((_, s), v)| {
                 ParsedField::L7StringField("DCERPC_VERS", v, (s.start, s.end - s.start))
             }),
-            (tag(Token::Opnum), cut_err(parse_u16)).map(|((_, s), v)| {
+            (tag(Token::Kw("opnum")), cut_err(parse_u16)).map(|((_, s), v)| {
                 ParsedField::L7U32Field("DCERPC_OPNUM", u32::from(v), (s.start, s.end - s.start))
             }),
-            (tag(Token::CallId), cut_err(parse_u32)).map(|((_, s), v)| {
+            (tag(Token::Kw("callid")), cut_err(parse_u32)).map(|((_, s), v)| {
                 ParsedField::L7U32Field("DCERPC_CALL_ID", v, (s.start, s.end - s.start))
             }),
-            (tag(Token::CtxId), cut_err(parse_u16)).map(|((_, s), v)| {
+            (tag(Token::Kw("ctxid")), cut_err(parse_u16)).map(|((_, s), v)| {
                 ParsedField::L7U32Field("DCERPC_CTX_ID", u32::from(v), (s.start, s.end - s.start))
             }),
-            (tag(Token::Flags), cut_err(parse_u8)).map(|((_, s), v)| {
+            (tag(Token::Kw("flags")), cut_err(parse_u8)).map(|((_, s), v)| {
                 ParsedField::L7U32Field("DCERPC_FLAGS", u32::from(v), (s.start, s.end - s.start))
             }),
-            (tag(Token::Status), cut_err(parse_u32)).map(|((_, s), v)| {
+            (tag(Token::Kw("status")), cut_err(parse_u32)).map(|((_, s), v)| {
                 ParsedField::L7U32Field("DCERPC_STATUS", v, (s.start, s.end - s.start))
             }),
         )),

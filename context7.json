@@ -1,7 +1,7 @@
 {
   "$schema": "https://context7.com/schema/context7.json",
   "projectTitle": "FrameAssembly",
-  "description": "FrameAssembly v3.7.0 is an offline, rootless compiler and reverse decompiler between strict-lowercase .frasm network traffic code and .pcap/.pcapng captures across 206 native L2-L7 protocols (34 L2, 39 L3, 5 L4, 128 L7).",
+  "description": "FrameAssembly v3.8.0 is an offline, rootless compiler and reverse decompiler between strict-lowercase .frasm network traffic code and .pcap/.pcapng captures across 1,175 native L2-L7 protocols (221 L2, 138 L3, 8 L4, 808 L7).",
   "folders": [
     "docs"
   ],
@@ -31,9 +31,10 @@
     "frameassembly-vscode/CHANGELOG.md"
   ],
   "rules": [
-    "Zero mandatory modifiers: every one of the 206 native protocols compiles as `a -> b <proto>` with RFC defaults, lengths, and checksums; MAC-only hosts work for all 34 L2 protocols, while L3/L4/L7 statements require matching IPv4 or IPv6 hosts.",
+    "Zero mandatory modifiers: every one of the 1,175 native protocols compiles as `a -> b <proto>` with RFC defaults, lengths, and checksums (including standalone `eth`, `llc`, and `rawip` fallbacks); MAC-only hosts work for all `L2MacOnly` protocols, while IP-carried protocols require matching IPv4 or IPv6 hosts (use `.pcapng` output whenever mixing Ethernet frames with `LINUX_SLL2` MCTP `mctp`/`mctpc`/`pldm`/`spdm`/`nvmemi`).",
+    "Strict modifier arity (zero-arg bare flags vs multi-arg pairs/triples): bare boolean flags (`get`, `post`, `clienthello`, `serverhello`, `request`, `reply`, `echorequest`, `edns0`, `syn`, `ack`, `rst`, `fin`, `psh`, `sackperm`, `df`, `mf`, `fcs`, `badchecksum`) take ZERO trailing arguments (write `http get uri \"/api\"`, `tls clienthello`, `arp request`, `icmp echorequest`, `dns query edns0`, never `http get \"/api\"` or `tls clienthello 1`); multi-token modifiers require separate tokens (`header \"<name>\" \"<value>\"`, `varbind <oid> <type> <value>`, `sackblock <left> <right>`, `auth <alg> \"<pass>\"`, `priv <alg> \"<pass>\"`; `snmp3` requires `auth` whenever `priv` is set and uses `user \"...\"` instead of `community`; `tls keyshare` accepts `\"x25519\"`, `\"x25519mlkem768\"`, `\"secp256r1mlkem768\"`, `\"secp384r1mlkem1024\"`, `\"mlkem768\"`, or `\"mlkem1024\"`).",
     "Strict-lowercase `[a-z0-9]+` built-ins and structure: keywords, modifiers, flags, and duration units (`ns`, `us`, `ms`, `s`, `m`) contain no underscores or hyphens (`echorequest`, `innervlan`, `hosthdr`, `transporthdr`, `acknum`, `sackperm`). Every file requires `host` block(s) and one `compile { ... }` block; `flow <id>(...) { ... }` is optional and always parameterized; use `repeat <count> { ... }` (never `loop`), `//` comments, and double-quoted strings.",
-    "Lean v3.7.0 CLI surface: root default compile (`frameassembly <in.frasm|-> [out.pcap|.pcapng|-]` or `-o`/`--output <FILE>`) plus 5 subcommands (`show`, `reverse`, `update`, `version`, `help`) and visible global `-h`/`--help` and `-V`/`--version`. Never invent `compile` or `confidential` subcommands or `-q`/`-v`/`--color`/`--json` flags.",
+    "Lean v3.8.0 CLI surface: root default compile (`frameassembly <in.frasm|-> [out.pcap|.pcapng|-]` or `-o`/`--output <FILE>`) plus 5 subcommands (`show`, `reverse`, `update`, `version`, `help`) and visible global `-h`/`--help` and `-V`/`--version`. Never invent `compile` or `confidential` subcommands or `-q`/`-v`/`--color`/`--json` flags.",
     "Format disambiguation: FrameAssembly `.frasm` (`text/vnd.frameassembly`) compiles packet captures and is unrelated to x86 Flat Assembler (`.fasm`, `;` comments) or FPGA FASM (`#` comments).",
     "PCAP confidentiality hygiene: run `frameassembly reverse -c` (`--confidential`) in an interactive TTY for `[Y/n]` category redaction into auditable `.frasm`, manually review embedded L2-L7 strings and any `hexpayload` bytes, and prefer recompiling to classic `.pcap` over `.pcapng` to strip NRB host labels and `opt_comment` metadata."
   ]

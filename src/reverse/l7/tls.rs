@@ -188,6 +188,7 @@ pub(crate) fn dissect_tls(payload: &[u8]) -> Option<ProtocolDissection> {
 
             let mut sni_opt: Option<&str> = None;
             let mut alpn_opt: Option<&str> = None;
+            let mut keyshare_opt: Option<&'static str> = None;
             let mut ext_payload = Vec::new();
             if let Some(exts_len) = checked_be_u16(hs_body, pos) {
                 pos += 2;
@@ -219,7 +220,14 @@ pub(crate) fn dissect_tls(payload: &[u8]) -> Option<ProtocolDissection> {
                     {
                         alpn_opt = Some(s);
                     } else if is_valid_tls13_extension(hs_type, ext_type, ext_data) {
-                        // RFC 8446 mandatory TLS 1.3 handshake extensions
+                        // RFC 8446 / RFC 10024 TLS 1.3 handshake extensions
+                        if ext_type == 0x0033 {
+                            let group_off = if hs_type == 1 { 2 } else { 0 };
+                            if let Some(group_id) = checked_be_u16(ext_data, group_off) {
+                                keyshare_opt =
+                                    crate::builders::l7::tls::tls_keyshare_group_name(group_id);
+                            }
+                        }
                     } else if ext_type == 0xFFFF && ext_end == exts_end && !ext_data.is_empty() {
                         ext_payload = ext_data.to_vec();
                     } else {
@@ -239,6 +247,9 @@ pub(crate) fn dissect_tls(payload: &[u8]) -> Option<ProtocolDissection> {
             }
             if let Some(alpn) = alpn_opt {
                 push_str_mod(&mut tokens, "alpn", alpn);
+            }
+            if let Some(keyshare) = keyshare_opt {
+                let _ = write!(tokens, " keyshare {keyshare}");
             }
             residual_payload = ext_payload;
         }

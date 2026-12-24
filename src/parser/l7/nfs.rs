@@ -17,18 +17,19 @@ use crate::parser::{ParsedField, Stream, parse_any_str, parse_str_val, parse_u32
 /// Parses an NFS protocol declaration or RPC procedure field.
 pub(crate) fn parse_nfs_field<'i, 'a>(input: &mut Stream<'i, 'a>) -> PResult<ParsedField<'a>> {
     alt((
-        tag(Token::Nfs).map(|(_, s)| ParsedField::Protocol(Protocol::Nfs, (s.start, s.len()))),
-        tag(Token::Compound)
+        tag(Token::Kw("nfs"))
+            .map(|(_, s)| ParsedField::Protocol(Protocol::Nfs, (s.start, s.len()))),
+        tag(Token::Kw("compound"))
             .map(|(_, s)| ParsedField::L7StringField("PROC", "COMPOUND", (s.start, s.len()))),
-        (tag(Token::Xid), cut_err(parse_u32))
+        (tag(Token::Kw("xid")), cut_err(parse_u32))
             .map(|((_, s), v)| ParsedField::Xid(v, (s.start, s.end - s.start))),
-        (tag(Token::Vers), cut_err(parse_u32))
+        (tag(Token::Kw("vers")), cut_err(parse_u32))
             .map(|((_, s), v)| ParsedField::L7U32Field("VERS", v, (s.start, s.end - s.start))),
-        (tag(Token::Proc), cut_err(parse_any_str))
+        (tag(Token::Kw("proc")), cut_err(parse_any_str))
             .map(|((_, s), v)| ParsedField::L7StringField("PROC", v, (s.start, s.end - s.start))),
-        (tag(Token::Tag), parse_str_val)
+        (tag(Token::Kw("tag")), parse_str_val)
             .map(|((_, s), v)| ParsedField::TagVal(None, Some(v), (s.start, s.end - s.start))),
-        (tag(Token::Path), cut_err(parse_str_val))
+        (tag(Token::Kw("path")), cut_err(parse_str_val))
             .map(|((_, s), v)| ParsedField::L7StringField("PATH", v, (s.start, s.end - s.start))),
     ))
     .parse_next(input)

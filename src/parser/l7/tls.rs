@@ -19,32 +19,38 @@ use crate::parser::{ParsedField, Stream, parse_str_val, parse_u32, tag};
 pub(crate) fn parse_tls_field<'i, 'a>(input: &mut Stream<'i, 'a>) -> PResult<ParsedField<'a>> {
     alt((
         alt((
-            tag(Token::Tls).map(|(_, s)| ParsedField::Protocol(Protocol::Tls, (s.start, s.len()))),
-            tag(Token::ClientHello)
+            tag(Token::Kw("tls"))
+                .map(|(_, s)| ParsedField::Protocol(Protocol::Tls, (s.start, s.len()))),
+            tag(Token::Kw("clienthello"))
                 .map(|(_, s)| ParsedField::L7Flag("CLIENT_HELLO", (s.start, s.len()))),
-            tag(Token::ServerHello)
+            tag(Token::Kw("serverhello"))
                 .map(|(_, s)| ParsedField::L7Flag("SERVER_HELLO", (s.start, s.len()))),
-            tag(Token::Certificate)
+            tag(Token::Kw("certificate"))
                 .map(|(_, s)| ParsedField::L7Flag("CERTIFICATE", (s.start, s.len()))),
-            tag(Token::Finished).map(|(_, s)| ParsedField::L7Flag("FINISHED", (s.start, s.len()))),
-            tag(Token::AppData).map(|(_, s)| ParsedField::L7Flag("APP_DATA", (s.start, s.len()))),
+            tag(Token::Kw("finished"))
+                .map(|(_, s)| ParsedField::L7Flag("FINISHED", (s.start, s.len()))),
+            tag(Token::Kw("appdata"))
+                .map(|(_, s)| ParsedField::L7Flag("APP_DATA", (s.start, s.len()))),
         )),
         alt((
-            tag(Token::Alert).map(|(_, s)| ParsedField::L7Flag("ALERT", (s.start, s.len()))),
-            (tag(Token::RecordVersion), cut_err(parse_u32)).map(|((_, s), v)| {
+            tag(Token::Kw("alert")).map(|(_, s)| ParsedField::L7Flag("ALERT", (s.start, s.len()))),
+            (tag(Token::Kw("recordversion")), cut_err(parse_u32)).map(|((_, s), v)| {
                 ParsedField::L7U32Field("RECORD_VERSION", v, (s.start, s.end - s.start))
             }),
-            (tag(Token::HandshakeVersion), cut_err(parse_u32)).map(|((_, s), v)| {
+            (tag(Token::Kw("handshakeversion")), cut_err(parse_u32)).map(|((_, s), v)| {
                 ParsedField::L7U32Field("HANDSHAKE_VERSION", v, (s.start, s.end - s.start))
             }),
-            (tag(Token::Sni), cut_err(parse_str_val)).map(|((_, s), v)| {
+            (tag(Token::Kw("sni")), cut_err(parse_str_val)).map(|((_, s), v)| {
                 ParsedField::L7StringField("SNI", v, (s.start, s.end - s.start))
             }),
-            (tag(Token::Ciphersuite), cut_err(parse_u32)).map(|((_, s), v)| {
+            (tag(Token::Kw("ciphersuite")), cut_err(parse_u32)).map(|((_, s), v)| {
                 ParsedField::L7U32Field("CIPHERSUITE", v, (s.start, s.end - s.start))
             }),
-            (tag(Token::Alpn), cut_err(parse_str_val)).map(|((_, s), v)| {
+            (tag(Token::Kw("alpn")), cut_err(parse_str_val)).map(|((_, s), v)| {
                 ParsedField::L7StringField("ALPN", v, (s.start, s.end - s.start))
+            }),
+            (tag(Token::Kw("keyshare")), cut_err(parse_str_val)).map(|((_, s), v)| {
+                ParsedField::L7StringField("KEYSHARE", v, (s.start, s.end - s.start))
             }),
         )),
     ))

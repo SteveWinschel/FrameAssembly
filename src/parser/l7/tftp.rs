@@ -19,28 +19,28 @@ use crate::parser::{ParsedField, Stream, parse_str_val, parse_u32, tag};
 pub(crate) fn parse_tftp_field<'i, 'a>(input: &mut Stream<'i, 'a>) -> PResult<ParsedField<'a>> {
     alt((
         alt((
-            tag(Token::Tftp)
+            tag(Token::Kw("tftp"))
                 .map(|(_, s)| ParsedField::Protocol(Protocol::Tftp, (s.start, s.len()))),
-            tag(Token::Rrq).map(|(_, s)| ParsedField::L7Flag("RRQ", (s.start, s.len()))),
-            tag(Token::Wrq).map(|(_, s)| ParsedField::L7Flag("WRQ", (s.start, s.len()))),
-            tag(Token::Data).map(|(_, s)| ParsedField::L7Flag("DATA", (s.start, s.len()))),
-            tag(Token::Ack).map(|(_, s)| ParsedField::L7Flag("ACK", (s.start, s.len()))),
-            tag(Token::Err).map(|(_, s)| ParsedField::L7Flag("ERR", (s.start, s.len()))),
-            tag(Token::ErrorKw).map(|(_, s)| ParsedField::L7Flag("ERROR", (s.start, s.len()))),
+            tag(Token::Kw("rrq")).map(|(_, s)| ParsedField::L7Flag("RRQ", (s.start, s.len()))),
+            tag(Token::Kw("wrq")).map(|(_, s)| ParsedField::L7Flag("WRQ", (s.start, s.len()))),
+            tag(Token::Kw("data")).map(|(_, s)| ParsedField::L7Flag("DATA", (s.start, s.len()))),
+            tag(Token::Kw("ack")).map(|(_, s)| ParsedField::L7Flag("ACK", (s.start, s.len()))),
+            tag(Token::Kw("err")).map(|(_, s)| ParsedField::L7Flag("ERR", (s.start, s.len()))),
+            tag(Token::Kw("error")).map(|(_, s)| ParsedField::L7Flag("ERROR", (s.start, s.len()))),
         )),
         alt((
-            (tag(Token::Filename), cut_err(parse_str_val)).map(|((_, s), v)| {
+            (tag(Token::Kw("filename")), cut_err(parse_str_val)).map(|((_, s), v)| {
                 ParsedField::L7StringField("FILENAME", v, (s.start, s.end - s.start))
             }),
-            (tag(Token::Mode), parse_str_val).map(|((_, s), v)| {
+            (tag(Token::Kw("mode")), parse_str_val).map(|((_, s), v)| {
                 ParsedField::L7StringField("MODE", v, (s.start, s.end - s.start))
             }),
-            (tag(Token::Block), cut_err(parse_u32))
+            (tag(Token::Kw("block")), cut_err(parse_u32))
                 .map(|((_, s), v)| ParsedField::L7U32Field("BLOCK", v, (s.start, s.end - s.start))),
-            (tag(Token::ErrCode), cut_err(parse_u32)).map(|((_, s), v)| {
+            (tag(Token::Kw("errcode")), cut_err(parse_u32)).map(|((_, s), v)| {
                 ParsedField::L7U32Field("ERRCODE", v, (s.start, s.end - s.start))
             }),
-            (tag(Token::ErrMsg), cut_err(parse_str_val)).map(|((_, s), v)| {
+            (tag(Token::Kw("errmsg")), cut_err(parse_str_val)).map(|((_, s), v)| {
                 ParsedField::L7StringField("ERRMSG", v, (s.start, s.end - s.start))
             }),
         )),

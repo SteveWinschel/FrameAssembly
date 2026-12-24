@@ -18,26 +18,27 @@ use crate::parser::{PResult, Stream, parse_u8, parse_u32, parse_u64, tag};
 fn parse_dccp_type_field<'i, 'a>(input: &mut Stream<'i, 'a>) -> PResult<ParsedField<'a>> {
     alt((
         alt((
-            tag(Token::Request)
+            tag(Token::Kw("request"))
                 .map(|(_, s)| ParsedField::DccpType(DccpType::Request, (s.start, s.len()))),
-            tag(Token::Response)
+            tag(Token::Kw("response"))
                 .map(|(_, s)| ParsedField::DccpType(DccpType::Response, (s.start, s.len()))),
-            tag(Token::Data)
+            tag(Token::Kw("data"))
                 .map(|(_, s)| ParsedField::DccpType(DccpType::Data, (s.start, s.len()))),
-            tag(Token::Ack).map(|(_, s)| ParsedField::DccpType(DccpType::Ack, (s.start, s.len()))),
-            tag(Token::DataAck)
+            tag(Token::Kw("ack"))
+                .map(|(_, s)| ParsedField::DccpType(DccpType::Ack, (s.start, s.len()))),
+            tag(Token::Kw("dataack"))
                 .map(|(_, s)| ParsedField::DccpType(DccpType::DataAck, (s.start, s.len()))),
         )),
         alt((
-            tag(Token::CloseReq)
+            tag(Token::Kw("closereq"))
                 .map(|(_, s)| ParsedField::DccpType(DccpType::CloseReq, (s.start, s.len()))),
-            tag(Token::Close)
+            tag(Token::Kw("close"))
                 .map(|(_, s)| ParsedField::DccpType(DccpType::Close, (s.start, s.len()))),
-            tag(Token::Reset)
+            tag(Token::Kw("reset"))
                 .map(|(_, s)| ParsedField::DccpType(DccpType::Reset, (s.start, s.len()))),
-            tag(Token::Sync)
+            tag(Token::Kw("sync"))
                 .map(|(_, s)| ParsedField::DccpType(DccpType::Sync, (s.start, s.len()))),
-            tag(Token::SyncAck)
+            tag(Token::Kw("syncack"))
                 .map(|(_, s)| ParsedField::DccpType(DccpType::SyncAck, (s.start, s.len()))),
         )),
     ))
@@ -47,19 +48,20 @@ fn parse_dccp_type_field<'i, 'a>(input: &mut Stream<'i, 'a>) -> PResult<ParsedFi
 /// Parses a single DCCP-specific keyword or header field modifier after `dccp`.
 pub(crate) fn parse_dccp_field<'i, 'a>(input: &mut Stream<'i, 'a>) -> PResult<ParsedField<'a>> {
     alt((
-        tag(Token::Dccp).map(|(_, s)| ParsedField::Protocol(Protocol::Dccp, (s.start, s.len()))),
+        tag(Token::Kw("dccp"))
+            .map(|(_, s)| ParsedField::Protocol(Protocol::Dccp, (s.start, s.len()))),
         parse_dccp_type_field,
-        (tag(Token::ServiceCode), cut_err(parse_u32))
+        (tag(Token::Kw("servicecode")), cut_err(parse_u32))
             .map(|((_, s), v)| ParsedField::DccpServiceCode(v, (s.start, s.len()))),
-        (tag(Token::Seq), cut_err(parse_u64))
+        (tag(Token::Kw("seq")), cut_err(parse_u64))
             .map(|((_, s), v)| ParsedField::DccpSeq(v, (s.start, s.len()))),
-        (tag(Token::AckNum), cut_err(parse_u64))
+        (tag(Token::Kw("acknum")), cut_err(parse_u64))
             .map(|((_, s), v)| ParsedField::DccpAckNum(v, (s.start, s.len()))),
-        (tag(Token::CcVal), cut_err(parse_u8))
+        (tag(Token::Kw("ccval")), cut_err(parse_u8))
             .map(|((_, s), v)| ParsedField::DccpCcVal(v, (s.start, s.len()))),
-        (tag(Token::CsCov), cut_err(parse_u8))
+        (tag(Token::Kw("cscov")), cut_err(parse_u8))
             .map(|((_, s), v)| ParsedField::DccpCsCov(v, (s.start, s.len()))),
-        (tag(Token::ResetCode), cut_err(parse_u8))
+        (tag(Token::Kw("resetcode")), cut_err(parse_u8))
             .map(|((_, s), v)| ParsedField::DccpResetCode(v, (s.start, s.len()))),
     ))
     .parse_next(input)

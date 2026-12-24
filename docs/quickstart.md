@@ -1,6 +1,6 @@
 ---
 title: "Quickstart"
-description: "Install FrameAssembly v3.7.0 and compile, inspect, and reverse your first .frasm capture offline without root privileges."
+description: "Install FrameAssembly v3.8.0 and compile, inspect, and reverse your first .frasm capture offline without root privileges."
 ---
 
 Every installation path runs offline and rootless with no `libpcap` or raw sockets required, producing classic `.pcap` or nanosecond `.pcapng` captures ready for Wireshark, `tshark`, `tcpreplay`, Suricata, Zeek, Checkmk, and Zabbix.

@@ -50,72 +50,72 @@ fn parse_doip_6byte_id<'i, 'a>(input: &mut Stream<'i, 'a>) -> PResult<[u8; 6]> {
 pub(crate) fn parse_doip_field<'i, 'a>(input: &mut Stream<'i, 'a>) -> PResult<ParsedField<'a>> {
     alt((
         alt((
-            tag(Token::Doip)
+            tag(Token::Kw("doip"))
                 .map(|(_, s)| ParsedField::Protocol(Protocol::Doip, (s.start, s.len()))),
-            tag(Token::RoutingReq).map(|(_, s)| {
+            tag(Token::Kw("routingreq")).map(|(_, s)| {
                 ParsedField::L7StringField("MSG_TYPE", "ROUTINGREQ", (s.start, s.len()))
             }),
-            tag(Token::RoutingResp).map(|(_, s)| {
+            tag(Token::Kw("routingresp")).map(|(_, s)| {
                 ParsedField::L7StringField("MSG_TYPE", "ROUTINGRESP", (s.start, s.len()))
             }),
-            tag(Token::Diagnostic).map(|(_, s)| {
+            tag(Token::Kw("diagnostic")).map(|(_, s)| {
                 ParsedField::L7StringField("MSG_TYPE", "DIAGNOSTIC", (s.start, s.len()))
             }),
-            tag(Token::DiagAck).map(|(_, s)| {
+            tag(Token::Kw("diagack")).map(|(_, s)| {
                 ParsedField::L7StringField("MSG_TYPE", "DIAGACK", (s.start, s.len()))
             }),
-            tag(Token::DiagNack).map(|(_, s)| {
+            tag(Token::Kw("diagnack")).map(|(_, s)| {
                 ParsedField::L7StringField("MSG_TYPE", "DIAGNACK", (s.start, s.len()))
             }),
-            tag(Token::VehicleId).map(|(_, s)| {
+            tag(Token::Kw("vehicleid")).map(|(_, s)| {
                 ParsedField::L7StringField("MSG_TYPE", "VEHICLEID", (s.start, s.len()))
             }),
-            tag(Token::VehicleEid).map(|(_, s)| {
+            tag(Token::Kw("vehicleeid")).map(|(_, s)| {
                 ParsedField::L7StringField("MSG_TYPE", "VEHICLEEID", (s.start, s.len()))
             }),
         )),
         alt((
-            tag(Token::VehicleVin).map(|(_, s)| {
+            tag(Token::Kw("vehiclevin")).map(|(_, s)| {
                 ParsedField::L7StringField("MSG_TYPE", "VEHICLEVIN", (s.start, s.len()))
             }),
-            tag(Token::Announcement).map(|(_, s)| {
+            tag(Token::Kw("announcement")).map(|(_, s)| {
                 ParsedField::L7StringField("MSG_TYPE", "ANNOUNCEMENT", (s.start, s.len()))
             }),
-            tag(Token::AliveCheckReq).map(|(_, s)| {
+            tag(Token::Kw("alivecheckreq")).map(|(_, s)| {
                 ParsedField::L7StringField("MSG_TYPE", "ALIVECHECKREQ", (s.start, s.len()))
             }),
-            tag(Token::AliveCheckResp).map(|(_, s)| {
+            tag(Token::Kw("alivecheckresp")).map(|(_, s)| {
                 ParsedField::L7StringField("MSG_TYPE", "ALIVECHECKRESP", (s.start, s.len()))
             }),
-            tag(Token::Nack)
+            tag(Token::Kw("nack"))
                 .map(|(_, s)| ParsedField::L7StringField("MSG_TYPE", "NACK", (s.start, s.len()))),
-            (tag(Token::MsgType), cut_err(parse_any_str)).map(|((_, s), v)| {
+            (tag(Token::Kw("msgtype")), cut_err(parse_any_str)).map(|((_, s), v)| {
                 ParsedField::L7StringField("MSG_TYPE", v, (s.start, s.end - s.start))
             }),
         )),
         alt((
-            (tag(Token::Version), cut_err(parse_u32)).map(|((_, s), v)| {
+            (tag(Token::Kw("version")), cut_err(parse_u32)).map(|((_, s), v)| {
                 ParsedField::L7U32Field("DOIP_VERSION", v, (s.start, s.end - s.start))
             }),
-            (tag(Token::InvVersion), cut_err(parse_u32)).map(|((_, s), v)| {
+            (tag(Token::Kw("invversion")), cut_err(parse_u32)).map(|((_, s), v)| {
                 ParsedField::L7U32Field("DOIP_INV_VERSION", v, (s.start, s.end - s.start))
             }),
-            (tag(Token::Src), cut_err(parse_u32)).map(|((_, s), v)| {
+            (tag(Token::Kw("src")), cut_err(parse_u32)).map(|((_, s), v)| {
                 ParsedField::L7U32Field("DOIP_SRC", v, (s.start, s.end - s.start))
             }),
-            (tag(Token::Dst), cut_err(parse_u32)).map(|((_, s), v)| {
+            (tag(Token::Kw("dst")), cut_err(parse_u32)).map(|((_, s), v)| {
                 ParsedField::L7U32Field("DOIP_DST", v, (s.start, s.end - s.start))
             }),
-            (tag(Token::Code), cut_err(parse_u32)).map(|((_, s), v)| {
+            (tag(Token::Kw("code")), cut_err(parse_u32)).map(|((_, s), v)| {
                 ParsedField::L7U32Field("DOIP_CODE", v, (s.start, s.end - s.start))
             }),
-            (tag(Token::Vin), cut_err(parse_str_val)).map(|((_, s), v)| {
+            (tag(Token::Kw("vin")), cut_err(parse_str_val)).map(|((_, s), v)| {
                 ParsedField::L7StringField("DOIP_VIN", v, (s.start, s.end - s.start))
             }),
-            (tag(Token::Eid), cut_err(parse_doip_6byte_id)).map(|((_, s), m)| {
+            (tag(Token::Kw("eid")), cut_err(parse_doip_6byte_id)).map(|((_, s), m)| {
                 ParsedField::L7MacField("DOIP_EID", m, (s.start, s.end - s.start))
             }),
-            (tag(Token::Gid), cut_err(parse_doip_6byte_id)).map(|((_, s), m)| {
+            (tag(Token::Kw("gid")), cut_err(parse_doip_6byte_id)).map(|((_, s), m)| {
                 ParsedField::L7MacField("DOIP_GID", m, (s.start, s.end - s.start))
             }),
         )),

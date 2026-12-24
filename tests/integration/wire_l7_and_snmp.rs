@@ -8,15 +8,17 @@ use cbc::cipher::{BlockModeDecrypt, KeyIvInit, block_padding};
 use des::Des;
 use frameassembly::ast::*;
 use frameassembly::backend::compile_program;
+use frameassembly::builders::l7::snmp::ber::{
+    ScopedPduData, SmiV2Value, SnmpV1Pdus, SnmpV2Pdus, SnmpV2VarBindValue,
+    decode_scoped_pdu_with_remainder, decode_snmp1_message, decode_snmp2_message,
+    decode_snmp3_message, decode_usm_security_parameters,
+};
 use frameassembly::inspect::inspect_frame;
 use frameassembly::parser::parse_program;
 use frameassembly::pcap::serialize_pcapng_with_metadata;
 use frameassembly::reverse::reverse_pcap_bytes;
 use frameassembly::snmp_builder::*;
 use frameassembly::snmp_crypto::*;
-use rasn_smi::v2::{ApplicationSyntax, ObjectSyntax, SimpleSyntax};
-use rasn_snmp::v2::{Pdus as PdusV2, VarBindValue};
-use rasn_snmp::v3::{Message as V3Message, ScopedPdu, ScopedPduData, USMSecurityParameters};
 
 use super::common::{
     assert_pcap_and_pcapng_roundtrip, compile_frames, compile_raw_frames, compile_with_ladders,
@@ -899,40 +901,37 @@ fn test_snmpv2_trap_varbind_ordering() {
     let v2_prog = parse_program(v2_trap_script).expect("Parsing v2 trap failed");
     let v2_stmt = &v2_prog.flows[0].statements[0];
     let payload = build_snmp2_payload(v2_stmt).expect("SNMP2 build failed");
-    let msg: rasn_snmp::v2c::Message<PdusV2> =
-        rasn::ber::decode(&payload).expect("SNMP2 decode failed");
+    let msg = decode_snmp2_message(&payload).expect("SNMP2 decode failed");
 
-    let PdusV2::Trap(trap_pdu) = msg.data else {
+    let SnmpV2Pdus::Trap(trap_pdu) = msg.data else {
         panic!("Expected SNMPv2-Trap-PDU");
     };
-    let vbs = &trap_pdu.0.variable_bindings;
+    let vbs = &trap_pdu.variable_bindings;
     assert_eq!(vbs.len(), 4);
-    assert_eq!(vbs[0].name.to_string(), "1.3.6.1.2.1.1.3.0");
-    if let VarBindValue::Value(ObjectSyntax::ApplicationWide(ApplicationSyntax::Ticks(t))) =
-        &vbs[0].value
-    {
-        assert_eq!(t.0, 4200);
+    assert_eq!(vbs[0].name.to_dotted(), "1.3.6.1.2.1.1.3.0");
+    if let SnmpV2VarBindValue::Value(SmiV2Value::TimeTicks(t)) = &vbs[0].value {
+        assert_eq!(*t, 4200);
     } else {
         panic!("Expected TimeTicks for sysUpTime.0, got {:?}", vbs[0].value);
     }
-    assert_eq!(vbs[1].name.to_string(), "1.3.6.1.6.3.1.1.4.1.0");
-    if let VarBindValue::Value(ObjectSyntax::Simple(SimpleSyntax::ObjectId(oid))) = &vbs[1].value {
-        assert_eq!(oid.to_string(), "1.3.6.1.6.3.1.1.5.3");
+    assert_eq!(vbs[1].name.to_dotted(), "1.3.6.1.6.3.1.1.4.1.0");
+    if let SnmpV2VarBindValue::Value(SmiV2Value::ObjectId(oid)) = &vbs[1].value {
+        assert_eq!(oid.to_dotted(), "1.3.6.1.6.3.1.1.5.3");
     } else {
         panic!(
             "Expected ObjectId for snmpTrapOID.0, got {:?}",
             vbs[1].value
         );
     }
-    assert_eq!(vbs[2].name.to_string(), "1.3.6.1.2.1.2.2.1.1.1");
-    if let VarBindValue::Value(ObjectSyntax::Simple(SimpleSyntax::Integer(i))) = &vbs[2].value {
-        assert_eq!(i, &rasn::types::Integer::from(-15i32));
+    assert_eq!(vbs[2].name.to_dotted(), "1.3.6.1.2.1.2.2.1.1.1");
+    if let SnmpV2VarBindValue::Value(SmiV2Value::Integer(i)) = &vbs[2].value {
+        assert_eq!(*i, -15);
     } else {
         panic!("Expected signed Integer, got {:?}", vbs[2].value);
     }
-    assert_eq!(vbs[3].name.to_string(), "1.3.6.1.2.1.2.2.1.2.1");
-    if let VarBindValue::Value(ObjectSyntax::Simple(SimpleSyntax::String(s))) = &vbs[3].value {
-        assert_eq!(s.as_ref(), b"eth0");
+    assert_eq!(vbs[3].name.to_dotted(), "1.3.6.1.2.1.2.2.1.2.1");
+    if let SnmpV2VarBindValue::Value(SmiV2Value::OctetString(s)) = &vbs[3].value {
+        assert_eq!(s.as_slice(), b"eth0");
     } else {
         panic!("Expected String, got {:?}", vbs[3].value);
     }
@@ -951,16 +950,15 @@ fn test_snmpv2_get_varbind_handling() {
     let get_prog = parse_program(get_script).expect("Parsing v2 get failed");
     let payload =
         build_snmp2_payload(&get_prog.flows[0].statements[0]).expect("SNMP2 get build failed");
-    let msg: rasn_snmp::v2c::Message<PdusV2> =
-        rasn::ber::decode(&payload).expect("SNMP2 get decode failed");
+    let msg = decode_snmp2_message(&payload).expect("SNMP2 get decode failed");
 
-    let PdusV2::GetRequest(get_pdu) = msg.data else {
+    let SnmpV2Pdus::GetRequest(get_pdu) = msg.data else {
         panic!("Expected GetRequest PDU");
     };
-    let vbs = &get_pdu.0.variable_bindings;
+    let vbs = &get_pdu.variable_bindings;
     assert_eq!(vbs.len(), 1);
-    assert_eq!(vbs[0].name.to_string(), "1.3.6.1.2.1.1.1.0");
-    assert!(matches!(vbs[0].value, VarBindValue::Unspecified));
+    assert_eq!(vbs[0].name.to_dotted(), "1.3.6.1.2.1.1.1.0");
+    assert!(matches!(vbs[0].value, SnmpV2VarBindValue::Unspecified));
 }
 
 /// Tests RFC 3414 DES-CBC USM cryptography, 8-byte salt generation, and `ZeroPadding`.
@@ -976,15 +974,15 @@ fn test_snmpv3_des_cbc_cryptography_and_padding() {
     let des_prog = parse_program(des_script).expect("Parsing v3 des failed");
     let payload =
         build_snmp3_payload(&des_prog.flows[0].statements[0]).expect("SNMP3 DES build failed");
-    let msg: V3Message = rasn::ber::decode(&payload).expect("SNMP3 DES decode failed");
-    let usm_params: USMSecurityParameters =
-        rasn::ber::decode(msg.security_parameters.as_ref()).expect("USM params decode failed");
+    let msg = decode_snmp3_message(&payload).expect("SNMP3 DES decode failed");
+    let usm_params =
+        decode_usm_security_parameters(&msg.security_parameters).expect("USM params decode failed");
 
-    let salt = usm_params.privacy_parameters.as_ref();
+    let salt = usm_params.privacy_parameters.as_slice();
     assert_eq!(salt, &[0x01, 0x02, 0x03, 0x04, 0x05, 0x06, 0x07, 0x08]);
 
-    let ScopedPduData::EncryptedPdu(ciphertext) = msg.scoped_data else {
-        panic!("Expected EncryptedPdu for DES-CBC");
+    let ScopedPduData::Encrypted(ciphertext) = msg.scoped_data else {
+        panic!("Expected Encrypted for DES-CBC");
     };
     assert_eq!(ciphertext.len() % 8, 0);
 
@@ -1005,9 +1003,9 @@ fn test_snmpv3_des_cbc_cryptography_and_padding() {
         .decrypt_padded::<block_padding::ZeroPadding>(&mut decrypted_buf)
         .unwrap();
 
-    let scoped_pdu: ScopedPdu =
-        rasn::ber::decode(&decrypted_buf).expect("Decrypted DES ScopedPdu decode failed");
-    assert_eq!(scoped_pdu.engine_id.as_ref(), engine_id);
+    let (scoped_pdu, _pad) = decode_scoped_pdu_with_remainder(&decrypted_buf)
+        .expect("Decrypted DES ScopedPdu decode failed");
+    assert_eq!(scoped_pdu.context_engine_id.as_slice(), engine_id);
 }
 
 /// Tests RFC 3826 AES-128-CFB USM cryptography, 16-byte IV construction, and decryption.
@@ -1023,15 +1021,15 @@ fn test_snmpv3_aes128_cfb_cryptography() {
     let aes_prog = parse_program(aes_script).expect("Parsing v3 aes failed");
     let payload =
         build_snmp3_payload(&aes_prog.flows[0].statements[0]).expect("SNMP3 AES build failed");
-    let msg: V3Message = rasn::ber::decode(&payload).expect("SNMP3 AES decode failed");
-    let usm_params: USMSecurityParameters =
-        rasn::ber::decode(msg.security_parameters.as_ref()).expect("USM AES params decode failed");
+    let msg = decode_snmp3_message(&payload).expect("SNMP3 AES decode failed");
+    let usm_params = decode_usm_security_parameters(&msg.security_parameters)
+        .expect("USM AES params decode failed");
 
-    let salt = usm_params.privacy_parameters.as_ref();
+    let salt = usm_params.privacy_parameters.as_slice();
     assert_eq!(salt, &[0x01, 0x02, 0x03, 0x04, 0x05, 0x06, 0x07, 0x08]);
 
-    let ScopedPduData::EncryptedPdu(ciphertext) = msg.scoped_data else {
-        panic!("Expected EncryptedPdu for AES-128-CFB");
+    let ScopedPduData::Encrypted(ciphertext) = msg.scoped_data else {
+        panic!("Expected Encrypted for AES-128-CFB");
     };
     let engine_id = &[0x80, 0x00, 0x00, 0x00, 0x01];
     let priv_key = password_to_key_sha1(b"privpassword1", engine_id);
@@ -1046,9 +1044,10 @@ fn test_snmpv3_aes128_cfb_cryptography() {
     let mut decrypted = ciphertext.to_vec();
     decryptor.decrypt(&mut decrypted);
 
-    let scoped_pdu: ScopedPdu =
-        rasn::ber::decode(&decrypted).expect("Decrypted AES ScopedPdu decode failed");
-    assert_eq!(scoped_pdu.engine_id.as_ref(), engine_id);
+    let (scoped_pdu, rem) = decode_scoped_pdu_with_remainder(&decrypted)
+        .expect("Decrypted AES ScopedPdu decode failed");
+    assert!(rem.is_empty());
+    assert_eq!(scoped_pdu.context_engine_id.as_slice(), engine_id);
 }
 
 /// Tests RFC 1157 SNMPv1 generic trap auto-mapping and enterprise-specific fallback.
@@ -1066,22 +1065,22 @@ fn test_snmp1_generic_trap_auto_mapping_and_enterprise_fallback() {
     let sender_ip = IpAddr::V4("10.35.0.1".parse().unwrap());
 
     let payload1 = build_snmp1_payload(&v1_prog.flows[0].statements[0], sender_ip).unwrap();
-    let msg1: rasn_snmp::v1::Message<rasn_snmp::v1::Pdus> = rasn::ber::decode(&payload1).unwrap();
-    let rasn_snmp::v1::Pdus::Trap(trap1) = msg1.data else {
+    let msg1 = decode_snmp1_message(&payload1).unwrap();
+    let SnmpV1Pdus::Trap(trap1) = msg1.data else {
         panic!("Expected Trap PDU 1");
     };
-    assert_eq!(trap1.generic_trap, rasn::types::Integer::from(2));
-    assert_eq!(trap1.specific_trap, rasn::types::Integer::from(0));
-    assert_eq!(trap1.enterprise.to_string(), "1.3.6.1.6.3.1.1.5.3");
+    assert_eq!(trap1.generic_trap, 2);
+    assert_eq!(trap1.specific_trap, 0);
+    assert_eq!(trap1.enterprise.to_dotted(), "1.3.6.1.6.3.1.1.5.3");
 
     let payload2 = build_snmp1_payload(&v1_prog.flows[0].statements[1], sender_ip).unwrap();
-    let msg2: rasn_snmp::v1::Message<rasn_snmp::v1::Pdus> = rasn::ber::decode(&payload2).unwrap();
-    let rasn_snmp::v1::Pdus::Trap(trap2) = msg2.data else {
+    let msg2 = decode_snmp1_message(&payload2).unwrap();
+    let SnmpV1Pdus::Trap(trap2) = msg2.data else {
         panic!("Expected Trap PDU 2");
     };
-    assert_eq!(trap2.generic_trap, rasn::types::Integer::from(6));
-    assert_eq!(trap2.specific_trap, rasn::types::Integer::from(1));
-    assert_eq!(trap2.enterprise.to_string(), "1.3.6.1.4.1.9999.1");
+    assert_eq!(trap2.generic_trap, 6);
+    assert_eq!(trap2.specific_trap, 1);
+    assert_eq!(trap2.enterprise.to_dotted(), "1.3.6.1.4.1.9999.1");
 }
 
 /// Tests SMI VarBind data types and signed integers (`int`, `oidval`, `counter32`, `gauge32`, `counter64`).
@@ -1097,43 +1096,36 @@ fn test_smi_varbind_types_and_signed_integers() {
     let smi_prog = parse_program(smi_script).expect("Parsing SMI types failed");
     let payload =
         build_snmp2_payload(&smi_prog.flows[0].statements[0]).expect("SNMP2 SMI build failed");
-    let msg: rasn_snmp::v2c::Message<PdusV2> =
-        rasn::ber::decode(&payload).expect("SMI decode failed");
+    let msg = decode_snmp2_message(&payload).expect("SMI decode failed");
 
-    let PdusV2::Trap(trap) = msg.data else {
+    let SnmpV2Pdus::Trap(trap) = msg.data else {
         panic!("Expected Trap PDU for SMI types");
     };
-    let vbs = &trap.0.variable_bindings;
+    let vbs = &trap.variable_bindings;
     assert_eq!(vbs.len(), 7);
 
-    if let VarBindValue::Value(ObjectSyntax::Simple(SimpleSyntax::Integer(i))) = &vbs[2].value {
-        assert_eq!(i, &rasn::types::Integer::from(-42i32));
+    if let SnmpV2VarBindValue::Value(SmiV2Value::Integer(i)) = &vbs[2].value {
+        assert_eq!(*i, -42);
     } else {
         panic!("Expected Integer(-42), got {:?}", vbs[2].value);
     }
-    if let VarBindValue::Value(ObjectSyntax::Simple(SimpleSyntax::ObjectId(oid))) = &vbs[3].value {
-        assert_eq!(oid.to_string(), "1.3.6.1.4.1.9.1.1");
+    if let SnmpV2VarBindValue::Value(SmiV2Value::ObjectId(oid)) = &vbs[3].value {
+        assert_eq!(oid.to_dotted(), "1.3.6.1.4.1.9.1.1");
     } else {
         panic!("Expected ObjectId, got {:?}", vbs[3].value);
     }
-    if let VarBindValue::Value(ObjectSyntax::ApplicationWide(ApplicationSyntax::Counter(c))) =
-        &vbs[4].value
-    {
-        assert_eq!(c.0, 4294967000);
+    if let SnmpV2VarBindValue::Value(SmiV2Value::Counter32(c)) = &vbs[4].value {
+        assert_eq!(*c, 4294967000);
     } else {
         panic!("Expected Counter32, got {:?}", vbs[4].value);
     }
-    if let VarBindValue::Value(ObjectSyntax::ApplicationWide(ApplicationSyntax::Unsigned(g))) =
-        &vbs[5].value
-    {
-        assert_eq!(g.0, 1000000);
+    if let SnmpV2VarBindValue::Value(SmiV2Value::Gauge32(g)) = &vbs[5].value {
+        assert_eq!(*g, 1000000);
     } else {
         panic!("Expected Gauge32, got {:?}", vbs[5].value);
     }
-    if let VarBindValue::Value(ObjectSyntax::ApplicationWide(ApplicationSyntax::BigCounter(c))) =
-        &vbs[6].value
-    {
-        assert_eq!(c.0, 18446744073709551600);
+    if let SnmpV2VarBindValue::Value(SmiV2Value::Counter64(c)) = &vbs[6].value {
+        assert_eq!(*c, 18446744073709551600);
     } else {
         panic!("Expected Counter64, got {:?}", vbs[6].value);
     }
@@ -1322,14 +1314,12 @@ fn test_rfc3584_snmp1_ipv6_agent_addr_default() {
     let v6_addr = IpAddr::V6("2001:db8:42::1".parse().unwrap());
     let payload = build_snmp1_payload(&program.flows[0].statements[0], v6_addr)
         .expect("RFC 3584 IPv6 agent-addr default failed");
-    let msg: rasn_snmp::v1::Message<rasn_snmp::v1::Pdus> = rasn::ber::decode(&payload).unwrap();
+    let msg = decode_snmp1_message(&payload).unwrap();
 
-    let rasn_snmp::v1::Pdus::Trap(trap) = msg.data else {
+    let SnmpV1Pdus::Trap(trap) = msg.data else {
         panic!("Expected Trap PDU for IPv6 default agent-addr");
     };
-    let rasn_smi::v1::NetworkAddress::Internet(rasn_smi::v1::IpAddress(addr_bytes)) =
-        trap.agent_addr;
-    assert_eq!(addr_bytes.as_ref(), &[0, 0, 0, 0]);
+    assert_eq!(trap.agent_addr, [0, 0, 0, 0]);
 }
 
 /// Tests RFC 3584 §3.2: SNMPv1 Traps over IPv6 with explicit `agentip <ipv4>` proxy override.
@@ -1345,14 +1335,12 @@ fn test_rfc3584_snmp1_ipv6_agentip_override() {
     let program = parse_program(v6_ovr_script).expect("IPv6 AGENTIP parsing failed");
     let v6_addr = IpAddr::V6("2001:db8:43::1".parse().unwrap());
     let payload = build_snmp1_payload(&program.flows[0].statements[0], v6_addr).unwrap();
-    let msg: rasn_snmp::v1::Message<rasn_snmp::v1::Pdus> = rasn::ber::decode(&payload).unwrap();
+    let msg = decode_snmp1_message(&payload).unwrap();
 
-    let rasn_snmp::v1::Pdus::Trap(trap) = msg.data else {
+    let SnmpV1Pdus::Trap(trap) = msg.data else {
         panic!("Expected Trap PDU for AGENTIP override");
     };
-    let rasn_smi::v1::NetworkAddress::Internet(rasn_smi::v1::IpAddress(addr_bytes)) =
-        trap.agent_addr;
-    assert_eq!(addr_bytes.as_ref(), &[192, 0, 2, 1]);
+    assert_eq!(trap.agent_addr, [192, 0, 2, 1]);
 }
 
 /// Tests RFC 4001 16-byte `ipval` IPv6 addresses alongside IPv4 in the same PDU.
@@ -1370,9 +1358,9 @@ fn test_rfc4001_ipv6_varbind_ipval() {
     assert_eq!(stmt.varbinds.len(), 2);
 
     let payload = build_snmp2_payload(stmt).expect("RFC 4001 IPv6 IPVAL build failed");
-    let msg: rasn_snmp::v2c::Message<PdusV2> = rasn::ber::decode(&payload).unwrap();
-    if let PdusV2::Trap(trap) = msg.data {
-        assert_eq!(trap.0.variable_bindings.len(), 4);
+    let msg = decode_snmp2_message(&payload).unwrap();
+    if let SnmpV2Pdus::Trap(trap) = msg.data {
+        assert_eq!(trap.variable_bindings.len(), 4);
     } else {
         panic!("Expected Trap PDU for IPVAL test");
     }

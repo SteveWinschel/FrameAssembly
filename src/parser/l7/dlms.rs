@@ -18,38 +18,38 @@ use crate::parser::{ParsedField, Stream, parse_any_str, parse_u32, tag};
 pub(crate) fn parse_dlms_field<'i, 'a>(input: &mut Stream<'i, 'a>) -> PResult<ParsedField<'a>> {
     alt((
         alt((
-            tag(Token::Dlms)
+            tag(Token::Kw("dlms"))
                 .map(|(_, s)| ParsedField::Protocol(Protocol::Dlms, (s.start, s.len()))),
-            tag(Token::Aarq).map(|(_, s)| {
+            tag(Token::Kw("aarq")).map(|(_, s)| {
                 ParsedField::L7StringField("DLMS_MSG_TYPE", "aarq", (s.start, s.len()))
             }),
-            tag(Token::Aare).map(|(_, s)| {
+            tag(Token::Kw("aare")).map(|(_, s)| {
                 ParsedField::L7StringField("DLMS_MSG_TYPE", "aare", (s.start, s.len()))
             }),
-            tag(Token::GetRequest).map(|(_, s)| {
+            tag(Token::Kw("getrequest")).map(|(_, s)| {
                 ParsedField::L7StringField("DLMS_MSG_TYPE", "getrequest", (s.start, s.len()))
             }),
-            tag(Token::GetResponse).map(|(_, s)| {
+            tag(Token::Kw("getresponse")).map(|(_, s)| {
                 ParsedField::L7StringField("DLMS_MSG_TYPE", "getresponse", (s.start, s.len()))
             }),
-            tag(Token::SetRequest).map(|(_, s)| {
+            tag(Token::Kw("setrequest")).map(|(_, s)| {
                 ParsedField::L7StringField("DLMS_MSG_TYPE", "setrequest", (s.start, s.len()))
             }),
-            tag(Token::ActionRequest).map(|(_, s)| {
+            tag(Token::Kw("actionrequest")).map(|(_, s)| {
                 ParsedField::L7StringField("DLMS_MSG_TYPE", "actionrequest", (s.start, s.len()))
             }),
         )),
         alt((
-            (tag(Token::ClientWport), cut_err(parse_u32)).map(|((_, s), v)| {
+            (tag(Token::Kw("clientwport")), cut_err(parse_u32)).map(|((_, s), v)| {
                 ParsedField::L7U32Field("DLMS_CLIENT_WPORT", v, (s.start, s.end - s.start))
             }),
-            (tag(Token::ServerWport), cut_err(parse_u32)).map(|((_, s), v)| {
+            (tag(Token::Kw("serverwport")), cut_err(parse_u32)).map(|((_, s), v)| {
                 ParsedField::L7U32Field("DLMS_SERVER_WPORT", v, (s.start, s.end - s.start))
             }),
-            (tag(Token::InvokeId), cut_err(parse_u32)).map(|((_, s), v)| {
+            (tag(Token::Kw("invokeid")), cut_err(parse_u32)).map(|((_, s), v)| {
                 ParsedField::L7U32Field("DLMS_INVOKE_ID", v, (s.start, s.end - s.start))
             }),
-            (tag(Token::Obis), cut_err(parse_any_str)).map(|((_, s), v)| {
+            (tag(Token::Kw("obis")), cut_err(parse_any_str)).map(|((_, s), v)| {
                 ParsedField::L7StringField("DLMS_OBIS", v, (s.start, s.end - s.start))
             }),
         )),

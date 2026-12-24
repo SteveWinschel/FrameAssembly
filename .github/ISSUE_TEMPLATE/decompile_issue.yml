@@ -14,7 +14,7 @@ body:
     attributes:
       label: FrameAssembly Version
       description: Output of `frameassembly version` (or VS Code extension / playground version).
-      placeholder: "frameassembly 3.7.0"
+      placeholder: "frameassembly 3.8.0"
     validations:
       required: true
 
@@ -25,9 +25,13 @@ body:
       options:
         - PCAPNG (.pcapng) — Ethernet (LinkType 1)
         - Legacy PCAP (.pcap) — Ethernet (LinkType 1)
-        - Linux Cooked Capture SLL / SLL2 (LinkType 113 / 276)
-        - Raw IPv4 / IPv6 (LinkType 101 / 228 / 229)
+        - Linux Cooked Capture — LINUX_SLL / LINUX_SLL2 (LinkType 113 / 276)
+        - Raw IP — RAW / IPV4 / IPV6 (LinkType 101 / 228 / 229)
         - BSD / OpenBSD Loopback — NULL / LOOP (LinkType 0 / 108)
+        - PKTAP / PPI Encapsulation (LinkType 149 / 258 / 192)
+        - Firewall / Packet Filter — NFLOG / PFLOG / ENC / IPNET (LinkType 239 / 117 / 109 / 226)
+        - Point-to-Point / HDLC — PPP / PPP_HDLC / PPP_ETHER / C_HDLC (LinkType 9 / 50 / 51 / 104)
+        - Wi-Fi / 802.11 — IEEE802_11 / RADIOTAP / PRISM / AVS (LinkType 105 / 127 / 119 / 163)
         - Other / Unsure
     validations:
       required: true

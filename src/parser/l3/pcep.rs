@@ -15,7 +15,7 @@ use crate::parser::{ParsedField, Stream, parse_u32, tag};
 
 /// Parses a `keepalive` token either as a PCEP Keepalive PDU type or a numeric OPEN timer field.
 fn parse_pcep_keepalive<'i, 'a>(input: &mut Stream<'i, 'a>) -> PResult<ParsedField<'a>> {
-    let (_, s) = tag(Token::Keepalive).parse_next(input)?;
+    let (_, s) = tag(Token::Kw("keepalive")).parse_next(input)?;
     if matches!(input.first(), Some((Token::Number(_), _, _))) {
         let v = cut_err(parse_u32).parse_next(input)?;
         Ok(ParsedField::L7U32Field(
@@ -36,30 +36,30 @@ fn parse_pcep_keepalive<'i, 'a>(input: &mut Stream<'i, 'a>) -> PResult<ParsedFie
 pub(crate) fn parse_pcep_field<'i, 'a>(input: &mut Stream<'i, 'a>) -> PResult<ParsedField<'a>> {
     alt((
         alt((
-            tag(Token::Pcep)
+            tag(Token::Kw("pcep"))
                 .map(|(_, s)| ParsedField::Protocol(Protocol::Pcep, (s.start, s.len()))),
-            tag(Token::Open)
+            tag(Token::Kw("open"))
                 .map(|(_, s)| ParsedField::L7StringField("PCEP_TYPE", "open", (s.start, s.len()))),
             parse_pcep_keepalive,
-            tag(Token::Pcreq)
+            tag(Token::Kw("pcreq"))
                 .map(|(_, s)| ParsedField::L7StringField("PCEP_TYPE", "pcreq", (s.start, s.len()))),
-            tag(Token::Pcrep)
+            tag(Token::Kw("pcrep"))
                 .map(|(_, s)| ParsedField::L7StringField("PCEP_TYPE", "pcrep", (s.start, s.len()))),
-            tag(Token::Pcinitiate).map(|(_, s)| {
+            tag(Token::Kw("pcinitiate")).map(|(_, s)| {
                 ParsedField::L7StringField("PCEP_TYPE", "pcinitiate", (s.start, s.len()))
             }),
         )),
         alt((
-            tag(Token::Pcupd)
+            tag(Token::Kw("pcupd"))
                 .map(|(_, s)| ParsedField::L7StringField("PCEP_TYPE", "pcupd", (s.start, s.len()))),
-            tag(Token::Pcrpt)
+            tag(Token::Kw("pcrpt"))
                 .map(|(_, s)| ParsedField::L7StringField("PCEP_TYPE", "pcrpt", (s.start, s.len()))),
-            tag(Token::Close)
+            tag(Token::Kw("close"))
                 .map(|(_, s)| ParsedField::L7StringField("PCEP_TYPE", "close", (s.start, s.len()))),
-            (tag(Token::Sid), cut_err(parse_u32)).map(|((_, s), v)| {
+            (tag(Token::Kw("sid")), cut_err(parse_u32)).map(|((_, s), v)| {
                 ParsedField::L7U32Field("PCEP_SID", v, (s.start, s.end - s.start))
             }),
-            (tag(Token::Deadtimer), cut_err(parse_u32)).map(|((_, s), v)| {
+            (tag(Token::Kw("deadtimer")), cut_err(parse_u32)).map(|((_, s), v)| {
                 ParsedField::L7U32Field("PCEP_DEADTIMER", v, (s.start, s.end - s.start))
             }),
         )),

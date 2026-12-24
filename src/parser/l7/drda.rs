@@ -16,17 +16,17 @@ use crate::parser::{ParsedField, Stream, parse_str_val, parse_u16, tag};
 /// Parses primary `drda` protocol token and DDM command flags (`<= 8` `alt` arms).
 fn parse_drda_flags<'i, 'a>(input: &mut Stream<'i, 'a>) -> PResult<ParsedField<'a>> {
     alt((
-        tag(Token::Drda)
+        tag(Token::Kw("drda"))
             .map(|(_, s)| ParsedField::Protocol(Protocol::Drda, (s.start, s.end - s.start))),
-        tag(Token::Excsat)
+        tag(Token::Kw("excsat"))
             .map(|(_, s)| ParsedField::L7Flag("DRDA_EXCSAT", (s.start, s.end - s.start))),
-        tag(Token::Excsatrd)
+        tag(Token::Kw("excsatrd"))
             .map(|(_, s)| ParsedField::L7Flag("DRDA_EXCSATRD", (s.start, s.end - s.start))),
-        tag(Token::Accsec)
+        tag(Token::Kw("accsec"))
             .map(|(_, s)| ParsedField::L7Flag("DRDA_ACCSEC", (s.start, s.end - s.start))),
-        tag(Token::Secchk)
+        tag(Token::Kw("secchk"))
             .map(|(_, s)| ParsedField::L7Flag("DRDA_SECCHK", (s.start, s.end - s.start))),
-        tag(Token::Accrdb)
+        tag(Token::Kw("accrdb"))
             .map(|(_, s)| ParsedField::L7Flag("DRDA_ACCRDB", (s.start, s.end - s.start))),
     ))
     .parse_next(input)
@@ -35,13 +35,13 @@ fn parse_drda_flags<'i, 'a>(input: &mut Stream<'i, 'a>) -> PResult<ParsedField<'
 /// Parses DRDA numeric correlation ID and EBCDIC string parameter modifiers.
 fn parse_drda_params<'i, 'a>(input: &mut Stream<'i, 'a>) -> PResult<ParsedField<'a>> {
     alt((
-        (tag(Token::CorrelId), cut_err(parse_u16)).map(|((_, s), v)| {
+        (tag(Token::Kw("correlid")), cut_err(parse_u16)).map(|((_, s), v)| {
             ParsedField::L7U32Field("DRDA_CORREL_ID", u32::from(v), (s.start, s.end - s.start))
         }),
-        (tag(Token::SrvNam), cut_err(parse_str_val)).map(|((_, s), v)| {
+        (tag(Token::Kw("srvnam")), cut_err(parse_str_val)).map(|((_, s), v)| {
             ParsedField::L7StringField("DRDA_SRVNAM", v, (s.start, s.end - s.start))
         }),
-        (tag(Token::RdbNam), cut_err(parse_str_val)).map(|((_, s), v)| {
+        (tag(Token::Kw("rdbnam")), cut_err(parse_str_val)).map(|((_, s), v)| {
             ParsedField::L7StringField("DRDA_RDBNAM", v, (s.start, s.end - s.start))
         }),
     ))

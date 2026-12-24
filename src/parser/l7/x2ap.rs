@@ -16,23 +16,23 @@ use crate::parser::{ParsedField, Stream, parse_str_val, parse_u32, tag};
 /// Parses an `x2ap` protocol keyword, procedure flag, or eNB/PLMN modifier.
 pub(crate) fn parse_x2ap_field<'i, 'a>(input: &mut Stream<'i, 'a>) -> PResult<ParsedField<'a>> {
     alt((
-        tag(Token::X2ap)
+        tag(Token::Kw("x2ap"))
             .map(|(_, s)| ParsedField::Protocol(Protocol::X2ap, (s.start, s.end - s.start))),
-        tag(Token::X2SetupReq)
+        tag(Token::Kw("x2setupreq"))
             .map(|(_, s)| ParsedField::L7Flag("X2AP_X2_SETUP_REQ", (s.start, s.end - s.start))),
-        tag(Token::X2SetupResp)
+        tag(Token::Kw("x2setupresp"))
             .map(|(_, s)| ParsedField::L7Flag("X2AP_X2_SETUP_RESP", (s.start, s.end - s.start))),
-        tag(Token::HandoverReq)
+        tag(Token::Kw("handoverreq"))
             .map(|(_, s)| ParsedField::L7Flag("X2AP_HANDOVER_REQ", (s.start, s.end - s.start))),
-        tag(Token::Reset)
+        tag(Token::Kw("reset"))
             .map(|(_, s)| ParsedField::L7Flag("X2AP_RESET", (s.start, s.end - s.start))),
-        (tag(Token::EnbId), cut_err(parse_u32)).map(|((_, s), v)| {
+        (tag(Token::Kw("enbid")), cut_err(parse_u32)).map(|((_, s), v)| {
             ParsedField::L7U32Field("X2AP_ENB_ID", v, (s.start, s.end - s.start))
         }),
-        (tag(Token::Mcc), cut_err(parse_str_val)).map(|((_, s), v)| {
+        (tag(Token::Kw("mcc")), cut_err(parse_str_val)).map(|((_, s), v)| {
             ParsedField::L7StringField("X2AP_MCC", v, (s.start, s.end - s.start))
         }),
-        (tag(Token::Mnc), cut_err(parse_str_val)).map(|((_, s), v)| {
+        (tag(Token::Kw("mnc")), cut_err(parse_str_val)).map(|((_, s), v)| {
             ParsedField::L7StringField("X2AP_MNC", v, (s.start, s.end - s.start))
         }),
     ))

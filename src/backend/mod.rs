@@ -10,7 +10,7 @@ use crate::ast::*;
 use crate::builders::l7::snmp::SnmpUsmKeyCache;
 use crate::error::CompilerError;
 use crate::packet::build_wire_packet;
-use crate::pcap::write_capture_file_with_metadata;
+use crate::pcap::write_capture_file_with_linktypes;
 use alloc::string::{String, ToString};
 use alloc::vec::Vec;
 use core::net::IpAddr;
@@ -37,15 +37,17 @@ pub const MAX_EMITTED_FRAMES: usize = 100_000;
 /// Safety depth cap guarding nested `flow` execution against programmatic AST cycles.
 const MAX_FLOW_DEPTH: usize = 64;
 
-/// Compiled wire Ethernet frame paired with nanosecond timestamp and optional PCAPNG packet comment.
+/// Compiled wire frame paired with nanosecond timestamp, optional PCAPNG comment, and linktype.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct CompiledFrame {
-    /// Raw synthesized Ethernet II / IEEE 802.3 frame bytes.
+    /// Raw synthesized frame bytes (Ethernet II or `LINUX_SLL2` for MCTP protocols).
     pub data: Vec<u8>,
     /// Capture timestamp in nanoseconds since the Unix epoch.
     pub timestamp_ns: u64,
     /// Optional per-packet comment propagated from `FrameStatement::comment`.
     pub comment: Option<String>,
+    /// Standard libpcap/PCAPNG link-layer header type (`LINKTYPE_ETHERNET = 1` or `LINKTYPE_LINUX_SLL2 = 276`).
+    pub linktype: u32,
 }
 
 /// Formats a [`CompilerError`] into a clean human-readable message without `Debug` enum wrappers.
@@ -135,6 +137,9 @@ fn derive_host_mac(
 
 /// Returns `true` when `protocol` natively runs over SCTP without an explicit `transport sctp` modifier.
 pub(crate) fn is_native_sctp(protocol: &Protocol) -> bool {
+    if (*protocol as usize) >= 206 {
+        return protocol.meta().is_native_sctp();
+    }
     matches!(
         protocol,
         Protocol::Ngap
@@ -167,6 +172,9 @@ pub(crate) fn is_tcp_protocol(protocol: &Protocol, transport: Option<TransportPr
             | TransportProto::Dccp
             | TransportProto::Udplite => false,
         };
+    }
+    if (*protocol as usize) >= 206 {
+        return protocol.meta().default_tcp;
     }
     matches!(
         protocol,
@@ -667,6 +675,24 @@ fn execute_statement<'a>(
                 Protocol::F1ap => 62,
                 Protocol::E1ap => 64,
                 Protocol::X2ap => 27,
+                Protocol::M2pa => 5,
+                Protocol::M2ua => 2,
+                Protocol::Sua => 4,
+                Protocol::Iua => 1,
+                Protocol::V5ua => 6,
+                Protocol::Dua => 10,
+                Protocol::Bicc => 8,
+                Protocol::Hnbap => 20,
+                Protocol::Rua => 19,
+                Protocol::Sbcap => 24,
+                Protocol::M2ap => 43,
+                Protocol::M3ap => 44,
+                Protocol::Lcsap => 29,
+                Protocol::Nbap => 25,
+                Protocol::E2ap => 70,
+                Protocol::Q931 => 13,
+                Protocol::Rtcdc => 50,
+                Protocol::W1ap => 73,
                 _ => 0,
             };
             let ppid = sctp_params
@@ -734,10 +760,19 @@ fn execute_statement<'a>(
         }
     };
 
+    let linktype = if matches!(
+        stmt.protocol,
+        Protocol::Mctp | Protocol::Mctpc | Protocol::Pldm | Protocol::Spdm | Protocol::Nvmemi
+    ) {
+        crate::pcap::LINKTYPE_LINUX_SLL2
+    } else {
+        crate::pcap::LINKTYPE_ETHERNET
+    };
     state.packet_buffer.push(CompiledFrame {
         data: packet_data,
         timestamp_ns: state.current_time_ns,
         comment: stmt.comment.clone(),
+        linktype,
     });
     let wait_time = stmt.wait.unwrap_or(10_000_000); // 10ms default post-packet delay
     state.current_time_ns = state.current_time_ns.saturating_add(wait_time);
@@ -980,7 +1015,7 @@ pub fn compile_program(program: &Program) -> Result<Vec<(Vec<u8>, u64)>, String>
 ///
 /// Writes classic libpcap (`.pcap`) when `output_path` ends with `.pcap` (case-insensitive)
 /// and metadata-rich `PCAPNG` (with host `NameResolutionBlock` records and packet comments)
-/// otherwise via [`write_capture_file_with_metadata`].
+/// otherwise via [`write_capture_file_with_linktypes`].
 ///
 /// # Examples
 /// ```no_run
@@ -998,11 +1033,18 @@ pub fn compile_program(program: &Program) -> Result<Vec<(Vec<u8>, u64)>, String>
 /// * Packet length or protocol limits are exceeded.
 pub fn generate_pcap(program: &Program, output_path: &str) -> Result<(), String> {
     let (frames, hosts) = compile_program_with_metadata(program)?;
-    let raw_meta: Vec<(Vec<u8>, u64, Option<String>)> = frames
+    let raw_meta: Vec<(Vec<u8>, u64, Option<String>, u32)> = frames
         .into_iter()
-        .map(|frame| (frame.data, frame.timestamp_ns, frame.comment))
+        .map(|frame| {
+            (
+                frame.data,
+                frame.timestamp_ns,
+                frame.comment,
+                frame.linktype,
+            )
+        })
         .collect();
-    write_capture_file_with_metadata(&raw_meta, &hosts, output_path)
+    write_capture_file_with_linktypes(&raw_meta, &hosts, output_path)
 }
 
 #[cfg(test)]

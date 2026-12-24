@@ -15,18 +15,22 @@ use crate::ast::{L4Modifiers, Protocol, TcpFlag, TcpOptions};
 use crate::reverse::{ProtocolDissection, be_u16, be_u32, sd};
 
 /// Slices a 20+ byte TCP header from `ip_body`, populating `l4`, `seq`, `ack_num`, `win`, and
-/// `l4_payload`, and returning `Some((src_port, dst_port))` when at least 20 bytes are present.
-#[allow(clippy::too_many_arguments)]
+/// `l4_payload`, and returning `Some((src_port, dst_port, is_tx_offload))` when at least 20 bytes are present.
+#[allow(
+    clippy::too_many_arguments,
+    reason = "populates dissected TCP header fields in place without intermediate wrapper allocation"
+)]
 pub(crate) fn dissect_tcp_header(
     ip_body: &[u8],
     src_ip: Option<IpAddr>,
     dst_ip: Option<IpAddr>,
+    is_truncated: bool,
     l4: &mut L4Modifiers,
     seq: &mut Option<u32>,
     ack_num: &mut Option<u32>,
     win: &mut Option<u16>,
     l4_payload: &mut Vec<u8>,
-) -> Option<(u16, u16)> {
+) -> Option<(u16, u16, bool)> {
     if ip_body.len() < 20 {
         return None;
     }
@@ -48,20 +52,26 @@ pub(crate) fn dissect_tcp_header(
         .filter_map(|(m, f)| ((fb & m) != 0).then_some(f))
         .collect();
 
+    let mut is_tx_offload = false;
     let wire_csum = be_u16(ip_body, 16);
-    if wire_csum != 0
+    if !is_truncated
         && let (Some(sip), Some(dip)) = (src_ip, dst_ip)
         && sip.is_ipv4() == dip.is_ipv4()
     {
-        let expected = crate::packet::l4_pseudo_checksum(
-            sip,
-            dip,
-            6,
-            ip_body.len(),
-            &[&ip_body[..16], &[0, 0], &ip_body[18..]],
-        );
-        if wire_csum != expected {
-            l4.bad_checksum = true;
+        let partial_seed = !crate::packet::l4_pseudo_checksum(sip, dip, 6, ip_body.len(), &[]);
+        if wire_csum == 0 || wire_csum == partial_seed {
+            is_tx_offload = true;
+        } else {
+            let expected = crate::packet::l4_pseudo_checksum(
+                sip,
+                dip,
+                6,
+                ip_body.len(),
+                &[&ip_body[..16], &[0, 0], &ip_body[18..]],
+            );
+            if wire_csum != expected {
+                l4.bad_checksum = true;
+            }
         }
     }
 
@@ -74,7 +84,7 @@ pub(crate) fn dissect_tcp_header(
     l4.dst_port = Some(dp);
     l4.urgent = (urg != 0).then_some(urg);
     l4.tcp_options = parse_tcp_options(&ip_body[20..doff]);
-    Some((sp, dp))
+    Some((sp, dp, is_tx_offload))
 }
 
 /// Parses RFC 793 / RFC 2018 / RFC 2385 / RFC 7323 / RFC 7413 TCP header options.

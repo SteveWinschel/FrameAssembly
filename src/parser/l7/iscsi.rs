@@ -19,55 +19,55 @@ use crate::parser::{ParsedField, Stream, parse_any_str, parse_str_val, parse_u32
 pub(crate) fn parse_iscsi_field<'i, 'a>(input: &mut Stream<'i, 'a>) -> PResult<ParsedField<'a>> {
     alt((
         alt((
-            tag(Token::Iscsi)
+            tag(Token::Kw("iscsi"))
                 .map(|(_, s)| ParsedField::Protocol(Protocol::Iscsi, (s.start, s.len()))),
-            tag(Token::Login)
+            tag(Token::Kw("login"))
                 .map(|(_, s)| ParsedField::L7StringField("CMD", "LOGIN", (s.start, s.len()))),
-            tag(Token::Logout)
+            tag(Token::Kw("logout"))
                 .map(|(_, s)| ParsedField::L7StringField("CMD", "LOGOUT", (s.start, s.len()))),
-            tag(Token::Read)
+            tag(Token::Kw("read"))
                 .map(|(_, s)| ParsedField::L7StringField("CMD", "READ", (s.start, s.len()))),
-            tag(Token::Write)
+            tag(Token::Kw("write"))
                 .map(|(_, s)| ParsedField::L7StringField("CMD", "WRITE", (s.start, s.len()))),
-            tag(Token::Nop)
+            tag(Token::Kw("nop"))
                 .map(|(_, s)| ParsedField::L7StringField("CMD", "NOP", (s.start, s.len()))),
-            tag(Token::Response)
+            tag(Token::Kw("response"))
                 .map(|(_, s)| ParsedField::L7StringField("CMD", "RESPONSE", (s.start, s.len()))),
         )),
         alt((
-            tag(Token::Data)
+            tag(Token::Kw("data"))
                 .map(|(_, s)| ParsedField::L7StringField("CMD", "DATA", (s.start, s.len()))),
-            tag(Token::Text)
+            tag(Token::Kw("text"))
                 .map(|(_, s)| ParsedField::L7StringField("CMD", "TEXT", (s.start, s.len()))),
-            (tag(Token::Cmd), parse_any_str).map(|((_, s), v)| {
+            (tag(Token::Kw("cmd")), parse_any_str).map(|((_, s), v)| {
                 ParsedField::L7StringField("CMD", v, (s.start, s.end - s.start))
             }),
-            (tag(Token::Opcode), parse_u32).map(|((_, s), v)| {
+            (tag(Token::Kw("opcode")), parse_u32).map(|((_, s), v)| {
                 ParsedField::L7U32Field("OPCODE", v, (s.start, s.end - s.start))
             }),
-            (tag(Token::Initiator), cut_err(parse_str_val)).map(|((_, s), v)| {
+            (tag(Token::Kw("initiator")), cut_err(parse_str_val)).map(|((_, s), v)| {
                 ParsedField::L7StringField("INITIATOR", v, (s.start, s.end - s.start))
             }),
-            (tag(Token::Target), parse_str_val).map(|((_, s), v)| {
+            (tag(Token::Kw("target")), parse_str_val).map(|((_, s), v)| {
                 ParsedField::L7StringField("ISCSI_TARGET", v, (s.start, s.end - s.start))
             }),
-            (tag(Token::Lun), cut_err(parse_u32))
+            (tag(Token::Kw("lun")), cut_err(parse_u32))
                 .map(|((_, s), v)| ParsedField::L7U32Field("LUN", v, (s.start, s.end - s.start))),
         )),
         alt((
-            (tag(Token::Itt), cut_err(parse_u32))
+            (tag(Token::Kw("itt")), cut_err(parse_u32))
                 .map(|((_, s), v)| ParsedField::L7U32Field("ITT", v, (s.start, s.end - s.start))),
-            (tag(Token::Cmdsn), cut_err(parse_u32))
+            (tag(Token::Kw("cmdsn")), cut_err(parse_u32))
                 .map(|((_, s), v)| ParsedField::L7U32Field("CMDSN", v, (s.start, s.end - s.start))),
-            (tag(Token::Statsn), cut_err(parse_u32)).map(|((_, s), v)| {
+            (tag(Token::Kw("statsn")), cut_err(parse_u32)).map(|((_, s), v)| {
                 ParsedField::L7U32Field("STATSN", v, (s.start, s.end - s.start))
             }),
-            (tag(Token::Status), parse_u32).map(|((_, s), v)| {
+            (tag(Token::Kw("status")), parse_u32).map(|((_, s), v)| {
                 ParsedField::L7U32Field("STATUS", v, (s.start, s.end - s.start))
             }),
-            (tag(Token::Flags), parse_u32)
+            (tag(Token::Kw("flags")), parse_u32)
                 .map(|((_, s), v)| ParsedField::L7U32Field("FLAGS", v, (s.start, s.end - s.start))),
-            (tag(Token::Offset), cut_err(parse_u32)).map(|((_, s), v)| {
+            (tag(Token::Kw("offset")), cut_err(parse_u32)).map(|((_, s), v)| {
                 ParsedField::L7U32Field("OFFSET", v, (s.start, s.end - s.start))
             }),
         )),

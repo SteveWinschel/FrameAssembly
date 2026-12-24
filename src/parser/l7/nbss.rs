@@ -17,32 +17,32 @@ use crate::parser::{ParsedField, Stream, parse_str_val, tag};
 pub(crate) fn parse_nbss_field<'i, 'a>(input: &mut Stream<'i, 'a>) -> PResult<ParsedField<'a>> {
     alt((
         alt((
-            tag(Token::Nbss)
+            tag(Token::Kw("nbss"))
                 .map(|(_, s)| ParsedField::Protocol(Protocol::Nbss, (s.start, s.len()))),
-            tag(Token::SessionReq).map(|(_, s)| {
+            tag(Token::Kw("sessionreq")).map(|(_, s)| {
                 ParsedField::L7StringField("NBSS_MSG_TYPE", "sessionreq", (s.start, s.len()))
             }),
-            tag(Token::PosResp).map(|(_, s)| {
+            tag(Token::Kw("posresp")).map(|(_, s)| {
                 ParsedField::L7StringField("NBSS_MSG_TYPE", "posresp", (s.start, s.len()))
             }),
-            tag(Token::NegResp).map(|(_, s)| {
+            tag(Token::Kw("negresp")).map(|(_, s)| {
                 ParsedField::L7StringField("NBSS_MSG_TYPE", "negresp", (s.start, s.len()))
             }),
-            tag(Token::Retarget).map(|(_, s)| {
+            tag(Token::Kw("retarget")).map(|(_, s)| {
                 ParsedField::L7StringField("NBSS_MSG_TYPE", "retarget", (s.start, s.len()))
             }),
-            tag(Token::Keepalive).map(|(_, s)| {
+            tag(Token::Kw("keepalive")).map(|(_, s)| {
                 ParsedField::L7StringField("NBSS_MSG_TYPE", "keepalive", (s.start, s.len()))
             }),
-            tag(Token::Message).map(|(_, s)| {
+            tag(Token::Kw("message")).map(|(_, s)| {
                 ParsedField::L7StringField("NBSS_MSG_TYPE", "message", (s.start, s.len()))
             }),
         )),
         alt((
-            (tag(Token::CalledName), cut_err(parse_str_val)).map(|((_, s), v)| {
+            (tag(Token::Kw("calledname")), cut_err(parse_str_val)).map(|((_, s), v)| {
                 ParsedField::L7StringField("NBSS_CALLEDNAME", v, (s.start, s.end - s.start))
             }),
-            (tag(Token::CallingName), cut_err(parse_str_val)).map(|((_, s), v)| {
+            (tag(Token::Kw("callingname")), cut_err(parse_str_val)).map(|((_, s), v)| {
                 ParsedField::L7StringField("NBSS_CALLINGNAME", v, (s.start, s.end - s.start))
             }),
         )),

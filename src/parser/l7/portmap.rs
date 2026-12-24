@@ -17,39 +17,39 @@ use crate::parser::{ParsedField, Stream, parse_u32, tag};
 pub(crate) fn parse_portmap_field<'i, 'a>(input: &mut Stream<'i, 'a>) -> PResult<ParsedField<'a>> {
     alt((
         alt((
-            tag(Token::Portmap)
+            tag(Token::Kw("portmap"))
                 .map(|(_, s)| ParsedField::Protocol(Protocol::Portmap, (s.start, s.len()))),
             tag(Token::NullVal).map(|(_, s)| {
                 ParsedField::L7StringField("PORTMAP_PROC", "null", (s.start, s.len()))
             }),
-            tag(Token::Set).map(|(_, s)| {
+            tag(Token::Kw("set")).map(|(_, s)| {
                 ParsedField::L7StringField("PORTMAP_PROC", "set", (s.start, s.len()))
             }),
-            tag(Token::Unset).map(|(_, s)| {
+            tag(Token::Kw("unset")).map(|(_, s)| {
                 ParsedField::L7StringField("PORTMAP_PROC", "unset", (s.start, s.len()))
             }),
-            tag(Token::GetPort).map(|(_, s)| {
+            tag(Token::Kw("getport")).map(|(_, s)| {
                 ParsedField::L7StringField("PORTMAP_PROC", "getport", (s.start, s.len()))
             }),
-            tag(Token::Dump).map(|(_, s)| {
+            tag(Token::Kw("dump")).map(|(_, s)| {
                 ParsedField::L7StringField("PORTMAP_PROC", "dump", (s.start, s.len()))
             }),
-            tag(Token::Reply).map(|(_, s)| {
+            tag(Token::Kw("reply")).map(|(_, s)| {
                 ParsedField::L7StringField("PORTMAP_MSG_TYPE", "reply", (s.start, s.len()))
             }),
         )),
         alt((
-            (tag(Token::Xid), cut_err(parse_u32))
+            (tag(Token::Kw("xid")), cut_err(parse_u32))
                 .map(|((_, s), v)| ParsedField::Xid(v, (s.start, s.end - s.start))),
-            (tag(Token::Prog), cut_err(parse_u32)).map(|((_, s), v)| {
+            (tag(Token::Kw("prog")), cut_err(parse_u32)).map(|((_, s), v)| {
                 ParsedField::L7U32Field("PORTMAP_PROG", v, (s.start, s.end - s.start))
             }),
-            (tag(Token::Vers), cut_err(parse_u32))
+            (tag(Token::Kw("vers")), cut_err(parse_u32))
                 .map(|((_, s), v)| ParsedField::L7U32Field("VERS", v, (s.start, s.end - s.start))),
-            (tag(Token::Prot), cut_err(parse_u32)).map(|((_, s), v)| {
+            (tag(Token::Kw("prot")), cut_err(parse_u32)).map(|((_, s), v)| {
                 ParsedField::L7U32Field("PORTMAP_PROT", v, (s.start, s.end - s.start))
             }),
-            (tag(Token::Port), cut_err(parse_u32)).map(|((_, s), v)| {
+            (tag(Token::Kw("port")), cut_err(parse_u32)).map(|((_, s), v)| {
                 ParsedField::L7U32Field("PORTMAP_PORT", v, (s.start, s.end - s.start))
             }),
         )),

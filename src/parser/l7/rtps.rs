@@ -17,38 +17,38 @@ use crate::parser::{ParsedField, Stream, parse_hex_bytes, parse_u32, parse_u64, 
 pub(crate) fn parse_rtps_field<'i, 'a>(input: &mut Stream<'i, 'a>) -> PResult<ParsedField<'a>> {
     alt((
         alt((
-            tag(Token::Rtps)
+            tag(Token::Kw("rtps"))
                 .map(|(_, s)| ParsedField::Protocol(Protocol::Rtps, (s.start, s.len()))),
-            tag(Token::Data).map(|(_, s)| {
+            tag(Token::Kw("data")).map(|(_, s)| {
                 ParsedField::L7StringField("RTPS_MSG_TYPE", "data", (s.start, s.len()))
             }),
-            tag(Token::Heartbeat).map(|(_, s)| {
+            tag(Token::Kw("heartbeat")).map(|(_, s)| {
                 ParsedField::L7StringField("RTPS_MSG_TYPE", "heartbeat", (s.start, s.len()))
             }),
-            tag(Token::Acknack).map(|(_, s)| {
+            tag(Token::Kw("acknack")).map(|(_, s)| {
                 ParsedField::L7StringField("RTPS_MSG_TYPE", "acknack", (s.start, s.len()))
             }),
-            tag(Token::Gap).map(|(_, s)| {
+            tag(Token::Kw("gap")).map(|(_, s)| {
                 ParsedField::L7StringField("RTPS_MSG_TYPE", "gap", (s.start, s.len()))
             }),
-            tag(Token::InfoTs).map(|(_, s)| {
+            tag(Token::Kw("infots")).map(|(_, s)| {
                 ParsedField::L7StringField("RTPS_MSG_TYPE", "infots", (s.start, s.len()))
             }),
         )),
         alt((
-            tag(Token::InfoDst).map(|(_, s)| {
+            tag(Token::Kw("infodst")).map(|(_, s)| {
                 ParsedField::L7StringField("RTPS_MSG_TYPE", "infodst", (s.start, s.len()))
             }),
-            (tag(Token::GuidPrefix), cut_err(parse_hex_bytes)).map(|((_, s), v)| {
+            (tag(Token::Kw("guidprefix")), cut_err(parse_hex_bytes)).map(|((_, s), v)| {
                 ParsedField::L7BytesField("RTPS_GUID_PREFIX", v, (s.start, s.end - s.start))
             }),
-            (tag(Token::ReaderId), cut_err(parse_u32)).map(|((_, s), v)| {
+            (tag(Token::Kw("readerid")), cut_err(parse_u32)).map(|((_, s), v)| {
                 ParsedField::L7U32Field("RTPS_READER_ID", v, (s.start, s.end - s.start))
             }),
-            (tag(Token::WriterId), cut_err(parse_u32)).map(|((_, s), v)| {
+            (tag(Token::Kw("writerid")), cut_err(parse_u32)).map(|((_, s), v)| {
                 ParsedField::L7U32Field("RTPS_WRITER_ID", v, (s.start, s.end - s.start))
             }),
-            (tag(Token::SeqNum), cut_err(parse_u64)).map(|((_, s), v)| {
+            (tag(Token::Kw("seqnum")), cut_err(parse_u64)).map(|((_, s), v)| {
                 ParsedField::L7U64Field("RTPS_SEQ_NUM", v, (s.start, s.end - s.start))
             }),
         )),

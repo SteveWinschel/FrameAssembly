@@ -21,44 +21,44 @@ use crate::parser::{
 pub(crate) fn parse_lisp_field<'i, 'a>(input: &mut Stream<'i, 'a>) -> PResult<ParsedField<'a>> {
     alt((
         alt((
-            tag(Token::Lisp)
+            tag(Token::Kw("lisp"))
                 .map(|(_, s)| ParsedField::Protocol(Protocol::Lisp, (s.start, s.len()))),
-            tag(Token::Data)
+            tag(Token::Kw("data"))
                 .map(|(_, s)| ParsedField::L7StringField("LISP_TYPE", "DATA", (s.start, s.len()))),
-            tag(Token::MapRequest).map(|(_, s)| {
+            tag(Token::Kw("maprequest")).map(|(_, s)| {
                 ParsedField::L7StringField("LISP_TYPE", "MAPREQUEST", (s.start, s.len()))
             }),
-            tag(Token::MapReply).map(|(_, s)| {
+            tag(Token::Kw("mapreply")).map(|(_, s)| {
                 ParsedField::L7StringField("LISP_TYPE", "MAPREPLY", (s.start, s.len()))
             }),
-            tag(Token::MapRegister).map(|(_, s)| {
+            tag(Token::Kw("mapregister")).map(|(_, s)| {
                 ParsedField::L7StringField("LISP_TYPE", "MAPREGISTER", (s.start, s.len()))
             }),
-            tag(Token::MapNotify).map(|(_, s)| {
+            tag(Token::Kw("mapnotify")).map(|(_, s)| {
                 ParsedField::L7StringField("LISP_TYPE", "MAPNOTIFY", (s.start, s.len()))
             }),
-            tag(Token::Ecm)
+            tag(Token::Kw("ecm"))
                 .map(|(_, s)| ParsedField::L7StringField("LISP_TYPE", "ECM", (s.start, s.len()))),
         )),
         alt((
-            (tag(Token::Flags), parse_u8)
+            (tag(Token::Kw("flags")), parse_u8)
                 .map(|((_, s), v)| ParsedField::FlagsByte(v, (s.start, s.end - s.start))),
-            (tag(Token::Iid), cut_err(parse_u32)).map(|((_, s), v)| {
+            (tag(Token::Kw("iid")), cut_err(parse_u32)).map(|((_, s), v)| {
                 ParsedField::L7U32Field("LISP_IID", v, (s.start, s.end - s.start))
             }),
-            (tag(Token::Nonce), cut_err(parse_u64)).map(|((_, s), v)| {
+            (tag(Token::Kw("nonce")), cut_err(parse_u64)).map(|((_, s), v)| {
                 ParsedField::L7U64Field("LISP_NONCE", v, (s.start, s.end - s.start))
             }),
-            (tag(Token::Eid), cut_err(parse_any_str)).map(|((_, s), v)| {
+            (tag(Token::Kw("eid")), cut_err(parse_any_str)).map(|((_, s), v)| {
                 ParsedField::L7StringField("LISP_EID", v, (s.start, s.end - s.start))
             }),
-            (tag(Token::Rloc), cut_err(parse_ip)).map(|((_, s), v)| {
+            (tag(Token::Kw("rloc")), cut_err(parse_ip)).map(|((_, s), v)| {
                 ParsedField::L7IpField("LISP_RLOC", v, (s.start, s.end - s.start))
             }),
-            (tag(Token::Priority), parse_u8).map(|((_, s), v)| {
+            (tag(Token::Kw("priority")), parse_u8).map(|((_, s), v)| {
                 ParsedField::PriorityVal(u16::from(v), (s.start, s.end - s.start))
             }),
-            (tag(Token::Weight), cut_err(parse_u8)).map(|((_, s), v)| {
+            (tag(Token::Kw("weight")), cut_err(parse_u8)).map(|((_, s), v)| {
                 ParsedField::L7U32Field("LISP_WEIGHT", u32::from(v), (s.start, s.end - s.start))
             }),
         )),

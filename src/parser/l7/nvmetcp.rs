@@ -19,56 +19,56 @@ use crate::parser::{ParsedField, Stream, parse_any_str, parse_u32, tag};
 pub(crate) fn parse_nvmetcp_field<'i, 'a>(input: &mut Stream<'i, 'a>) -> PResult<ParsedField<'a>> {
     alt((
         alt((
-            tag(Token::Nvmetcp)
+            tag(Token::Kw("nvmetcp"))
                 .map(|(_, s)| ParsedField::Protocol(Protocol::Nvmetcp, (s.start, s.len()))),
-            tag(Token::Icreq)
+            tag(Token::Kw("icreq"))
                 .map(|(_, s)| ParsedField::L7StringField("MSG_TYPE", "ICREQ", (s.start, s.len()))),
-            tag(Token::Icresp)
+            tag(Token::Kw("icresp"))
                 .map(|(_, s)| ParsedField::L7StringField("MSG_TYPE", "ICRESP", (s.start, s.len()))),
-            tag(Token::Read)
+            tag(Token::Kw("read"))
                 .map(|(_, s)| ParsedField::L7StringField("MSG_TYPE", "READ", (s.start, s.len()))),
-            tag(Token::Write)
+            tag(Token::Kw("write"))
                 .map(|(_, s)| ParsedField::L7StringField("MSG_TYPE", "WRITE", (s.start, s.len()))),
-            tag(Token::Response).map(|(_, s)| {
+            tag(Token::Kw("response")).map(|(_, s)| {
                 ParsedField::L7StringField("MSG_TYPE", "CAPSULERESP", (s.start, s.len()))
             }),
-            tag(Token::H2cdata).map(|(_, s)| {
+            tag(Token::Kw("h2cdata")).map(|(_, s)| {
                 ParsedField::L7StringField("MSG_TYPE", "H2CDATA", (s.start, s.len()))
             }),
         )),
         alt((
-            tag(Token::C2hdata).map(|(_, s)| {
+            tag(Token::Kw("c2hdata")).map(|(_, s)| {
                 ParsedField::L7StringField("MSG_TYPE", "C2HDATA", (s.start, s.len()))
             }),
-            tag(Token::R2t)
+            tag(Token::Kw("r2t"))
                 .map(|(_, s)| ParsedField::L7StringField("MSG_TYPE", "R2T", (s.start, s.len()))),
-            (tag(Token::MsgType), parse_any_str).map(|((_, s), v)| {
+            (tag(Token::Kw("msgtype")), parse_any_str).map(|((_, s), v)| {
                 ParsedField::L7StringField("MSG_TYPE", v, (s.start, s.end - s.start))
             }),
-            (tag(Token::Cmd), parse_any_str).map(|((_, s), v)| {
+            (tag(Token::Kw("cmd")), parse_any_str).map(|((_, s), v)| {
                 ParsedField::L7StringField("MSG_TYPE", v, (s.start, s.end - s.start))
             }),
-            (tag(Token::Opcode), parse_u32).map(|((_, s), v)| {
+            (tag(Token::Kw("opcode")), parse_u32).map(|((_, s), v)| {
                 ParsedField::L7U32Field("OPCODE", v, (s.start, s.end - s.start))
             }),
-            (tag(Token::Nsid), cut_err(parse_u32))
+            (tag(Token::Kw("nsid")), cut_err(parse_u32))
                 .map(|((_, s), v)| ParsedField::L7U32Field("NSID", v, (s.start, s.end - s.start))),
-            (tag(Token::Qid), cut_err(parse_u32))
+            (tag(Token::Kw("qid")), cut_err(parse_u32))
                 .map(|((_, s), v)| ParsedField::L7U32Field("QID", v, (s.start, s.end - s.start))),
         )),
         alt((
-            (tag(Token::ReqId), parse_u32).map(|((_, s), v)| {
+            (tag(Token::Kw("reqid")), parse_u32).map(|((_, s), v)| {
                 ParsedField::L7U32Field("REQ_ID", v, (s.start, s.end - s.start))
             }),
-            (tag(Token::Flags), parse_u32)
+            (tag(Token::Kw("flags")), parse_u32)
                 .map(|((_, s), v)| ParsedField::L7U32Field("FLAGS", v, (s.start, s.end - s.start))),
-            (tag(Token::Status), parse_u32).map(|((_, s), v)| {
+            (tag(Token::Kw("status")), parse_u32).map(|((_, s), v)| {
                 ParsedField::L7U32Field("STATUS", v, (s.start, s.end - s.start))
             }),
-            (tag(Token::Offset), cut_err(parse_u32)).map(|((_, s), v)| {
+            (tag(Token::Kw("offset")), cut_err(parse_u32)).map(|((_, s), v)| {
                 ParsedField::L7U32Field("OFFSET", v, (s.start, s.end - s.start))
             }),
-            (tag(Token::Count), parse_u32).map(|((_, s), v)| {
+            (tag(Token::Kw("count")), parse_u32).map(|((_, s), v)| {
                 ParsedField::L7U32Field("NVME_COUNT", v, (s.start, s.end - s.start))
             }),
         )),

@@ -109,45 +109,48 @@ fn parse_iec104_real_bits<'i, 'a>(input: &mut Stream<'i, 'a>) -> PResult<(u32, u
 pub(crate) fn parse_iec104_field<'i, 'a>(input: &mut Stream<'i, 'a>) -> PResult<ParsedField<'a>> {
     alt((
         alt((
-            tag(Token::Iec104)
+            tag(Token::Kw("iec104"))
                 .map(|(_, s)| ParsedField::Protocol(Protocol::Iec104, (s.start, s.len()))),
-            tag(Token::StartDt).map(|(_, s)| {
+            tag(Token::Kw("startdt")).map(|(_, s)| {
                 ParsedField::L7StringField("MSG_TYPE", "startdtact", (s.start, s.len()))
             }),
-            tag(Token::StopDt).map(|(_, s)| {
+            tag(Token::Kw("stopdt")).map(|(_, s)| {
                 ParsedField::L7StringField("MSG_TYPE", "stopdtact", (s.start, s.len()))
             }),
-            tag(Token::TestFr).map(|(_, s)| {
+            tag(Token::Kw("testfr")).map(|(_, s)| {
                 ParsedField::L7StringField("MSG_TYPE", "testfract", (s.start, s.len()))
             }),
-            tag(Token::Sframe)
+            tag(Token::Kw("sframe"))
                 .map(|(_, s)| ParsedField::L7StringField("MSG_TYPE", "sframe", (s.start, s.len()))),
-            tag(Token::Confirm).map(|(_, s)| ParsedField::L7Flag("CONFIRM", (s.start, s.len()))),
-            (tag(Token::MsgType), cut_err(parse_any_str)).map(|((_, s), v)| {
+            tag(Token::Kw("confirm"))
+                .map(|(_, s)| ParsedField::L7Flag("CONFIRM", (s.start, s.len()))),
+            (tag(Token::Kw("msgtype")), cut_err(parse_any_str)).map(|((_, s), v)| {
                 ParsedField::L7StringField("MSG_TYPE", v, (s.start, s.end - s.start))
             }),
         )),
         alt((
-            (tag(Token::TxSeq), cut_err(parse_u32)).map(|((_, s), v)| {
+            (tag(Token::Kw("txseq")), cut_err(parse_u32)).map(|((_, s), v)| {
                 ParsedField::L7U32Field("TX_SEQ", v, (s.start, s.end - s.start))
             }),
-            (tag(Token::RxSeq), cut_err(parse_u32)).map(|((_, s), v)| {
+            (tag(Token::Kw("rxseq")), cut_err(parse_u32)).map(|((_, s), v)| {
                 ParsedField::L7U32Field("RX_SEQ", v, (s.start, s.end - s.start))
             }),
-            (tag(Token::TypeId), cut_err(parse_u32)).map(|((_, s), v)| {
+            (tag(Token::Kw("typeid")), cut_err(parse_u32)).map(|((_, s), v)| {
                 ParsedField::L7U32Field("TYPE_ID", v, (s.start, s.end - s.start))
             }),
-            (tag(Token::Cot), cut_err(parse_iec104_cot))
+            (tag(Token::Kw("cot")), cut_err(parse_iec104_cot))
                 .map(|((_, s), v)| ParsedField::L7U32Field("COT", v, (s.start, s.end - s.start))),
-            (tag(Token::Ca), cut_err(parse_u32))
+            (tag(Token::Kw("ca")), cut_err(parse_u32))
                 .map(|((_, s), v)| ParsedField::L7U32Field("CA", v, (s.start, s.end - s.start))),
-            (tag(Token::Ioa), cut_err(parse_u32))
+            (tag(Token::Kw("ioa")), cut_err(parse_u32))
                 .map(|((_, s), v)| ParsedField::L7U32Field("IOA", v, (s.start, s.end - s.start))),
-            (tag(Token::Value), parse_u32)
+            (tag(Token::Kw("value")), parse_u32)
                 .map(|((_, s), v)| ParsedField::L7U32Field("VALUE", v, (s.start, s.end - s.start))),
-            (tag(Token::Real), cut_err(parse_iec104_real_bits)).map(|((_, s), (bits, end))| {
-                ParsedField::L7U32Field("REAL_VALUE", bits, (s.start, end - s.start))
-            }),
+            (tag(Token::Kw("real")), cut_err(parse_iec104_real_bits)).map(
+                |((_, s), (bits, end))| {
+                    ParsedField::L7U32Field("REAL_VALUE", bits, (s.start, end - s.start))
+                },
+            ),
         )),
     ))
     .parse_next(input)

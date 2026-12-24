@@ -18,25 +18,27 @@ use crate::parser::{ParsedField, Stream, parse_str_val, tag};
 pub(crate) fn parse_postgres_field<'i, 'a>(input: &mut Stream<'i, 'a>) -> PResult<ParsedField<'a>> {
     alt((
         alt((
-            tag(Token::Postgres)
+            tag(Token::Kw("postgres"))
                 .map(|(_, s)| ParsedField::Protocol(Protocol::Postgres, (s.start, s.len()))),
-            tag(Token::Startup).map(|(_, s)| ParsedField::L7Flag("STARTUP", (s.start, s.len()))),
-            tag(Token::Query).map(|(_, s)| ParsedField::L7Flag("QUERY", (s.start, s.len()))),
-            (tag(Token::Sql), cut_err(parse_str_val)).map(|((_, s), v)| {
+            tag(Token::Kw("startup"))
+                .map(|(_, s)| ParsedField::L7Flag("STARTUP", (s.start, s.len()))),
+            tag(Token::Kw("query")).map(|(_, s)| ParsedField::L7Flag("QUERY", (s.start, s.len()))),
+            (tag(Token::Kw("sql")), cut_err(parse_str_val)).map(|((_, s), v)| {
                 ParsedField::L7StringField("SQL", v, (s.start, s.end - s.start))
             }),
-            tag(Token::ReadyForQuery)
+            tag(Token::Kw("readyforquery"))
                 .map(|(_, s)| ParsedField::L7Flag("READY_FOR_QUERY", (s.start, s.len()))),
         )),
         alt((
-            tag(Token::CommandComplete)
+            tag(Token::Kw("commandcomplete"))
                 .map(|(_, s)| ParsedField::L7Flag("COMMAND_COMPLETE", (s.start, s.len()))),
-            tag(Token::ErrorResponse)
+            tag(Token::Kw("errorresponse"))
                 .map(|(_, s)| ParsedField::L7Flag("ERROR_RESPONSE", (s.start, s.len()))),
-            tag(Token::AuthOk).map(|(_, s)| ParsedField::L7Flag("AUTH_OK", (s.start, s.len()))),
-            (tag(Token::User), parse_str_val)
+            tag(Token::Kw("authok"))
+                .map(|(_, s)| ParsedField::L7Flag("AUTH_OK", (s.start, s.len()))),
+            (tag(Token::Kw("user")), parse_str_val)
                 .map(|((_, s), v)| ParsedField::User(v, (s.start, s.end - s.start))),
-            (tag(Token::Db), cut_err(parse_str_val))
+            (tag(Token::Kw("db")), cut_err(parse_str_val))
                 .map(|((_, s), v)| ParsedField::L7StringField("DB", v, (s.start, s.end - s.start))),
         )),
     ))

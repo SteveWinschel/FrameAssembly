@@ -1,6 +1,6 @@
 {
   "title": "FrameAssembly AI Dataset",
-  "subtitle": "Compiler-verified .frasm, PCAPNG redaction, DPO repair, and eval data",
+  "subtitle": "55K verified .frasm, ChatML, PCAPNG, DPO, edit, hex, RLVR & eval rows",
   "id": "stevewinschel/frameassembly-ai-dataset",
   "licenses": [
     {
@@ -11,6 +11,7 @@
     "networking",
     "cybersecurity",
     "pcap",
+    "pcapng",
     "wireshark",
     "code generation",
     "nlp"
@@ -18,31 +19,55 @@
   "resources": [
     {
       "path": "data/text_to_frasm/train.jsonl",
-      "description": "Training split of unique prompt-to-.frasm examples covering all 206 native L2-L7 protocols."
+      "description": "Training split (12,000 rows) of ChatML prompt-to-.frasm examples covering all 1,175 L2-L7 protocols."
     },
     {
       "path": "data/text_to_frasm/test.jsonl",
-      "description": "Test split of unique prompt-to-.frasm examples covering all 206 native L2-L7 protocols."
+      "description": "Test split (2,500 rows) of ChatML prompt-to-.frasm examples covering all 1,175 L2-L7 protocols."
     },
     {
       "path": "data/pcap_decompile_and_redact/train.jsonl",
-      "description": "Training split of synthetic PCAPNG captures decompiled and redacted across 5 confidentiality categories."
+      "description": "Training split (6,500 rows) of multi-linktype PCAPNG captures decompiled and redacted with ChatML messages."
     },
     {
       "path": "data/pcap_decompile_and_redact/test.jsonl",
-      "description": "Test split of synthetic PCAPNG captures decompiled and redacted across 5 confidentiality categories."
+      "description": "Test split (2,000 rows) of multi-linktype PCAPNG captures decompiled and redacted with ChatML messages."
     },
     {
       "path": "data/compiler_dpo_repair/train.jsonl",
-      "description": "Training split of valid chosen vs failing rejected .frasm compiler repair preference pairs."
+      "description": "Training split (6,500 rows) of chosen vs rejected .frasm compiler repair pairs with miette help hints."
     },
     {
       "path": "data/compiler_dpo_repair/test.jsonl",
-      "description": "Test split of valid chosen vs failing rejected .frasm compiler repair preference pairs."
+      "description": "Test split (2,000 rows) of chosen vs rejected .frasm compiler repair pairs with miette help hints."
+    },
+    {
+      "path": "data/frasm_edit_and_refactor/train.jsonl",
+      "description": "Training split (5,500 rows) of baseline-to-target .frasm edit and refactoring pairs with ChatML messages."
+    },
+    {
+      "path": "data/frasm_edit_and_refactor/test.jsonl",
+      "description": "Test split (2,000 rows) of baseline-to-target .frasm edit and refactoring pairs with ChatML messages."
+    },
+    {
+      "path": "data/wire_hex_to_frasm_and_summary/train.jsonl",
+      "description": "Training split (5,000 rows) of bounded wire hex decoded to .frasm, FrameSummary, and ChatML messages."
+    },
+    {
+      "path": "data/wire_hex_to_frasm_and_summary/test.jsonl",
+      "description": "Test split (2,000 rows) of bounded wire hex decoded to .frasm, FrameSummary, and ChatML messages."
+    },
+    {
+      "path": "data/rlvr_verifiable_tasks/train.jsonl",
+      "description": "Training split (5,000 rows) of GRPOTrainer RLVR verifiable .frasm tasks across all 1,175 protocols."
+    },
+    {
+      "path": "data/rlvr_verifiable_tasks/test.jsonl",
+      "description": "Test split (2,000 rows) of GRPOTrainer RLVR verifiable .frasm tasks across all 1,175 protocols."
     },
     {
       "path": "data/eval_benchmark/test.jsonl",
-      "description": "Held-out FrameAssembly-Eval test tasks covering all 206 protocols and multi-protocol flows."
+      "description": "Held-out multi-task FrameAssembly-Eval suite (2,000 rows) across all 1,175 protocols."
     }
   ]
 }

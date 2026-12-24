@@ -48,57 +48,57 @@ fn parse_fins_area_val<'i, 'a>(input: &mut Stream<'i, 'a>) -> PResult<u32> {
 pub(crate) fn parse_fins_field<'i, 'a>(input: &mut Stream<'i, 'a>) -> PResult<ParsedField<'a>> {
     alt((
         alt((
-            tag(Token::Fins)
+            tag(Token::Kw("fins"))
                 .map(|(_, s)| ParsedField::Protocol(Protocol::Fins, (s.start, s.len()))),
-            tag(Token::Read)
+            tag(Token::Kw("read"))
                 .map(|(_, s)| ParsedField::L7StringField("CMD", "READ", (s.start, s.len()))),
-            tag(Token::Write)
+            tag(Token::Kw("write"))
                 .map(|(_, s)| ParsedField::L7StringField("CMD", "WRITE", (s.start, s.len()))),
-            tag(Token::Response)
+            tag(Token::Kw("response"))
                 .map(|(_, s)| ParsedField::L7Flag("IS_RESPONSE", (s.start, s.len()))),
-            tag(Token::IsResponse)
+            tag(Token::Kw("isresponse"))
                 .map(|(_, s)| ParsedField::L7Flag("IS_RESPONSE", (s.start, s.len()))),
-            (tag(Token::Cmd), cut_err(parse_any_str)).map(|((_, s), v)| {
+            (tag(Token::Kw("cmd")), cut_err(parse_any_str)).map(|((_, s), v)| {
                 ParsedField::L7StringField("CMD", v, (s.start, s.end - s.start))
             }),
         )),
         alt((
-            (tag(Token::Icf), cut_err(parse_u32)).map(|((_, s), v)| {
+            (tag(Token::Kw("icf")), cut_err(parse_u32)).map(|((_, s), v)| {
                 ParsedField::L7U32Field("FINS_ICF", v, (s.start, s.end - s.start))
             }),
-            (tag(Token::Dna), cut_err(parse_u32)).map(|((_, s), v)| {
+            (tag(Token::Kw("dna")), cut_err(parse_u32)).map(|((_, s), v)| {
                 ParsedField::L7U32Field("FINS_DNA", v, (s.start, s.end - s.start))
             }),
-            (tag(Token::Da1), cut_err(parse_u32)).map(|((_, s), v)| {
+            (tag(Token::Kw("da1")), cut_err(parse_u32)).map(|((_, s), v)| {
                 ParsedField::L7U32Field("FINS_DA1", v, (s.start, s.end - s.start))
             }),
-            (tag(Token::Da2), cut_err(parse_u32)).map(|((_, s), v)| {
+            (tag(Token::Kw("da2")), cut_err(parse_u32)).map(|((_, s), v)| {
                 ParsedField::L7U32Field("FINS_DA2", v, (s.start, s.end - s.start))
             }),
-            (tag(Token::Sna), cut_err(parse_u32)).map(|((_, s), v)| {
+            (tag(Token::Kw("sna")), cut_err(parse_u32)).map(|((_, s), v)| {
                 ParsedField::L7U32Field("FINS_SNA", v, (s.start, s.end - s.start))
             }),
-            (tag(Token::Sa1), cut_err(parse_u32)).map(|((_, s), v)| {
+            (tag(Token::Kw("sa1")), cut_err(parse_u32)).map(|((_, s), v)| {
                 ParsedField::L7U32Field("FINS_SA1", v, (s.start, s.end - s.start))
             }),
         )),
         alt((
-            (tag(Token::Sa2), cut_err(parse_u32)).map(|((_, s), v)| {
+            (tag(Token::Kw("sa2")), cut_err(parse_u32)).map(|((_, s), v)| {
                 ParsedField::L7U32Field("FINS_SA2", v, (s.start, s.end - s.start))
             }),
-            (tag(Token::Sid), cut_err(parse_u32)).map(|((_, s), v)| {
+            (tag(Token::Kw("sid")), cut_err(parse_u32)).map(|((_, s), v)| {
                 ParsedField::L7U32Field("FINS_SID", v, (s.start, s.end - s.start))
             }),
-            (tag(Token::Area), cut_err(parse_fins_area_val)).map(|((_, s), v)| {
+            (tag(Token::Kw("area")), cut_err(parse_fins_area_val)).map(|((_, s), v)| {
                 ParsedField::L7U32Field("FINS_AREA", v, (s.start, s.end - s.start))
             }),
-            (tag(Token::Addr), cut_err(parse_u32))
+            (tag(Token::Kw("addr")), cut_err(parse_u32))
                 .map(|((_, s), v)| ParsedField::L7U32Field("ADDR", v, (s.start, s.end - s.start))),
-            (tag(Token::Count), cut_err(parse_u32))
+            (tag(Token::Kw("count")), cut_err(parse_u32))
                 .map(|((_, s), v)| ParsedField::L7U32Field("COUNT", v, (s.start, s.end - s.start))),
-            (tag(Token::Value), cut_err(parse_u32))
+            (tag(Token::Kw("value")), cut_err(parse_u32))
                 .map(|((_, s), v)| ParsedField::L7U32Field("VALUE", v, (s.start, s.end - s.start))),
-            (tag(Token::ErrCode), cut_err(parse_u32)).map(|((_, s), v)| {
+            (tag(Token::Kw("errcode")), cut_err(parse_u32)).map(|((_, s), v)| {
                 ParsedField::L7U32Field("ERRCODE", v, (s.start, s.end - s.start))
             }),
         )),

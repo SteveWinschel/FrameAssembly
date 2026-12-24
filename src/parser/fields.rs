@@ -120,7 +120,7 @@ pub(crate) enum ParsedField<'a> {
     /// Custom EtherType override.
     EtherType(u16, (usize, usize)),
     /// IPv4 Identification.
-    IpId(u16, (usize, usize)),
+    IpId(u32, (usize, usize)),
     /// IPv4 Don't Fragment flag.
     Df((usize, usize)),
     /// IPv4 More Fragments flag.
@@ -375,6 +375,13 @@ pub(crate) enum ParsedField<'a> {
     StunXorMapped(IpAddr, Option<u32>, (usize, usize)),
     /// L7 HTTP header pair attribute.
     L7Header(&'a str, &'a str, (usize, usize)),
+    /// Schema-parsed protocol-scoped modifier.
+    Field(
+        Protocol,
+        &'static str,
+        crate::ast::field_bag::FieldVal<'a>,
+        (usize, usize),
+    ),
     /// PCAPNG per-frame comment (`comment <str>`).
     Comment(String, (usize, usize)),
     /// Append valid IEEE 802.3 FCS trailer (`fcs`).
@@ -426,8 +433,8 @@ pub(crate) fn parse_wait<'i, 'a>(input: &mut Stream<'i, 'a>) -> PResult<ParsedFi
         tag(Token::Ns).map(|(_, s)| (1_u64, s)),
         tag(Token::Us).map(|(_, s)| (1_000_u64, s)),
         tag(Token::Ms).map(|(_, s)| (1_000_000_u64, s)),
-        tag(Token::Sec).map(|(_, s)| (1_000_000_000_u64, s)),
-        tag(Token::Min).map(|(_, s)| (60_000_000_000_u64, s)),
+        tag(Token::S).map(|(_, s)| (1_000_000_000_u64, s)),
+        tag(Token::M).map(|(_, s)| (60_000_000_000_u64, s)),
     )))
     .parse_next(input)?;
 
@@ -449,7 +456,7 @@ pub(crate) fn parse_wait<'i, 'a>(input: &mut Stream<'i, 'a>) -> PResult<ParsedFi
 
 /// Parses a `qinq [<outer_vid>]` modifier, requiring a valid `u16` when a numeric argument is given.
 fn parse_qinq_field<'i, 'a>(input: &mut Stream<'i, 'a>) -> PResult<ParsedField<'a>> {
-    let (_, span) = tag(Token::Qinq).parse_next(input)?;
+    let (_, span) = tag(Token::Kw("qinq")).parse_next(input)?;
     let vlan_id = if input
         .first()
         .is_some_and(|(token, _, _)| matches!(token, Token::Number(_)))
@@ -466,7 +473,7 @@ fn parse_qinq_field<'i, 'a>(input: &mut Stream<'i, 'a>) -> PResult<ParsedField<'
 
 /// Parses a `vlan [<vid>]` modifier, requiring a valid `u32` when a numeric argument is given.
 fn parse_vlan_tag_field<'i, 'a>(input: &mut Stream<'i, 'a>) -> PResult<ParsedField<'a>> {
-    let (_, span) = tag(Token::Vlan).parse_next(input)?;
+    let (_, span) = tag(Token::Kw("vlan")).parse_next(input)?;
     let vlan_id = if input
         .first()
         .is_some_and(|(token, _, _)| matches!(token, Token::Number(_)))
@@ -483,7 +490,7 @@ fn parse_vlan_tag_field<'i, 'a>(input: &mut Stream<'i, 'a>) -> PResult<ParsedFie
 
 /// Parses an `mpls [<label>]` modifier, requiring a valid `u32` when a numeric argument is given.
 fn parse_mpls_tag_field<'i, 'a>(input: &mut Stream<'i, 'a>) -> PResult<ParsedField<'a>> {
-    let (_, span) = tag(Token::Mpls).parse_next(input)?;
+    let (_, span) = tag(Token::Kw("mpls")).parse_next(input)?;
     let label = if input
         .first()
         .is_some_and(|(token, _, _)| matches!(token, Token::Number(_)))
@@ -547,13 +554,13 @@ pub(crate) fn parse_universal_field<'i, 'a>(
             Some(
                 Protocol::Coap | Protocol::Dhcp | Protocol::Tftp | Protocol::Sip | Protocol::Eigrp,
             ),
-            Token::Ack | Token::Rst,
+            Token::Kw("ack") | Token::Kw("rst"),
         )
-        | (Some(Protocol::Srt | Protocol::Zep), Token::Ack)
-        | (Some(Protocol::Tacacs), Token::Seq)
-        | (Some(Protocol::Dccp), Token::Seq | Token::AckNum | Token::Ack)
-        | (Some(Protocol::Eigrp), Token::Seq | Token::AckNum)
-        | (Some(Protocol::Ikev2), Token::NextHeader) => {
+        | (Some(Protocol::Srt | Protocol::Zep), Token::Kw("ack"))
+        | (Some(Protocol::Tacacs), Token::Kw("seq"))
+        | (Some(Protocol::Dccp), Token::Kw("seq") | Token::Kw("acknum") | Token::Kw("ack"))
+        | (Some(Protocol::Eigrp), Token::Kw("seq") | Token::Kw("acknum"))
+        | (Some(Protocol::Ikev2), Token::Kw("nextheader")) => {
             return Err(winnow::error::ErrMode::Backtrack(
                 winnow::error::ContextError::new(),
             ));
@@ -566,201 +573,201 @@ pub(crate) fn parse_universal_field<'i, 'a>(
         Token::Payload => parse_payload(input),
         Token::HexPayload => parse_hex_payload_field(input),
         Token::Comment => parse_comment_field(input),
-        Token::Fcs => tag(Token::Fcs)
+        Token::Kw("fcs") => tag(Token::Kw("fcs"))
             .map(|(_, s)| ParsedField::Fcs((s.start, s.len())))
             .parse_next(input),
-        Token::BadFcs => tag(Token::BadFcs)
+        Token::Kw("badfcs") => tag(Token::Kw("badfcs"))
             .map(|(_, s)| ParsedField::BadFcs((s.start, s.len())))
             .parse_next(input),
-        Token::SrcMac => (tag(Token::SrcMac), cut_err(parse_mac))
+        Token::Kw("srcmac") => (tag(Token::Kw("srcmac")), cut_err(parse_mac))
             .map(|((_, s), v)| ParsedField::SrcMac(v, (s.start, s.end - s.start)))
             .parse_next(input),
-        Token::DstMac => (tag(Token::DstMac), cut_err(parse_mac))
+        Token::Kw("dstmac") => (tag(Token::Kw("dstmac")), cut_err(parse_mac))
             .map(|((_, s), v)| ParsedField::DstMac(v, (s.start, s.end - s.start)))
             .parse_next(input),
-        Token::EtherType => (tag(Token::EtherType), cut_err(parse_u16))
+        Token::Kw("ethertype") => (tag(Token::Kw("ethertype")), cut_err(parse_u16))
             .map(|((_, s), v)| ParsedField::EtherType(v, (s.start, s.end - s.start)))
             .parse_next(input),
-        Token::Vlan => parse_vlan_tag_field(input),
-        Token::Pcp => (tag(Token::Pcp), cut_err(parse_u8))
+        Token::Kw("vlan") => parse_vlan_tag_field(input),
+        Token::Kw("pcp") => (tag(Token::Kw("pcp")), cut_err(parse_u8))
             .map(|((_, s), v)| ParsedField::Pcp(v, (s.start, s.end - s.start)))
             .parse_next(input),
-        Token::Dei => (tag(Token::Dei), cut_err(parse_u8))
+        Token::Kw("dei") => (tag(Token::Kw("dei")), cut_err(parse_u8))
             .map(|((_, s), v)| ParsedField::Dei(v, (s.start, s.end - s.start)))
             .parse_next(input),
-        Token::Qinq => parse_qinq_field(input),
-        Token::InnerVlan => (tag(Token::InnerVlan), cut_err(parse_u16))
+        Token::Kw("qinq") => parse_qinq_field(input),
+        Token::Kw("innervlan") => (tag(Token::Kw("innervlan")), cut_err(parse_u16))
             .map(|((_, s), v)| ParsedField::InnerVlan(v, (s.start, s.end - s.start)))
             .parse_next(input),
-        Token::Mpls => parse_mpls_tag_field(input),
-        Token::Exp => (tag(Token::Exp), cut_err(parse_u8))
+        Token::Kw("mpls") => parse_mpls_tag_field(input),
+        Token::Kw("exp" | "tc") => (crate::parser::tag_kw_any(&["exp", "tc"]), cut_err(parse_u8))
             .map(|((_, s), v)| ParsedField::Exp(v, (s.start, s.end - s.start)))
             .parse_next(input),
-        Token::Bos => (tag(Token::Bos), cut_err(parse_u8))
+        Token::Kw("bos") => (tag(Token::Kw("bos")), cut_err(parse_u8))
             .map(|((_, s), v)| ParsedField::Bos(v, (s.start, s.end - s.start)))
             .parse_next(input),
-        Token::MplsTtl => (tag(Token::MplsTtl), cut_err(parse_u8))
+        Token::Kw("mplsttl") => (tag(Token::Kw("mplsttl")), cut_err(parse_u8))
             .map(|((_, s), v)| ParsedField::MplsTtl(v, (s.start, s.end - s.start)))
             .parse_next(input),
-        Token::Dscp => (tag(Token::Dscp), cut_err(parse_u32))
+        Token::Kw("dscp") => (tag(Token::Kw("dscp")), cut_err(parse_u32))
             .map(|((_, s), v)| ParsedField::Dscp(v, (s.start, s.end - s.start)))
             .parse_next(input),
-        Token::Ecn => (tag(Token::Ecn), cut_err(parse_u32))
+        Token::Kw("ecn") => (tag(Token::Kw("ecn")), cut_err(parse_u32))
             .map(|((_, s), v)| ParsedField::Ecn(v, (s.start, s.end - s.start)))
             .parse_next(input),
-        Token::Ttl => (tag(Token::Ttl), cut_err(parse_u32))
+        Token::Kw("ttl") => (tag(Token::Kw("ttl")), cut_err(parse_u32))
             .map(|((_, s), v)| ParsedField::Ttl(v, (s.start, s.end - s.start)))
             .parse_next(input),
-        Token::FlowLabel => (tag(Token::FlowLabel), cut_err(parse_u32))
+        Token::Kw("flowlabel") => (tag(Token::Kw("flowlabel")), cut_err(parse_u32))
             .map(|((_, s), v)| ParsedField::FlowLabel(v, (s.start, s.end - s.start)))
             .parse_next(input),
-        Token::IpId => (tag(Token::IpId), cut_err(parse_u16))
+        Token::Kw("ipid") => (tag(Token::Kw("ipid")), cut_err(parse_u32))
             .map(|((_, s), v)| ParsedField::IpId(v, (s.start, s.end - s.start)))
             .parse_next(input),
-        Token::Df => tag(Token::Df)
+        Token::Kw("df") => tag(Token::Kw("df"))
             .map(|(_, s)| ParsedField::Df((s.start, s.len())))
             .parse_next(input),
-        Token::Mf => tag(Token::Mf)
+        Token::Kw("mf") => tag(Token::Kw("mf"))
             .map(|(_, s)| ParsedField::Mf((s.start, s.len())))
             .parse_next(input),
-        Token::FragOffset => (tag(Token::FragOffset), cut_err(parse_u16))
+        Token::Kw("fragoffset") => (tag(Token::Kw("fragoffset")), cut_err(parse_u16))
             .map(|((_, s), v)| ParsedField::FragOffset(v, (s.start, s.end - s.start)))
             .parse_next(input),
-        Token::RouterAlert => tag(Token::RouterAlert)
+        Token::Kw("routeralert") => tag(Token::Kw("routeralert"))
             .map(|(_, s)| ParsedField::RouterAlert((s.start, s.len())))
             .parse_next(input),
-        Token::BadIpChecksum => tag(Token::BadIpChecksum)
+        Token::Kw("badipchecksum") => tag(Token::Kw("badipchecksum"))
             .map(|(_, s)| ParsedField::BadIpChecksum((s.start, s.len())))
             .parse_next(input),
-        Token::NextHeader => (tag(Token::NextHeader), cut_err(parse_u8))
+        Token::Kw("nextheader") => (tag(Token::Kw("nextheader")), cut_err(parse_u8))
             .map(|((_, s), v)| ParsedField::NextHeader(v, (s.start, s.end - s.start)))
             .parse_next(input),
-        Token::SrcPort => (tag(Token::SrcPort), cut_err(parse_u16))
+        Token::Kw("srcport") => (tag(Token::Kw("srcport")), cut_err(parse_u16))
             .map(|((_, s), v)| ParsedField::SrcPort(v, (s.start, s.end - s.start)))
             .parse_next(input),
-        Token::DstPort => (tag(Token::DstPort), cut_err(parse_u16))
+        Token::Kw("dstport") => (tag(Token::Kw("dstport")), cut_err(parse_u16))
             .map(|((_, s), v)| ParsedField::DstPort(v, (s.start, s.end - s.start)))
             .parse_next(input),
         Token::Transport => (
             tag(Token::Transport),
             cut_err(alt((
-                tag(Token::Tcp).value(TransportProto::Tcp),
-                tag(Token::Udp).value(TransportProto::Udp),
-                tag(Token::Sctp).value(TransportProto::Sctp),
-                tag(Token::Dccp).value(TransportProto::Dccp),
-                tag(Token::Udplite).value(TransportProto::Udplite),
+                tag(Token::Kw("tcp")).value(TransportProto::Tcp),
+                tag(Token::Kw("udp")).value(TransportProto::Udp),
+                tag(Token::Kw("sctp")).value(TransportProto::Sctp),
+                tag(Token::Kw("dccp")).value(TransportProto::Dccp),
+                tag(Token::Kw("udplite")).value(TransportProto::Udplite),
             ))),
         )
             .map(|((_, s), v)| ParsedField::Transport(v, (s.start, s.end - s.start)))
             .parse_next(input),
-        Token::BadChecksum => tag(Token::BadChecksum)
+        Token::Kw("badchecksum") => tag(Token::Kw("badchecksum"))
             .map(|(_, s)| ParsedField::BadChecksum((s.start, s.len())))
             .parse_next(input),
-        Token::NoChecksum => tag(Token::NoChecksum)
+        Token::Kw("nochecksum") => tag(Token::Kw("nochecksum"))
             .map(|(_, s)| ParsedField::NoChecksum((s.start, s.len())))
             .parse_next(input),
-        Token::Seq if transport_dccp => (tag(Token::Seq), cut_err(parse_u64))
+        Token::Kw("seq") if transport_dccp => (tag(Token::Kw("seq")), cut_err(parse_u64))
             .map(|((_, s), v)| ParsedField::DccpSeq(v, (s.start, s.end - s.start)))
             .parse_next(input),
-        Token::Seq => (tag(Token::Seq), cut_err(parse_u32))
+        Token::Kw("seq") => (tag(Token::Kw("seq")), cut_err(parse_u32))
             .map(|((_, s), v)| ParsedField::Seq(v, (s.start, s.end - s.start)))
             .parse_next(input),
-        Token::AckNum if transport_dccp => (tag(Token::AckNum), cut_err(parse_u64))
+        Token::Kw("acknum") if transport_dccp => (tag(Token::Kw("acknum")), cut_err(parse_u64))
             .map(|((_, s), v)| ParsedField::DccpAckNum(v, (s.start, s.end - s.start)))
             .parse_next(input),
-        Token::AckNum => (tag(Token::AckNum), cut_err(parse_u32))
+        Token::Kw("acknum") => (tag(Token::Kw("acknum")), cut_err(parse_u32))
             .map(|((_, s), v)| ParsedField::AckNum(v, (s.start, s.end - s.start)))
             .parse_next(input),
-        Token::Win => (tag(Token::Win), cut_err(parse_u16))
+        Token::Kw("win") => (tag(Token::Kw("win")), cut_err(parse_u16))
             .map(|((_, s), v)| ParsedField::Win(v, (s.start, s.end - s.start)))
             .parse_next(input),
-        Token::Window => (tag(Token::Window), cut_err(parse_u16))
+        Token::Kw("window") => (tag(Token::Kw("window")), cut_err(parse_u16))
             .map(|((_, s), v)| ParsedField::Win(v, (s.start, s.end - s.start)))
             .parse_next(input),
-        Token::Urgent => (tag(Token::Urgent), cut_err(parse_u16))
+        Token::Kw("urgent") => (tag(Token::Kw("urgent")), cut_err(parse_u16))
             .map(|((_, s), v)| ParsedField::Urgent(v, (s.start, s.end - s.start)))
             .parse_next(input),
-        Token::Mss => (tag(Token::Mss), cut_err(parse_u16))
+        Token::Kw("mss") => (tag(Token::Kw("mss")), cut_err(parse_u16))
             .map(|((_, s), v)| ParsedField::Mss(v, (s.start, s.end - s.start)))
             .parse_next(input),
-        Token::Wscale => (tag(Token::Wscale), cut_err(parse_u8))
+        Token::Kw("wscale") => (tag(Token::Kw("wscale")), cut_err(parse_u8))
             .map(|((_, s), v)| ParsedField::Wscale(v, (s.start, s.end - s.start)))
             .parse_next(input),
-        Token::SackPerm => tag(Token::SackPerm)
+        Token::Kw("sackperm") => tag(Token::Kw("sackperm"))
             .map(|(_, s)| ParsedField::SackPerm((s.start, s.len())))
             .parse_next(input),
-        Token::SackBlock => (
-            tag(Token::SackBlock),
+        Token::Kw("sackblock") => (
+            tag(Token::Kw("sackblock")),
             cut_err(parse_u32),
             cut_err(parse_u32),
         )
             .map(|((_, s), l, r)| ParsedField::SackBlock(l, r, (s.start, s.len())))
             .parse_next(input),
-        Token::Tsval => (tag(Token::Tsval), cut_err(parse_u32))
+        Token::Kw("tsval") => (tag(Token::Kw("tsval")), cut_err(parse_u32))
             .map(|((_, s), v)| ParsedField::Tsval(v, (s.start, s.end - s.start)))
             .parse_next(input),
-        Token::Tsecr => (tag(Token::Tsecr), cut_err(parse_u32))
+        Token::Kw("tsecr") => (tag(Token::Kw("tsecr")), cut_err(parse_u32))
             .map(|((_, s), v)| ParsedField::Tsecr(v, (s.start, s.end - s.start)))
             .parse_next(input),
-        Token::TcpMd5 => (tag(Token::TcpMd5), cut_err(parse_hex_payload))
+        Token::Kw("tcpmd5") => (tag(Token::Kw("tcpmd5")), cut_err(parse_hex_payload))
             .map(|((_, s), v)| ParsedField::TcpMd5(v, (s.start, s.len())))
             .parse_next(input),
-        Token::Tfo => (tag(Token::Tfo), cut_err(parse_hex_payload))
+        Token::Kw("tfo") => (tag(Token::Kw("tfo")), cut_err(parse_hex_payload))
             .map(|((_, s), v)| ParsedField::Tfo(v, (s.start, s.len())))
             .parse_next(input),
-        Token::TcpAo => (tag(Token::TcpAo), cut_err(parse_hex_payload))
+        Token::Kw("tcpao") => (tag(Token::Kw("tcpao")), cut_err(parse_hex_payload))
             .map(|((_, s), v)| ParsedField::TcpAo(v, (s.start, s.len())))
             .parse_next(input),
-        Token::Mptcp => (tag(Token::Mptcp), cut_err(parse_hex_payload))
+        Token::Kw("mptcp") => (tag(Token::Kw("mptcp")), cut_err(parse_hex_payload))
             .map(|((_, s), v)| ParsedField::Mptcp(v, (s.start, s.len())))
             .parse_next(input),
-        Token::Syn => tag(Token::Syn)
+        Token::Kw("syn") => tag(Token::Kw("syn"))
             .map(|(_, s)| ParsedField::Flag(TcpFlag::Syn, (s.start, s.len())))
             .parse_next(input),
-        Token::Ack => tag(Token::Ack)
+        Token::Kw("ack") => tag(Token::Kw("ack"))
             .map(|(_, s)| ParsedField::Flag(TcpFlag::Ack, (s.start, s.len())))
             .parse_next(input),
-        Token::Fin => tag(Token::Fin)
+        Token::Kw("fin") => tag(Token::Kw("fin"))
             .map(|(_, s)| ParsedField::Flag(TcpFlag::Fin, (s.start, s.len())))
             .parse_next(input),
-        Token::Rst => tag(Token::Rst)
+        Token::Kw("rst") => tag(Token::Kw("rst"))
             .map(|(_, s)| ParsedField::Flag(TcpFlag::Rst, (s.start, s.len())))
             .parse_next(input),
-        Token::Psh => tag(Token::Psh)
+        Token::Kw("psh") => tag(Token::Kw("psh"))
             .map(|(_, s)| ParsedField::Flag(TcpFlag::Psh, (s.start, s.len())))
             .parse_next(input),
-        Token::Urg => tag(Token::Urg)
+        Token::Kw("urg") => tag(Token::Kw("urg"))
             .map(|(_, s)| ParsedField::Flag(TcpFlag::Urg, (s.start, s.len())))
             .parse_next(input),
-        Token::Ece => tag(Token::Ece)
+        Token::Kw("ece") => tag(Token::Kw("ece"))
             .map(|(_, s)| ParsedField::Flag(TcpFlag::Ece, (s.start, s.len())))
             .parse_next(input),
-        Token::Cwr => tag(Token::Cwr)
+        Token::Kw("cwr") => tag(Token::Kw("cwr"))
             .map(|(_, s)| ParsedField::Flag(TcpFlag::Cwr, (s.start, s.len())))
             .parse_next(input),
         // Universal L4 carrier modifiers (SCTP, UDP-Lite, DCCP) accepted naturally in post-protocol position.
-        Token::Vtag => (tag(Token::Vtag), cut_err(parse_u32))
+        Token::Kw("vtag") => (tag(Token::Kw("vtag")), cut_err(parse_u32))
             .map(|((_, s), v)| ParsedField::Vtag(v, (s.start, s.end - s.start)))
             .parse_next(input),
-        Token::Stream => (tag(Token::Stream), cut_err(parse_u16))
+        Token::Kw("stream") => (tag(Token::Kw("stream")), cut_err(parse_u16))
             .map(|((_, s), v)| ParsedField::Stream(v, (s.start, s.end - s.start)))
             .parse_next(input),
-        Token::Ssn => (tag(Token::Ssn), cut_err(parse_u16))
+        Token::Kw("ssn") => (tag(Token::Kw("ssn")), cut_err(parse_u16))
             .map(|((_, s), v)| ParsedField::Ssn(v, (s.start, s.end - s.start)))
             .parse_next(input),
-        Token::Ppid => (tag(Token::Ppid), cut_err(parse_u32))
+        Token::Kw("ppid") => (tag(Token::Kw("ppid")), cut_err(parse_u32))
             .map(|((_, s), v)| ParsedField::Ppid(v, (s.start, s.end - s.start)))
             .parse_next(input),
-        Token::Tsn => (tag(Token::Tsn), cut_err(parse_u32))
+        Token::Kw("tsn") => (tag(Token::Kw("tsn")), cut_err(parse_u32))
             .map(|((_, s), v)| ParsedField::Tsn(v, (s.start, s.end - s.start)))
             .parse_next(input),
-        Token::Coverage => (tag(Token::Coverage), cut_err(parse_u16))
+        Token::Kw("coverage") => (tag(Token::Kw("coverage")), cut_err(parse_u16))
             .map(|((_, s), v)| ParsedField::UdpliteCoverage(v, (s.start, s.len())))
             .parse_next(input),
-        Token::CcVal => (tag(Token::CcVal), cut_err(parse_u8))
+        Token::Kw("ccval") => (tag(Token::Kw("ccval")), cut_err(parse_u8))
             .map(|((_, s), v)| ParsedField::DccpCcVal(v, (s.start, s.len())))
             .parse_next(input),
-        Token::CsCov => (tag(Token::CsCov), cut_err(parse_u8))
+        Token::Kw("cscov") => (tag(Token::Kw("cscov")), cut_err(parse_u8))
             .map(|((_, s), v)| ParsedField::DccpCsCov(v, (s.start, s.len())))
             .parse_next(input),
         _ => Err(winnow::error::ErrMode::Backtrack(
@@ -775,215 +782,15 @@ pub(crate) fn parse_universal_field<'i, 'a>(
 pub(crate) fn parse_protocol_keyword<'i, 'a>(
     input: &mut Stream<'i, 'a>,
 ) -> PResult<ParsedField<'a>> {
-    any.verify_map(|(t, s, _): (Token<'a>, core::ops::Range<usize>, &'a str)| {
-        let proto = match t {
-            Token::Arp => Protocol::Arp,
-            Token::Lldp => Protocol::Lldp,
-            Token::Stp => Protocol::Stp,
-            Token::Lacp => Protocol::Lacp,
-            Token::Eapol => Protocol::Eapol,
-            Token::Cdp => Protocol::Cdp,
-            Token::Isis => Protocol::Isis,
-            Token::Macsec => Protocol::Macsec,
-            Token::Pfc => Protocol::Pfc,
-            Token::Pppoe => Protocol::Pppoe,
-            Token::Nsh => Protocol::Nsh,
-            Token::Profinet => Protocol::Profinet,
-            Token::Goose => Protocol::Goose,
-            Token::Sv => Protocol::Sv,
-            Token::Ethercat => Protocol::Ethercat,
-            Token::Cfm => Protocol::Cfm,
-            Token::Icmp => Protocol::Icmp,
-            Token::Ndp => Protocol::Ndp,
-            Token::Igmp => Protocol::Igmp,
-            Token::Mld => Protocol::Mld,
-            Token::Gre => Protocol::Gre,
-            Token::Vxlan => Protocol::Vxlan,
-            Token::Geneve => Protocol::Geneve,
-            Token::Ipsec => Protocol::Ipsec,
-            Token::Esp => Protocol::Esp,
-            Token::Ah => Protocol::Ah,
-            Token::Ikev2 => Protocol::Ikev2,
-            Token::Wireguard => Protocol::Wireguard,
-            Token::Ospf => Protocol::Ospf,
-            Token::Bgp => Protocol::Bgp,
-            Token::Rip => Protocol::Rip,
-            Token::Vrrp => Protocol::Vrrp,
-            Token::Hsrp => Protocol::Hsrp,
-            Token::Pim => Protocol::Pim,
-            Token::Bfd => Protocol::Bfd,
-            Token::Openflow => Protocol::Openflow,
-            Token::Ipip => Protocol::Ipip,
-            Token::Srv6 => Protocol::Srv6,
-            Token::Erspan => Protocol::Erspan,
-            Token::Rsvp => Protocol::Rsvp,
-            Token::Ldp => Protocol::Ldp,
-            Token::Bmp => Protocol::Bmp,
-            Token::Rpkirtr => Protocol::Rpkirtr,
-            Token::L2tp => Protocol::L2tp,
-            Token::Lisp => Protocol::Lisp,
-            Token::Glbp => Protocol::Glbp,
-            Token::Gtpu => Protocol::Gtpu,
-            Token::Eigrp => Protocol::Eigrp,
-            Token::Pcep => Protocol::Pcep,
-            Token::Nhrp => Protocol::Nhrp,
-            Token::Babel => Protocol::Babel,
-            Token::Capwap => Protocol::Capwap,
-            Token::Openvpn => Protocol::Openvpn,
-            Token::Tcp => Protocol::Tcp,
-            Token::Udp => Protocol::Udp,
-            Token::Sctp => Protocol::Sctp,
-            Token::Dccp => Protocol::Dccp,
-            Token::Udplite => Protocol::Udplite,
-            Token::Snmp1 => Protocol::Snmp1,
-            Token::Snmp2 => Protocol::Snmp2,
-            Token::Snmp3 => Protocol::Snmp3,
-            Token::Dns => Protocol::Dns,
-            Token::Mdns => Protocol::Mdns,
-            Token::Dhcp => Protocol::Dhcp,
-            Token::Ntp => Protocol::Ntp,
-            Token::Ptp => Protocol::Ptp,
-            Token::Radius => Protocol::Radius,
-            Token::Tacacs => Protocol::Tacacs,
-            Token::Syslog => Protocol::Syslog,
-            Token::Netflow => Protocol::Netflow,
-            Token::Ipfix => Protocol::Ipfix,
-            Token::Sflow => Protocol::Sflow,
-            Token::Tftp => Protocol::Tftp,
-            Token::Ftp => Protocol::Ftp,
-            Token::Ssh => Protocol::Ssh,
-            Token::Telnet => Protocol::Telnet,
-            Token::Http => Protocol::Http,
-            Token::Http2 => Protocol::Http2,
-            Token::Grpc => Protocol::Grpc,
-            Token::Websocket => Protocol::Websocket,
-            Token::Tls => Protocol::Tls,
-            Token::Quic => Protocol::Quic,
-            Token::Stun => Protocol::Stun,
-            Token::Sip => Protocol::Sip,
-            Token::Rtp => Protocol::Rtp,
-            Token::Rtsp => Protocol::Rtsp,
-            Token::Smtp => Protocol::Smtp,
-            Token::Imap => Protocol::Imap,
-            Token::Pop3 => Protocol::Pop3,
-            Token::Kerberos => Protocol::Kerberos,
-            Token::Ldap => Protocol::Ldap,
-            Token::Smb => Protocol::Smb,
-            Token::Nfs => Protocol::Nfs,
-            Token::Redis => Protocol::Redis,
-            Token::Memcached => Protocol::Memcached,
-            Token::Mysql => Protocol::Mysql,
-            Token::Postgres => Protocol::Postgres,
-            Token::Mqtt => Protocol::Mqtt,
-            Token::Coap => Protocol::Coap,
-            Token::Amqp => Protocol::Amqp,
-            Token::Ssdp => Protocol::Ssdp,
-            Token::Whois => Protocol::Whois,
-            Token::Modbus => Protocol::Modbus,
-            Token::Bacnet => Protocol::Bacnet,
-            Token::Dnp3 => Protocol::Dnp3,
-            Token::S7comm => Protocol::S7comm,
-            Token::Ethernetip => Protocol::Ethernetip,
-            Token::Opcua => Protocol::Opcua,
-            Token::Dcerpc => Protocol::Dcerpc,
-            Token::Ntlm => Protocol::Ntlm,
-            Token::Rdp => Protocol::Rdp,
-            Token::Llmnr => Protocol::Llmnr,
-            Token::Nbns => Protocol::Nbns,
-            Token::Socks => Protocol::Socks,
-            Token::Vnc => Protocol::Vnc,
-            Token::Doh => Protocol::Doh,
-            Token::Wsdiscovery => Protocol::Wsdiscovery,
-            Token::Irc => Protocol::Irc,
-            Token::Iec104 => Protocol::Iec104,
-            Token::Mms => Protocol::Mms,
-            Token::S7commplus => Protocol::S7commplus,
-            Token::Synchrophasor => Protocol::Synchrophasor,
-            Token::Hartip => Protocol::Hartip,
-            Token::Fins => Protocol::Fins,
-            Token::Melsec => Protocol::Melsec,
-            Token::Someip => Protocol::Someip,
-            Token::Doip => Protocol::Doip,
-            Token::C1222 => Protocol::C1222,
-            Token::Gesrtp => Protocol::Gesrtp,
-            Token::Rocplus => Protocol::Rocplus,
-            Token::Bsap => Protocol::Bsap,
-            Token::Knxnetip => Protocol::Knxnetip,
-            Token::Rocev2 => Protocol::Rocev2,
-            Token::Ipmi => Protocol::Ipmi,
-            Token::Twamp => Protocol::Twamp,
-            Token::Netconf => Protocol::Netconf,
-            Token::Gtpc => Protocol::Gtpc,
-            Token::Pfcp => Protocol::Pfcp,
-            Token::Diameter => Protocol::Diameter,
-            Token::Ngap => Protocol::Ngap,
-            Token::S1ap => Protocol::S1ap,
-            Token::Mssql => Protocol::Mssql,
-            Token::Kafka => Protocol::Kafka,
-            Token::Mongodb => Protocol::Mongodb,
-            Token::Tns => Protocol::Tns,
-            Token::Iscsi => Protocol::Iscsi,
-            Token::Nvmetcp => Protocol::Nvmetcp,
-            Token::Rtcp => Protocol::Rtcp,
-            Token::Turn => Protocol::Turn,
-            Token::H323 => Protocol::H323,
-            Token::Sccp => Protocol::Sccp,
-            Token::Mgcp => Protocol::Mgcp,
-            Token::Ocsp => Protocol::Ocsp,
-            Token::Portmap => Protocol::Portmap,
-            Token::Bittorrent => Protocol::Bittorrent,
-            Token::Zabbix => Protocol::Zabbix,
-            Token::Dtls => Protocol::Dtls,
-            Token::Icap => Protocol::Icap,
-            Token::Hsr => Protocol::Hsr,
-            Token::Prp => Protocol::Prp,
-            Token::Mrp => Protocol::Mrp,
-            Token::Epl => Protocol::Epl,
-            Token::Sercosiii => Protocol::Sercosiii,
-            Token::Gptp => Protocol::Gptp,
-            Token::Rtag => Protocol::Rtag,
-            Token::Avtp => Protocol::Avtp,
-            Token::Mka => Protocol::Mka,
-            Token::Efmoam => Protocol::Efmoam,
-            Token::Fcoe => Protocol::Fcoe,
-            Token::Fip => Protocol::Fip,
-            Token::Udld => Protocol::Udld,
-            Token::Vtp => Protocol::Vtp,
-            Token::Dtp => Protocol::Dtp,
-            Token::Lspping => Protocol::Lspping,
-            Token::Teredo => Protocol::Teredo,
-            Token::Ams => Protocol::Ams,
-            Token::Rtps => Protocol::Rtps,
-            Token::Dlms => Protocol::Dlms,
-            Token::Rgoose => Protocol::Rgoose,
-            Token::Pcom => Protocol::Pcom,
-            Token::Lon => Protocol::Lon,
-            Token::Asterix => Protocol::Asterix,
-            Token::Nbss => Protocol::Nbss,
-            Token::Nbdgm => Protocol::Nbdgm,
-            Token::Smb1 => Protocol::Smb1,
-            Token::Collectd => Protocol::Collectd,
-            Token::Agentx => Protocol::Agentx,
-            Token::Kpasswd => Protocol::Kpasswd,
-            Token::M3ua => Protocol::M3ua,
-            Token::Smpp => Protocol::Smpp,
-            Token::Xnap => Protocol::Xnap,
-            Token::F1ap => Protocol::F1ap,
-            Token::E1ap => Protocol::E1ap,
-            Token::X2ap => Protocol::X2ap,
-            Token::Cql => Protocol::Cql,
-            Token::Drda => Protocol::Drda,
-            Token::P9 => Protocol::P9,
-            Token::Isns => Protocol::Isns,
-            Token::Srt => Protocol::Srt,
-            Token::Proxyproto => Protocol::Proxyproto,
-            Token::Slp => Protocol::Slp,
-            Token::Zep => Protocol::Zep,
-            Token::Matter => Protocol::Matter,
-            _ => return None,
-        };
-        Some(ParsedField::Protocol(proto, (s.start, s.len())))
-    })
+    any.verify_map(
+        |(tok, s, _): (Token<'a>, core::ops::Range<usize>, &'a str)| {
+            let Token::Kw(kw) = tok else {
+                return None;
+            };
+            let meta = crate::ast::registry::protocol_by_keyword(kw)?;
+            Some(ParsedField::Protocol(meta.protocol, (s.start, s.len())))
+        },
+    )
     .parse_next(input)
 }
 
@@ -1201,6 +1008,7 @@ pub(crate) fn dispatch_protocol_field<'i, 'a>(
         Protocol::Slp => l7::parse_slp_field(input),
         Protocol::Zep => l7::parse_zep_field(input),
         Protocol::Matter => l7::parse_matter_field(input),
+        other => super::schema::dispatch_schema_field(other, input),
     }
 }
 

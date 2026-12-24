@@ -19,54 +19,57 @@ use crate::parser::{ParsedField, Stream, parse_any_str, parse_str_val, parse_u32
 pub(crate) fn parse_http_field<'i, 'a>(input: &mut Stream<'i, 'a>) -> PResult<ParsedField<'a>> {
     alt((
         alt((
-            tag(Token::Http)
+            tag(Token::Kw("http"))
                 .map(|(_, s)| ParsedField::Protocol(Protocol::Http, (s.start, s.len()))),
-            tag(Token::Get)
+            tag(Token::Kw("get"))
                 .map(|(_, s)| ParsedField::L7StringField("METHOD", "GET", (s.start, s.len()))),
-            tag(Token::Post)
+            tag(Token::Kw("post"))
                 .map(|(_, s)| ParsedField::L7StringField("METHOD", "POST", (s.start, s.len()))),
-            tag(Token::Put)
+            tag(Token::Kw("put"))
                 .map(|(_, s)| ParsedField::L7StringField("METHOD", "PUT", (s.start, s.len()))),
-            tag(Token::Delete)
+            tag(Token::Kw("delete"))
                 .map(|(_, s)| ParsedField::L7StringField("METHOD", "DELETE", (s.start, s.len()))),
-            tag(Token::Head)
+            tag(Token::Kw("head"))
                 .map(|(_, s)| ParsedField::L7StringField("METHOD", "HEAD", (s.start, s.len()))),
-            tag(Token::Options)
+            tag(Token::Kw("options"))
                 .map(|(_, s)| ParsedField::L7StringField("METHOD", "OPTIONS", (s.start, s.len()))),
-            tag(Token::Patch)
+            tag(Token::Kw("patch"))
                 .map(|(_, s)| ParsedField::L7StringField("METHOD", "PATCH", (s.start, s.len()))),
         )),
         alt((
-            (tag(Token::Method), cut_err(parse_any_str)).map(|((_, s), v)| {
+            (tag(Token::Kw("method")), cut_err(parse_any_str)).map(|((_, s), v)| {
                 ParsedField::L7StringField("METHOD", v, (s.start, s.end - s.start))
             }),
-            (tag(Token::Uri), cut_err(parse_str_val)).map(|((_, s), v)| {
+            (tag(Token::Kw("uri")), cut_err(parse_str_val)).map(|((_, s), v)| {
                 ParsedField::L7StringField("URI", v, (s.start, s.end - s.start))
             }),
-            (tag(Token::Version), parse_str_val).map(|((_, s), v)| {
+            (tag(Token::Kw("version")), parse_str_val).map(|((_, s), v)| {
                 ParsedField::L7StringField("VERSION", v, (s.start, s.end - s.start))
             }),
-            (tag(Token::HostHdr), cut_err(parse_str_val)).map(|((_, s), v)| {
+            (tag(Token::Kw("hosthdr")), cut_err(parse_str_val)).map(|((_, s), v)| {
                 ParsedField::L7StringField("HOST_HDR", v, (s.start, s.end - s.start))
             }),
-            (tag(Token::UserAgent), cut_err(parse_str_val)).map(|((_, s), v)| {
+            (tag(Token::Kw("useragent")), cut_err(parse_str_val)).map(|((_, s), v)| {
                 ParsedField::L7StringField("USER_AGENT", v, (s.start, s.end - s.start))
             }),
         )),
         alt((
-            (tag(Token::ContentType), cut_err(parse_str_val)).map(|((_, s), v)| {
+            (tag(Token::Kw("contenttype")), cut_err(parse_str_val)).map(|((_, s), v)| {
                 ParsedField::L7StringField("CONTENT_TYPE", v, (s.start, s.end - s.start))
             }),
-            (tag(Token::Status), parse_u32).map(|((_, s), v)| {
+            (tag(Token::Kw("status")), parse_u32).map(|((_, s), v)| {
                 ParsedField::L7U32Field("STATUS", v, (s.start, s.end - s.start))
             }),
-            (tag(Token::Reason), cut_err(parse_str_val)).map(|((_, s), v)| {
+            (tag(Token::Kw("reason")), cut_err(parse_str_val)).map(|((_, s), v)| {
                 ParsedField::L7StringField("REASON", v, (s.start, s.end - s.start))
             }),
-            (tag(Token::Body), cut_err(parse_str_val)).map(|((_, s), v)| {
+            (tag(Token::Kw("body")), cut_err(parse_str_val)).map(|((_, s), v)| {
                 ParsedField::L7StringField("BODY", v, (s.start, s.end - s.start))
             }),
-            (tag(Token::Header), cut_err((parse_str_val, parse_str_val)))
+            (
+                tag(Token::Kw("header")),
+                cut_err((parse_str_val, parse_str_val)),
+            )
                 .map(|((_, s), (k, v))| ParsedField::L7Header(k, v, (s.start, s.end - s.start))),
         )),
     ))

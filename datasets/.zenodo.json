@@ -2,10 +2,10 @@
   "upload_type": "dataset",
   "access_right": "open",
   "title": "FrameAssembly AI Dataset",
-  "description": "Deterministic, compiler-verified dataset for training and evaluating LLMs on FrameAssembly (.frasm) packet specifications, PCAPNG decompilation and five-category confidential redaction, DPO compiler repair pairs, and the held-out FrameAssembly-Eval benchmark across all 206 native L2-L7 protocols.",
+  "description": "Deterministic, compiler-verified 55,000-record dataset across 7 configurations and 13 splits for training and evaluating LLMs on FrameAssembly (.frasm) packet code via ChatML SFT, multi-linktype PCAPNG decompilation and five-category confidential redaction, expanded DPO compiler repair, .frasm editing/refactoring, bounded wire-hex decoding, GRPOTrainer RLVR verifiable tasks, and the held-out FrameAssembly-Eval benchmark across all 1,175 native L2-L7 protocols.",
   "license": "MIT",
-  "version": "3.7.0",
-  "publication_date": "2026-12-20",
+  "version": "3.8.0",
+  "publication_date": "2026-12-24",
   "creators": [
     {
       "name": "Winschel, Steve"
@@ -21,6 +21,7 @@
     "wireshark",
     "packet-crafting",
     "dpo",
+    "rlvr",
     "benchmark"
   ],
   "related_identifiers": [

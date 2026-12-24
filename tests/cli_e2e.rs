@@ -2,6 +2,12 @@
 //! stdio `-` streaming, `update` hermetic self-replacement, four-shell Tab completions, and the
 //! cross-platform bootstrap installers (`install.sh` and `install.ps1`).
 
+#![allow(
+    clippy::unwrap_used,
+    clippy::expect_used,
+    reason = "end-to-end CLI test assertions"
+)]
+
 use std::fs;
 use std::io::{Read as _, Write as _};
 use std::path::{Path, PathBuf};
@@ -886,6 +892,61 @@ fn test_reverse_rejects_pcap_output_and_in_place_overwrite() {
         orig_bytes,
         "a.pcap must remain byte-identical after rejected reverse a.pcap a.pcap"
     );
+}
+
+/// Verifies `frameassembly` refuses in-place overwrite when input and output are hardlinked or symlinked to the same inode.
+#[cfg(unix)]
+#[test]
+fn test_cli_same_inode_hardlink_and_symlink_overwrite_guards() {
+    let temp = TempDir::new("same_inode_guard");
+    let src_frasm = temp.join("prog.frasm");
+    let src_content = "host a { ip 10.0.0.1 mac 00:11:22:33:44:01 }\nhost b { ip 10.0.0.2 mac 00:11:22:33:44:02 }\ncompile { a -> b dns qname \"example.test\" }\n";
+    fs::write(&src_frasm, src_content).expect("write prog.frasm");
+
+    let hardlink_frasm = temp.join("prog_hardlink.pcap");
+    fs::hard_link(&src_frasm, &hardlink_frasm).expect("create hardlink");
+    let symlink_frasm = temp.join("prog_symlink.pcap");
+    std::os::unix::fs::symlink(&src_frasm, &symlink_frasm).expect("create symlink");
+
+    for bad_out in [&hardlink_frasm, &symlink_frasm] {
+        let res = run_frameassembly(&[src_frasm.to_str().unwrap(), bad_out.to_str().unwrap()]);
+        assert!(
+            !res.status.success(),
+            "compile must reject same-inode output {}",
+            bad_out.display()
+        );
+        assert_eq!(
+            fs::read_to_string(&src_frasm).expect("read surviving prog.frasm"),
+            src_content
+        );
+    }
+
+    let in_pcap = temp.join("cap.pcap");
+    let comp = run_frameassembly(&[src_frasm.to_str().unwrap(), in_pcap.to_str().unwrap()]);
+    assert!(comp.status.success(), "compile cap.pcap failed");
+    let orig_pcap = fs::read(&in_pcap).expect("read cap.pcap");
+
+    let hardlink_pcap = temp.join("cap_hardlink.frasm");
+    fs::hard_link(&in_pcap, &hardlink_pcap).expect("create pcap hardlink");
+    let symlink_pcap = temp.join("cap_symlink.frasm");
+    std::os::unix::fs::symlink(&in_pcap, &symlink_pcap).expect("create pcap symlink");
+
+    for bad_out in [&hardlink_pcap, &symlink_pcap] {
+        let res = run_frameassembly(&[
+            "reverse",
+            in_pcap.to_str().unwrap(),
+            bad_out.to_str().unwrap(),
+        ]);
+        assert!(
+            !res.status.success(),
+            "reverse must reject same-inode output {}",
+            bad_out.display()
+        );
+        assert_eq!(
+            fs::read(&in_pcap).expect("read surviving cap.pcap"),
+            orig_pcap
+        );
+    }
 }
 
 /// Verifies `-o`/`--output <FILE>` and `--output=<FILE>` on both root compile and `reverse`,

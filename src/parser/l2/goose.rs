@@ -19,38 +19,39 @@ use crate::parser::{ParsedField, Stream, parse_str_val, parse_u32, tag};
 pub(crate) fn parse_goose_field<'i, 'a>(input: &mut Stream<'i, 'a>) -> PResult<ParsedField<'a>> {
     alt((
         alt((
-            tag(Token::Goose)
+            tag(Token::Kw("goose"))
                 .map(|(_, s)| ParsedField::Protocol(Protocol::Goose, (s.start, s.len()))),
-            (tag(Token::AppId), cut_err(parse_u32)).map(|((_, s), v)| {
+            (tag(Token::Kw("appid")), cut_err(parse_u32)).map(|((_, s), v)| {
                 ParsedField::L7U32Field("IEC_APPID", v, (s.start, s.end - s.start))
             }),
-            (tag(Token::GocbRef), cut_err(parse_str_val)).map(|((_, s), v)| {
+            (tag(Token::Kw("gocbref")), cut_err(parse_str_val)).map(|((_, s), v)| {
                 ParsedField::L7StringField("GOCB_REF", v, (s.start, s.end - s.start))
             }),
-            (tag(Token::TimeToLive), cut_err(parse_u32)).map(|((_, s), v)| {
+            (tag(Token::Kw("timetolive")), cut_err(parse_u32)).map(|((_, s), v)| {
                 ParsedField::L7U32Field("TIME_TO_LIVE", v, (s.start, s.end - s.start))
             }),
-            (tag(Token::DatSet), cut_err(parse_str_val)).map(|((_, s), v)| {
+            (tag(Token::Kw("datset")), cut_err(parse_str_val)).map(|((_, s), v)| {
                 ParsedField::L7StringField("IEC_DAT_SET", v, (s.start, s.end - s.start))
             }),
-            (tag(Token::GoId), cut_err(parse_str_val)).map(|((_, s), v)| {
+            (tag(Token::Kw("goid")), cut_err(parse_str_val)).map(|((_, s), v)| {
                 ParsedField::L7StringField("GO_ID", v, (s.start, s.end - s.start))
             }),
         )),
         alt((
-            (tag(Token::StNum), cut_err(parse_u32)).map(|((_, s), v)| {
+            (tag(Token::Kw("stnum")), cut_err(parse_u32)).map(|((_, s), v)| {
                 ParsedField::L7U32Field("ST_NUM", v, (s.start, s.end - s.start))
             }),
-            (tag(Token::SqNum), cut_err(parse_u32)).map(|((_, s), v)| {
+            (tag(Token::Kw("sqnum")), cut_err(parse_u32)).map(|((_, s), v)| {
                 ParsedField::L7U32Field("SQ_NUM", v, (s.start, s.end - s.start))
             }),
-            tag(Token::Simulation)
+            tag(Token::Kw("simulation"))
                 .map(|(_, s)| ParsedField::L7Flag("IEC_SIMULATION", (s.start, s.len()))),
-            (tag(Token::ConfRev), cut_err(parse_u32)).map(|((_, s), v)| {
+            (tag(Token::Kw("confrev")), cut_err(parse_u32)).map(|((_, s), v)| {
                 ParsedField::L7U32Field("IEC_CONF_REV", v, (s.start, s.end - s.start))
             }),
-            tag(Token::NdsCom).map(|(_, s)| ParsedField::L7Flag("NDS_COM", (s.start, s.len()))),
-            (tag(Token::NumDatSetEntries), cut_err(parse_u32)).map(|((_, s), v)| {
+            tag(Token::Kw("ndscom"))
+                .map(|(_, s)| ParsedField::L7Flag("NDS_COM", (s.start, s.len()))),
+            (tag(Token::Kw("numdatsetentries")), cut_err(parse_u32)).map(|((_, s), v)| {
                 ParsedField::L7U32Field("NUM_DAT_SET_ENTRIES", v, (s.start, s.end - s.start))
             }),
         )),

@@ -17,14 +17,15 @@ use crate::parser::{ParsedField, Stream, parse_u32, tag};
 /// Parses an RTP protocol declaration or media packet header field.
 pub(crate) fn parse_rtp_field<'i, 'a>(input: &mut Stream<'i, 'a>) -> PResult<ParsedField<'a>> {
     alt((
-        tag(Token::Rtp).map(|(_, s)| ParsedField::Protocol(Protocol::Rtp, (s.start, s.len()))),
-        (tag(Token::Pt), cut_err(parse_u32))
+        tag(Token::Kw("rtp"))
+            .map(|(_, s)| ParsedField::Protocol(Protocol::Rtp, (s.start, s.len()))),
+        (tag(Token::Kw("pt")), cut_err(parse_u32))
             .map(|((_, s), v)| ParsedField::L7U32Field("PT", v, (s.start, s.end - s.start))),
-        (tag(Token::Timestamp), cut_err(parse_u32))
+        (tag(Token::Kw("timestamp")), cut_err(parse_u32))
             .map(|((_, s), v)| ParsedField::L7U32Field("TIMESTAMP", v, (s.start, s.end - s.start))),
-        (tag(Token::Ssrc), cut_err(parse_u32))
+        (tag(Token::Kw("ssrc")), cut_err(parse_u32))
             .map(|((_, s), v)| ParsedField::L7U32Field("SSRC", v, (s.start, s.end - s.start))),
-        (tag(Token::Marker), cut_err(parse_u32))
+        (tag(Token::Kw("marker")), cut_err(parse_u32))
             .map(|((_, s), v)| ParsedField::L7U32Field("MARKER", v, (s.start, s.end - s.start))),
     ))
     .parse_next(input)

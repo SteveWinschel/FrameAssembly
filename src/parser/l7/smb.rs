@@ -19,41 +19,42 @@ use crate::parser::{ParsedField, Stream, parse_any_str, parse_str_val, parse_u32
 pub(crate) fn parse_smb_field<'i, 'a>(input: &mut Stream<'i, 'a>) -> PResult<ParsedField<'a>> {
     alt((
         alt((
-            tag(Token::Smb).map(|(_, s)| ParsedField::Protocol(Protocol::Smb, (s.start, s.len()))),
-            tag(Token::Negotiate).map(|(_, s)| {
+            tag(Token::Kw("smb"))
+                .map(|(_, s)| ParsedField::Protocol(Protocol::Smb, (s.start, s.len()))),
+            tag(Token::Kw("negotiate")).map(|(_, s)| {
                 ParsedField::L7StringField("COMMAND", "NEGOTIATE", (s.start, s.len()))
             }),
-            tag(Token::SessionSetup).map(|(_, s)| {
+            tag(Token::Kw("sessionsetup")).map(|(_, s)| {
                 ParsedField::L7StringField("COMMAND", "SESSION_SETUP", (s.start, s.len()))
             }),
-            tag(Token::TreeConnect).map(|(_, s)| {
+            tag(Token::Kw("treeconnect")).map(|(_, s)| {
                 ParsedField::L7StringField("COMMAND", "TREE_CONNECT", (s.start, s.len()))
             }),
-            tag(Token::Create)
+            tag(Token::Kw("create"))
                 .map(|(_, s)| ParsedField::L7StringField("COMMAND", "CREATE", (s.start, s.len()))),
-            tag(Token::TreeDisconnect).map(|(_, s)| {
+            tag(Token::Kw("treedisconnect")).map(|(_, s)| {
                 ParsedField::L7StringField("COMMAND", "TREE_DISCONNECT", (s.start, s.len()))
             }),
         )),
         alt((
-            (tag(Token::Command), cut_err(parse_any_str)).map(|((_, s), v)| {
+            (tag(Token::Kw("command")), cut_err(parse_any_str)).map(|((_, s), v)| {
                 ParsedField::L7StringField("COMMAND", v, (s.start, s.end - s.start))
             }),
-            (tag(Token::Status), parse_u32).map(|((_, s), v)| {
+            (tag(Token::Kw("status")), parse_u32).map(|((_, s), v)| {
                 ParsedField::L7U32Field("STATUS", v, (s.start, s.end - s.start))
             }),
-            (tag(Token::TreeId), cut_err(parse_u32)).map(|((_, s), v)| {
+            (tag(Token::Kw("treeid")), cut_err(parse_u32)).map(|((_, s), v)| {
                 ParsedField::L7U32Field("TREE_ID", v, (s.start, s.end - s.start))
             }),
-            (tag(Token::SessionId), cut_err(parse_u64)).map(|((_, s), v)| {
+            (tag(Token::Kw("sessionid")), cut_err(parse_u64)).map(|((_, s), v)| {
                 ParsedField::L7U64Field("SESSION_ID", v, (s.start, s.end - s.start))
             }),
-            (tag(Token::MsgId), parse_u64)
+            (tag(Token::Kw("msgid")), parse_u64)
                 .map(|((_, s), v)| ParsedField::L7U64Field("MSGID", v, (s.start, s.end - s.start))),
-            (tag(Token::Share), cut_err(parse_str_val)).map(|((_, s), v)| {
+            (tag(Token::Kw("share")), cut_err(parse_str_val)).map(|((_, s), v)| {
                 ParsedField::L7StringField("SHARE", v, (s.start, s.end - s.start))
             }),
-            (tag(Token::Filename), cut_err(parse_str_val)).map(|((_, s), v)| {
+            (tag(Token::Kw("filename")), cut_err(parse_str_val)).map(|((_, s), v)| {
                 ParsedField::L7StringField("FILENAME", v, (s.start, s.end - s.start))
             }),
         )),

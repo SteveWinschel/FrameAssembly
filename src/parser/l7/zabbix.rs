@@ -17,23 +17,23 @@ use crate::parser::{ParsedField, Stream, parse_any_str, tag};
 /// Parses a Zabbix protocol declaration or Zabbix monitoring attribute field.
 pub(crate) fn parse_zabbix_field<'i, 'a>(input: &mut Stream<'i, 'a>) -> PResult<ParsedField<'a>> {
     alt((
-        tag(Token::Zabbix)
+        tag(Token::Kw("zabbix"))
             .map(|(_, s)| ParsedField::Protocol(Protocol::Zabbix, (s.start, s.len()))),
-        tag(Token::Request)
+        tag(Token::Kw("request"))
             .map(|(_, s)| ParsedField::L7StringField("MSG_TYPE", "request", (s.start, s.len()))),
-        tag(Token::Response)
+        tag(Token::Kw("response"))
             .map(|(_, s)| ParsedField::L7StringField("MSG_TYPE", "response", (s.start, s.len()))),
-        tag(Token::ActiveChecks).map(|(_, s)| {
+        tag(Token::Kw("activechecks")).map(|(_, s)| {
             ParsedField::L7StringField("MSG_TYPE", "activechecks", (s.start, s.len()))
         }),
-        tag(Token::SenderData)
+        tag(Token::Kw("senderdata"))
             .map(|(_, s)| ParsedField::L7StringField("MSG_TYPE", "senderdata", (s.start, s.len()))),
-        (tag(Token::Key), cut_err(parse_any_str))
+        (tag(Token::Kw("key")), cut_err(parse_any_str))
             .map(|((_, s), v)| ParsedField::L7StringField("KEY", v, (s.start, s.end - s.start))),
-        (tag(Token::Hostname), cut_err(parse_any_str)).map(|((_, s), v)| {
+        (tag(Token::Kw("hostname")), cut_err(parse_any_str)).map(|((_, s), v)| {
             ParsedField::L7StringField("HOSTNAME", v, (s.start, s.end - s.start))
         }),
-        (tag(Token::Value), cut_err(parse_any_str))
+        (tag(Token::Kw("value")), cut_err(parse_any_str))
             .map(|((_, s), v)| ParsedField::L7StringField("VALUE", v, (s.start, s.end - s.start))),
     ))
     .parse_next(input)

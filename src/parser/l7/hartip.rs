@@ -73,45 +73,45 @@ fn parse_hartip_msgtype<'i, 'a>(input: &mut Stream<'i, 'a>) -> PResult<&'a str> 
 pub(crate) fn parse_hartip_field<'i, 'a>(input: &mut Stream<'i, 'a>) -> PResult<ParsedField<'a>> {
     alt((
         alt((
-            tag(Token::Hartip)
+            tag(Token::Kw("hartip"))
                 .map(|(_, s)| ParsedField::Protocol(Protocol::Hartip, (s.start, s.len()))),
-            tag(Token::Init)
+            tag(Token::Kw("init"))
                 .map(|(_, s)| ParsedField::L7U32Field("HART_MSG_ID", 0, (s.start, s.len()))),
-            tag(Token::Close)
+            tag(Token::Kw("close"))
                 .map(|(_, s)| ParsedField::L7U32Field("HART_MSG_ID", 1, (s.start, s.len()))),
-            tag(Token::Keepalive)
+            tag(Token::Kw("keepalive"))
                 .map(|(_, s)| ParsedField::L7U32Field("HART_MSG_ID", 2, (s.start, s.len()))),
-            tag(Token::IsResponse)
+            tag(Token::Kw("isresponse"))
                 .map(|(_, s)| ParsedField::L7Flag("IS_RESPONSE", (s.start, s.len()))),
-            tag(Token::Response)
+            tag(Token::Kw("response"))
                 .map(|(_, s)| ParsedField::L7Flag("IS_RESPONSE", (s.start, s.len()))),
         )),
         alt((
-            (tag(Token::Version), cut_err(parse_u32)).map(|((_, s), v)| {
+            (tag(Token::Kw("version")), cut_err(parse_u32)).map(|((_, s), v)| {
                 ParsedField::L7U32Field("HART_VERSION", v, (s.start, s.end - s.start))
             }),
-            (tag(Token::MsgType), cut_err(parse_hartip_msgtype)).map(|((_, s), v)| {
+            (tag(Token::Kw("msgtype")), cut_err(parse_hartip_msgtype)).map(|((_, s), v)| {
                 ParsedField::L7StringField("MSG_TYPE", v, (s.start, s.end - s.start))
             }),
-            (tag(Token::MsgId), cut_err(parse_hartip_msgid)).map(|((_, s), v)| {
+            (tag(Token::Kw("msgid")), cut_err(parse_hartip_msgid)).map(|((_, s), v)| {
                 ParsedField::L7U32Field("HART_MSG_ID", v, (s.start, s.end - s.start))
             }),
-            (tag(Token::Status), cut_err(parse_u32)).map(|((_, s), v)| {
+            (tag(Token::Kw("status")), cut_err(parse_u32)).map(|((_, s), v)| {
                 ParsedField::L7U32Field("HART_STATUS", v, (s.start, s.end - s.start))
             }),
-            (tag(Token::Txid), cut_err(parse_u32))
+            (tag(Token::Kw("txid")), cut_err(parse_u32))
                 .map(|((_, s), v)| ParsedField::L7U32Field("TXID", v, (s.start, s.end - s.start))),
         )),
         alt((
-            (tag(Token::Mode), cut_err(parse_u32))
+            (tag(Token::Kw("mode")), cut_err(parse_u32))
                 .map(|((_, s), v)| ParsedField::L7U32Field("MODE", v, (s.start, s.end - s.start))),
-            (tag(Token::HoldTime), cut_err(parse_u32)).map(|((_, s), v)| {
+            (tag(Token::Kw("holdtime")), cut_err(parse_u32)).map(|((_, s), v)| {
                 ParsedField::L7U32Field("HOLD_TIME", v, (s.start, s.end - s.start))
             }),
-            (tag(Token::Addr), cut_err(parse_u32)).map(|((_, s), v)| {
+            (tag(Token::Kw("addr")), cut_err(parse_u32)).map(|((_, s), v)| {
                 ParsedField::L7U32Field("HART_ADDR", v, (s.start, s.end - s.start))
             }),
-            (tag(Token::Cmd), cut_err(parse_u32)).map(|((_, s), v)| {
+            (tag(Token::Kw("cmd")), cut_err(parse_u32)).map(|((_, s), v)| {
                 ParsedField::L7U32Field("HART_CMD", v, (s.start, s.end - s.start))
             }),
         )),

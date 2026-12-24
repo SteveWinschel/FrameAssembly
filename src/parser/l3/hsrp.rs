@@ -16,21 +16,22 @@ use crate::parser::{ParsedField, Stream, parse_ip, parse_str_val, parse_u8, pars
 /// Parses an HSRP protocol declaration or status field.
 pub(crate) fn parse_hsrp_field<'i, 'a>(input: &mut Stream<'i, 'a>) -> PResult<ParsedField<'a>> {
     alt((
-        tag(Token::Hsrp).map(|(_, s)| ParsedField::Protocol(Protocol::Hsrp, (s.start, s.len()))),
-        (tag(Token::Group), parse_u8)
+        tag(Token::Kw("hsrp"))
+            .map(|(_, s)| ParsedField::Protocol(Protocol::Hsrp, (s.start, s.len()))),
+        (tag(Token::Kw("group")), parse_u8)
             .map(|((_, s), v)| ParsedField::GroupVal(None, Some(v), (s.start, s.end - s.start))),
-        (tag(Token::Priority), parse_u16)
+        (tag(Token::Kw("priority")), parse_u16)
             .map(|((_, s), v)| ParsedField::PriorityVal(v, (s.start, s.end - s.start))),
-        (tag(Token::State), cut_err(parse_u8))
+        (tag(Token::Kw("state")), cut_err(parse_u8))
             .map(|((_, s), v)| ParsedField::HsrpState(v, (s.start, s.end - s.start))),
-        (tag(Token::Auth), parse_str_val).map(|((_, s), v)| {
+        (tag(Token::Kw("auth")), parse_str_val).map(|((_, s), v)| {
             ParsedField::L7StringField("HSRP_AUTH", v, (s.start, s.end - s.start))
         }),
-        (tag(Token::Vip), cut_err(parse_ip))
+        (tag(Token::Kw("vip")), cut_err(parse_ip))
             .map(|((_, s), v)| ParsedField::Vip(v, (s.start, s.end - s.start))),
-        (tag(Token::HelloTime), cut_err(parse_u16))
+        (tag(Token::Kw("hellotime")), cut_err(parse_u16))
             .map(|((_, s), v)| ParsedField::HelloTime(v, (s.start, s.end - s.start))),
-        (tag(Token::HoldTime), cut_err(parse_u16))
+        (tag(Token::Kw("holdtime")), cut_err(parse_u16))
             .map(|((_, s), v)| ParsedField::HoldTime(v, (s.start, s.end - s.start))),
     ))
     .parse_next(input)

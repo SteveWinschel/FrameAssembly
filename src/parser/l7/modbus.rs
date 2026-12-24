@@ -20,53 +20,53 @@ use crate::parser::{ParsedField, Stream, parse_any_str, parse_u32, tag};
 pub(crate) fn parse_modbus_field<'i, 'a>(input: &mut Stream<'i, 'a>) -> PResult<ParsedField<'a>> {
     alt((
         alt((
-            tag(Token::Modbus)
+            tag(Token::Kw("modbus"))
                 .map(|(_, s)| ParsedField::Protocol(Protocol::Modbus, (s.start, s.len()))),
-            tag(Token::ReadCoils)
+            tag(Token::Kw("readcoils"))
                 .map(|(_, s)| ParsedField::L7StringField("FUNC", "READ_COILS", (s.start, s.len()))),
-            tag(Token::ReadDiscreteInputs).map(|(_, s)| {
+            tag(Token::Kw("readdiscreteinputs")).map(|(_, s)| {
                 ParsedField::L7StringField("FUNC", "READ_DISCRETE_INPUTS", (s.start, s.len()))
             }),
-            tag(Token::ReadHoldingRegisters).map(|(_, s)| {
+            tag(Token::Kw("readholdingregisters")).map(|(_, s)| {
                 ParsedField::L7StringField("FUNC", "READ_HOLDING_REGISTERS", (s.start, s.len()))
             }),
-            tag(Token::ReadInputRegisters).map(|(_, s)| {
+            tag(Token::Kw("readinputregisters")).map(|(_, s)| {
                 ParsedField::L7StringField("FUNC", "READ_INPUT_REGISTERS", (s.start, s.len()))
             }),
-            tag(Token::WriteSingleCoil).map(|(_, s)| {
+            tag(Token::Kw("writesinglecoil")).map(|(_, s)| {
                 ParsedField::L7StringField("FUNC", "WRITE_SINGLE_COIL", (s.start, s.len()))
             }),
         )),
         alt((
-            tag(Token::WriteSingleRegister).map(|(_, s)| {
+            tag(Token::Kw("writesingleregister")).map(|(_, s)| {
                 ParsedField::L7StringField("FUNC", "WRITE_SINGLE_REGISTER", (s.start, s.len()))
             }),
-            tag(Token::WriteMultipleRegisters).map(|(_, s)| {
+            tag(Token::Kw("writemultipleregisters")).map(|(_, s)| {
                 ParsedField::L7StringField("FUNC", "WRITE_MULTIPLE_REGISTERS", (s.start, s.len()))
             }),
-            (tag(Token::Txid), cut_err(parse_u32))
+            (tag(Token::Kw("txid")), cut_err(parse_u32))
                 .map(|((_, s), v)| ParsedField::L7U32Field("TXID", v, (s.start, s.end - s.start))),
-            (tag(Token::ProtoId), cut_err(parse_u32)).map(|((_, s), v)| {
+            (tag(Token::Kw("protoid")), cut_err(parse_u32)).map(|((_, s), v)| {
                 ParsedField::L7U32Field("PROTO_ID", v, (s.start, s.end - s.start))
             }),
-            (tag(Token::UnitId), cut_err(parse_u32)).map(|((_, s), v)| {
+            (tag(Token::Kw("unitid")), cut_err(parse_u32)).map(|((_, s), v)| {
                 ParsedField::L7U32Field("UNITID", v, (s.start, s.end - s.start))
             }),
-            (tag(Token::Func), parse_any_str).map(|((_, s), v)| {
+            (tag(Token::Kw("func")), parse_any_str).map(|((_, s), v)| {
                 ParsedField::L7StringField("FUNC", v, (s.start, s.end - s.start))
             }),
         )),
         alt((
-            (tag(Token::Addr), cut_err(parse_u32))
+            (tag(Token::Kw("addr")), cut_err(parse_u32))
                 .map(|((_, s), v)| ParsedField::L7U32Field("ADDR", v, (s.start, s.end - s.start))),
-            (tag(Token::Count), cut_err(parse_u32))
+            (tag(Token::Kw("count")), cut_err(parse_u32))
                 .map(|((_, s), v)| ParsedField::L7U32Field("COUNT", v, (s.start, s.end - s.start))),
-            (tag(Token::Value), parse_u32)
+            (tag(Token::Kw("value")), parse_u32)
                 .map(|((_, s), v)| ParsedField::L7U32Field("VALUE", v, (s.start, s.end - s.start))),
-            (tag(Token::ErrCode), cut_err(parse_u32)).map(|((_, s), v)| {
+            (tag(Token::Kw("errcode")), cut_err(parse_u32)).map(|((_, s), v)| {
                 ParsedField::L7U32Field("MODBUS_EXC", v, (s.start, s.end - s.start))
             }),
-            tag(Token::IsResponse)
+            tag(Token::Kw("isresponse"))
                 .map(|(_, s)| ParsedField::L7Flag("IS_RESPONSE", (s.start, s.len()))),
         )),
     ))

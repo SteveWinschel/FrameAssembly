@@ -17,30 +17,30 @@ use crate::parser::{ParsedField, Stream, parse_ip, parse_u8, tag};
 pub(crate) fn parse_igmp_field<'i, 'a>(input: &mut Stream<'i, 'a>) -> PResult<ParsedField<'a>> {
     alt((
         alt((
-            tag(Token::Igmp)
+            tag(Token::Kw("igmp"))
                 .map(|(_, s)| ParsedField::Protocol(Protocol::Igmp, (s.start, s.len()))),
-            tag(Token::Query)
+            tag(Token::Kw("query"))
                 .map(|(_, s)| ParsedField::IgmpType(IgmpType::Query, (s.start, s.len()))),
-            tag(Token::Report)
+            tag(Token::Kw("report"))
                 .map(|(_, s)| ParsedField::IgmpType(IgmpType::Report, (s.start, s.len()))),
-            tag(Token::Leave)
+            tag(Token::Kw("leave"))
                 .map(|(_, s)| ParsedField::IgmpType(IgmpType::Leave, (s.start, s.len()))),
-            tag(Token::V1).map(|(_, s)| ParsedField::VersionByte(1, (s.start, s.len()))),
+            tag(Token::Kw("v1")).map(|(_, s)| ParsedField::VersionByte(1, (s.start, s.len()))),
         )),
         alt((
-            tag(Token::V2).map(|(_, s)| ParsedField::VersionByte(2, (s.start, s.len()))),
-            tag(Token::V3).map(|(_, s)| ParsedField::VersionByte(3, (s.start, s.len()))),
-            (tag(Token::Version), parse_u8)
+            tag(Token::Kw("v2")).map(|(_, s)| ParsedField::VersionByte(2, (s.start, s.len()))),
+            tag(Token::Kw("v3")).map(|(_, s)| ParsedField::VersionByte(3, (s.start, s.len()))),
+            (tag(Token::Kw("version")), parse_u8)
                 .map(|((_, s), v)| ParsedField::VersionByte(v, (s.start, s.end - s.start))),
             (
-                tag(Token::Group),
+                tag(Token::Kw("group")),
                 alt((
                     parse_ip.map(|ip| (Some(ip), None)),
                     parse_u8.map(|u| (None, Some(u))),
                 )),
             )
                 .map(|((_, s), (ip, u))| ParsedField::GroupVal(ip, u, (s.start, s.end - s.start))),
-            (tag(Token::MaxResp), cut_err(parse_u8))
+            (tag(Token::Kw("maxresp")), cut_err(parse_u8))
                 .map(|((_, s), v)| ParsedField::MaxResp(v, (s.start, s.end - s.start))),
         )),
     ))

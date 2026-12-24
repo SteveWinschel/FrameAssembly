@@ -17,17 +17,18 @@ use crate::parser::{ParsedField, Stream, parse_str_val, tag};
 /// Parses a UDLD (`udld`) protocol declaration or TLV modifier.
 pub(crate) fn parse_udld_field<'i, 'a>(input: &mut Stream<'i, 'a>) -> PResult<ParsedField<'a>> {
     alt((
-        tag(Token::Udld).map(|(_, s)| ParsedField::Protocol(Protocol::Udld, (s.start, s.len()))),
-        tag(Token::Probe)
+        tag(Token::Kw("udld"))
+            .map(|(_, s)| ParsedField::Protocol(Protocol::Udld, (s.start, s.len()))),
+        tag(Token::Kw("probe"))
             .map(|(_, s)| ParsedField::L7StringField("UDLD_OPCODE", "probe", (s.start, s.len()))),
-        tag(Token::Echo)
+        tag(Token::Kw("echo"))
             .map(|(_, s)| ParsedField::L7StringField("UDLD_OPCODE", "echo", (s.start, s.len()))),
-        tag(Token::Flush)
+        tag(Token::Kw("flush"))
             .map(|(_, s)| ParsedField::L7StringField("UDLD_OPCODE", "flush", (s.start, s.len()))),
-        (tag(Token::DeviceId), cut_err(parse_str_val)).map(|((_, s), v)| {
+        (tag(Token::Kw("deviceid")), cut_err(parse_str_val)).map(|((_, s), v)| {
             ParsedField::L7StringField("UDLD_DEVICEID", v, (s.start, s.end - s.start))
         }),
-        (tag(Token::PortId), cut_err(parse_str_val)).map(|((_, s), v)| {
+        (tag(Token::Kw("portid")), cut_err(parse_str_val)).map(|((_, s), v)| {
             ParsedField::L7StringField("UDLD_PORTID", v, (s.start, s.end - s.start))
         }),
     ))

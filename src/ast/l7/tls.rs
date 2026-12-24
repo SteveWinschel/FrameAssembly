@@ -6,16 +6,17 @@
 //! frames or override specific protocol header fields and attributes.
 //!
 //! Canonical `.frasm` syntax:
-//! `a -> b tls [clienthello | serverhello | certificate | finished | appdata | alert] [recordversion <u16>] [handshakeversion <u16>] [sni <str>] [ciphersuite <u16>] [alpn <str>]`
+//! `a -> b tls [clienthello | serverhello | certificate | finished | appdata | alert] [recordversion <u16>] [handshakeversion <u16>] [sni <str>] [ciphersuite <u16>] [alpn <str>] [keyshare <group>]`
 
 /// RFC 8446 Transport Layer Security specification.
 ///
-/// Syntax mapping: `tls [clienthello | serverhello | certificate | finished | appdata | alert] [recordversion <u16>] [handshakeversion <u16>] [sni <str>] [ciphersuite <u16>] [alpn <str>]`
+/// Syntax mapping: `tls [clienthello | serverhello | certificate | finished | appdata | alert] [recordversion <u16>] [handshakeversion <u16>] [sni <str>] [ciphersuite <u16>] [alpn <str>] [keyshare <group>]`
 #[doc(alias = "tls")]
 #[doc(alias = "TLS13")]
 #[doc(alias = "RFC 8446")]
 #[doc(alias = "RFC8446")]
 #[doc(alias = "RFC 5246")]
+#[doc(alias = "RFC 10024")]
 #[doc(alias = "clienthello")]
 #[doc(alias = "serverhello")]
 #[doc(alias = "certificate")]
@@ -27,6 +28,7 @@
 #[doc(alias = "sni")]
 #[doc(alias = "alpn")]
 #[doc(alias = "ciphersuite")]
+#[doc(alias = "keyshare")]
 #[derive(Debug, Clone, PartialEq, Eq, Default)]
 pub struct TlsSpec<'a> {
     /// ClientHello handshake flag.
@@ -51,4 +53,6 @@ pub struct TlsSpec<'a> {
     pub ciphersuite: Option<u16>,
     /// Application-Layer Protocol Negotiation string.
     pub alpn: Option<&'a str>,
+    /// TLS 1.3 `key_share` / `supported_groups` named group (e.g. `x25519`, `x25519mlkem768`, `secp256r1mlkem768`, `secp384r1mlkem1024`, `mlkem768`, `mlkem1024`).
+    pub keyshare: Option<&'a str>,
 }

@@ -22,55 +22,56 @@ use crate::parser::{
 pub(crate) fn parse_nbns_field<'i, 'a>(input: &mut Stream<'i, 'a>) -> PResult<ParsedField<'a>> {
     alt((
         alt((
-            tag(Token::Nbns)
+            tag(Token::Kw("nbns"))
                 .map(|(_, s)| ParsedField::Protocol(Protocol::Nbns, (s.start, s.len()))),
-            tag(Token::Query).map(|(_, s)| {
+            tag(Token::Kw("query")).map(|(_, s)| {
                 ParsedField::L7StringField("NBNS_OPCODE", "QUERY", (s.start, s.len()))
             }),
-            tag(Token::Register).map(|(_, s)| {
+            tag(Token::Kw("register")).map(|(_, s)| {
                 ParsedField::L7StringField("NBNS_OPCODE", "REGISTER", (s.start, s.len()))
             }),
-            tag(Token::Release).map(|(_, s)| {
+            tag(Token::Kw("release")).map(|(_, s)| {
                 ParsedField::L7StringField("NBNS_OPCODE", "RELEASE", (s.start, s.len()))
             }),
-            tag(Token::Refresh).map(|(_, s)| {
+            tag(Token::Kw("refresh")).map(|(_, s)| {
                 ParsedField::L7StringField("NBNS_OPCODE", "REFRESH", (s.start, s.len()))
             }),
-            tag(Token::Response)
+            tag(Token::Kw("response"))
                 .map(|(_, s)| ParsedField::L7Flag("NBNS_RESPONSE", (s.start, s.len()))),
-            tag(Token::Group).map(|(_, s)| ParsedField::L7Flag("NBNS_GROUP", (s.start, s.len()))),
+            tag(Token::Kw("group"))
+                .map(|(_, s)| ParsedField::L7Flag("NBNS_GROUP", (s.start, s.len()))),
         )),
         alt((
-            (tag(Token::Opcode), cut_err(parse_any_str)).map(|((_, s), v)| {
+            (tag(Token::Kw("opcode")), cut_err(parse_any_str)).map(|((_, s), v)| {
                 ParsedField::L7StringField("NBNS_OPCODE", v, (s.start, s.end - s.start))
             }),
-            (tag(Token::Txid), cut_err(parse_u16)).map(|((_, s), v)| {
+            (tag(Token::Kw("txid")), cut_err(parse_u16)).map(|((_, s), v)| {
                 ParsedField::L7U32Field("NBNS_TXID", u32::from(v), (s.start, s.end - s.start))
             }),
-            (tag(Token::Qname), cut_err(parse_any_str)).map(|((_, s), v)| {
+            (tag(Token::Kw("qname")), cut_err(parse_any_str)).map(|((_, s), v)| {
                 ParsedField::L7StringField("NBNS_QNAME", v, (s.start, s.end - s.start))
             }),
-            (tag(Token::NbType), cut_err(parse_u8)).map(|((_, s), v)| {
+            (tag(Token::Kw("nbtype")), cut_err(parse_u8)).map(|((_, s), v)| {
                 ParsedField::L7U32Field("NBNS_NB_TYPE", u32::from(v), (s.start, s.end - s.start))
             }),
-            (tag(Token::Qtype), cut_err(parse_any_str)).map(|((_, s), v)| {
+            (tag(Token::Kw("qtype")), cut_err(parse_any_str)).map(|((_, s), v)| {
                 ParsedField::L7StringField("NBNS_QTYPE", v, (s.start, s.end - s.start))
             }),
         )),
         alt((
-            (tag(Token::Scope), cut_err(parse_str_val)).map(|((_, s), v)| {
+            (tag(Token::Kw("scope")), cut_err(parse_str_val)).map(|((_, s), v)| {
                 ParsedField::L7StringField("NBNS_SCOPE", v, (s.start, s.end - s.start))
             }),
-            (tag(Token::Rdata), cut_err(parse_any_str)).map(|((_, s), v)| {
+            (tag(Token::Kw("rdata")), cut_err(parse_any_str)).map(|((_, s), v)| {
                 ParsedField::L7StringField("NBNS_RDATA", v, (s.start, s.end - s.start))
             }),
-            (tag(Token::Rcode), cut_err(parse_u32)).map(|((_, s), v)| {
+            (tag(Token::Kw("rcode")), cut_err(parse_u32)).map(|((_, s), v)| {
                 ParsedField::L7U32Field("NBNS_RCODE", v, (s.start, s.end - s.start))
             }),
-            (tag(Token::AnsTtl), cut_err(parse_u32)).map(|((_, s), v)| {
+            (tag(Token::Kw("ansttl")), cut_err(parse_u32)).map(|((_, s), v)| {
                 ParsedField::L7U32Field("NBNS_ANS_TTL", v, (s.start, s.end - s.start))
             }),
-            (tag(Token::Flags), cut_err(parse_u16)).map(|((_, s), v)| {
+            (tag(Token::Kw("flags")), cut_err(parse_u16)).map(|((_, s), v)| {
                 ParsedField::L7U32Field("NBNS_FLAGS", u32::from(v), (s.start, s.end - s.start))
             }),
         )),

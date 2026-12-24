@@ -16,16 +16,17 @@ use crate::parser::{ParsedField, Stream, parse_u32, tag};
 /// Parses an FCoE (`fcoe`) protocol declaration or Fibre Channel header modifier.
 pub(crate) fn parse_fcoe_field<'i, 'a>(input: &mut Stream<'i, 'a>) -> PResult<ParsedField<'a>> {
     alt((
-        tag(Token::Fcoe).map(|(_, s)| ParsedField::Protocol(Protocol::Fcoe, (s.start, s.len()))),
-        (tag(Token::Sof), cut_err(parse_u32))
+        tag(Token::Kw("fcoe"))
+            .map(|(_, s)| ParsedField::Protocol(Protocol::Fcoe, (s.start, s.len()))),
+        (tag(Token::Kw("sof")), cut_err(parse_u32))
             .map(|((_, s), v)| ParsedField::L7U32Field("FCOE_SOF", v, (s.start, s.end - s.start))),
-        (tag(Token::Eof), cut_err(parse_u32))
+        (tag(Token::Kw("eof")), cut_err(parse_u32))
             .map(|((_, s), v)| ParsedField::L7U32Field("FCOE_EOF", v, (s.start, s.end - s.start))),
-        (tag(Token::Did), cut_err(parse_u32))
+        (tag(Token::Kw("did")), cut_err(parse_u32))
             .map(|((_, s), v)| ParsedField::L7U32Field("FCOE_DID", v, (s.start, s.end - s.start))),
-        (tag(Token::Sid), cut_err(parse_u32))
+        (tag(Token::Kw("sid")), cut_err(parse_u32))
             .map(|((_, s), v)| ParsedField::L7U32Field("FCOE_SID", v, (s.start, s.end - s.start))),
-        (tag(Token::Oxid), cut_err(parse_u32))
+        (tag(Token::Kw("oxid")), cut_err(parse_u32))
             .map(|((_, s), v)| ParsedField::L7U32Field("FCOE_OXID", v, (s.start, s.end - s.start))),
     ))
     .parse_next(input)

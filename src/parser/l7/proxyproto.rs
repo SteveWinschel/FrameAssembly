@@ -18,28 +18,28 @@ pub(crate) fn parse_proxyproto_field<'i, 'a>(
     input: &mut Stream<'i, 'a>,
 ) -> PResult<ParsedField<'a>> {
     alt((
-        tag(Token::Proxyproto)
+        tag(Token::Kw("proxyproto"))
             .map(|(_, s)| ParsedField::Protocol(Protocol::Proxyproto, (s.start, s.end - s.start))),
-        tag(Token::V1)
+        tag(Token::Kw("v1"))
             .map(|(_, s)| ParsedField::L7Flag("PROXYPROTO_V1", (s.start, s.end - s.start))),
-        tag(Token::V2)
+        tag(Token::Kw("v2"))
             .map(|(_, s)| ParsedField::L7Flag("PROXYPROTO_V2", (s.start, s.end - s.start))),
-        tag(Token::Local)
+        tag(Token::Kw("local"))
             .map(|(_, s)| ParsedField::L7Flag("PROXYPROTO_LOCAL", (s.start, s.end - s.start))),
-        (tag(Token::ClientIp), cut_err(parse_ip)).map(|((_, s), v)| {
+        (tag(Token::Kw("clientip")), cut_err(parse_ip)).map(|((_, s), v)| {
             ParsedField::L7IpField("PROXYPROTO_CLIENT_IP", v, (s.start, s.end - s.start))
         }),
-        (tag(Token::ServerIp), cut_err(parse_ip)).map(|((_, s), v)| {
+        (tag(Token::Kw("serverip")), cut_err(parse_ip)).map(|((_, s), v)| {
             ParsedField::L7IpField("PROXYPROTO_SERVER_IP", v, (s.start, s.end - s.start))
         }),
-        (tag(Token::ClientPort), cut_err(parse_u16)).map(|((_, s), v)| {
+        (tag(Token::Kw("clientport")), cut_err(parse_u16)).map(|((_, s), v)| {
             ParsedField::L7U32Field(
                 "PROXYPROTO_CLIENT_PORT",
                 u32::from(v),
                 (s.start, s.end - s.start),
             )
         }),
-        (tag(Token::ServerPort), cut_err(parse_u16)).map(|((_, s), v)| {
+        (tag(Token::Kw("serverport")), cut_err(parse_u16)).map(|((_, s), v)| {
             ParsedField::L7U32Field(
                 "PROXYPROTO_SERVER_PORT",
                 u32::from(v),

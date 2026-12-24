@@ -18,29 +18,31 @@ use crate::parser::{ParsedField, Stream, parse_i32, parse_str_val, parse_u32, ta
 pub(crate) fn parse_ldap_field<'i, 'a>(input: &mut Stream<'i, 'a>) -> PResult<ParsedField<'a>> {
     alt((
         alt((
-            tag(Token::Ldap)
+            tag(Token::Kw("ldap"))
                 .map(|(_, s)| ParsedField::Protocol(Protocol::Ldap, (s.start, s.len()))),
-            (tag(Token::MsgId), parse_i32)
+            (tag(Token::Kw("msgid")), parse_i32)
                 .map(|((_, s), v)| ParsedField::L7I32Field("MSGID", v, (s.start, s.end - s.start))),
-            tag(Token::BindReq).map(|(_, s)| ParsedField::L7Flag("BIND_REQ", (s.start, s.len()))),
-            tag(Token::BindRes).map(|(_, s)| ParsedField::L7Flag("BIND_RES", (s.start, s.len()))),
-            tag(Token::SearchReq)
+            tag(Token::Kw("bindreq"))
+                .map(|(_, s)| ParsedField::L7Flag("BIND_REQ", (s.start, s.len()))),
+            tag(Token::Kw("bindres"))
+                .map(|(_, s)| ParsedField::L7Flag("BIND_RES", (s.start, s.len()))),
+            tag(Token::Kw("searchreq"))
                 .map(|(_, s)| ParsedField::L7Flag("SEARCH_REQ", (s.start, s.len()))),
-            tag(Token::SearchEntry)
+            tag(Token::Kw("searchentry"))
                 .map(|(_, s)| ParsedField::L7Flag("SEARCH_ENTRY", (s.start, s.len()))),
         )),
         alt((
-            tag(Token::SearchDone)
+            tag(Token::Kw("searchdone"))
                 .map(|(_, s)| ParsedField::L7Flag("SEARCH_DONE", (s.start, s.len()))),
-            tag(Token::UnbindReq)
+            tag(Token::Kw("unbindreq"))
                 .map(|(_, s)| ParsedField::L7Flag("UNBIND_REQ", (s.start, s.len()))),
-            (tag(Token::BaseDn), cut_err(parse_str_val)).map(|((_, s), v)| {
+            (tag(Token::Kw("basedn")), cut_err(parse_str_val)).map(|((_, s), v)| {
                 ParsedField::L7StringField("BASE_DN", v, (s.start, s.end - s.start))
             }),
-            (tag(Token::Filter), cut_err(parse_str_val)).map(|((_, s), v)| {
+            (tag(Token::Kw("filter")), cut_err(parse_str_val)).map(|((_, s), v)| {
                 ParsedField::L7StringField("FILTER", v, (s.start, s.end - s.start))
             }),
-            (tag(Token::ResultCode), cut_err(parse_u32)).map(|((_, s), v)| {
+            (tag(Token::Kw("resultcode")), cut_err(parse_u32)).map(|((_, s), v)| {
                 ParsedField::L7U32Field("RESULT_CODE", v, (s.start, s.end - s.start))
             }),
         )),

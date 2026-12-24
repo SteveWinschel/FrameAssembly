@@ -17,35 +17,35 @@ use crate::parser::{ParsedField, Stream, parse_ip, parse_u16, parse_u32, tag};
 pub(crate) fn parse_icmp_field<'i, 'a>(input: &mut Stream<'i, 'a>) -> PResult<ParsedField<'a>> {
     alt((
         alt((
-            tag(Token::Icmp)
+            tag(Token::Kw("icmp"))
                 .map(|(_, s)| ParsedField::Protocol(Protocol::Icmp, (s.start, s.len()))),
-            tag(Token::EchoRequest).map(|(_, s)| {
+            tag(Token::Kw("echorequest")).map(|(_, s)| {
                 ParsedField::IcmpTypeChoice(IcmpTypeChoice::EchoRequest, (s.start, s.len()))
             }),
-            tag(Token::EchoReply).map(|(_, s)| {
+            tag(Token::Kw("echoreply")).map(|(_, s)| {
                 ParsedField::IcmpTypeChoice(IcmpTypeChoice::EchoReply, (s.start, s.len()))
             }),
-            tag(Token::DestUnreach).map(|(_, s)| {
+            tag(Token::Kw("destunreach")).map(|(_, s)| {
                 ParsedField::IcmpTypeChoice(IcmpTypeChoice::DestUnreach, (s.start, s.len()))
             }),
-            tag(Token::TimeExceeded).map(|(_, s)| {
+            tag(Token::Kw("timeexceeded")).map(|(_, s)| {
                 ParsedField::IcmpTypeChoice(IcmpTypeChoice::TimeExceeded, (s.start, s.len()))
             }),
-            tag(Token::Redirect).map(|(_, s)| {
+            tag(Token::Kw("redirect")).map(|(_, s)| {
                 ParsedField::IcmpTypeChoice(IcmpTypeChoice::Redirect, (s.start, s.len()))
             }),
         )),
         alt((
-            (tag(Token::Gateway), cut_err(parse_ip))
+            (tag(Token::Kw("gateway")), cut_err(parse_ip))
                 .map(|((_, s), v)| ParsedField::Gateway(v, (s.start, s.end - s.start))),
-            (tag(Token::Type), parse_u32).map(|((_, s), v)| {
+            (tag(Token::Kw("type")), parse_u32).map(|((_, s), v)| {
                 ParsedField::L7U32Field("ICMP_TYPE", v, (s.start, s.end - s.start))
             }),
-            (tag(Token::Code), parse_u32)
+            (tag(Token::Kw("code")), parse_u32)
                 .map(|((_, s), v)| ParsedField::L7U32Field("CODE", v, (s.start, s.end - s.start))),
-            (tag(Token::Id), cut_err(parse_u16))
+            (tag(Token::Kw("id")), cut_err(parse_u16))
                 .map(|((_, s), v)| ParsedField::IcmpId(v, (s.start, s.end - s.start))),
-            (tag(Token::Seq), cut_err(parse_u32))
+            (tag(Token::Kw("seq")), cut_err(parse_u32))
                 .map(|((_, s), v)| ParsedField::Seq(v, (s.start, s.end - s.start))),
         )),
     ))

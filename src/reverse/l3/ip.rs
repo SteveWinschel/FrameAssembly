@@ -61,7 +61,7 @@ impl<'a> Ipv4HeaderFields<'a> {
 
 /// Extracts RFC 791 IPv4 Layer 3 header fields (`ttl`, `dscp`, `ecn`, `ipid`, `df`, `mf`,
 /// `frag_offset`, `router_alert`), endpoint addresses, protocol number, and upper-layer payload.
-pub(crate) fn extract_ipv4_l3(b: &[u8]) -> Option<Ipv4HeaderFields<'_>> {
+pub(crate) fn extract_ipv4_l3(b: &[u8], is_truncated: bool) -> Option<Ipv4HeaderFields<'_>> {
     if b.len() < 20 || (b[0] >> 4) != 4 {
         return None;
     }
@@ -101,7 +101,7 @@ pub(crate) fn extract_ipv4_l3(b: &[u8]) -> Option<Ipv4HeaderFields<'_>> {
     let flags_frag = be_u16(b, 6);
     let wire_csum = be_u16(b, 10);
     let expected_csum = crate::packet::internet_checksum(&[&b[..10], &[0, 0], &b[12..ihl]]);
-    let bad_ip_checksum = wire_csum != 0 && wire_csum != expected_csum;
+    let bad_ip_checksum = !is_truncated && wire_csum != 0 && wire_csum != expected_csum;
     Some(Ipv4HeaderFields {
         src_ip: ipv4_at(b, 12),
         dst_ip: ipv4_at(b, 16),

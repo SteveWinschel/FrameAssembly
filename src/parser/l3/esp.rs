@@ -17,7 +17,8 @@ use crate::parser::{ParsedField, Stream, tag};
 /// Parses an ESP protocol declaration or IPsec parameter field.
 pub(crate) fn parse_esp_field<'i, 'a>(input: &mut Stream<'i, 'a>) -> PResult<ParsedField<'a>> {
     alt((
-        tag(Token::Esp).map(|(_, s)| ParsedField::Protocol(Protocol::Esp, (s.start, s.len()))),
+        tag(Token::Kw("esp"))
+            .map(|(_, s)| ParsedField::Protocol(Protocol::Esp, (s.start, s.len()))),
         super::ipsec::parse_ipsec_field,
     ))
     .parse_next(input)

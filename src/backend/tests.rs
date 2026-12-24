@@ -5,6 +5,12 @@
 //! default destination port mappings across Layer 2 through Layer 7 protocols, TCP/UDP transport
 //! selection, and end-to-end PCAPNG file generation.
 
+#![allow(
+    clippy::unwrap_used,
+    clippy::expect_used,
+    reason = "unit test assertions"
+)]
+
 use super::*;
 use std::net::{Ipv4Addr, Ipv6Addr};
 

@@ -17,31 +17,31 @@ use crate::parser::{ParsedField, Stream, parse_u32, parse_u64, tag};
 pub(crate) fn parse_gptp_field<'i, 'a>(input: &mut Stream<'i, 'a>) -> PResult<ParsedField<'a>> {
     alt((
         alt((
-            tag(Token::Gptp)
+            tag(Token::Kw("gptp"))
                 .map(|(_, s)| ParsedField::Protocol(Protocol::Gptp, (s.start, s.len()))),
-            tag(Token::Sync)
+            tag(Token::Kw("sync"))
                 .map(|(_, s)| ParsedField::L7StringField("GPTP_TYPE", "sync", (s.start, s.len()))),
-            tag(Token::FollowUp).map(|(_, s)| {
+            tag(Token::Kw("followup")).map(|(_, s)| {
                 ParsedField::L7StringField("GPTP_TYPE", "followup", (s.start, s.len()))
             }),
-            tag(Token::PdelayReq).map(|(_, s)| {
+            tag(Token::Kw("pdelayreq")).map(|(_, s)| {
                 ParsedField::L7StringField("GPTP_TYPE", "pdelayreq", (s.start, s.len()))
             }),
-            tag(Token::PdelayResp).map(|(_, s)| {
+            tag(Token::Kw("pdelayresp")).map(|(_, s)| {
                 ParsedField::L7StringField("GPTP_TYPE", "pdelayresp", (s.start, s.len()))
             }),
         )),
         alt((
-            tag(Token::Announce).map(|(_, s)| {
+            tag(Token::Kw("announce")).map(|(_, s)| {
                 ParsedField::L7StringField("GPTP_TYPE", "announce", (s.start, s.len()))
             }),
-            (tag(Token::Domain), cut_err(parse_u32)).map(|((_, s), v)| {
+            (tag(Token::Kw("domain")), cut_err(parse_u32)).map(|((_, s), v)| {
                 ParsedField::L7U32Field("GPTP_DOMAIN", v, (s.start, s.end - s.start))
             }),
-            (tag(Token::SeqId), cut_err(parse_u32)).map(|((_, s), v)| {
+            (tag(Token::Kw("seqid")), cut_err(parse_u32)).map(|((_, s), v)| {
                 ParsedField::L7U32Field("GPTP_SEQID", v, (s.start, s.end - s.start))
             }),
-            (tag(Token::ClockId), cut_err(parse_u64)).map(|((_, s), v)| {
+            (tag(Token::Kw("clockid")), cut_err(parse_u64)).map(|((_, s), v)| {
                 ParsedField::L7U64Field("GPTP_CLOCKID", v, (s.start, s.end - s.start))
             }),
         )),

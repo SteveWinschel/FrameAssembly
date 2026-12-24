@@ -18,40 +18,41 @@ use crate::parser::{ParsedField, Stream, parse_any_str, parse_str_val, parse_u64
 pub(crate) fn parse_netconf_field<'i, 'a>(input: &mut Stream<'i, 'a>) -> PResult<ParsedField<'a>> {
     alt((
         alt((
-            tag(Token::Netconf)
+            tag(Token::Kw("netconf"))
                 .map(|(_, s)| ParsedField::Protocol(Protocol::Netconf, (s.start, s.len()))),
-            tag(Token::Hello)
+            tag(Token::Kw("hello"))
                 .map(|(_, s)| ParsedField::L7StringField("MSG_TYPE", "HELLO", (s.start, s.len()))),
-            tag(Token::Rpc)
+            tag(Token::Kw("rpc"))
                 .map(|(_, s)| ParsedField::L7StringField("MSG_TYPE", "RPC", (s.start, s.len()))),
-            tag(Token::Rpcreply).map(|(_, s)| {
+            tag(Token::Kw("rpcreply")).map(|(_, s)| {
                 ParsedField::L7StringField("MSG_TYPE", "RPCREPLY", (s.start, s.len()))
             }),
-            tag(Token::Reply).map(|(_, s)| {
+            tag(Token::Kw("reply")).map(|(_, s)| {
                 ParsedField::L7StringField("MSG_TYPE", "RPCREPLY", (s.start, s.len()))
             }),
-            tag(Token::Notification).map(|(_, s)| {
+            tag(Token::Kw("notification")).map(|(_, s)| {
                 ParsedField::L7StringField("MSG_TYPE", "NOTIFICATION", (s.start, s.len()))
             }),
-            (tag(Token::MsgType), cut_err(parse_any_str)).map(|((_, s), v)| {
+            (tag(Token::Kw("msgtype")), cut_err(parse_any_str)).map(|((_, s), v)| {
                 ParsedField::L7StringField("MSG_TYPE", v, (s.start, s.end - s.start))
             }),
         )),
         alt((
-            (tag(Token::MsgId), cut_err(parse_any_str)).map(|((_, s), v)| {
+            (tag(Token::Kw("msgid")), cut_err(parse_any_str)).map(|((_, s), v)| {
                 ParsedField::L7StringField("MSGID", v, (s.start, s.end - s.start))
             }),
-            (tag(Token::SessionId), cut_err(parse_u64)).map(|((_, s), v)| {
+            (tag(Token::Kw("sessionid")), cut_err(parse_u64)).map(|((_, s), v)| {
                 ParsedField::L7U64Field("SESSION_ID", v, (s.start, s.end - s.start))
             }),
-            (tag(Token::Operation), cut_err(parse_str_val)).map(|((_, s), v)| {
+            (tag(Token::Kw("operation")), cut_err(parse_str_val)).map(|((_, s), v)| {
                 ParsedField::L7StringField("OPERATION", v, (s.start, s.end - s.start))
             }),
-            (tag(Token::Capability), cut_err(parse_str_val)).map(|((_, s), v)| {
+            (tag(Token::Kw("capability")), cut_err(parse_str_val)).map(|((_, s), v)| {
                 ParsedField::L7StringField("CAPABILITY", v, (s.start, s.end - s.start))
             }),
-            tag(Token::Chunked).map(|(_, s)| ParsedField::L7Flag("CHUNKED", (s.start, s.len()))),
-            (tag(Token::Body), cut_err(parse_str_val)).map(|((_, s), v)| {
+            tag(Token::Kw("chunked"))
+                .map(|(_, s)| ParsedField::L7Flag("CHUNKED", (s.start, s.len()))),
+            (tag(Token::Kw("body")), cut_err(parse_str_val)).map(|((_, s), v)| {
                 ParsedField::L7StringField("BODY", v, (s.start, s.end - s.start))
             }),
         )),

@@ -50,35 +50,35 @@ pub(crate) fn parse_synchrophasor_field<'i, 'a>(
 ) -> PResult<ParsedField<'a>> {
     alt((
         alt((
-            tag(Token::Synchrophasor)
+            tag(Token::Kw("synchrophasor"))
                 .map(|(_, s)| ParsedField::Protocol(Protocol::Synchrophasor, (s.start, s.len()))),
-            (tag(Token::MsgType), cut_err(parse_any_str)).map(|((_, s), v)| {
+            (tag(Token::Kw("msgtype")), cut_err(parse_any_str)).map(|((_, s), v)| {
                 ParsedField::L7StringField("MSG_TYPE", v, (s.start, s.end - s.start))
             }),
-            (tag(Token::Version), cut_err(parse_u32)).map(|((_, s), v)| {
+            (tag(Token::Kw("version")), cut_err(parse_u32)).map(|((_, s), v)| {
                 ParsedField::L7U32Field("SYN_VERSION", v, (s.start, s.end - s.start))
             }),
-            (tag(Token::Id), cut_err(parse_u32)).map(|((_, s), v)| {
+            (tag(Token::Kw("id")), cut_err(parse_u32)).map(|((_, s), v)| {
                 ParsedField::L7U32Field("SYN_ID", v, (s.start, s.end - s.start))
             }),
-            (tag(Token::Timestamp), cut_err(parse_u32)).map(|((_, s), v)| {
+            (tag(Token::Kw("timestamp")), cut_err(parse_u32)).map(|((_, s), v)| {
                 ParsedField::L7U32Field("TIMESTAMP", v, (s.start, s.end - s.start))
             }),
         )),
         alt((
-            (tag(Token::FracSec), cut_err(parse_u32)).map(|((_, s), v)| {
+            (tag(Token::Kw("fracsec")), cut_err(parse_u32)).map(|((_, s), v)| {
                 ParsedField::L7U32Field("FRAC_SEC", v, (s.start, s.end - s.start))
             }),
-            (tag(Token::Cmd), cut_err(parse_synchrophasor_cmd)).map(|((_, s), v)| {
+            (tag(Token::Kw("cmd")), cut_err(parse_synchrophasor_cmd)).map(|((_, s), v)| {
                 ParsedField::L7U32Field("SYN_CMD", v, (s.start, s.end - s.start))
             }),
-            (tag(Token::Status), cut_err(parse_u32)).map(|((_, s), v)| {
+            (tag(Token::Kw("status")), cut_err(parse_u32)).map(|((_, s), v)| {
                 ParsedField::L7U32Field("SYN_STATUS", v, (s.start, s.end - s.start))
             }),
-            (tag(Token::Station), cut_err(parse_str_val)).map(|((_, s), v)| {
+            (tag(Token::Kw("station")), cut_err(parse_str_val)).map(|((_, s), v)| {
                 ParsedField::L7StringField("STATION", v, (s.start, s.end - s.start))
             }),
-            (tag(Token::Crc), cut_err(parse_u32))
+            (tag(Token::Kw("crc")), cut_err(parse_u32))
                 .map(|((_, s), v)| ParsedField::L7U32Field("CRC", v, (s.start, s.end - s.start))),
         )),
     ))

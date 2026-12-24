@@ -16,22 +16,23 @@ use crate::parser::{ParsedField, Stream, parse_mac, parse_u8, parse_u16, tag};
 /// Parses an LACP protocol declaration or field.
 pub(crate) fn parse_lacp_field<'i, 'a>(input: &mut Stream<'i, 'a>) -> PResult<ParsedField<'a>> {
     alt((
-        tag(Token::Lacp).map(|(_, s)| ParsedField::Protocol(Protocol::Lacp, (s.start, s.len()))),
-        (tag(Token::ActorSys), cut_err(parse_mac))
+        tag(Token::Kw("lacp"))
+            .map(|(_, s)| ParsedField::Protocol(Protocol::Lacp, (s.start, s.len()))),
+        (tag(Token::Kw("actorsys")), cut_err(parse_mac))
             .map(|((_, s), v)| ParsedField::ActorSys(v, (s.start, s.end - s.start))),
-        (tag(Token::ActorKey), cut_err(parse_u16))
+        (tag(Token::Kw("actorkey")), cut_err(parse_u16))
             .map(|((_, s), v)| ParsedField::ActorKey(v, (s.start, s.end - s.start))),
-        (tag(Token::ActorPort), cut_err(parse_u16))
+        (tag(Token::Kw("actorport")), cut_err(parse_u16))
             .map(|((_, s), v)| ParsedField::ActorPort(v, (s.start, s.end - s.start))),
-        (tag(Token::PartnerSys), cut_err(parse_mac))
+        (tag(Token::Kw("partnersys")), cut_err(parse_mac))
             .map(|((_, s), v)| ParsedField::PartnerSys(v, (s.start, s.end - s.start))),
-        (tag(Token::PartnerKey), cut_err(parse_u16))
+        (tag(Token::Kw("partnerkey")), cut_err(parse_u16))
             .map(|((_, s), v)| ParsedField::PartnerKey(v, (s.start, s.end - s.start))),
-        (tag(Token::PartnerPort), cut_err(parse_u16))
+        (tag(Token::Kw("partnerport")), cut_err(parse_u16))
             .map(|((_, s), v)| ParsedField::PartnerPort(v, (s.start, s.end - s.start))),
-        (tag(Token::ActorState), cut_err(parse_u8))
+        (tag(Token::Kw("actorstate")), cut_err(parse_u8))
             .map(|((_, s), v)| ParsedField::ActorState(v, (s.start, s.end - s.start))),
-        (tag(Token::PartnerState), cut_err(parse_u8))
+        (tag(Token::Kw("partnerstate")), cut_err(parse_u8))
             .map(|((_, s), v)| ParsedField::PartnerState(v, (s.start, s.end - s.start))),
     ))
     .parse_next(input)

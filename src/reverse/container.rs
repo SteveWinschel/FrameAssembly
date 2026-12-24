@@ -18,6 +18,7 @@ use pcap_file::DataLink;
 use pcap_file::pcap::PcapParser;
 use pcap_file::pcapng::blocks::enhanced_packet::EnhancedPacketOption;
 use pcap_file::pcapng::blocks::interface_description::InterfaceDescriptionOption;
+use pcap_file::pcapng::blocks::opt_common::CommonOption;
 use pcap_file::pcapng::blocks::packet::PacketOption;
 use pcap_file::pcapng::{Block, PcapNgParser};
 
@@ -37,31 +38,30 @@ struct InterfaceMeta {
     linktype: DataLink,
     /// Interface snapshot length (`snaplen`, `0` means unlimited).
     snaplen: u32,
-    /// Optional raw `if_tsresol` byte (bit 7 = binary $2^{-x}$ vs decimal $10^{-x}$, bits 0..6 = exponent).
-    ts_resol: Option<u8>,
-    /// Signed `if_tsoffset` seconds added to every packet timestamp on this interface.
-    ts_offset_secs: i64,
+    /// Interface FCS length in octets derived from `if_fcslen` (spec units: bits).
+    fcs_bytes: Option<usize>,
 }
 
 impl Default for InterfaceMeta {
-    /// Returns the default Ethernet II interface metadata with microsecond-fallback resolution.
+    /// Returns the default Ethernet II interface metadata.
     fn default() -> Self {
         Self {
             linktype: DataLink::ETHERNET,
             snaplen: MAX_SNAPLEN,
-            ts_resol: None,
-            ts_offset_secs: 0,
+            fcs_bytes: None,
         }
     }
 }
 
-/// A single capture frame normalized to Ethernet II framing with nanosecond timestamp precision.
+/// A single capture frame normalized to Ethernet II (or preserved as `LINUX_SLL2` for `ARPHRD_MCTP`).
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub(crate) struct NormalizedFrame {
     /// Capture timestamp in nanoseconds since the Unix epoch.
     pub timestamp_ns: u64,
-    /// Normalized Ethernet II frame bytes with trailing zero-padding and 4-byte FCS stripped.
+    /// Normalized Ethernet II frame bytes (or raw 20B `LINUX_SLL2` + MCTP payload when `linktype == 276`).
     pub eth_bytes: Vec<u8>,
+    /// Original/normalized linktype (`LINKTYPE_ETHERNET = 1` or `LINKTYPE_LINUX_SLL2 = 276` for MCTP).
+    pub linktype: u32,
     /// Whether the original capture linktype lacked Ethernet MAC headers (`RAW`/`IPV4`/`IPV6`/`NULL`/`LOOP`).
     pub is_l3_only: bool,
     /// Whether the original capture linktype carried a real destination MAC (`true` only on `ETHERNET`).
@@ -70,6 +70,8 @@ pub(crate) struct NormalizedFrame {
     pub fcs: bool,
     /// Whether the frame carried an inverted trailing 4-byte IEEE 802.3 CRC-32 FCS (`badfcs`).
     pub bad_fcs: bool,
+    /// Whether the capture record was truncated by snaplen (`captured_len < orig_len`).
+    pub is_truncated: bool,
     /// Optional per-packet comment extracted from PCAPNG block options.
     pub comment: Option<String>,
 }
@@ -83,7 +85,7 @@ pub(crate) struct CaptureReadResult {
     pub warnings: Vec<String>,
 }
 
-/// Returns `true` when `linktype` is one of the 8 link-layer encapsulations normalized by FrameAssembly.
+/// Returns `true` when `linktype` is one of the 21 link-layer encapsulation families normalized by FrameAssembly.
 fn is_supported_linktype(linktype: DataLink) -> bool {
     matches!(
         linktype,
@@ -95,6 +97,22 @@ fn is_supported_linktype(linktype: DataLink) -> bool {
             | DataLink::LINUX_SLL2
             | DataLink::NULL
             | DataLink::LOOP
+            | DataLink::PKTAP
+            | DataLink::USER2
+            | DataLink::Unknown(149)
+            | DataLink::NFLOG
+            | DataLink::PFLOG
+            | DataLink::ENC
+            | DataLink::IPNET
+            | DataLink::PPP
+            | DataLink::PPP_HDLC
+            | DataLink::PPP_ETHER
+            | DataLink::C_HDLC
+            | DataLink::IEEE802_11
+            | DataLink::IEEE802_11_RADIOTAP
+            | DataLink::IEEE802_11_PRISM
+            | DataLink::IEEE802_11_AVS
+            | DataLink::PPI
     )
 }
 
@@ -188,64 +206,14 @@ pub(crate) fn read_capture_frames_with_warnings<R: std::io::Read>(
 /// Returns a descriptive error string if the stream exceeds [`MAX_CAPTURE_BYTES`], exceeds [`MAX_SNAPLEN`] or
 /// [`MAX_REVERSE_FRAMES`], is shorter than 4 bytes, does not start with a recognized PCAP or PCAPNG magic
 /// number, or contains corrupt container blocks.
-#[allow(dead_code)]
+#[expect(
+    dead_code,
+    reason = "retained convenience wrapper for container readers omitting warnings"
+)]
 pub(crate) fn read_capture_frames<R: std::io::Read>(
     reader: R,
 ) -> Result<Vec<NormalizedFrame>, String> {
     read_capture_frames_with_warnings(reader).map(|capture_result| capture_result.frames)
-}
-
-/// Scales raw 64-bit PCAPNG timestamp ticks to nanoseconds using the interface's `IfTsResol` and `IfTsOffset`.
-fn scale_pcapng_ts_to_ns(raw_ticks: u64, meta: InterfaceMeta) -> u64 {
-    let scaled_ns = match meta.ts_resol {
-        Some(resol) => {
-            let is_binary = (resol & 0x80) != 0;
-            let exp = u32::from(resol & 0x7f);
-            if !is_binary {
-                if exp == 9 {
-                    raw_ticks
-                } else if exp < 9 {
-                    let factor = 10u128.pow(9 - exp);
-                    u128::from(raw_ticks)
-                        .saturating_mul(factor)
-                        .min(u128::from(u64::MAX)) as u64
-                } else {
-                    let divisor = 10u128.pow((exp - 9).min(18));
-                    (u128::from(raw_ticks) / divisor) as u64
-                }
-            } else {
-                let shift = exp.min(64);
-                let prod = u128::from(raw_ticks).saturating_mul(1_000_000_000u128);
-                let half = if shift > 0 { 1u128 << (shift - 1) } else { 0 };
-                let rounded = prod.saturating_add(half);
-                let shifted = if shift == 64 {
-                    rounded >> 64
-                } else {
-                    rounded >> shift
-                };
-                shifted.min(u128::from(u64::MAX)) as u64
-            }
-        }
-        None => {
-            // Standard PCAPNG defaults `if_tsresol` to 6 (10^-6 s = microseconds) when omitted;
-            // only raw nanosecond Unix-epoch ticks (>= 5*10^17) written without `IfTsResol(9)`
-            // are already in nanoseconds.
-            if raw_ticks < 500_000_000_000_000_000 {
-                raw_ticks.saturating_mul(1_000)
-            } else {
-                raw_ticks
-            }
-        }
-    };
-    if meta.ts_offset_secs >= 0 {
-        scaled_ns.saturating_add((meta.ts_offset_secs as u64).saturating_mul(1_000_000_000))
-    } else {
-        scaled_ns.saturating_sub(
-            meta.ts_offset_secs
-                .unsigned_abs()
-                .saturating_mul(1_000_000_000),
-        )
-    }
 }
 
 /// Pre-validates PCAPNG block snapshot/captured lengths against [`MAX_SNAPLEN`] and sanitizes
@@ -379,9 +347,14 @@ fn read_pcapng_bytes(buf: &[u8]) -> Result<CaptureReadResult, String> {
 
     let mut interfaces: Vec<InterfaceMeta> = Vec::new();
     let mut skipped_per_iface: Vec<usize> = Vec::new();
+    let mut any_supported_iface = false;
     let mut frames: Vec<NormalizedFrame> = Vec::new();
     let mut warnings: Vec<String> = Vec::new();
     let mut last_timestamp_ns: u64 = 1_700_000_000_000_000_000;
+    let mut prev_ts_ns: Option<u64> = None;
+    let mut out_of_order_count = 0usize;
+    let mut truncated_count = 0usize;
+    let mut bad_iface_count = 0usize;
 
     while !rem.is_empty() {
         let (next_rem, block) = match ng_parser.next_block(rem) {
@@ -424,22 +397,22 @@ fn read_pcapng_bytes(buf: &[u8]) -> Result<CaptureReadResult, String> {
                         MAX_SNAPLEN
                     ));
                 }
-                let mut ts_resol = None;
-                let mut ts_offset_secs = 0i64;
-                for opt in &idb.options {
-                    match *opt {
-                        InterfaceDescriptionOption::IfTsResol(r) => ts_resol = Some(r),
-                        InterfaceDescriptionOption::IfTsOffset(off) => {
-                            ts_offset_secs = off as i64;
-                        }
-                        _ => {}
-                    }
+                if is_supported_linktype(idb.linktype) {
+                    any_supported_iface = true;
                 }
+                // IETF PCAPNG `if_fcslen` is an 8-bit unsigned integer measured in bits.
+                let fcs_bytes = idb.options.iter().find_map(|opt| match opt {
+                    InterfaceDescriptionOption::IfFcsLen(bits)
+                        if *bits > 0 && bits.is_multiple_of(8) =>
+                    {
+                        Some(usize::from(*bits / 8))
+                    }
+                    _ => None,
+                });
                 interfaces.push(InterfaceMeta {
                     linktype: idb.linktype,
                     snaplen: idb.snaplen,
-                    ts_resol,
-                    ts_offset_secs,
+                    fcs_bytes,
                 });
                 skipped_per_iface.push(0);
             }
@@ -452,9 +425,15 @@ fn read_pcapng_bytes(buf: &[u8]) -> Result<CaptureReadResult, String> {
                     ));
                 }
                 let iface_idx = epb.interface_id as usize;
-                let meta = interfaces.get(iface_idx).copied().unwrap_or_default();
-                let raw_ticks = epb.timestamp.as_nanos() as u64;
-                let ts_ns = scale_pcapng_ts_to_ns(raw_ticks, meta);
+                let meta = match interfaces.get(iface_idx).copied() {
+                    Some(found) => found,
+                    None if !interfaces.is_empty() => {
+                        bad_iface_count += 1;
+                        continue;
+                    }
+                    None => InterfaceMeta::default(),
+                };
+                let ts_ns = epb.timestamp.as_nanos().min(u128::from(u64::MAX)) as u64;
                 last_timestamp_ns = ts_ns;
                 if !is_supported_linktype(meta.linktype) {
                     if let Some(slot) = skipped_per_iface.get_mut(iface_idx) {
@@ -462,20 +441,45 @@ fn read_pcapng_bytes(buf: &[u8]) -> Result<CaptureReadResult, String> {
                     }
                     continue;
                 }
+                // Per IETF PCAPNG spec, `epb_flags` bits 5..=8 override `if_fcslen` in octets.
+                let epb_fcs_bytes = epb.options.iter().find_map(|opt| match opt {
+                    EnhancedPacketOption::Flags(flags) => {
+                        let octets = ((flags >> 5) & 0x0F) as usize;
+                        (octets > 0).then_some(octets)
+                    }
+                    _ => None,
+                });
+                let declared_fcs_bytes = epb_fcs_bytes.or(meta.fcs_bytes);
                 let comment =
                     join_non_empty_comments(epb.options.iter().filter_map(|opt| match opt {
-                        EnhancedPacketOption::Comment(c) => Some(c.as_ref()),
+                        EnhancedPacketOption::Common(CommonOption::Comment(c)) => Some(c.as_ref()),
                         _ => None,
                     }));
-                if let Some(mut frame) = normalize_frame(&epb.data, meta.linktype, ts_ns)? {
-                    if frames.len() >= MAX_REVERSE_FRAMES {
-                        return Err(alloc::format!(
-                            "Capture exceeds maximum supported limit of {} frames",
-                            MAX_REVERSE_FRAMES
-                        ));
-                    }
+                let is_truncated = epb.data.len() < (epb.original_len as usize);
+                if is_truncated {
+                    truncated_count += 1;
+                }
+                if prev_ts_ns.is_some_and(|p| ts_ns < p) {
+                    out_of_order_count += 1;
+                }
+                prev_ts_ns = Some(ts_ns);
+                if let Some(mut frame) = normalize_frame(
+                    &epb.data,
+                    meta.linktype,
+                    ts_ns,
+                    is_truncated,
+                    declared_fcs_bytes,
+                )? {
                     frame.comment = comment;
-                    frames.push(frame);
+                    for expanded in super::linktypes::expand_normalized_frame(frame) {
+                        if frames.len() >= MAX_REVERSE_FRAMES {
+                            return Err(alloc::format!(
+                                "Capture exceeds maximum supported limit of {} frames",
+                                MAX_REVERSE_FRAMES
+                            ));
+                        }
+                        frames.push(expanded);
+                    }
                 }
             }
             Block::SimplePacket(spb) => {
@@ -500,15 +504,26 @@ fn read_pcapng_bytes(buf: &[u8]) -> Result<CaptureReadResult, String> {
                     meta.snaplen
                 };
                 let actual_len = (spb.original_len.min(eff_snaplen) as usize).min(spb.data.len());
-                if let Some(frame) = normalize_frame(&spb.data[..actual_len], meta.linktype, ts_ns)?
-                {
-                    if frames.len() >= MAX_REVERSE_FRAMES {
-                        return Err(alloc::format!(
-                            "Capture exceeds maximum supported limit of {} frames",
-                            MAX_REVERSE_FRAMES
-                        ));
+                let is_truncated = actual_len < (spb.original_len as usize);
+                if is_truncated {
+                    truncated_count += 1;
+                }
+                if let Some(frame) = normalize_frame(
+                    &spb.data[..actual_len],
+                    meta.linktype,
+                    ts_ns,
+                    is_truncated,
+                    meta.fcs_bytes,
+                )? {
+                    for expanded in super::linktypes::expand_normalized_frame(frame) {
+                        if frames.len() >= MAX_REVERSE_FRAMES {
+                            return Err(alloc::format!(
+                                "Capture exceeds maximum supported limit of {} frames",
+                                MAX_REVERSE_FRAMES
+                            ));
+                        }
+                        frames.push(expanded);
                     }
-                    frames.push(frame);
                 }
             }
             Block::Packet(pb) => {
@@ -520,8 +535,15 @@ fn read_pcapng_bytes(buf: &[u8]) -> Result<CaptureReadResult, String> {
                     ));
                 }
                 let iface_idx = pb.interface_id as usize;
-                let meta = interfaces.get(iface_idx).copied().unwrap_or_default();
-                let ts_ns = scale_pcapng_ts_to_ns(pb.timestamp, meta);
+                let meta = match interfaces.get(iface_idx).copied() {
+                    Some(found) => found,
+                    None if !interfaces.is_empty() => {
+                        bad_iface_count += 1;
+                        continue;
+                    }
+                    None => InterfaceMeta::default(),
+                };
+                let ts_ns = pb.timestamp.as_nanos().min(u128::from(u64::MAX)) as u64;
                 last_timestamp_ns = ts_ns;
                 if !is_supported_linktype(meta.linktype) {
                     if let Some(slot) = skipped_per_iface.get_mut(iface_idx) {
@@ -531,33 +553,63 @@ fn read_pcapng_bytes(buf: &[u8]) -> Result<CaptureReadResult, String> {
                 }
                 let comment =
                     join_non_empty_comments(pb.options.iter().filter_map(|opt| match opt {
-                        PacketOption::Comment(c) => Some(c.as_ref()),
+                        PacketOption::Common(CommonOption::Comment(c)) => Some(c.as_ref()),
                         _ => None,
                     }));
-                if let Some(mut frame) = normalize_frame(&pb.data, meta.linktype, ts_ns)? {
-                    if frames.len() >= MAX_REVERSE_FRAMES {
-                        return Err(alloc::format!(
-                            "Capture exceeds maximum supported limit of {} frames",
-                            MAX_REVERSE_FRAMES
-                        ));
-                    }
+                let is_truncated = pb.data.len() < (pb.original_len as usize);
+                if is_truncated {
+                    truncated_count += 1;
+                }
+                if prev_ts_ns.is_some_and(|p| ts_ns < p) {
+                    out_of_order_count += 1;
+                }
+                prev_ts_ns = Some(ts_ns);
+                if let Some(mut frame) =
+                    normalize_frame(&pb.data, meta.linktype, ts_ns, is_truncated, meta.fcs_bytes)?
+                {
                     frame.comment = comment;
-                    frames.push(frame);
+                    for expanded in super::linktypes::expand_normalized_frame(frame) {
+                        if frames.len() >= MAX_REVERSE_FRAMES {
+                            return Err(alloc::format!(
+                                "Capture exceeds maximum supported limit of {} frames",
+                                MAX_REVERSE_FRAMES
+                            ));
+                        }
+                        frames.push(expanded);
+                    }
                 }
             }
             _ => {}
         }
     }
 
-    if !interfaces.is_empty()
-        && !interfaces
-            .iter()
-            .any(|interface_meta| is_supported_linktype(interface_meta.linktype))
+    if frames.is_empty()
+        && !any_supported_iface
+        && let Some(first_iface) = interfaces.first()
     {
-        let first_lt = interfaces[0].linktype;
         return Err(alloc::format!(
-            "Unsupported capture linktype {:?} (supported: ETHERNET, RAW, IPV4, IPV6, LINUX_SLL, LINUX_SLL2, NULL, LOOP)",
-            first_lt
+            "Unsupported capture linktype {:?} (supported: ETHERNET, RAW, IPV4, IPV6, LINUX_SLL, LINUX_SLL2, NULL, LOOP, PKTAP, NFLOG, PFLOG, ENC, IPNET, PPP, PPP_HDLC, PPP_ETHER, C_HDLC, IEEE802_11, RADIOTAP, PRISM, AVS, PPI)",
+            first_iface.linktype
+        ));
+    }
+
+    if bad_iface_count > 0 {
+        warnings.push(alloc::format!(
+            "Skipped {} packet(s) referencing out-of-range PCAPNG interface IDs",
+            bad_iface_count
+        ));
+    }
+
+    if truncated_count > 0 {
+        warnings.push(alloc::format!(
+            "Detected {} snaplen-truncated frame(s) (caplen < orig_len); suppressed false checksum errors",
+            truncated_count
+        ));
+    }
+    if out_of_order_count > 0 {
+        warnings.push(alloc::format!(
+            "Detected {} out-of-order timestamp(s) (ts < prev_ts); inter-packet wait deltas clamped to 0ms",
+            out_of_order_count
         ));
     }
 
@@ -652,12 +704,15 @@ fn read_legacy_pcap_bytes(buf: &[u8]) -> Result<CaptureReadResult, String> {
     let linktype = pcap_parser.header().datalink;
     if !is_supported_linktype(linktype) {
         return Err(alloc::format!(
-            "Unsupported capture linktype {:?} (supported: ETHERNET, RAW, IPV4, IPV6, LINUX_SLL, LINUX_SLL2, NULL, LOOP)",
+            "Unsupported capture linktype {:?} (supported: ETHERNET, RAW, IPV4, IPV6, LINUX_SLL, LINUX_SLL2, NULL, LOOP, PKTAP, NFLOG, PFLOG, ENC, IPNET, PPP, PPP_HDLC, PPP_ETHER, C_HDLC, IEEE802_11, RADIOTAP, PRISM, AVS, PPI)",
             linktype
         ));
     }
     let mut frames = Vec::new();
     let mut warnings = Vec::new();
+    let mut prev_ts_ns: Option<u64> = None;
+    let mut out_of_order_count = 0usize;
+    let mut truncated_count = 0usize;
 
     while !rem.is_empty() {
         let (next_rem, packet) = match pcap_parser.next_packet(rem) {
@@ -675,23 +730,48 @@ fn read_legacy_pcap_bytes(buf: &[u8]) -> Result<CaptureReadResult, String> {
             }
         };
         rem = next_rem;
-        if packet.data.len() > MAX_SNAPLEN as usize {
+        if packet.data().len() > MAX_SNAPLEN as usize {
             return Err(alloc::format!(
                 "PCAP packet length {} exceeds maximum allowed {} bytes",
-                packet.data.len(),
+                packet.data().len(),
                 MAX_SNAPLEN
             ));
         }
-        let timestamp_ns = packet.timestamp.as_nanos() as u64;
-        if let Some(frame) = normalize_frame(&packet.data, linktype, timestamp_ns)? {
-            if frames.len() >= MAX_REVERSE_FRAMES {
-                return Err(alloc::format!(
-                    "Capture exceeds maximum supported limit of {} frames",
-                    MAX_REVERSE_FRAMES
-                ));
-            }
-            frames.push(frame);
+        let timestamp_ns = packet.timestamp().as_nanos().min(u128::from(u64::MAX)) as u64;
+        let is_truncated = packet.data().len() < (packet.orig_len() as usize);
+        if is_truncated {
+            truncated_count += 1;
         }
+        if prev_ts_ns.is_some_and(|p| timestamp_ns < p) {
+            out_of_order_count += 1;
+        }
+        prev_ts_ns = Some(timestamp_ns);
+        if let Some(frame) =
+            normalize_frame(packet.data(), linktype, timestamp_ns, is_truncated, None)?
+        {
+            for expanded in super::linktypes::expand_normalized_frame(frame) {
+                if frames.len() >= MAX_REVERSE_FRAMES {
+                    return Err(alloc::format!(
+                        "Capture exceeds maximum supported limit of {} frames",
+                        MAX_REVERSE_FRAMES
+                    ));
+                }
+                frames.push(expanded);
+            }
+        }
+    }
+
+    if truncated_count > 0 {
+        warnings.push(alloc::format!(
+            "Detected {} snaplen-truncated frame(s) (caplen < orig_len); suppressed false checksum errors",
+            truncated_count
+        ));
+    }
+    if out_of_order_count > 0 {
+        warnings.push(alloc::format!(
+            "Detected {} out-of-order timestamp(s) (ts < prev_ts); inter-packet wait deltas clamped to 0ms",
+            out_of_order_count
+        ));
     }
 
     Ok(CaptureReadResult { frames, warnings })
@@ -702,6 +782,8 @@ fn normalize_frame(
     raw: &[u8],
     linktype: DataLink,
     timestamp_ns: u64,
+    is_truncated: bool,
+    declared_fcs_bytes: Option<usize>,
 ) -> Result<Option<NormalizedFrame>, String> {
     if raw.is_empty() {
         return Ok(None);
@@ -741,6 +823,30 @@ fn normalize_frame(
                 ));
             }
             let pkt_type = u16::from_be_bytes([raw[0], raw[1]]);
+            let arphrd = u16::from_be_bytes([raw[2], raw[3]]);
+            let proto = u16::from_be_bytes([raw[14], raw[15]]);
+            if arphrd == 290 && proto == 0x00FA {
+                // Canonicalize Linux SLL1 MCTP (`ARPHRD_MCTP = 290`, `ETH_P_MCTP = 0x00FA`) to 20B SLL2.
+                let mut sll2 = Vec::with_capacity(20 + (raw.len() - 16));
+                sll2.extend_from_slice(&[0x00, 0xFA, 0x00, 0x00, 0x00, 0x00, 0x00, 0x01]);
+                sll2.extend_from_slice(&290u16.to_be_bytes());
+                sll2.push(pkt_type as u8);
+                let halen = u16::from_be_bytes([raw[4], raw[5]]).min(8) as u8;
+                sll2.push(halen);
+                sll2.extend_from_slice(&raw[6..14]);
+                sll2.extend_from_slice(&raw[16..]);
+                return Ok(Some(NormalizedFrame {
+                    timestamp_ns,
+                    eth_bytes: sll2,
+                    linktype: crate::pcap::LINKTYPE_LINUX_SLL2,
+                    is_l3_only: false,
+                    has_dst_mac: false,
+                    fcs: false,
+                    bad_fcs: false,
+                    is_truncated,
+                    comment: None,
+                }));
+            }
             let halen = u16::from_be_bytes([raw[4], raw[5]]) as usize;
             let src_mac = if halen == 6 {
                 [raw[6], raw[7], raw[8], raw[9], raw[10], raw[11]]
@@ -752,7 +858,6 @@ fn normalize_frame(
             } else {
                 [0x00, 0x00, 0x00, 0x00, 0x00, 0x02]
             };
-            let proto = u16::from_be_bytes([raw[14], raw[15]]);
             let payload_len = raw.len() - 16;
             let et_bytes = if matches!(proto, 0x0001 | 0x0004) && (1..=1500).contains(&payload_len)
             {
@@ -774,6 +879,22 @@ fn normalize_frame(
                     raw.len()
                 ));
             }
+            let proto = u16::from_be_bytes([raw[0], raw[1]]);
+            let arphrd = u16::from_be_bytes([raw[8], raw[9]]);
+            if arphrd == 290 && proto == 0x00FA {
+                // Preserve native Linux SLL2 MCTP (`ARPHRD_MCTP = 290`, `ETH_P_MCTP = 0x00FA`) without Ethernet FCS/padding stripping.
+                return Ok(Some(NormalizedFrame {
+                    timestamp_ns,
+                    eth_bytes: raw.to_vec(),
+                    linktype: crate::pcap::LINKTYPE_LINUX_SLL2,
+                    is_l3_only: false,
+                    has_dst_mac: false,
+                    fcs: false,
+                    bad_fcs: false,
+                    is_truncated,
+                    comment: None,
+                }));
+            }
             let halen = usize::from(raw[11]);
             let src_mac = if halen == 6 {
                 [raw[12], raw[13], raw[14], raw[15], raw[16], raw[17]]
@@ -785,7 +906,6 @@ fn normalize_frame(
             } else {
                 [0x00, 0x00, 0x00, 0x00, 0x00, 0x02]
             };
-            let proto = u16::from_be_bytes([raw[0], raw[1]]);
             let payload_len = raw.len() - 20;
             let et_bytes = if matches!(proto, 0x0001 | 0x0004) && (1..=1500).contains(&payload_len)
             {
@@ -832,21 +952,31 @@ fn normalize_frame(
             (eth, true, false)
         }
         other => {
-            return Err(alloc::format!(
-                "Unsupported capture linktype {:?} (supported: ETHERNET, RAW, IPV4, IPV6, LINUX_SLL, LINUX_SLL2, NULL, LOOP)",
-                other
-            ));
+            if let Some(ext) = super::linktypes::normalize_extended_linktype(raw, other, 0)? {
+                ext
+            } else {
+                return Err(alloc::format!(
+                    "Unsupported capture linktype {:?} (supported: ETHERNET, RAW, IPV4, IPV6, LINUX_SLL, LINUX_SLL2, NULL, LOOP, PKTAP, NFLOG, PFLOG, ENC, IPNET, PPP, PPP_HDLC, PPP_ETHER, C_HDLC, IEEE802_11, RADIOTAP, PRISM, AVS, PPI)",
+                    other
+                ));
+            }
         }
     };
 
-    let (eth_bytes, fcs, bad_fcs) = strip_padding_and_fcs_with_fcs(eth_raw, !is_l3_only);
+    let (eth_bytes, fcs, bad_fcs) = if is_truncated {
+        (eth_raw, false, false)
+    } else {
+        strip_padding_and_fcs_with_fcs(eth_raw, !is_l3_only, declared_fcs_bytes)
+    };
     Ok(Some(NormalizedFrame {
         timestamp_ns,
         eth_bytes,
+        linktype: crate::pcap::LINKTYPE_ETHERNET,
         is_l3_only,
         has_dst_mac,
         fcs,
         bad_fcs,
+        is_truncated,
         comment: None,
     }))
 }
@@ -889,15 +1019,19 @@ fn is_exact_4b_fcs(eth_bytes: &[u8], end: usize) -> bool {
 }
 
 /// Strips 60/64-byte Ethernet zero-padding and 4-byte FCS trailers using inner protocol length fields.
-#[allow(dead_code)]
+#[expect(
+    dead_code,
+    reason = "retained container padding-strip helper without FCS detection"
+)]
 pub(crate) fn strip_padding_and_fcs(eth_bytes: Vec<u8>) -> Vec<u8> {
-    strip_padding_and_fcs_with_fcs(eth_bytes, false).0
+    strip_padding_and_fcs_with_fcs(eth_bytes, false, None).0
 }
 
 /// Strips Ethernet zero-padding and 4-byte FCS trailers while optionally classifying IEEE 802.3 CRC-32 status.
 fn strip_padding_and_fcs_with_fcs(
     mut eth_bytes: Vec<u8>,
     detect_fcs: bool,
+    declared_fcs_bytes: Option<usize>,
 ) -> (Vec<u8>, bool, bool) {
     if eth_bytes.len() < 14 {
         return (eth_bytes, false, false);
@@ -1112,8 +1246,263 @@ fn strip_padding_and_fcs_with_fcs(
             fcs = is_good;
             bad_fcs = is_bad;
             eth_bytes.truncate(body_end);
+        } else if declared_fcs_bytes == Some(4) {
+            bad_fcs = true;
+            eth_bytes.truncate(body_end);
+        } else if let Some(n) = declared_fcs_bytes
+            && n > 0
+            && orig_len > 14usize.saturating_add(n)
+        {
+            eth_bytes.truncate(orig_len - n);
         }
+    } else if !protocol_len_known
+        && let Some(n) = declared_fcs_bytes
+        && n > 0
+        && orig_len > 14usize.saturating_add(n)
+    {
+        if detect_fcs && n == 4 {
+            let body_end = orig_len - 4;
+            let (is_good, is_bad) = classify_4b_fcs(&eth_bytes[..body_end], &eth_bytes[body_end..]);
+            fcs = is_good;
+            bad_fcs = is_bad || !is_good;
+        }
+        eth_bytes.truncate(orig_len - n);
     }
 
     (eth_bytes, fcs, bad_fcs)
+}
+
+#[cfg(test)]
+#[allow(
+    clippy::unwrap_used,
+    clippy::expect_used,
+    reason = "unit test assertions"
+)]
+mod tests {
+    use super::*;
+    use pcap_file::pcapng::PcapNgWriter;
+    use pcap_file::pcapng::blocks::Block as NgBlock;
+    use pcap_file::pcapng::blocks::enhanced_packet::EnhancedPacketBlock;
+    use pcap_file::pcapng::blocks::interface_description::{
+        InterfaceDescriptionBlock, InterfaceTsResolution,
+    };
+    use pcap_file::pcapng::blocks::section_header::SectionHeaderBlock;
+    use std::time::Duration;
+
+    /// Builds a minimal Ethernet II frame with an unknown EtherType (`0x88B5`) and payload.
+    fn custom_eth_frame(payload: &[u8]) -> Vec<u8> {
+        let mut frame = vec![0x02, 0, 0, 0, 0, 2, 0x02, 0, 0, 0, 0, 1, 0x88, 0xB5];
+        frame.extend_from_slice(payload);
+        frame
+    }
+
+    /// Verifies multi-section PCAPNG `SHB` resets interface tables and preserves earlier valid frames
+    /// even when a later section defines an unsupported linktype interface.
+    #[test]
+    fn test_pcapng_multisection_shb_resets_interfaces() {
+        let mut buf = Vec::new();
+        let mut writer = PcapNgWriter::new(&mut buf).expect("create writer");
+        let idb_eth = InterfaceDescriptionBlock {
+            linktype: DataLink::ETHERNET,
+            snaplen: 65535,
+            options: alloc::vec![InterfaceDescriptionOption::IfTsResol(
+                InterfaceTsResolution::NANO
+            )],
+        };
+        writer
+            .write_block(&NgBlock::InterfaceDescription(idb_eth))
+            .expect("write eth idb");
+        let frame1 = custom_eth_frame(&[1, 2, 3, 4]);
+        writer
+            .write_block(&NgBlock::EnhancedPacket(EnhancedPacketBlock {
+                interface_id: 0,
+                timestamp: Duration::from_nanos(1_700_000_000_000_000_000),
+                original_len: frame1.len() as u32,
+                data: Cow::Borrowed(&frame1),
+                options: Vec::new(),
+            }))
+            .expect("write epb 1");
+
+        // Second section resets interface 0 to an unsupported linktype.
+        writer
+            .write_block(&NgBlock::SectionHeader(SectionHeaderBlock::default()))
+            .expect("write shb 2");
+        let idb_bad = InterfaceDescriptionBlock {
+            linktype: DataLink::Unknown(65000),
+            snaplen: 65535,
+            options: Vec::new(),
+        };
+        writer
+            .write_block(&NgBlock::InterfaceDescription(idb_bad))
+            .expect("write bad idb");
+        writer
+            .write_block(&NgBlock::EnhancedPacket(EnhancedPacketBlock {
+                interface_id: 0,
+                timestamp: Duration::from_nanos(1_700_000_000_000_000_100),
+                original_len: frame1.len() as u32,
+                data: Cow::Borrowed(&frame1),
+                options: Vec::new(),
+            }))
+            .expect("write skipped epb");
+
+        let res = read_capture_slice_with_warnings(&buf).expect("parse multi-section");
+        assert_eq!(res.frames.len(), 1);
+        assert!(
+            res.warnings.iter().any(|w| w.contains("Skipped 1 packet")),
+            "expected skipped interface warning, got {:?}",
+            res.warnings
+        );
+    }
+
+    /// Verifies `SimplePacketBlock` clamps `data` to `original_len` and `snaplen` (using raw SPB blocks
+    /// to bypass `PcapNgWriter`'s writer-side validation and simulate padded/truncated captures).
+    #[test]
+    fn test_pcapng_spb_clamps_original_len_and_snaplen() {
+        let mut buf = Vec::new();
+        let mut writer = PcapNgWriter::new(&mut buf).expect("create writer");
+        writer
+            .write_block(&NgBlock::InterfaceDescription(InterfaceDescriptionBlock {
+                linktype: DataLink::ETHERNET,
+                snaplen: 20,
+                options: Vec::new(),
+            }))
+            .expect("write idb");
+        drop(writer);
+        let padded = custom_eth_frame(&[0xAA; 16]); // 30 bytes on wire
+        let append_raw_spb = |out: &mut Vec<u8>, orig_len: u32, data: &[u8]| {
+            let pad = (4 - (data.len() % 4)) % 4;
+            let total = (16 + data.len() + pad) as u32;
+            out.extend_from_slice(&0x0000_0003u32.to_le_bytes());
+            out.extend_from_slice(&total.to_le_bytes());
+            out.extend_from_slice(&orig_len.to_le_bytes());
+            out.extend_from_slice(data);
+            out.resize(out.len() + pad, 0);
+            out.extend_from_slice(&total.to_le_bytes());
+        };
+        // SPB 1: padded (`original_len = 18 < data.len() = 30`).
+        append_raw_spb(&mut buf, 18, &padded);
+        // SPB 2: truncated (`original_len = 40 > snaplen = 20`).
+        append_raw_spb(&mut buf, 40, &padded[..20]);
+
+        let res = read_capture_slice_with_warnings(&buf).expect("parse spb");
+        assert_eq!(res.frames.len(), 2);
+        assert_eq!(res.frames[0].eth_bytes.len(), 18);
+        assert!(!res.frames[0].is_truncated);
+        assert_eq!(res.frames[1].eth_bytes.len(), 20);
+        assert!(res.frames[1].is_truncated);
+    }
+
+    /// Verifies `if_fcslen` (bits) and `epb_flags` (bits 5..=8 octets) strip 4-byte Ethernet FCS trailers.
+    #[test]
+    fn test_pcapng_if_fcslen_and_epb_flags_fcs_stripping() {
+        let mut buf = Vec::new();
+        let mut writer = PcapNgWriter::new(&mut buf).expect("create writer");
+        writer
+            .write_block(&NgBlock::InterfaceDescription(InterfaceDescriptionBlock {
+                linktype: DataLink::ETHERNET,
+                snaplen: 65535,
+                options: alloc::vec![
+                    InterfaceDescriptionOption::IfTsResol(InterfaceTsResolution::NANO),
+                    InterfaceDescriptionOption::IfFcsLen(32),
+                ],
+            }))
+            .expect("write idb with if_fcslen=32");
+        let base = custom_eth_frame(&[0x11, 0x22, 0x33, 0x44]);
+        let mut with_corrupt_fcs = base.clone();
+        with_corrupt_fcs.extend_from_slice(&[0xDE, 0xAD, 0xBE, 0xEF]);
+        writer
+            .write_block(&NgBlock::EnhancedPacket(EnhancedPacketBlock {
+                interface_id: 0,
+                timestamp: Duration::from_nanos(1_700_000_000_000_000_000),
+                original_len: with_corrupt_fcs.len() as u32,
+                data: Cow::Borrowed(&with_corrupt_fcs),
+                options: Vec::new(),
+            }))
+            .expect("write epb using if_fcslen");
+
+        // Second interface omits `if_fcslen`, overriding via `epb_flags` bits 5..=8 = 4 bytes.
+        writer
+            .write_block(&NgBlock::InterfaceDescription(InterfaceDescriptionBlock {
+                linktype: DataLink::ETHERNET,
+                snaplen: 65535,
+                options: alloc::vec![InterfaceDescriptionOption::IfTsResol(
+                    InterfaceTsResolution::NANO
+                )],
+            }))
+            .expect("write idb 2");
+        let mut with_good_fcs = base.clone();
+        let crc = crate::packet::ieee8023_crc32(&base);
+        with_good_fcs.extend_from_slice(&crc.to_le_bytes());
+        writer
+            .write_block(&NgBlock::EnhancedPacket(EnhancedPacketBlock {
+                interface_id: 1,
+                timestamp: Duration::from_nanos(1_700_000_000_000_000_010),
+                original_len: with_good_fcs.len() as u32,
+                data: Cow::Borrowed(&with_good_fcs),
+                options: alloc::vec![EnhancedPacketOption::Flags(4u32 << 5)],
+            }))
+            .expect("write epb with epb_flags fcs=4");
+
+        let res = read_capture_slice_with_warnings(&buf).expect("parse fcs");
+        assert_eq!(res.frames.len(), 2);
+        assert_eq!(res.frames[0].eth_bytes.len(), base.len());
+        assert!(res.frames[0].bad_fcs);
+        assert_eq!(res.frames[1].eth_bytes.len(), base.len());
+        assert!(res.frames[1].fcs);
+    }
+
+    /// Verifies negative `if_tsoffset` shifts positive timestamps cleanly and out-of-range interface IDs warn and skip.
+    #[test]
+    fn test_pcapng_negative_tsoffset_and_bad_interface_id() {
+        let mut buf = Vec::new();
+        let mut writer = PcapNgWriter::new(&mut buf).expect("create writer");
+        writer
+            .write_block(&NgBlock::InterfaceDescription(InterfaceDescriptionBlock {
+                linktype: DataLink::ETHERNET,
+                snaplen: 65535,
+                options: alloc::vec![
+                    InterfaceDescriptionOption::IfTsResol(InterfaceTsResolution::NANO),
+                    InterfaceDescriptionOption::IfTsOffset(-100),
+                ],
+            }))
+            .expect("write idb with negative offset");
+        let frame = custom_eth_frame(&[1, 2, 3, 4]);
+        writer
+            .write_block(&NgBlock::EnhancedPacket(EnhancedPacketBlock {
+                interface_id: 0,
+                timestamp: Duration::from_nanos(1_700_000_000_000_000_000),
+                original_len: frame.len() as u32,
+                data: Cow::Borrowed(&frame),
+                options: Vec::new(),
+            }))
+            .expect("write epb");
+        drop(writer);
+
+        // Append a raw EPB referencing out-of-range `interface_id = 99`.
+        let pad = (4 - (frame.len() % 4)) % 4;
+        let total = (32 + frame.len() + pad) as u32;
+        buf.extend_from_slice(&0x0000_0006u32.to_le_bytes());
+        buf.extend_from_slice(&total.to_le_bytes());
+        buf.extend_from_slice(&99u32.to_le_bytes());
+        buf.extend_from_slice(&0u32.to_le_bytes()); // ts_high
+        buf.extend_from_slice(&1u32.to_le_bytes()); // ts_low
+        buf.extend_from_slice(&(frame.len() as u32).to_le_bytes());
+        buf.extend_from_slice(&(frame.len() as u32).to_le_bytes());
+        buf.extend_from_slice(&frame);
+        buf.resize(buf.len() + pad, 0);
+        buf.extend_from_slice(&total.to_le_bytes());
+
+        let res = read_capture_slice_with_warnings(&buf).expect("parse negative tsoffset");
+        assert_eq!(res.frames.len(), 1);
+        assert_eq!(res.frames[0].timestamp_ns, 1_700_000_000_000_000_000);
+        // `pcap-file 3.0.0` rejects out-of-range `interface_id = 99` during block decoding;
+        // verify the container reader salvages the preceding frame and records a warning.
+        assert!(
+            res.warnings
+                .iter()
+                .any(|w| w.contains("salvaged 1 preceding packet")),
+            "expected salvage warning for out-of-range interface_id, got {:?}",
+            res.warnings
+        );
+    }
 }

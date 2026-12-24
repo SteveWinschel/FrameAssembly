@@ -1,13 +1,13 @@
-# FrameAssembly (.frasm v3.7.0) - Syntax Highlighting & Live Linter
+# FrameAssembly (.frasm v3.8.0) - Syntax Highlighting & Live Linter
 
 [**Try in Browser**](https://frameassembly-lang.dev/) • [**Learn**](https://frameassembly-lang.dev/learn) • [**Documentation**](https://frameassembly-lang.dev/docs) • [**Use Cases**](https://frameassembly-lang.dev/use-cases) • [**Crates.io (`cargo install frameassembly`)**](https://crates.io/crates/frameassembly) • [**GitHub**](https://github.com/SteveWinschel/FrameAssembly)
 
-Syntax highlighting, editor navigation, and live WebAssembly error checking for **FrameAssembly** (`.frasm` v3.7.0) files across 206 Layer 2 through Layer 7 protocols (`34` L2, `39` L3, `5` L4, `128` L7), built for engineers generating and editing traffic captures for Wireshark, `tshark`, `tcpreplay`, Suricata, Zeek, Checkmk, and Zabbix.
+Syntax highlighting, editor navigation, and live WebAssembly error checking for **FrameAssembly** (`.frasm` v3.8.0) files across 1,175 Layer 2 through Layer 7 protocols (`221` L2, `138` L3, `8` L4, `808` L7), built for engineers generating and editing traffic captures for Wireshark, `tshark`, `tcpreplay`, Suricata, Zeek, Checkmk, and Zabbix.
 
 ## Features
 
 1. **Syntax Highlighting & Snippets (`.frasm` & Markdown Runbooks):**
-   - Highlights `host`, `flow`, `repeat`, and `compile` blocks, all 206 protocols and modifiers, IPv4/IPv6/MAC addresses, OIDs, and `wait` durations (`ns`, `us`, `ms`, `s`, `m`) using `source.frameassembly` (`text/vnd.frameassembly`).
+   - Highlights `host`, `flow`, `repeat`, and `compile` blocks, all 1,175 protocols and modifiers, IPv4/IPv6/MAC addresses, OIDs, and `wait` durations (`ns`, `us`, `ms`, `s`, `m`) using `source.frameassembly` (`text/vnd.frameassembly`).
    - Provides structural snippets for `host`, `flow`, `compile`, and `repeat` blocks, and highlights fenced ```` ```frameassembly ```` and ```` ```frasm ```` blocks inside Markdown (`markdown.frameassembly.codeblock`).
    - Configures `//` comments, hyphen-aware selection (`fw-dmz-01`), `{...}`/`(...)`/`"..."` pairs, and the `.frasm` file icon without colliding with x86 Flat Assembler (`;` comments) or FPGA FASM (`#` comments).
 2. **Live Linting & 1-Click Quick Fixes:**
@@ -52,9 +52,9 @@ compile { link_down_alert(core_sw, zabbix) }
 
 More recipes for Shadow IT/NDR checks, stateful firewalls, VLAN/QinQ, OT/SCADA, 5G core, and PCAP sanitization live at [**frameassembly-lang.dev/use-cases**](https://frameassembly-lang.dev/use-cases).
 
-## Protocol Coverage (206 Native Protocols)
+## Protocol Coverage (1,175 Native Protocols)
 
-FrameAssembly supports **206 protocols** across Layer 2 (`34`: switching, VLAN/QinQ/MPLS, TSN/redundancy, SAN), Layer 3 (`39`: ICMP, tunnels, VPNs, routing), Layer 4 (`5`: `tcp`, `udp`, `sctp`, `dccp`, `udplite`), and Layer 7 (`128`: SNMPv1/v2c/v3, web/TLS/QUIC, telecom/5G, databases/brokers, and industrial OT/SCADA). See [**frameassembly-lang.dev/docs**](https://frameassembly-lang.dev/docs) for the full field reference.
+FrameAssembly supports **1,175 protocols** across Layer 2 (`221`: switching, VLAN/QinQ/MPLS, PPPoE/PPP, TSN/redundancy, SAN, IEEE 1722 ACF, MCTP `LINUX_SLL2`, raw `eth`/`llc`), Layer 3 (`138`: ICMP, tunnels, VPNs, routing, MANET, raw `rawip`), Layer 4 (`8`: `tcp`, `udp`, `sctp`, `dccp`, `udplite`, `cltp`, `ipxspx`, `xnsspp`), and Layer 7 (`808`: SNMPv1/v2c/v3, web/TLS/PQC/QUIC/OHTTP/MASQUE, telecom/5G/SIGTRAN/eSIM, ONC-RPC/DCE-RPC/OSI, databases/brokers/VCS, IoT/wireless/GSMTAP, gaming/media, automotive/UAV, and industrial OT/SCADA). See [**frameassembly-lang.dev/docs**](https://frameassembly-lang.dev/docs) for the full field reference.
 
 ## License
 

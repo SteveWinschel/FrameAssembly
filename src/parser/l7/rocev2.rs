@@ -20,43 +20,44 @@ use crate::parser::{ParsedField, Stream, parse_any_str, parse_u32, parse_u64, ta
 pub(crate) fn parse_rocev2_field<'i, 'a>(input: &mut Stream<'i, 'a>) -> PResult<ParsedField<'a>> {
     alt((
         alt((
-            tag(Token::Rocev2)
+            tag(Token::Kw("rocev2"))
                 .map(|(_, s)| ParsedField::Protocol(Protocol::Rocev2, (s.start, s.len()))),
-            tag(Token::Read).map(|(_, s)| {
+            tag(Token::Kw("read")).map(|(_, s)| {
                 ParsedField::L7StringField("ROCE_OPCODE", "rdmaread", (s.start, s.len()))
             }),
-            tag(Token::Write).map(|(_, s)| {
+            tag(Token::Kw("write")).map(|(_, s)| {
                 ParsedField::L7StringField("ROCE_OPCODE", "rdmawrite", (s.start, s.len()))
             }),
-            (tag(Token::Opcode), cut_err(parse_any_str)).map(|((_, s), v)| {
+            (tag(Token::Kw("opcode")), cut_err(parse_any_str)).map(|((_, s), v)| {
                 ParsedField::L7StringField("ROCE_OPCODE", v, (s.start, s.end - s.start))
             }),
-            (tag(Token::Pkey), cut_err(parse_u32))
+            (tag(Token::Kw("pkey")), cut_err(parse_u32))
                 .map(|((_, s), v)| ParsedField::L7U32Field("PKEY", v, (s.start, s.end - s.start))),
-            (tag(Token::DestQp), cut_err(parse_u32)).map(|((_, s), v)| {
+            (tag(Token::Kw("destqp")), cut_err(parse_u32)).map(|((_, s), v)| {
                 ParsedField::L7U32Field("DEST_QP", v, (s.start, s.end - s.start))
             }),
-            tag(Token::AckReq).map(|(_, s)| ParsedField::L7Flag("ACK_REQ", (s.start, s.len()))),
+            tag(Token::Kw("ackreq"))
+                .map(|(_, s)| ParsedField::L7Flag("ACK_REQ", (s.start, s.len()))),
         )),
         alt((
-            (tag(Token::SeqNum), cut_err(parse_u32)).map(|((_, s), v)| {
+            (tag(Token::Kw("seqnum")), cut_err(parse_u32)).map(|((_, s), v)| {
                 ParsedField::L7U32Field("ROCE_PSN", v, (s.start, s.end - s.start))
             }),
-            (tag(Token::Addr), cut_err(parse_u64)).map(|((_, s), v)| {
+            (tag(Token::Kw("addr")), cut_err(parse_u64)).map(|((_, s), v)| {
                 ParsedField::L7U64Field("ROCE_VA", v, (s.start, s.end - s.start))
             }),
-            (tag(Token::Key), cut_err(parse_u32))
+            (tag(Token::Kw("key")), cut_err(parse_u32))
                 .map(|((_, s), v)| ParsedField::L7U32Field("RKEY", v, (s.start, s.end - s.start))),
-            (tag(Token::Count), cut_err(parse_u32)).map(|((_, s), v)| {
+            (tag(Token::Kw("count")), cut_err(parse_u32)).map(|((_, s), v)| {
                 ParsedField::L7U32Field("DMA_LEN", v, (s.start, s.end - s.start))
             }),
-            (tag(Token::Status), cut_err(parse_u32)).map(|((_, s), v)| {
+            (tag(Token::Kw("status")), cut_err(parse_u32)).map(|((_, s), v)| {
                 ParsedField::L7U32Field("ROCE_SYNDROME", v, (s.start, s.end - s.start))
             }),
-            (tag(Token::MsgId), cut_err(parse_u32)).map(|((_, s), v)| {
+            (tag(Token::Kw("msgid")), cut_err(parse_u32)).map(|((_, s), v)| {
                 ParsedField::L7U32Field("ROCE_MSN", v, (s.start, s.end - s.start))
             }),
-            (tag(Token::Crc), cut_err(parse_u32))
+            (tag(Token::Kw("crc")), cut_err(parse_u32))
                 .map(|((_, s), v)| ParsedField::L7U32Field("ICRC", v, (s.start, s.end - s.start))),
         )),
     ))

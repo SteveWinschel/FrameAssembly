@@ -2,16 +2,16 @@
 
 [package]
 name = "frameassembly-dataset-generator"
-version = "3.7.0"
+version = "3.8.0"
 edition = "2024"
 rust-version = "1.89"
 publish = false
-description = "Deterministic offline dataset generator for the FrameAssembly AI Dataset across 206 L2-L7 protocols."
+description = "Deterministic offline dataset generator for the FrameAssembly AI Dataset across 1,175 L2-L7 protocols."
 authors = ["Steve Winschel"]
 license = "MIT"
 
 [dependencies]
-frameassembly = { path = "../..", version = "3.7.0" }
+frameassembly = { path = "../..", version = "3.8.0" }
 miette = { version = "7.6.0", default-features = false }
 sha2 = "0.11.3"
 
@@ -30,3 +30,9 @@ unescaped_backticks = "warn"
 [lints.clippy]
 missing_docs_in_private_items = "warn"
 undocumented_unsafe_blocks = "warn"
+allow_attributes_without_reason = "warn"
+unwrap_used = "warn"
+expect_used = "warn"
+todo = "warn"
+unimplemented = "warn"
+dbg_macro = "warn"

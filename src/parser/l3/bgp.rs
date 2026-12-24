@@ -33,31 +33,37 @@ fn parse_bgp_arg<'i, 'a>(input: &mut Stream<'i, 'a>) -> PResult<&'a str> {
 pub(crate) fn parse_bgp_field<'i, 'a>(input: &mut Stream<'i, 'a>) -> PResult<ParsedField<'a>> {
     alt((
         alt((
-            tag(Token::Bgp).map(|(_, s)| ParsedField::Protocol(Protocol::Bgp, (s.start, s.len()))),
-            tag(Token::Open).map(|(_, s)| ParsedField::BgpType(BgpType::Open, (s.start, s.len()))),
-            tag(Token::Update)
+            tag(Token::Kw("bgp"))
+                .map(|(_, s)| ParsedField::Protocol(Protocol::Bgp, (s.start, s.len()))),
+            tag(Token::Kw("open"))
+                .map(|(_, s)| ParsedField::BgpType(BgpType::Open, (s.start, s.len()))),
+            tag(Token::Kw("update"))
                 .map(|(_, s)| ParsedField::BgpType(BgpType::Update, (s.start, s.len()))),
-            tag(Token::Notification)
+            tag(Token::Kw("notification"))
                 .map(|(_, s)| ParsedField::BgpType(BgpType::Notification, (s.start, s.len()))),
-            tag(Token::Keepalive)
+            tag(Token::Kw("keepalive"))
                 .map(|(_, s)| ParsedField::BgpType(BgpType::Keepalive, (s.start, s.len()))),
         )),
         alt((
-            (tag(Token::Asn), cut_err(parse_u32))
+            (tag(Token::Kw("asn")), cut_err(parse_u32))
                 .map(|((_, s), v)| ParsedField::Asn(v, (s.start, s.end - s.start))),
-            (tag(Token::HoldTime), cut_err(parse_u16))
+            (tag(Token::Kw("holdtime")), cut_err(parse_u16))
                 .map(|((_, s), v)| ParsedField::HoldTime(v, (s.start, s.end - s.start))),
-            (tag(Token::BgpId), cut_err(parse_ip))
+            (tag(Token::Kw("bgpid")), cut_err(parse_ip))
                 .map(|((_, s), v)| ParsedField::BgpId(v, (s.start, s.end - s.start))),
-            (alt((tag(Token::Prefix), tag(Token::Nlri))), parse_any_str).map(|((_, s), v)| {
-                ParsedField::PrefixVal(None, Some(v), (s.start, s.end - s.start))
-            }),
-            (tag(Token::NextHop), cut_err(parse_ip))
+            (
+                alt((tag(Token::Kw("prefix")), tag(Token::Kw("nlri")))),
+                parse_any_str,
+            )
+                .map(|((_, s), v)| {
+                    ParsedField::PrefixVal(None, Some(v), (s.start, s.end - s.start))
+                }),
+            (tag(Token::Kw("nexthop")), cut_err(parse_ip))
                 .map(|((_, s), v)| ParsedField::NextHop(v, (s.start, s.end - s.start))),
-            (tag(Token::Withdraw), parse_bgp_arg).map(|((_, s), v)| {
+            (tag(Token::Kw("withdraw")), parse_bgp_arg).map(|((_, s), v)| {
                 ParsedField::L7StringField("BGP_WITHDRAW", v, (s.start, s.end - s.start))
             }),
-            (tag(Token::Community), parse_bgp_arg)
+            (tag(Token::Kw("community")), parse_bgp_arg)
                 .map(|((_, s), v)| ParsedField::Community(v, (s.start, s.end - s.start))),
         )),
     ))

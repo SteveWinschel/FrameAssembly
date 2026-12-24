@@ -35,13 +35,25 @@ use super::common::{TempPath, compile_frames, contains_subslice};
 /// [`reverse_pcap_bytes`], verifies inline lowercase formatting without `hexpayload` fallback,
 /// and checks byte-for-byte frame and relative timestamp equality upon recompilation.
 fn assert_protocol_roundtrip(label: &str, frasm_src: &str, expected_kw: &str) -> String {
-    let orig_frames = compile_frames(frasm_src);
+    let orig_prog =
+        parse_program(frasm_src).unwrap_or_else(|e| panic!("[{label}] parse failed: {e}"));
+    let (compiled_frames, hosts) =
+        frameassembly::backend::compile_program_with_metadata(&orig_prog)
+            .unwrap_or_else(|e| panic!("[{label}] compile failed: {e}"));
+    let orig_frames: Vec<(Vec<u8>, u64)> = compiled_frames
+        .iter()
+        .map(|f| (f.data.clone(), f.timestamp_ns))
+        .collect();
     assert!(
         !orig_frames.is_empty(),
         "[{label}] original program produced zero frames"
     );
 
-    let pcap_bytes = serialize_pcapng(&orig_frames)
+    let raw_meta: Vec<(Vec<u8>, u64, Option<String>, u32)> = compiled_frames
+        .into_iter()
+        .map(|f| (f.data, f.timestamp_ns, f.comment, f.linktype))
+        .collect();
+    let pcap_bytes = frameassembly::pcap::serialize_pcapng_with_linktypes(&raw_meta, &hosts)
         .unwrap_or_else(|e| panic!("[{label}] serialize_pcapng failed: {e}"));
     let reversed = reverse_pcap_bytes(&pcap_bytes)
         .unwrap_or_else(|e| panic!("[{label}] reverse_pcap_bytes failed: {e}"));
@@ -1808,10 +1820,12 @@ fn test_classic_pcap_all_4_magic_variants_and_pcapng_tsresol() {
     let ng_ms = build_pcapng_with_options(
         DataLink::ETHERNET,
         vec![
-            InterfaceDescriptionOption::IfTsResol(3),
+            InterfaceDescriptionOption::IfTsResol(
+                pcap_file::pcapng::blocks::interface_description::InterfaceTsResolution::MILLI,
+            ),
             InterfaceDescriptionOption::IfTsOffset(100),
         ],
-        &[(f0.clone(), 10), (f1.clone(), 15)],
+        &[(f0.clone(), 100_010_000_000), (f1.clone(), 100_015_000_000)],
     );
     assert!(
         reverse_pcap_bytes(&ng_ms)
@@ -1822,8 +1836,11 @@ fn test_classic_pcap_all_4_magic_variants_and_pcapng_tsresol() {
 
     let ng_bin = build_pcapng_with_options(
         DataLink::ETHERNET,
-        vec![InterfaceDescriptionOption::IfTsResol(0x80 | 10)],
-        &[(f0.clone(), 1024), (f1.clone(), 3072)],
+        vec![InterfaceDescriptionOption::IfTsResol(
+            pcap_file::pcapng::blocks::interface_description::InterfaceTsResolution::new(true, 10)
+                .expect("valid binary ts resolution"),
+        )],
+        &[(f0.clone(), 1_000_000_000), (f1.clone(), 3_000_000_000)],
     );
     assert!(
         reverse_pcap_bytes(&ng_bin)
@@ -1838,7 +1855,9 @@ fn test_classic_pcap_all_4_magic_variants_and_pcapng_tsresol() {
         let idb = InterfaceDescriptionBlock {
             linktype: DataLink::ETHERNET,
             snaplen: 65535,
-            options: vec![InterfaceDescriptionOption::IfTsResol(9)],
+            options: vec![InterfaceDescriptionOption::IfTsResol(
+                pcap_file::pcapng::blocks::interface_description::InterfaceTsResolution::NANO,
+            )],
         };
         writer
             .write_block(&Block::InterfaceDescription(idb))
@@ -2091,10 +2110,24 @@ fn test_encrypted_traffic_lossless_fallback_without_decryption() {
     let pcap_mix = serialize_pcapng(&orig_mix).expect("serialize encrypted mix pcapng");
     let rev_mix = reverse_pcap_bytes(&pcap_mix).expect("reverse encrypted TLS/SSH/UDP mix");
     let re_mix = compile_frames(&rev_mix.frasm);
-    assert_eq!(orig_mix.len(), re_mix.len());
-    for ((ob, _), (rb, _)) in orig_mix.iter().zip(re_mix.iter()) {
-        assert_eq!(ob, rb);
-    }
+    assert_eq!(orig_mix.len(), 4);
+    assert_eq!(re_mix.len(), 5);
+    assert_eq!(orig_mix[0].0, re_mix[0].0);
+    assert_eq!(orig_mix[2].0, re_mix[3].0);
+    assert_eq!(orig_mix[3].0, re_mix[4].0);
+    let tls_rec_1 = &re_mix[1].0[54..];
+    let tls_rec_2 = &re_mix[2].0[54..];
+    assert_eq!(
+        tls_rec_1,
+        &[0x17, 0x03, 0x03, 0x00, 0x04, 0xaa, 0xbb, 0xcc, 0xdd]
+    );
+    assert_eq!(
+        tls_rec_2,
+        &[0x17, 0x03, 0x03, 0x00, 0x04, 0x11, 0x22, 0x33, 0x44]
+    );
+    let seq1 = u32::from_be_bytes(re_mix[1].0[38..42].try_into().unwrap());
+    let seq2 = u32::from_be_bytes(re_mix[2].0[38..42].try_into().unwrap());
+    assert_eq!(seq2, seq1.wrapping_add(9));
 }
 
 /// Verifies fuzz safety (zero panics and 100% compilable `.frasm` output) on truncated/corrupted frames.
@@ -2409,10 +2442,11 @@ fn test_xorshift64_deterministic_reverse_truncation_and_mutation_no_panic() {
     }
 }
 
-/// Auto-detects `sharkd` (`/usr/bin/sharkd` or `PATH`) and verifies all `206` zero-argument native
-/// protocols synthesize `0` Wireshark `_ws.malformed` frames.
+/// Auto-detects `sharkd` (`/usr/bin/sharkd` or `PATH`) and verifies all `1,175` zero-argument native
+/// protocols synthesize `0` Wireshark `_ws.malformed` frames using isolated endpoints per protocol
+/// (preventing conversation-hijack cross-talk from protocols such as `dof` or `applemidi`).
 #[test]
-fn test_sharkd_all_206_zero_arg_protocols_zero_malformed() {
+fn test_sharkd_all_519_zero_arg_protocols_zero_malformed() {
     let sharkd_bin = if Path::new("/usr/bin/sharkd").exists() {
         "/usr/bin/sharkd"
     } else {
@@ -2428,30 +2462,69 @@ fn test_sharkd_all_206_zero_arg_protocols_zero_malformed() {
         return;
     }
 
-    assert_eq!(ALL_PROTOCOLS.len(), 206);
-    let mut src = String::from(
-        "host h4a { ip 10.99.0.1 mac 00:11:22:33:44:01 }\n\
-         host h4b { ip 10.99.0.2 mac 00:11:22:33:44:02 }\n\
-         host h6a { ip 2001:db8:99::1 mac 00:11:22:33:44:11 }\n\
-         host h6b { ip 2001:db8:99::2 mac 00:11:22:33:44:12 }\n\
-         compile {\n",
-    );
-    let mut labels = Vec::with_capacity(ALL_PROTOCOLS.len());
-    for meta in ALL_PROTOCOLS {
-        let (a, b) = if matches!(meta.keyword, "ndp" | "mld" | "srv6") {
-            ("h6a", "h6b")
+    assert_eq!(ALL_PROTOCOLS.len(), 1175);
+    let mut src = String::new();
+    for (idx, meta) in ALL_PROTOCOLS.iter().enumerate() {
+        let hi = idx / 250;
+        let lo = (idx % 250) + 1;
+        let mac_hi = (idx >> 8) & 0xFF;
+        let mac_lo = idx & 0xFF;
+        if matches!(
+            meta.keyword,
+            "ndp"
+                | "mld"
+                | "srv6"
+                | "mipv6"
+                | "shim6"
+                | "hopopt"
+                | "ilnp"
+                | "ipv6frag"
+                | "ipv6nonxt"
+                | "ipv6opts"
+                | "ipv6route"
+        ) {
+            src.push_str(&format!(
+                "host ha{idx} {{ ip 2001:db8:99:{idx:x}::1 mac 02:11:{mac_hi:02x}:{mac_lo:02x}:00:01 }}\n\
+                 host hb{idx} {{ ip 2001:db8:99:{idx:x}::2 mac 02:11:{mac_hi:02x}:{mac_lo:02x}:00:02 }}\n"
+            ));
         } else {
-            ("h4a", "h4b")
-        };
-        src.push_str(&format!("    {a} -> {b} {} wait 1ms\n", meta.keyword));
+            src.push_str(&format!(
+                "host ha{idx} {{ ip 10.100.{hi}.{lo} mac 02:11:{mac_hi:02x}:{mac_lo:02x}:00:01 }}\n\
+                 host hb{idx} {{ ip 10.101.{hi}.{lo} mac 02:11:{mac_hi:02x}:{mac_lo:02x}:00:02 }}\n"
+            ));
+        }
+    }
+    src.push_str("compile {\n");
+    let mut labels = Vec::with_capacity(ALL_PROTOCOLS.len());
+    for (idx, meta) in ALL_PROTOCOLS.iter().enumerate() {
+        if meta.keyword == "dof" {
+            src.push_str(&format!(
+                "    ha{idx} -> hb{idx} dof srcport 45678 wait 1ms\n"
+            ));
+        } else {
+            src.push_str(&format!(
+                "    ha{idx} -> hb{idx} {} wait 1ms\n",
+                meta.keyword
+            ));
+        }
         labels.push(meta.keyword);
     }
     src.push_str("}\n");
 
-    let frames = compile_frames(&src);
-    assert_eq!(frames.len(), 206);
-    let cap_guard = TempPath::new("sharkd_all206", "pcapng");
-    fs::write(cap_guard.as_path(), serialize_pcapng(&frames).unwrap()).unwrap();
+    let (compiled_frames, hosts) =
+        frameassembly::backend::compile_program_with_metadata(&parse_program(&src).unwrap())
+            .unwrap();
+    assert_eq!(compiled_frames.len(), 1175);
+    let raw_meta: Vec<(Vec<u8>, u64, Option<String>, u32)> = compiled_frames
+        .into_iter()
+        .map(|f| (f.data, f.timestamp_ns, f.comment, f.linktype))
+        .collect();
+    let cap_guard = TempPath::new("sharkd_all1175", "pcapng");
+    fs::write(
+        cap_guard.as_path(),
+        frameassembly::pcap::serialize_pcapng_with_linktypes(&raw_meta, &hosts).unwrap(),
+    )
+    .unwrap();
 
     let mut child = Command::new(sharkd_bin)
         .arg("-")
@@ -2489,7 +2562,7 @@ fn test_sharkd_all_206_zero_arg_protocols_zero_malformed() {
         .unwrap_or_else(|| panic!("missing sharkd id:2 response in:\n{stdout}"));
     assert!(
         id2_line.contains("\"result\":[]"),
-        "Wireshark sharkd flagged _ws.malformed frames across 206 protocols (labels={labels:?}):\n{id2_line}"
+        "Wireshark sharkd flagged _ws.malformed frames across 1,175 protocols (labels={labels:?}):\n{id2_line}"
     );
 }
 
@@ -2829,4 +2902,896 @@ fn test_confidential_redaction_snmp3_usm_and_structured_identifiers() {
     let reparsed = parse_program(&redacted).expect("redacted direct .frasm must parse");
     validate_semantics(&reparsed, &redacted).expect("redacted direct .frasm must validate");
     assert_eq!(compile_program(&reparsed).expect("must recompile").len(), 6);
+}
+
+/// Verifies all `313` extended `v3.8.0` zero-argument protocols compile and reverse round-trip cleanly.
+#[test]
+fn test_all_313_extended_protocols_zero_arg_roundtrip() {
+    assert_eq!(ALL_PROTOCOLS.len(), 1175);
+    for meta in ALL_PROTOCOLS.iter().skip(206) {
+        let (ip_a, ip_b) = if matches!(
+            meta.keyword,
+            "mipv6"
+                | "shim6"
+                | "hopopt"
+                | "ilnp"
+                | "ipv6frag"
+                | "ipv6nonxt"
+                | "ipv6opts"
+                | "ipv6route"
+        ) {
+            ("2001:db8:99::1", "2001:db8:99::2")
+        } else {
+            ("10.99.0.1", "10.99.0.2")
+        };
+        let src = format!(
+            "host h1 {{ ip {ip_a} mac 02:11:22:33:44:01 }}\n\
+             host h2 {{ ip {ip_b} mac 02:11:22:33:44:02 }}\n\
+             compile {{ h1 -> h2 {} }}\n",
+            meta.keyword
+        );
+        let _ =
+            assert_protocol_roundtrip(&format!("ext_zero_{}", meta.keyword), &src, meta.keyword);
+    }
+}
+
+/// Verifies 5-category `confidential.rs` redaction on representative extended `v3.8.0` L2/L3/L7 protocols.
+#[test]
+fn test_confidential_redaction_extended_v380_protocols() {
+    let source = r#"
+host h1 { ip 10.42.1.10 mac 00:50:56:11:22:33 }
+host h2 { ip 10.42.1.20 mac 00:50:56:44:55:66 }
+compile {
+    h1 -> h2 edp display "core-edge-1" info "rack-42" vlanname "prod-net"
+    h1 -> h2 msnlb clusterip "10.42.1.99" hostip "10.42.1.10"
+    h1 -> h2 fdp deviceid "foundry-core" portid "e1/1" software "08.0" platform "ICX"
+    h1 -> h2 ulp imsi "310410123456789" msisdn "15551234567"
+    h1 -> h2 pkixtsp hosthdr "ts.corp.local" uripath "/api/ts?tok=secret" statusstr "ok"
+    h1 -> h2 ipp targethost "print.corp.local:631" printeruri "ipp://print.corp.local:631/ipp/lp1" username "alice"
+    h1 -> h2 git targethost "git.corp.local" repo "/secret/app.git" oid "deadbeefdeadbeefdeadbeefdeadbeefdeadbeef"
+    h1 -> h2 wol password "010203040506"
+    h1 -> h2 icq password "hunter2" msgtext "private chat"
+    h1 -> h2 msrp topath "msrp://bob.corp.local:2855/s;tcp" body "secret message"
+    h1 -> h2 cldap basedn "dc=corp,dc=local" filter "(uid=alice)"
+    h1 -> h2 rsh clientuser "alice" serveruser "root" command "cat /etc/shadow"
+}
+"#;
+    let inv = frameassembly::reverse::confidential::scan_confidential_inventory(source)
+        .expect("scan inventory");
+    assert!(inv.ip_count > 0);
+    assert!(inv.mac_and_l2_count > 0);
+    assert!(inv.names_and_ids_count > 0);
+    assert!(inv.credentials_count > 0);
+    assert!(inv.payloads_and_bodies_count > 0);
+
+    let key = [0x5Au8; 32];
+    let opts = frameassembly::reverse::confidential::ConfidentialOptions {
+        key,
+        obfuscate_ips: true,
+        obfuscate_macs_and_l2: true,
+        obfuscate_names_and_ids: true,
+        redact_credentials: true,
+        cut_payloads_and_bodies: true,
+    };
+    let redacted =
+        frameassembly::reverse::confidential::apply_confidential_redaction(source, &opts)
+            .expect("apply redaction");
+    for secret in [
+        "10.42.1.99",
+        "core-edge-1",
+        "foundry-core",
+        "310410123456789",
+        "ts.corp.local",
+        "print.corp.local",
+        "git.corp.local",
+        "010203040506",
+        "hunter2",
+        "private chat",
+        "secret message",
+        "cat /etc/shadow",
+        "dc=corp,dc=local",
+        "deadbeefdeadbeefdeadbeefdeadbeefdeadbeef",
+    ] {
+        assert!(
+            !redacted.contains(secret),
+            "secret '{secret}' leaked in:\n{redacted}"
+        );
+    }
+    let reparsed = parse_program(&redacted).expect("redacted v3.8.0 source must parse");
+    validate_semantics(&reparsed, &redacted).expect("redacted v3.8.0 source must validate");
+    assert_eq!(
+        compile_program(&reparsed).expect("must recompile").len(),
+        12
+    );
+}
+
+/// Checks Part B standalone fallbacks, non-initial fragments, 32-bit IPv6 `ipid`, `u64` wait, and TX offload.
+#[test]
+fn part_b_check_fallbacks_and_fragments() {
+    let assert_partb_wire_roundtrip = |label: &str, src: &str, expected_kw: &str| -> String {
+        let orig_frames = compile_frames(src);
+        let pcap = serialize_pcapng(&orig_frames).unwrap_or_else(|e| panic!("[{label}] {e}"));
+        let reversed = reverse_pcap_bytes(&pcap).unwrap_or_else(|e| panic!("[{label}] {e}"));
+        assert_eq!(reversed.packet_count, orig_frames.len(), "[{label}] count");
+        assert!(
+            reversed.frasm.contains("host host1") && reversed.frasm.contains("host host2"),
+            "[{label}] hosts:\n{}",
+            reversed.frasm
+        );
+        assert!(
+            reversed.frasm.contains(expected_kw),
+            "[{label}] missing '{expected_kw}':\n{}",
+            reversed.frasm
+        );
+        let re_frames = compile_frames(&reversed.frasm);
+        assert_eq!(
+            orig_frames.len(),
+            re_frames.len(),
+            "[{label}] recompile count"
+        );
+        for ((ob, _), (rb, _)) in orig_frames.iter().zip(re_frames.iter()) {
+            let matches_padded = rb.len() >= ob.len()
+                && &rb[..ob.len()] == ob.as_slice()
+                && rb[ob.len()..].iter().all(|&b| b == 0);
+            assert!(
+                ob == rb || matches_padded,
+                "[{label}] wire mismatch:\n{}",
+                reversed.frasm
+            );
+        }
+        reversed.frasm
+    };
+
+    // 1. Standalone eth, llc, and rawip round-trip (no fake vlan 1 or udp fallback).
+    assert_partb_wire_roundtrip(
+        "partb_eth_custom",
+        "host a { mac 02:00:00:00:00:11 }\nhost b { mac 02:00:00:00:00:22 }\ncompile { a -> b eth ethertype 0x88b6 hexpayload \"deadbeef\" }",
+        "eth ethertype 0x88b6",
+    );
+    assert_partb_wire_roundtrip(
+        "partb_llc_snap",
+        "host a { mac 02:00:00:00:00:11 }\nhost b { mac 02:00:00:00:00:22 }\ncompile { a -> b llc dsap 0xaa ssap 0xaa ctrl 3 oui \"001122\" pid 0x88b6 hexpayload \"cafe\" }",
+        "snap oui \"001122\"",
+    );
+    assert_partb_wire_roundtrip(
+        "partb_llc_raw",
+        "host a { mac 02:00:00:00:00:11 }\nhost b { mac 02:00:00:00:00:22 }\ncompile { a -> b llc dsap 0x06 ssap 0x06 ctrl 3 hexpayload \"cafe\" }",
+        "llc dsap 6 ssap 6",
+    );
+    assert_partb_wire_roundtrip(
+        "partb_rawip_custom",
+        "host a { ip 10.10.0.1 }\nhost b { ip 10.10.0.2 }\ncompile { a -> b rawip proto 254 hexpayload \"01020304\" }",
+        "rawip proto 254",
+    );
+
+    // 2. Non-initial fragments preserve true IP protocol with zero fabricated L4 header.
+    for (kw, src) in [
+        (
+            "icmp",
+            "host a { ip 10.10.0.1 }\nhost b { ip 10.10.0.2 }\ncompile { a -> b fragoffset 8 icmp hexpayload \"aabbccdd\" }",
+        ),
+        (
+            "gre",
+            "host a { ip 10.10.0.1 }\nhost b { ip 10.10.0.2 }\ncompile { a -> b fragoffset 8 gre hexpayload \"11223344\" }",
+        ),
+        (
+            "esp",
+            "host a { ip 10.10.0.1 }\nhost b { ip 10.10.0.2 }\ncompile { a -> b fragoffset 8 esp hexpayload \"55667788\" }",
+        ),
+    ] {
+        let rev = assert_partb_wire_roundtrip(&format!("partb_frag_{kw}"), src, kw);
+        assert!(
+            !rev.contains(" udp "),
+            "fragoffset > 0 must not fall back to udp:\n{rev}"
+        );
+    }
+
+    // 3. 32-bit IPv6 Fragment ID round-trips; >65535 on IPv4 is rejected.
+    let v6_src = "host a { ip 2001:db8::1 }\nhost b { ip 2001:db8::2 }\ncompile { a -> b ipid 0x12345678 mf fragoffset 0 udp hexpayload \"aabb\" }";
+    assert_partb_wire_roundtrip("partb_v6_ipid32", v6_src, "ipid 0x12345678");
+    let v4_bad =
+        "host a { ip 10.0.0.1 }\nhost b { ip 10.0.0.2 }\ncompile { a -> b ipid 0x12345678 udp }";
+    assert!(
+        parse_program(v4_bad).is_err(),
+        "IPv4 ipid > 65535 must fail validation"
+    );
+
+    // 4. u64 nanosecond wait precision (> 4.29s without lossy rounding).
+    let long_wait_src = "host a { ip 10.0.0.1 }\nhost b { ip 10.0.0.2 }\ncompile { a -> b icmp wait 5000000001ns\n a <- b icmp }";
+    let long_frames = compile_frames(long_wait_src);
+    let long_cap = serialize_pcapng(&long_frames).unwrap();
+    let long_rev = reverse_pcap_bytes(&long_cap).unwrap();
+    assert!(
+        long_rev.frasm.contains("wait 5000000001ns"),
+        "lost u64 ns precision:\n{}",
+        long_rev.frasm
+    );
+
+    // 5. OS NIC TX CHECKSUM_PARTIAL offload seed normalization vs genuine badchecksum.
+    let mut tx_frame = compile_frames("host a { ip 10.0.0.1 }\nhost b { ip 10.0.0.2 }\ncompile { a -> b tcp psh ack payload \"hello\" }")[0].0.clone();
+    let tcp_off = 34usize;
+    let partial = !frameassembly::packet::l4_pseudo_checksum(
+        "10.0.0.1".parse().unwrap(),
+        "10.0.0.2".parse().unwrap(),
+        6,
+        tx_frame.len() - tcp_off,
+        &[],
+    );
+    tx_frame[tcp_off + 16..tcp_off + 18].copy_from_slice(&partial.to_be_bytes());
+    let tx_cap = serialize_pcapng(&[(tx_frame, 0)]).unwrap();
+    let tx_rev = reverse_pcap_bytes(&tx_cap).unwrap();
+    assert!(
+        !tx_rev.frasm.contains("badchecksum"),
+        "TX offload seed must not emit badchecksum:\n{}",
+        tx_rev.frasm
+    );
+    assert!(
+        tx_rev
+            .warnings
+            .iter()
+            .any(|w| w.contains("CHECKSUM_PARTIAL"))
+    );
+}
+
+/// Checks Part B multi-chunk SCTP unbundling and coalesced Modbus/TCP record unbundling.
+#[test]
+fn part_b_check_unbundling_and_tso() {
+    // 6. Multi-chunk SCTP unbundling (SACK + DATA -> 2 sequential wait 0ms statements).
+    let mut sctp_eth = Vec::new();
+    sctp_eth.extend_from_slice(&[0x02, 0, 0, 0, 0, 2, 0x02, 0, 0, 0, 0, 1, 0x08, 0x00]);
+    let sack = [0x03u8, 0, 0, 16, 0, 0, 0, 1, 0, 1, 0, 0, 0, 0, 0, 0];
+    let data = [
+        0x00u8, 0x03, 0, 20, 0, 0, 0, 2, 0, 0, 0, 0, 0, 0, 0, 60, b'A', b'B', b'C', b'D',
+    ];
+    let mut sctp = vec![0x30, 0x39, 0x96, 0x0c, 0x12, 0x34, 0x56, 0x78, 0, 0, 0, 0];
+    sctp.extend_from_slice(&sack);
+    sctp.extend_from_slice(&data);
+    let crc = frameassembly::builders::carriers::crc32c(&sctp);
+    sctp[8..12].copy_from_slice(&crc.to_le_bytes());
+    let ip_len = (20 + sctp.len()) as u16;
+    let mut ip = vec![
+        0x45, 0, 0, 0, 0, 1, 0, 0, 64, 132, 0, 0, 10, 0, 0, 1, 10, 0, 0, 2,
+    ];
+    ip[2..4].copy_from_slice(&ip_len.to_be_bytes());
+    let ics = frameassembly::packet::internet_checksum(&[&ip]);
+    ip[10..12].copy_from_slice(&ics.to_be_bytes());
+    sctp_eth.extend_from_slice(&ip);
+    sctp_eth.extend_from_slice(&sctp);
+    let sctp_rev = reverse_pcap_bytes(&serialize_pcapng(&[(sctp_eth, 0)]).unwrap()).unwrap();
+    assert_eq!(
+        sctp_rev.packet_count, 2,
+        "multi-chunk SCTP must unbundle to 2 statements:\n{}",
+        sctp_rev.frasm
+    );
+    assert!(sctp_rev.frasm.contains("wait 0ms"));
+
+    // 7. Coalesced TCP record unbundling (2 complete Modbus/TCP frames in 1 segment).
+    let mb1 = [0u8, 1, 0, 0, 0, 6, 1, 3, 0, 0, 0, 2];
+    let mb2 = [0u8, 2, 0, 0, 0, 6, 1, 3, 0, 4, 0, 2];
+    let mut mb_both = Vec::new();
+    mb_both.extend_from_slice(&mb1);
+    mb_both.extend_from_slice(&mb2);
+    let coal = frameassembly::packet::build_wire_packet(
+        "10.0.0.1".parse().unwrap(),
+        "10.0.0.2".parse().unwrap(),
+        [0x02, 0, 0, 0, 0, 1],
+        [0x02, 0, 0, 0, 0, 2],
+        &Default::default(),
+        &Default::default(),
+        &Default::default(),
+        true,
+        51234,
+        502,
+        &[
+            frameassembly::ast::TcpFlag::Psh,
+            frameassembly::ast::TcpFlag::Ack,
+        ],
+        Some(1000),
+        Some(1000),
+        Some(64240),
+        None,
+        Some(&mb_both),
+    )
+    .unwrap();
+    let coal_rev = reverse_pcap_bytes(&serialize_pcapng(&[(coal, 0)]).unwrap()).unwrap();
+    assert_eq!(
+        coal_rev.packet_count, 2,
+        "coalesced Modbus/TCP must unbundle to 2:\n{}",
+        coal_rev.frasm
+    );
+}
+
+/// Checks Part B >64 KiB TSO/GRO TCP super-frame splitting.
+#[test]
+fn part_b_check_tso_split() {
+    // 8. >64 KiB TSO/GRO TCP super-frame split (IPv4 total_len=0 placeholder, 70,000B payload).
+    let mut tso = vec![0x02, 0, 0, 0, 0, 2, 0x02, 0, 0, 0, 0, 1, 0x08, 0x00];
+    tso.extend_from_slice(&[
+        0x45, 0, 0, 0, 0, 1, 0x40, 0, 64, 6, 0, 0, 10, 0, 0, 1, 10, 0, 0, 2,
+    ]);
+    tso.extend_from_slice(&[
+        0xc0, 0x00, 0x00, 0x50, 0, 0, 0x03, 0xe8, 0, 0, 0x03, 0xe8, 0x50, 0x18, 0xfa, 0xf0, 0, 0,
+        0, 0,
+    ]);
+    tso.resize(tso.len() + 70_000, b'X');
+    let tso_rev = reverse_pcap_bytes(&serialize_pcapng(&[(tso, 0)]).unwrap()).unwrap();
+    assert_eq!(
+        tso_rev.packet_count, 2,
+        "70KB TSO frame must split into 2 segments:\n{}",
+        tso_rev.frasm
+    );
+}
+
+/// Checks Part B out-of-order/snaplen warnings and all 13 newly added capture linktypes.
+#[test]
+fn part_b_check_warnings_and_linktypes() {
+    // 9. Out-of-order timestamp & snaplen-truncation warnings.
+    let f1 =
+        compile_frames("host a { ip 10.0.0.1 }\nhost b { ip 10.0.0.2 }\ncompile { a -> b icmp }")
+            [0]
+        .0
+        .clone();
+    let ooo_cap = serialize_pcapng(&[(f1.clone(), 10_000_000), (f1.clone(), 5_000_000)]).unwrap();
+    let ooo_rev = reverse_pcap_bytes(&ooo_cap).unwrap();
+    assert!(ooo_rev.warnings.iter().any(|w| w.contains("out-of-order")));
+
+    let mut trunc_buf = Vec::new();
+    {
+        let mut w = PcapNgWriter::new(&mut trunc_buf).unwrap();
+        let idb = InterfaceDescriptionBlock {
+            linktype: DataLink::ETHERNET,
+            snaplen: 262_144,
+            options: vec![],
+        };
+        w.write_block(&Block::InterfaceDescription(idb)).unwrap();
+        let epb = EnhancedPacketBlock {
+            interface_id: 0,
+            timestamp: Duration::from_nanos(0),
+            original_len: (f1.len() + 20) as u32,
+            data: Cow::Borrowed(&f1),
+            options: vec![],
+        };
+        w.write_block(&Block::EnhancedPacket(epb)).unwrap();
+    }
+    let trunc_rev = reverse_pcap_bytes(&trunc_buf).unwrap();
+    assert!(
+        trunc_rev
+            .warnings
+            .iter()
+            .any(|w| w.contains("snaplen-truncated"))
+    );
+
+    // 10. All 13 newly added linktype normalizers (incl. PKTAP 149/258).
+    let ipv4_pkt = f1[14..].to_vec();
+    let mut pktap_data = vec![0u8; 24];
+    pktap_data[0..4].copy_from_slice(&24u32.to_le_bytes());
+    pktap_data[12..16].copy_from_slice(&1u32.to_le_bytes());
+    pktap_data.extend_from_slice(&f1);
+
+    let mut nflog_data = vec![2u8, 0, 0, 0];
+    let nla_len = (4 + ipv4_pkt.len()) as u16;
+    nflog_data.extend_from_slice(&nla_len.to_le_bytes());
+    nflog_data.extend_from_slice(&9u16.to_le_bytes());
+    nflog_data.extend_from_slice(&ipv4_pkt);
+    while nflog_data.len() % 4 != 0 {
+        nflog_data.push(0);
+    }
+
+    let mut pflog_data = vec![0u8; 100];
+    pflog_data[0] = 100;
+    pflog_data[1] = 2;
+    pflog_data.extend_from_slice(&ipv4_pkt);
+
+    let mut enc_data = vec![2u8, 0, 0, 0, 0, 0, 0, 1, 0, 0, 0, 0];
+    enc_data.extend_from_slice(&ipv4_pkt);
+
+    let mut ipnet_data = vec![0u8; 24];
+    ipnet_data.extend_from_slice(&ipv4_pkt);
+
+    let mut ppp_data = vec![0x00, 0x21];
+    ppp_data.extend_from_slice(&ipv4_pkt);
+
+    let mut ppp_hdlc_data = vec![0xFF, 0x03, 0x00, 0x21];
+    ppp_hdlc_data.extend_from_slice(&ipv4_pkt);
+
+    let pppoe_raw = compile_frames("host a { mac 02:00:00:00:00:01 }\nhost b { mac 02:00:00:00:00:02 }\ncompile { a -> b lcp }")[0].0[14..].to_vec();
+
+    let mut chdlc_data = vec![0x0F, 0x00, 0x08, 0x00];
+    chdlc_data.extend_from_slice(&ipv4_pkt);
+
+    // Minimal unencrypted 802.11 Data + LLC/SNAP + IPv4
+    let mut dot11 = vec![0x08u8, 0x00, 0, 0];
+    dot11.extend_from_slice(&[
+        0x02, 0, 0, 0, 0, 2, 0x02, 0, 0, 0, 0, 1, 0x02, 0, 0, 0, 0, 3, 0, 0,
+    ]);
+    dot11.extend_from_slice(&[0xAA, 0xAA, 0x03, 0, 0, 0, 0x08, 0x00]);
+    dot11.extend_from_slice(&ipv4_pkt);
+
+    let mut radiotap = vec![0, 0, 8, 0, 0, 0, 0, 0];
+    radiotap.extend_from_slice(&dot11);
+
+    let mut prism = vec![0u8; 144];
+    prism[0..4].copy_from_slice(&0x41u32.to_le_bytes());
+    prism[4..8].copy_from_slice(&144u32.to_le_bytes());
+    prism.extend_from_slice(&dot11);
+
+    let mut avs = vec![0u8; 64];
+    avs[4..8].copy_from_slice(&64u32.to_be_bytes());
+    avs.extend_from_slice(&dot11);
+
+    let mut ppi = vec![0, 0, 8, 0];
+    ppi.extend_from_slice(&1u32.to_le_bytes());
+    ppi.extend_from_slice(&f1);
+
+    let cases: &[(DataLink, &[u8])] = &[
+        (DataLink::PKTAP, &pktap_data),
+        (DataLink::Unknown(149), &pktap_data),
+        (DataLink::NFLOG, &nflog_data),
+        (DataLink::PFLOG, &pflog_data),
+        (DataLink::ENC, &enc_data),
+        (DataLink::IPNET, &ipnet_data),
+        (DataLink::PPP, &ppp_data),
+        (DataLink::PPP_HDLC, &ppp_hdlc_data),
+        (DataLink::PPP_ETHER, &pppoe_raw),
+        (DataLink::C_HDLC, &chdlc_data),
+        (DataLink::IEEE802_11, &dot11),
+        (DataLink::IEEE802_11_RADIOTAP, &radiotap),
+        (DataLink::IEEE802_11_PRISM, &prism),
+        (DataLink::IEEE802_11_AVS, &avs),
+        (DataLink::PPI, &ppi),
+    ];
+    for (lt, raw) in cases {
+        let mut buf = Vec::new();
+        {
+            let mut w = PcapNgWriter::new(&mut buf).unwrap();
+            let idb = InterfaceDescriptionBlock {
+                linktype: *lt,
+                snaplen: 262_144,
+                options: vec![],
+            };
+            w.write_block(&Block::InterfaceDescription(idb)).unwrap();
+            let epb = EnhancedPacketBlock {
+                interface_id: 0,
+                timestamp: Duration::from_nanos(0),
+                original_len: raw.len() as u32,
+                data: Cow::Borrowed(raw),
+                options: vec![],
+            };
+            w.write_block(&Block::EnhancedPacket(epb)).unwrap();
+        }
+        let rev = reverse_pcap_bytes(&buf)
+            .unwrap_or_else(|e| panic!("linktype {lt:?} failed reverse: {e}"));
+        assert_eq!(rev.packet_count, 1, "linktype {lt:?} packet_count mismatch");
+    }
+}
+
+/// Verifies all 32 shared `(wire_l4, default_port)` collision groups (including new v3.8.0 protocols,
+/// `caldav`/`carddav` responses, `smb create`/`filename`, `rdp mcs`/`width`/`height`, `turn channeldata`,
+/// and `dnp3sa appfunc 120`) round-trip back to their intended protocol keyword without shadowing or fallback.
+#[test]
+fn test_all_32_port_collision_groups_roundtrip() {
+    let cases: &[(&str, &str)] = &[
+        // sctp/29169
+        ("hnbap", "hnbap"),
+        ("rua", "rua"),
+        // tcp/70
+        ("gopher selector \"/doc\" search \"alt\"", "gopher"),
+        ("gopherplus plusflag \"+\"", "gopherplus"),
+        // tcp/80
+        ("caldav status 200", "caldav"),
+        ("carddav status 200", "carddav"),
+        ("bhttp authority \"api.example\" path \"/v1\"", "bhttp"),
+        ("ohttp keyid 7", "ohttp"),
+        ("cose msgtype \"mac0\" alg 5", "cose"),
+        ("sgp22 smdp \"dp.example.test\"", "sgp22"),
+        ("sgp32 smdp \"iot.example.test\"", "sgp32"),
+        // tcp/102
+        ("s7comm func readvar", "s7comm"),
+        ("tpkt", "tpkt"),
+        // tcp/443
+        (
+            "masque mode \"ip\" target \"198.51.100.1\" targetport 443",
+            "masque",
+        ),
+        ("tls clienthello sni \"example.test\"", "tls"),
+        // tcp/445
+        ("smb create", "smb"),
+        ("smb filename \"test.txt\"", "smb"),
+        // tcp/548
+        ("afp dsicmd 2", "afp"),
+        ("dsi dsicmd 1 bodyhex \"1000\"", "dsi"),
+        // tcp/3200
+        ("sapdiag", "sapdiag"),
+        ("sapni", "sapni"),
+        // tcp/3389
+        ("rdp mcs", "rdp"),
+        ("rdp width 1024 height 768", "rdp"),
+        // tcp/4222
+        ("gsup", "gsup"),
+        ("nats", "nats"),
+        // tcp/5555
+        ("adb", "adb"),
+        ("riemann", "riemann"),
+        // tcp/9000
+        ("clickhouse", "clickhouse"),
+        ("fcgi", "fcgi"),
+        // tcp/9100
+        ("escpos", "escpos"),
+        ("zpl", "zpl"),
+        // tcp/10000
+        ("hpfeeds", "hpfeeds"),
+        ("ndmp", "ndmp"),
+        // tcp/20000
+        ("dnp3 read", "dnp3"),
+        ("dnp3sa appfunc 120", "dnp3sa"),
+        // tcp/24007
+        ("glusterfs", "glusterfs"),
+        ("glusterpmap", "glusterpmap"),
+        // udp/102
+        ("rgoose", "rgoose"),
+        ("rsv", "rsv"),
+        // udp/135
+        ("epm", "epm"),
+        ("lsarpc", "lsarpc"),
+        // udp/161
+        ("snmp1", "snmp1"),
+        ("snmp2", "snmp2"),
+        // udp/443
+        ("quic initial", "quic"),
+        ("gquic", "gquic"),
+        // udp/500
+        ("ikev2", "ikev2"),
+        ("isakmp", "isakmp"),
+        // udp/1044
+        ("uftp4", "uftp4"),
+        ("uftp5", "uftp5"),
+        // udp/3478
+        ("stun", "stun"),
+        ("turn channeldata", "turn channeldata"),
+        ("turnchannel channel 0x4001", "turnchannel"),
+        // udp/4556
+        ("bpv6", "bpv6"),
+        ("bpv7", "bpv7"),
+        // udp/4729
+        ("gsmtap", "gsmtap"),
+        ("lterrc", "lterrc"),
+        // udp/5000
+        ("tapa", "tapa"),
+        ("unistim", "unistim"),
+        // udp/5004
+        ("applemidi", "applemidi"),
+        ("rtp", "rtp"),
+        // udp/5555
+        ("arubaerm", "arubaerm"),
+        ("sigcomp", "sigcomp"),
+        ("xcp cmd 0xfe counter 3", "xcp"),
+        // udp/6881
+        ("btdht", "btdht"),
+        ("btutp", "btutp"),
+        // udp/8000
+        ("fortinetsso", "fortinetsso"),
+        ("oicq", "oicq"),
+        // udp/17754
+        ("zep", "zep"),
+        ("zbeebeacon", "zbeebeacon"),
+        // udp/37008
+        ("tzsp", "tzsp"),
+        ("wlan", "wlan"),
+        // udp/5683
+        ("edhoc method 3 suite 6 cid 15", "edhoc"),
+        ("oscore msgid 9", "oscore"),
+        // udp/30490
+        (
+            "someipsd entrytype 1 serviceid 0x2222 endpointip 10.1.2.3",
+            "someipsd",
+        ),
+        ("someip", "someip"),
+        // tcp/13400
+        ("uds sid 0x22 subfunc 0x01", "uds"),
+        ("doip", "doip"),
+    ];
+    for &(stmt, expected_kw) in cases {
+        let src = format!(
+            "host h1 {{ ip 10.88.0.1 mac 02:11:22:33:44:01 }}\n\
+             host h2 {{ ip 10.88.0.2 mac 02:11:22:33:44:02 }}\n\
+             compile {{ h1 -> h2 {stmt} }}\n"
+        );
+        let _ = assert_protocol_roundtrip(&format!("coll_{expected_kw}"), &src, expected_kw);
+    }
+}
+
+/// Verifies multi-IDB `.pcapng` (`ETHERNET = 0`, `LINUX_SLL2 = 1`) for mixed Ethernet + MCTP captures,
+/// MCTP-only `.pcapng` / classic `.pcap` (`LINUX_SLL2`), classic `.pcap` mixed-linktype rejection,
+/// `inspect_frame_with_linktype`, and full reverse round-trips across all 5 MCTP protocols.
+#[test]
+fn test_multi_idb_pcapng_mctp_roundtrip_and_classic_pcap_rejection() {
+    use pcap_file::DataLink;
+    use pcap_file::pcap::PcapParser;
+    use pcap_file::pcapng::{Block, PcapNgParser};
+
+    let mixed_src = r#"
+        host h1 { ip 10.77.0.1 mac 02:11:22:33:44:01 }
+        host h2 { ip 10.77.0.2 mac 02:11:22:33:44:02 }
+        compile {
+            h1 -> h2 mctp dsteid 20 srceid 21 msgtype 0x7e
+            h1 -> h2 dns qname "example.test"
+            h1 -> h2 mctpc cmd 0x04
+            h1 -> h2 pldm pldmtype 2 cmd 0x01
+            h1 -> h2 spdm spdmver 0x12 reqcode 0x84
+            h1 -> h2 nvmemi opcode 0x01 dword0 7
+        }
+    "#;
+    let prog = parse_program(mixed_src).expect("parse mixed MCTP program");
+    let (frames, hosts) =
+        frameassembly::backend::compile_program_with_metadata(&prog).expect("compile mixed");
+    assert_eq!(frames.len(), 6);
+    assert_eq!(frames[0].linktype, frameassembly::pcap::LINKTYPE_LINUX_SLL2);
+    assert_eq!(frames[1].linktype, frameassembly::pcap::LINKTYPE_ETHERNET);
+
+    let classic_tuples: Vec<(Vec<u8>, u64, u32)> = frames
+        .iter()
+        .map(|f| (f.data.clone(), f.timestamp_ns, f.linktype))
+        .collect();
+    let mixed_err = frameassembly::pcap::serialize_classic_pcap_with_linktypes(&classic_tuples)
+        .expect_err("mixed linktypes must be rejected for classic .pcap");
+    assert!(
+        mixed_err.contains(".pcapng"),
+        "expected actionable .pcapng hint, got: {mixed_err}"
+    );
+
+    let ng_tuples: Vec<(Vec<u8>, u64, Option<String>, u32)> = frames
+        .iter()
+        .map(|f| {
+            (
+                f.data.clone(),
+                f.timestamp_ns,
+                f.comment.clone(),
+                f.linktype,
+            )
+        })
+        .collect();
+    let ng_bytes = frameassembly::pcap::serialize_pcapng_with_linktypes(&ng_tuples, &hosts)
+        .expect("serialize mixed PCAPNG");
+    let (mut rem, mut parser) = PcapNgParser::new(&ng_bytes).expect("parse PCAPNG header");
+    let mut idbs = Vec::new();
+    let mut epb_ifaces = Vec::new();
+    while !rem.is_empty() {
+        let (next, blk) = parser.next_block(rem).expect("next block");
+        rem = next;
+        match blk {
+            Block::InterfaceDescription(idb) => idbs.push(idb.linktype),
+            Block::EnhancedPacket(epb) => epb_ifaces.push(epb.interface_id),
+            _ => {}
+        }
+    }
+    assert_eq!(idbs, vec![DataLink::ETHERNET, DataLink::LINUX_SLL2]);
+    assert_eq!(epb_ifaces, vec![1, 0, 1, 1, 1, 1]);
+
+    // Inspect helper summarizes LINUX_SLL2 MCTP frames cleanly.
+    let s0 =
+        frameassembly::inspect::inspect_frame_with_linktype(&frames[0].data, frames[0].linktype);
+    assert_eq!(s0.protocol, "MCTP");
+    assert!(s0.endpoints.contains("EID 21 -> EID 20"));
+    let s3 =
+        frameassembly::inspect::inspect_frame_with_linktype(&frames[3].data, frames[3].linktype);
+    assert_eq!(s3.protocol, "PLDM");
+
+    // Reverse round-trips all 6 mixed frames cleanly.
+    let rev = reverse_pcap_bytes(&ng_bytes).expect("reverse mixed PCAPNG");
+    assert_eq!(rev.packet_count, 6);
+    for kw in ["mctp", "dns", "mctpc", "pldm", "spdm", "nvmemi"] {
+        assert!(rev.frasm.contains(kw), "missing {kw} in:\n{}", rev.frasm);
+    }
+
+    // MCTP-only capture emits a single LINUX_SLL2 IDB (0) in .pcapng and LINUX_SLL2 in classic .pcap.
+    let mctp_only_src = r#"
+        host bmc { mac 02:00:00:00:00:01 }
+        host nic { mac 02:00:00:00:00:02 }
+        compile { bmc -> nic pldm }
+    "#;
+    let (only_frames, only_hosts) = frameassembly::backend::compile_program_with_metadata(
+        &parse_program(mctp_only_src).unwrap(),
+    )
+    .unwrap();
+    let only_ng = frameassembly::pcap::serialize_pcapng_with_linktypes(
+        &[(
+            only_frames[0].data.clone(),
+            only_frames[0].timestamp_ns,
+            None,
+            only_frames[0].linktype,
+        )],
+        &only_hosts,
+    )
+    .unwrap();
+    let (mut rem2, mut parser2) = PcapNgParser::new(&only_ng).unwrap();
+    let mut only_idbs = Vec::new();
+    while !rem2.is_empty() {
+        let (next, blk) = parser2.next_block(rem2).unwrap();
+        rem2 = next;
+        if let Block::InterfaceDescription(idb) = blk {
+            only_idbs.push(idb.linktype);
+        }
+    }
+    assert_eq!(only_idbs, vec![DataLink::LINUX_SLL2]);
+
+    let only_pcap = frameassembly::pcap::serialize_classic_pcap_with_linktypes(&[(
+        only_frames[0].data.clone(),
+        only_frames[0].timestamp_ns,
+        only_frames[0].linktype,
+    )])
+    .unwrap();
+    let (_, pp) = PcapParser::new(&only_pcap).unwrap();
+    assert_eq!(pp.header().datalink, DataLink::LINUX_SLL2);
+}
+
+/// Verifies all 5 RFC 10024 / FIPS 203 TLS 1.3 PQC `keyshare` groups round-trip and dissect with
+/// `0` `_ws.malformed` frames in `sharkd 4.6.10`, and invalid groups are semantically rejected.
+#[test]
+fn test_tls_pqc_keyshare_groups_roundtrip_and_sharkd() {
+    let groups = [
+        ("x25519mlkem768", 0x11ECu16, 1216usize, 1120usize),
+        ("secp256r1mlkem768", 0x11EB, 1249, 1153),
+        ("secp384r1mlkem1024", 0x11ED, 1665, 1665),
+        ("mlkem768", 0x0201, 1184, 1088),
+        ("mlkem1024", 0x0202, 1568, 1568),
+    ];
+    let mut src = String::from(
+        "host c { ip 10.66.0.1 mac 02:11:22:33:44:01 }\n\
+         host s { ip 10.66.0.2 mac 02:11:22:33:44:02 }\n\
+         compile {\n",
+    );
+    for (name, gid, ch_len, sh_len) in groups {
+        let ch_src = format!(
+            "host c {{ ip 10.66.0.1 mac 02:11:22:33:44:01 }}\n\
+             host s {{ ip 10.66.0.2 mac 02:11:22:33:44:02 }}\n\
+             compile {{ c -> s tls clienthello sni \"pqc.example\" keyshare {name} }}\n"
+        );
+        let sh_src = format!(
+            "host c {{ ip 10.66.0.1 mac 02:11:22:33:44:01 }}\n\
+             host s {{ ip 10.66.0.2 mac 02:11:22:33:44:02 }}\n\
+             compile {{ s -> c tls serverhello keyshare {name} }}\n"
+        );
+        let ch_frames = compile_frames(&ch_src);
+        let sh_frames = compile_frames(&sh_src);
+        let gid_be = gid.to_be_bytes();
+        let ch_len_be = (ch_len as u16).to_be_bytes();
+        let sh_len_be = (sh_len as u16).to_be_bytes();
+        assert!(
+            ch_frames[0]
+                .0
+                .windows(4)
+                .any(|w| w == [gid_be[0], gid_be[1], ch_len_be[0], ch_len_be[1]]),
+            "ClientHello missing key_share header for {name}"
+        );
+        assert!(
+            sh_frames[0]
+                .0
+                .windows(4)
+                .any(|w| w == [gid_be[0], gid_be[1], sh_len_be[0], sh_len_be[1]]),
+            "ServerHello missing key_share header for {name}"
+        );
+        let _ = assert_protocol_roundtrip(
+            &format!("tls_pqc_ch_{name}"),
+            &ch_src,
+            &format!("keyshare {name}"),
+        );
+        let _ = assert_protocol_roundtrip(
+            &format!("tls_pqc_sh_{name}"),
+            &sh_src,
+            &format!("keyshare {name}"),
+        );
+        src.push_str(&format!(
+            "    c -> s tls clienthello sni \"pqc.example\" keyshare {name} wait 1ms\n\
+                 s -> c tls serverhello keyshare {name} wait 1ms\n"
+        ));
+    }
+    src.push_str("}\n");
+
+    let bad_src = "host c { ip 10.66.0.1 }\nhost s { ip 10.66.0.2 }\ncompile { c -> s tls clienthello keyshare secp384r1mlkem768 }\n";
+    assert!(
+        parse_program(bad_src).is_err(),
+        "invalid keyshare secp384r1mlkem768 must fail validation"
+    );
+
+    let sharkd_bin = if Path::new("/usr/bin/sharkd").exists() {
+        "/usr/bin/sharkd"
+    } else {
+        "sharkd"
+    };
+    if Command::new(sharkd_bin)
+        .arg("-v")
+        .stdout(Stdio::null())
+        .stderr(Stdio::null())
+        .status()
+        .is_err()
+    {
+        return;
+    }
+    let frames = compile_frames(&src);
+    let cap_guard = TempPath::new("sharkd_tls_pqc", "pcapng");
+    fs::write(cap_guard.as_path(), serialize_pcapng(&frames).unwrap()).unwrap();
+    let mut child = Command::new(sharkd_bin)
+        .arg("-")
+        .stdin(Stdio::piped())
+        .stdout(Stdio::piped())
+        .stderr(Stdio::piped())
+        .spawn()
+        .expect("spawn sharkd -");
+    let rpc = format!(
+        "{{\"jsonrpc\":\"2.0\",\"id\":1,\"method\":\"load\",\"params\":{{\"file\":\"{}\"}}}}\n\
+         {{\"jsonrpc\":\"2.0\",\"id\":2,\"method\":\"frames\",\"params\":{{\"filter\":\"_ws.malformed\"}}}}\n\
+         {{\"jsonrpc\":\"2.0\",\"id\":3,\"method\":\"bye\"}}\n",
+        cap_guard
+            .as_str()
+            .replace('\\', "\\\\")
+            .replace('"', "\\\"")
+    );
+    child
+        .stdin
+        .take()
+        .unwrap()
+        .write_all(rpc.as_bytes())
+        .unwrap();
+    let out = child.wait_with_output().expect("wait sharkd");
+    let stdout = String::from_utf8_lossy(&out.stdout);
+    assert!(
+        stdout.contains("\"result\":[]"),
+        "Expected 0 malformed TLS PQC frames, got:\n{stdout}"
+    );
+}
+
+/// Verifies DNP3 IEEE 1815 `0xA6BC` CRC-16 + `3c 02 06`, HSMS port `5001`, GLBP/HSRP default
+/// srcport/TTL with unicast `dst_ip` preservation, and `gopherplus`/`afp` semantic validation.
+#[test]
+fn test_gopherplus_afp_validation_and_dnp3_hsms_glbp_fixes() {
+    use frameassembly::builders::l7::dnp3::calculate_dnp3_crc;
+
+    // IEEE 1815 standard link header check vector: 05 64 05 C0 01 00 00 04 -> wire bytes E9 21 (LE u16 0x21E9).
+    assert_eq!(
+        calculate_dnp3_crc(&[0x05, 0x64, 0x05, 0xC0, 0x01, 0x00, 0x00, 0x04]),
+        0x21E9
+    );
+    let dnp3_frames = compile_frames(
+        "host h1 { ip 10.1.0.1 mac 02:11:22:33:44:01 }\n\
+         host h2 { ip 10.1.0.2 mac 02:11:22:33:44:02 }\n\
+         compile { h1 -> h2 dnp3 read }\n",
+    );
+    let tcp_off = 14 + 20 + 20;
+    let dnp3_pay = &dnp3_frames[0].0[tcp_off..];
+    assert_eq!(&dnp3_pay[10..16], &[0xC0, 0xC0, 0x01, 0x3C, 0x02, 0x06]);
+
+    // HSMS defaults to secondary SEMI E37 port 5001 (avoids stock Wireshark 5000 RSL and 5500 VNC clashes).
+    let hsms_frames = compile_frames(
+        "host h1 { ip 10.1.0.1 }\nhost h2 { ip 10.1.0.2 }\ncompile { h1 -> h2 hsms }\n",
+    );
+    assert_eq!(
+        u16::from_be_bytes([hsms_frames[0].0[36], hsms_frames[0].0[37]]),
+        5001
+    );
+
+    // GLBP defaults to srcport 3222, dstport 3222, ttl 1 while preserving explicit unicast dst_ip.
+    let glbp_frames = compile_frames(
+        "host h1 { ip 10.1.0.1 }\nhost h2 { ip 10.1.0.2 }\ncompile { h1 -> h2 glbp }\n",
+    );
+    assert_eq!(glbp_frames[0].0[22], 1); // TTL
+    assert_eq!(&glbp_frames[0].0[30..34], &[10, 1, 0, 2]);
+    assert_eq!(
+        u16::from_be_bytes([glbp_frames[0].0[34], glbp_frames[0].0[35]]),
+        3222
+    );
+    assert_eq!(
+        u16::from_be_bytes([glbp_frames[0].0[36], glbp_frames[0].0[37]]),
+        3222
+    );
+
+    // Semantic validation rejects byte-identical shadowing inputs on gopherplus and afp.
+    for bad in [
+        "host a { ip 10.0.0.1 }\nhost b { ip 10.0.0.2 }\ncompile { a -> b gopherplus plusflag \"alt\" }\n",
+        "host a { ip 10.0.0.1 }\nhost b { ip 10.0.0.2 }\ncompile { a -> b afp dsicmd 1 }\n",
+    ] {
+        assert!(
+            parse_program(bad).is_err(),
+            "expected semantic error for: {bad}"
+        );
+    }
 }

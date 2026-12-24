@@ -17,30 +17,30 @@ use crate::parser::{ParsedField, Stream, parse_u32, parse_u64, tag};
 pub(crate) fn parse_avtp_field<'i, 'a>(input: &mut Stream<'i, 'a>) -> PResult<ParsedField<'a>> {
     alt((
         alt((
-            tag(Token::Avtp)
+            tag(Token::Kw("avtp"))
                 .map(|(_, s)| ParsedField::Protocol(Protocol::Avtp, (s.start, s.len()))),
-            tag(Token::Aaf)
+            tag(Token::Kw("aaf"))
                 .map(|(_, s)| ParsedField::L7StringField("AVTP_TYPE", "aaf", (s.start, s.len()))),
-            tag(Token::Iec61883).map(|(_, s)| {
+            tag(Token::Kw("iec61883")).map(|(_, s)| {
                 ParsedField::L7StringField("AVTP_TYPE", "iec61883", (s.start, s.len()))
             }),
-            tag(Token::Cvf)
+            tag(Token::Kw("cvf"))
                 .map(|(_, s)| ParsedField::L7StringField("AVTP_TYPE", "cvf", (s.start, s.len()))),
-            tag(Token::Ntcf)
+            tag(Token::Kw("ntcf"))
                 .map(|(_, s)| ParsedField::L7StringField("AVTP_TYPE", "ntcf", (s.start, s.len()))),
         )),
         alt((
-            tag(Token::Tscfa)
+            tag(Token::Kw("tscfa"))
                 .map(|(_, s)| ParsedField::L7StringField("AVTP_TYPE", "tscfa", (s.start, s.len()))),
-            tag(Token::Maap)
+            tag(Token::Kw("maap"))
                 .map(|(_, s)| ParsedField::L7StringField("AVTP_TYPE", "maap", (s.start, s.len()))),
-            (tag(Token::StreamId), cut_err(parse_u64)).map(|((_, s), v)| {
+            (tag(Token::Kw("streamid")), cut_err(parse_u64)).map(|((_, s), v)| {
                 ParsedField::L7U64Field("AVTP_STREAMID", v, (s.start, s.end - s.start))
             }),
-            (tag(Token::SeqNum), cut_err(parse_u32)).map(|((_, s), v)| {
+            (tag(Token::Kw("seqnum")), cut_err(parse_u32)).map(|((_, s), v)| {
                 ParsedField::L7U32Field("AVTP_SEQNUM", v, (s.start, s.end - s.start))
             }),
-            (tag(Token::AvtpTime), cut_err(parse_u32)).map(|((_, s), v)| {
+            (tag(Token::Kw("avtptime")), cut_err(parse_u32)).map(|((_, s), v)| {
                 ParsedField::L7U32Field("AVTP_AVTPTIME", v, (s.start, s.end - s.start))
             }),
         )),

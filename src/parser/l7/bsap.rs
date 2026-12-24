@@ -19,34 +19,34 @@ use crate::parser::{ParsedField, Stream, parse_any_str, parse_u32, tag};
 pub(crate) fn parse_bsap_field<'i, 'a>(input: &mut Stream<'i, 'a>) -> PResult<ParsedField<'a>> {
     alt((
         alt((
-            tag(Token::Bsap)
+            tag(Token::Kw("bsap"))
                 .map(|(_, s)| ParsedField::Protocol(Protocol::Bsap, (s.start, s.len()))),
-            tag(Token::Read)
+            tag(Token::Kw("read"))
                 .map(|(_, s)| ParsedField::L7StringField("FUNC", "read", (s.start, s.len()))),
-            tag(Token::Write)
+            tag(Token::Kw("write"))
                 .map(|(_, s)| ParsedField::L7StringField("FUNC", "write", (s.start, s.len()))),
-            tag(Token::Poll)
+            tag(Token::Kw("poll"))
                 .map(|(_, s)| ParsedField::L7StringField("FUNC", "poll", (s.start, s.len()))),
-            (tag(Token::Func), cut_err(parse_any_str)).map(|((_, s), v)| {
+            (tag(Token::Kw("func")), cut_err(parse_any_str)).map(|((_, s), v)| {
                 ParsedField::L7StringField("FUNC", v, (s.start, s.end - s.start))
             }),
-            (tag(Token::Dst), cut_err(parse_u32))
+            (tag(Token::Kw("dst")), cut_err(parse_u32))
                 .map(|((_, s), v)| ParsedField::L7U32Field("DST", v, (s.start, s.end - s.start))),
         )),
         alt((
-            (tag(Token::Src), cut_err(parse_u32))
+            (tag(Token::Kw("src")), cut_err(parse_u32))
                 .map(|((_, s), v)| ParsedField::L7U32Field("SRC", v, (s.start, s.end - s.start))),
-            (tag(Token::SeqNum), cut_err(parse_u32)).map(|((_, s), v)| {
+            (tag(Token::Kw("seqnum")), cut_err(parse_u32)).map(|((_, s), v)| {
                 ParsedField::L7U32Field("BSAP_SEQ", v, (s.start, s.end - s.start))
             }),
-            (tag(Token::Addr), cut_err(parse_u32))
+            (tag(Token::Kw("addr")), cut_err(parse_u32))
                 .map(|((_, s), v)| ParsedField::L7U32Field("ADDR", v, (s.start, s.end - s.start))),
-            (tag(Token::Count), cut_err(parse_u32)).map(|((_, s), v)| {
+            (tag(Token::Kw("count")), cut_err(parse_u32)).map(|((_, s), v)| {
                 ParsedField::L7U32Field("BSAP_COUNT", v, (s.start, s.end - s.start))
             }),
-            (tag(Token::Value), cut_err(parse_u32))
+            (tag(Token::Kw("value")), cut_err(parse_u32))
                 .map(|((_, s), v)| ParsedField::L7U32Field("VALUE", v, (s.start, s.end - s.start))),
-            tag(Token::IsResponse)
+            tag(Token::Kw("isresponse"))
                 .map(|(_, s)| ParsedField::L7Flag("IS_RESPONSE", (s.start, s.len()))),
         )),
     ))

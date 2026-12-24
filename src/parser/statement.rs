@@ -124,8 +124,8 @@ pub(crate) struct FrameBuilder<'a> {
     pub(crate) dst_mac_val: Option<([u8; 6], (usize, usize))>,
     /// Raw EtherType override and span.
     pub(crate) ethertype_val: Option<(u16, (usize, usize))>,
-    /// Raw IPv4 Identification and span.
-    pub(crate) ipid_val: Option<(u16, (usize, usize))>,
+    /// Raw IPv4 16-bit / IPv6 32-bit Identification and span.
+    pub(crate) ipid_val: Option<(u32, (usize, usize))>,
     /// IPv4 Don't Fragment flag.
     pub(crate) df_val: bool,
     /// IPv4 More Fragments flag.
@@ -752,6 +752,8 @@ pub(crate) struct FrameBuilder<'a> {
     pub(crate) zep_spec: ZepSpec,
     /// Matter (`matter`) specification.
     pub(crate) matter_spec: MatterSpec,
+    /// Boxed specification for any extended `v3.8.0` protocol.
+    pub(crate) ext_spec: Option<alloc::boxed::Box<ProtocolSpec<'a>>>,
     /// Recorded duplicate modifiers and their source spans.
     pub(crate) duplicate_modifiers: Vec<(String, (usize, usize))>,
     /// Set of modifier keys already encountered in the statement.
@@ -1155,6 +1157,7 @@ impl<'a> FrameBuilder<'a> {
             slp_spec: SlpSpec::default(),
             zep_spec: ZepSpec::default(),
             matter_spec: MatterSpec::default(),
+            ext_spec: None,
             duplicate_modifiers: Vec::new(),
             seen_modifier_keys: HashSet::new(),
             gentrap_span: None,
@@ -2031,6 +2034,10 @@ impl<'a> FrameBuilder<'a> {
             Protocol::Slp => Some(ProtocolSpec::Slp(self.slp_spec)),
             Protocol::Zep => Some(ProtocolSpec::Zep(self.zep_spec)),
             Protocol::Matter => Some(ProtocolSpec::Matter(self.matter_spec)),
+            other => self
+                .ext_spec
+                .map(|boxed| *boxed)
+                .or_else(|| crate::ast::field_bag::default_spec(other)),
         };
 
         let statement_span = (caller.span.0, self.stmt_end_offset - caller.span.0);
@@ -2119,7 +2126,7 @@ fn statement_has_transport_dccp(tokens: Stream<'_, '_>) -> bool {
         if tokens[index].0 == Token::Transport {
             return tokens
                 .get(index + 1)
-                .is_some_and(|(token, _, _)| *token == Token::Dccp);
+                .is_some_and(|(token, _, _)| *token == Token::Kw("dccp"));
         }
         index += 1;
     }

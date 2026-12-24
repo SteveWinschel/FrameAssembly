@@ -18,21 +18,24 @@ use crate::parser::{ParsedField, Stream, parse_ip, parse_u16, parse_u32, tag};
 pub(crate) fn parse_ospf_field<'i, 'a>(input: &mut Stream<'i, 'a>) -> PResult<ParsedField<'a>> {
     alt((
         alt((
-            tag(Token::Ospf)
+            tag(Token::Kw("ospf"))
                 .map(|(_, s)| ParsedField::Protocol(Protocol::Ospf, (s.start, s.len()))),
-            tag(Token::Hello)
+            tag(Token::Kw("hello"))
                 .map(|(_, s)| ParsedField::OspfType(OspfType::Hello, (s.start, s.len()))),
-            tag(Token::Dbd).map(|(_, s)| ParsedField::OspfType(OspfType::Dbd, (s.start, s.len()))),
-            tag(Token::Lsr).map(|(_, s)| ParsedField::OspfType(OspfType::Lsr, (s.start, s.len()))),
-            tag(Token::Lsu).map(|(_, s)| ParsedField::OspfType(OspfType::Lsu, (s.start, s.len()))),
-            tag(Token::LsAck)
+            tag(Token::Kw("dbd"))
+                .map(|(_, s)| ParsedField::OspfType(OspfType::Dbd, (s.start, s.len()))),
+            tag(Token::Kw("lsr"))
+                .map(|(_, s)| ParsedField::OspfType(OspfType::Lsr, (s.start, s.len()))),
+            tag(Token::Kw("lsu"))
+                .map(|(_, s)| ParsedField::OspfType(OspfType::Lsu, (s.start, s.len()))),
+            tag(Token::Kw("lsack"))
                 .map(|(_, s)| ParsedField::OspfType(OspfType::LsAck, (s.start, s.len()))),
         )),
         alt((
-            (tag(Token::RouterId), cut_err(parse_ip))
+            (tag(Token::Kw("routerid")), cut_err(parse_ip))
                 .map(|((_, s), v)| ParsedField::RouterId(v, (s.start, s.end - s.start))),
             (
-                tag(Token::AreaId),
+                tag(Token::Kw("areaid")),
                 cut_err(alt((
                     parse_u32,
                     parse_ip.verify_map(|ip| match ip {
@@ -42,11 +45,11 @@ pub(crate) fn parse_ospf_field<'i, 'a>(input: &mut Stream<'i, 'a>) -> PResult<Pa
                 ))),
             )
                 .map(|((_, s), v)| ParsedField::AreaId(v, (s.start, s.end - s.start))),
-            (tag(Token::HelloInterval), cut_err(parse_u16))
+            (tag(Token::Kw("hellointerval")), cut_err(parse_u16))
                 .map(|((_, s), v)| ParsedField::HelloInterval(v, (s.start, s.end - s.start))),
-            (tag(Token::DeadInterval), cut_err(parse_u32))
+            (tag(Token::Kw("deadinterval")), cut_err(parse_u32))
                 .map(|((_, s), v)| ParsedField::DeadInterval(v, (s.start, s.end - s.start))),
-            (tag(Token::Priority), parse_u16)
+            (tag(Token::Kw("priority")), parse_u16)
                 .map(|((_, s), v)| ParsedField::PriorityVal(v, (s.start, s.end - s.start))),
         )),
     ))

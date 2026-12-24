@@ -9,6 +9,12 @@
 //! signed Kerberos/LDAP/NTP fields, CoAP tokens, QUIC 0..=20-byte CIDs, S7comm SZL/areas,
 //! numeric Modbus exception codes, BACnet Complex-ACK/Real floats, and empty payload handling.
 
+#![allow(
+    clippy::unwrap_used,
+    clippy::expect_used,
+    reason = "unit test assertions"
+)]
+
 use super::*;
 use crate::error::CompilerError;
 

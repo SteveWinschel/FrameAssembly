@@ -22,57 +22,57 @@ pub(crate) fn parse_ethernetip_field<'i, 'a>(
 ) -> PResult<ParsedField<'a>> {
     alt((
         alt((
-            tag(Token::Ethernetip)
+            tag(Token::Kw("ethernetip"))
                 .map(|(_, s)| ParsedField::Protocol(Protocol::Ethernetip, (s.start, s.len()))),
-            tag(Token::Nop)
+            tag(Token::Kw("nop"))
                 .map(|(_, s)| ParsedField::L7StringField("EIP_NOP", "NOP", (s.start, s.len()))),
-            tag(Token::ListIdentity).map(|(_, s)| {
+            tag(Token::Kw("listidentity")).map(|(_, s)| {
                 ParsedField::L7StringField("CMD", "LIST_IDENTITY", (s.start, s.len()))
             }),
-            tag(Token::ListInterfaces).map(|(_, s)| {
+            tag(Token::Kw("listinterfaces")).map(|(_, s)| {
                 ParsedField::L7StringField("CMD", "LIST_INTERFACES", (s.start, s.len()))
             }),
-            tag(Token::ListServices).map(|(_, s)| {
+            tag(Token::Kw("listservices")).map(|(_, s)| {
                 ParsedField::L7StringField("CMD", "LIST_SERVICES", (s.start, s.len()))
             }),
         )),
         alt((
-            tag(Token::RegisterSession).map(|(_, s)| {
+            tag(Token::Kw("registersession")).map(|(_, s)| {
                 ParsedField::L7StringField("CMD", "REGISTER_SESSION", (s.start, s.len()))
             }),
-            tag(Token::UnregisterSession).map(|(_, s)| {
+            tag(Token::Kw("unregistersession")).map(|(_, s)| {
                 ParsedField::L7StringField("CMD", "UNREGISTER_SESSION", (s.start, s.len()))
             }),
-            tag(Token::SendRrData).map(|(_, s)| {
+            tag(Token::Kw("sendrrdata")).map(|(_, s)| {
                 ParsedField::L7StringField("CMD", "SEND_RR_DATA", (s.start, s.len()))
             }),
-            tag(Token::SendUnitData).map(|(_, s)| {
+            tag(Token::Kw("sendunitdata")).map(|(_, s)| {
                 ParsedField::L7StringField("CMD", "SEND_UNIT_DATA", (s.start, s.len()))
             }),
-            (tag(Token::Cmd), parse_any_str).map(|((_, s), v)| {
+            (tag(Token::Kw("cmd")), parse_any_str).map(|((_, s), v)| {
                 ParsedField::L7StringField("CMD", v, (s.start, s.end - s.start))
             }),
         )),
         alt((
-            (tag(Token::Status), parse_u32).map(|((_, s), v)| {
+            (tag(Token::Kw("status")), parse_u32).map(|((_, s), v)| {
                 ParsedField::L7U32Field("STATUS", v, (s.start, s.end - s.start))
             }),
-            (tag(Token::SessionHandle), cut_err(parse_u32)).map(|((_, s), v)| {
+            (tag(Token::Kw("sessionhandle")), cut_err(parse_u32)).map(|((_, s), v)| {
                 ParsedField::L7U32Field("SESSION_HANDLE", v, (s.start, s.end - s.start))
             }),
-            (tag(Token::ContextVal), cut_err(parse_u64)).map(|((_, s), v)| {
+            (tag(Token::Kw("context")), cut_err(parse_u64)).map(|((_, s), v)| {
                 ParsedField::L7U64Field("CONTEXT", v, (s.start, s.end - s.start))
             }),
-            (tag(Token::CipService), cut_err(parse_u32)).map(|((_, s), v)| {
+            (tag(Token::Kw("cipservice")), cut_err(parse_u32)).map(|((_, s), v)| {
                 ParsedField::L7U32Field("CIP_SERVICE", v, (s.start, s.end - s.start))
             }),
-            (tag(Token::CipClass), cut_err(parse_u32)).map(|((_, s), v)| {
+            (tag(Token::Kw("cipclass")), cut_err(parse_u32)).map(|((_, s), v)| {
                 ParsedField::L7U32Field("CIP_CLASS", v, (s.start, s.end - s.start))
             }),
-            (tag(Token::CipInstance), cut_err(parse_u32)).map(|((_, s), v)| {
+            (tag(Token::Kw("cipinstance")), cut_err(parse_u32)).map(|((_, s), v)| {
                 ParsedField::L7U32Field("CIP_INSTANCE", v, (s.start, s.end - s.start))
             }),
-            (tag(Token::CipAttr), cut_err(parse_u32)).map(|((_, s), v)| {
+            (tag(Token::Kw("cipattr")), cut_err(parse_u32)).map(|((_, s), v)| {
                 ParsedField::L7U32Field("CIP_ATTR", v, (s.start, s.end - s.start))
             }),
         )),

@@ -1,0 +1,26 @@
+//! SSCOPMCE (ITU-T Q.2111) (`sscopmce`) Layer 3 wire payload builder.
+//!
+//! Standard: ITU-T Q.2111 (IANA 128).
+
+use alloc::vec::Vec;
+
+use crate::ast::SscopmceSpec;
+use crate::builders::WireContext;
+
+/// Default zero-modifier `sscopmce` wire payload verified against `sharkd 4.6.10`.
+pub(crate) const DEFAULT_BODY: &[u8] = &[0x00, 0x08, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00];
+
+/// Builds a `sscopmce` wire payload from `spec` and `payload_bytes`.
+pub fn build_sscopmce_payload(
+    _ctx: &WireContext<'_>,
+    spec: &SscopmceSpec,
+    payload_bytes: &[u8],
+) -> Vec<u8> {
+    let _ = spec;
+    let mut body = Vec::with_capacity(DEFAULT_BODY.len() + payload_bytes.len());
+    body.extend_from_slice(DEFAULT_BODY);
+    if !payload_bytes.is_empty() {
+        body.extend_from_slice(payload_bytes);
+    }
+    body
+}

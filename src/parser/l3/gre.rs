@@ -16,17 +16,18 @@ use crate::parser::{ParsedField, Stream, parse_u16, parse_u32, tag};
 /// Parses a GRE protocol declaration or header field.
 pub(crate) fn parse_gre_field<'i, 'a>(input: &mut Stream<'i, 'a>) -> PResult<ParsedField<'a>> {
     alt((
-        tag(Token::Gre).map(|(_, s)| ParsedField::Protocol(Protocol::Gre, (s.start, s.len()))),
+        tag(Token::Kw("gre"))
+            .map(|(_, s)| ParsedField::Protocol(Protocol::Gre, (s.start, s.len()))),
         (
-            alt((tag(Token::GreKey), tag(Token::Key))),
+            alt((tag(Token::Kw("grekey")), tag(Token::Kw("key")))),
             cut_err(parse_u32),
         )
             .map(|((_, s), v)| ParsedField::GreKey(v, (s.start, s.end - s.start))),
-        (tag(Token::GreSeq), cut_err(parse_u32))
+        (tag(Token::Kw("greseq")), cut_err(parse_u32))
             .map(|((_, s), v)| ParsedField::GreSeq(v, (s.start, s.end - s.start))),
-        (tag(Token::GreProto), cut_err(parse_u16))
+        (tag(Token::Kw("greproto")), cut_err(parse_u16))
             .map(|((_, s), v)| ParsedField::GreProto(v, (s.start, s.end - s.start))),
-        tag(Token::Checksum).map(|(_, s)| ParsedField::ChecksumFlag((s.start, s.len()))),
+        tag(Token::Kw("checksum")).map(|(_, s)| ParsedField::ChecksumFlag((s.start, s.len()))),
     ))
     .parse_next(input)
 }

@@ -21,86 +21,86 @@ use crate::parser::{ParsedField, Stream, parse_any_str, parse_ip, parse_u32, tag
 pub(crate) fn parse_someip_field<'i, 'a>(input: &mut Stream<'i, 'a>) -> PResult<ParsedField<'a>> {
     alt((
         alt((
-            tag(Token::Someip)
+            tag(Token::Kw("someip"))
                 .map(|(_, s)| ParsedField::Protocol(Protocol::Someip, (s.start, s.len()))),
-            tag(Token::FindService).map(|(_, s)| {
+            tag(Token::Kw("findservice")).map(|(_, s)| {
                 ParsedField::L7StringField("SOMEIP_SD_TYPE", "FINDSERVICE", (s.start, s.len()))
             }),
-            tag(Token::OfferService).map(|(_, s)| {
+            tag(Token::Kw("offerservice")).map(|(_, s)| {
                 ParsedField::L7StringField("SOMEIP_SD_TYPE", "OFFERSERVICE", (s.start, s.len()))
             }),
-            tag(Token::Subscribe).map(|(_, s)| {
+            tag(Token::Kw("subscribe")).map(|(_, s)| {
                 ParsedField::L7StringField("SOMEIP_SD_TYPE", "SUBSCRIBE", (s.start, s.len()))
             }),
-            tag(Token::SubscribeAck).map(|(_, s)| {
+            tag(Token::Kw("subscribeack")).map(|(_, s)| {
                 ParsedField::L7StringField("SOMEIP_SD_TYPE", "SUBSCRIBEACK", (s.start, s.len()))
             }),
-            tag(Token::Request).map(|(_, s)| {
+            tag(Token::Kw("request")).map(|(_, s)| {
                 ParsedField::L7StringField("MSG_TYPE", "REQUEST", (s.start, s.len()))
             }),
-            tag(Token::RequestNoReply).map(|(_, s)| {
+            tag(Token::Kw("requestnoreply")).map(|(_, s)| {
                 ParsedField::L7StringField("MSG_TYPE", "REQUESTNOREPLY", (s.start, s.len()))
             }),
         )),
         alt((
-            tag(Token::Notification).map(|(_, s)| {
+            tag(Token::Kw("notification")).map(|(_, s)| {
                 ParsedField::L7StringField("MSG_TYPE", "NOTIFICATION", (s.start, s.len()))
             }),
-            tag(Token::Response).map(|(_, s)| {
+            tag(Token::Kw("response")).map(|(_, s)| {
                 ParsedField::L7StringField("MSG_TYPE", "RESPONSE", (s.start, s.len()))
             }),
-            tag(Token::ErrorKw)
+            tag(Token::Kw("error"))
                 .map(|(_, s)| ParsedField::L7StringField("MSG_TYPE", "ERROR", (s.start, s.len()))),
-            (tag(Token::MsgType), cut_err(parse_any_str)).map(|((_, s), v)| {
+            (tag(Token::Kw("msgtype")), cut_err(parse_any_str)).map(|((_, s), v)| {
                 ParsedField::L7StringField("MSG_TYPE", v, (s.start, s.end - s.start))
             }),
-            (tag(Token::ServiceId), cut_err(parse_u32)).map(|((_, s), v)| {
+            (tag(Token::Kw("serviceid")), cut_err(parse_u32)).map(|((_, s), v)| {
                 ParsedField::L7U32Field("SOMEIP_SERVICE_ID", v, (s.start, s.end - s.start))
             }),
-            (tag(Token::MethodId), cut_err(parse_u32)).map(|((_, s), v)| {
+            (tag(Token::Kw("methodid")), cut_err(parse_u32)).map(|((_, s), v)| {
                 ParsedField::L7U32Field("SOMEIP_METHOD_ID", v, (s.start, s.end - s.start))
             }),
         )),
         alt((
-            (tag(Token::ClientId), cut_err(parse_u32)).map(|((_, s), v)| {
+            (tag(Token::Kw("clientid")), cut_err(parse_u32)).map(|((_, s), v)| {
                 ParsedField::L7U32Field("SOMEIP_CLIENT_ID", v, (s.start, s.end - s.start))
             }),
-            (tag(Token::SessionId), cut_err(parse_u32)).map(|((_, s), v)| {
+            (tag(Token::Kw("sessionid")), cut_err(parse_u32)).map(|((_, s), v)| {
                 ParsedField::L7U32Field("SOMEIP_SESSION_ID", v, (s.start, s.end - s.start))
             }),
-            (tag(Token::ProtoVer), cut_err(parse_u32)).map(|((_, s), v)| {
+            (tag(Token::Kw("protover")), cut_err(parse_u32)).map(|((_, s), v)| {
                 ParsedField::L7U32Field("SOMEIP_PROTO_VER", v, (s.start, s.end - s.start))
             }),
-            (tag(Token::IfaceVer), cut_err(parse_u32)).map(|((_, s), v)| {
+            (tag(Token::Kw("ifacever")), cut_err(parse_u32)).map(|((_, s), v)| {
                 ParsedField::L7U32Field("SOMEIP_IFACE_VER", v, (s.start, s.end - s.start))
             }),
-            (tag(Token::ReturnCode), cut_err(parse_u32)).map(|((_, s), v)| {
+            (tag(Token::Kw("returncode")), cut_err(parse_u32)).map(|((_, s), v)| {
                 ParsedField::L7U32Field("SOMEIP_RETURN_CODE", v, (s.start, s.end - s.start))
             }),
-            (tag(Token::Flags), cut_err(parse_u32)).map(|((_, s), v)| {
+            (tag(Token::Kw("flags")), cut_err(parse_u32)).map(|((_, s), v)| {
                 ParsedField::L7U32Field("SOMEIP_SD_FLAGS", v, (s.start, s.end - s.start))
             }),
         )),
         alt((
-            (tag(Token::SdService), cut_err(parse_u32)).map(|((_, s), v)| {
+            (tag(Token::Kw("sdservice")), cut_err(parse_u32)).map(|((_, s), v)| {
                 ParsedField::L7U32Field("SOMEIP_SD_SERVICE", v, (s.start, s.end - s.start))
             }),
-            (tag(Token::InstanceId), cut_err(parse_u32)).map(|((_, s), v)| {
+            (tag(Token::Kw("instanceid")), cut_err(parse_u32)).map(|((_, s), v)| {
                 ParsedField::L7U32Field("SOMEIP_INSTANCE_ID", v, (s.start, s.end - s.start))
             }),
-            (tag(Token::MajorVer), cut_err(parse_u32)).map(|((_, s), v)| {
+            (tag(Token::Kw("majorver")), cut_err(parse_u32)).map(|((_, s), v)| {
                 ParsedField::L7U32Field("SOMEIP_MAJOR_VER", v, (s.start, s.end - s.start))
             }),
-            (tag(Token::SdTtl), cut_err(parse_u32)).map(|((_, s), v)| {
+            (tag(Token::Kw("sdttl")), cut_err(parse_u32)).map(|((_, s), v)| {
                 ParsedField::L7U32Field("SOMEIP_SD_TTL", v, (s.start, s.end - s.start))
             }),
-            (tag(Token::MinorVer), cut_err(parse_u32)).map(|((_, s), v)| {
+            (tag(Token::Kw("minorver")), cut_err(parse_u32)).map(|((_, s), v)| {
                 ParsedField::L7U32Field("SOMEIP_MINOR_VER", v, (s.start, s.end - s.start))
             }),
-            (tag(Token::EndpointIp), cut_err(parse_ip)).map(|((_, s), ip)| {
+            (tag(Token::Kw("endpointip")), cut_err(parse_ip)).map(|((_, s), ip)| {
                 ParsedField::L7IpField("SOMEIP_ENDPOINT_IP", ip, (s.start, s.end - s.start))
             }),
-            (tag(Token::EndpointPort), cut_err(parse_u32)).map(|((_, s), v)| {
+            (tag(Token::Kw("endpointport")), cut_err(parse_u32)).map(|((_, s), v)| {
                 ParsedField::L7U32Field("SOMEIP_ENDPOINT_PORT", v, (s.start, s.end - s.start))
             }),
         )),

@@ -16,10 +16,11 @@ use crate::parser::{ParsedField, Stream, parse_u32, tag};
 /// Parses a VXLAN protocol declaration or VNI field.
 pub(crate) fn parse_vxlan_field<'i, 'a>(input: &mut Stream<'i, 'a>) -> PResult<ParsedField<'a>> {
     alt((
-        tag(Token::Vxlan).map(|(_, s)| ParsedField::Protocol(Protocol::Vxlan, (s.start, s.len()))),
-        (tag(Token::Vni), cut_err(parse_u32))
+        tag(Token::Kw("vxlan"))
+            .map(|(_, s)| ParsedField::Protocol(Protocol::Vxlan, (s.start, s.len()))),
+        (tag(Token::Kw("vni")), cut_err(parse_u32))
             .map(|((_, s), v)| ParsedField::Vni(v, (s.start, s.end - s.start))),
-        (tag(Token::Vnid), cut_err(parse_u32))
+        (tag(Token::Kw("vnid")), cut_err(parse_u32))
             .map(|((_, s), v)| ParsedField::Vni(v, (s.start, s.end - s.start))),
     ))
     .parse_next(input)

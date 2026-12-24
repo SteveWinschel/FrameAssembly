@@ -16,18 +16,19 @@ use crate::parser::{ParsedField, Stream, parse_any_str, parse_u32, tag};
 /// Parses a Unitronics PCOM/TCP protocol declaration, mode selector, or command/address field.
 pub(crate) fn parse_pcom_field<'i, 'a>(input: &mut Stream<'i, 'a>) -> PResult<ParsedField<'a>> {
     alt((
-        tag(Token::Pcom).map(|(_, s)| ParsedField::Protocol(Protocol::Pcom, (s.start, s.len()))),
-        tag(Token::Ascii)
+        tag(Token::Kw("pcom"))
+            .map(|(_, s)| ParsedField::Protocol(Protocol::Pcom, (s.start, s.len()))),
+        tag(Token::Kw("ascii"))
             .map(|(_, s)| ParsedField::L7StringField("PCOM_MODE", "ascii", (s.start, s.len()))),
-        tag(Token::Binary)
+        tag(Token::Kw("binary"))
             .map(|(_, s)| ParsedField::L7StringField("PCOM_MODE", "binary", (s.start, s.len()))),
-        (tag(Token::TransId), cut_err(parse_u32)).map(|((_, s), v)| {
+        (tag(Token::Kw("transid")), cut_err(parse_u32)).map(|((_, s), v)| {
             ParsedField::L7U32Field("PCOM_TRANS_ID", v, (s.start, s.end - s.start))
         }),
-        (tag(Token::UnitId), cut_err(parse_u32)).map(|((_, s), v)| {
+        (tag(Token::Kw("unitid")), cut_err(parse_u32)).map(|((_, s), v)| {
             ParsedField::L7U32Field("PCOM_UNIT_ID", v, (s.start, s.end - s.start))
         }),
-        (tag(Token::Command), cut_err(parse_any_str)).map(|((_, s), v)| {
+        (tag(Token::Kw("command")), cut_err(parse_any_str)).map(|((_, s), v)| {
             ParsedField::L7StringField("PCOM_COMMAND", v, (s.start, s.end - s.start))
         }),
     ))

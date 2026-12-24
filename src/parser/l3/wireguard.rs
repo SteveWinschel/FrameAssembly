@@ -18,26 +18,26 @@ pub(crate) fn parse_wireguard_field<'i, 'a>(
     input: &mut Stream<'i, 'a>,
 ) -> PResult<ParsedField<'a>> {
     alt((
-        tag(Token::Wireguard)
+        tag(Token::Kw("wireguard"))
             .map(|(_, s)| ParsedField::Protocol(Protocol::Wireguard, (s.start, s.len()))),
         (
-            opt(tag(Token::Type)),
+            opt(tag(Token::Kw("type"))),
             alt((
-                tag(Token::Initiation).map(|(_, s)| (WireguardType::Initiation, s)),
-                tag(Token::Response).map(|(_, s)| (WireguardType::Response, s)),
-                tag(Token::Cookie).map(|(_, s)| (WireguardType::Cookie, s)),
-                tag(Token::Data).map(|(_, s)| (WireguardType::Data, s)),
+                tag(Token::Kw("initiation")).map(|(_, s)| (WireguardType::Initiation, s)),
+                tag(Token::Kw("response")).map(|(_, s)| (WireguardType::Response, s)),
+                tag(Token::Kw("cookie")).map(|(_, s)| (WireguardType::Cookie, s)),
+                tag(Token::Kw("data")).map(|(_, s)| (WireguardType::Data, s)),
             )),
         )
             .map(|(opt_t, (v, s2))| {
                 let start = opt_t.map(|(_, s1)| s1.start).unwrap_or(s2.start);
                 ParsedField::WireguardType(v, (start, s2.end - start))
             }),
-        (tag(Token::Sender), cut_err(parse_u32))
+        (tag(Token::Kw("sender")), cut_err(parse_u32))
             .map(|((_, s), v)| ParsedField::Sender(v, (s.start, s.end - s.start))),
-        (tag(Token::Receiver), cut_err(parse_u32))
+        (tag(Token::Kw("receiver")), cut_err(parse_u32))
             .map(|((_, s), v)| ParsedField::Receiver(v, (s.start, s.end - s.start))),
-        (tag(Token::Counter), cut_err(parse_u64))
+        (tag(Token::Kw("counter")), cut_err(parse_u64))
             .map(|((_, s), v)| ParsedField::Counter(v, (s.start, s.end - s.start))),
     ))
     .parse_next(input)

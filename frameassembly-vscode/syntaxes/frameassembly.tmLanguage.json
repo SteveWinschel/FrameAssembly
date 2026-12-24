@@ -53,51 +53,267 @@
     "protocols": {
       "patterns": [
         {
-          "match": "(?<![A-Za-z0-9_-])(?:agentx|ah|amqp|ams|arp|asterix|avtp|babel|bacnet|bfd|bgp|bittorrent|bmp|bsap|c1222|capwap|cdp|cfm)(?![A-Za-z0-9_-])",
+          "match": "(?<![A-Za-z0-9_-])(?:a11|a21|a2s|aarp|acap|acdr|acfcan|acfcanbrief|acfflexray|acflin|acfmost|acfparallel|acfsensor|acfsensorbrief|acfserial|acme|acn|acse)(?![A-Za-z0-9_-])",
           "name": "entity.name.type.protocol.frameassembly"
         },
         {
-          "match": "(?<![A-Za-z0-9_-])(?:coap|collectd|cql|dccp|dcerpc|dhcp|diameter|dlms|dnp3|dns|doh|doip|drda|dtls|dtp|e1ap|eapol|efmoam)(?![A-Za-z0-9_-])",
+          "match": "(?<![A-Za-z0-9_-])(?:adb|adbcs|adwin|aeron|aerospike|afp|afs|agentx|aggfrag|ah|aim|ajns|ajp13|alc|amp|amqp|ams|amt)(?![A-Za-z0-9_-])",
           "name": "entity.name.type.protocol.frameassembly"
         },
         {
-          "match": "(?<![A-Za-z0-9_-])(?:eigrp|epl|erspan|esp|ethercat|ethernetip|f1ap|fcoe|fins|fip|ftp|geneve|gesrtp|glbp|goose|gptp|gre|grpc)(?![A-Za-z0-9_-])",
+          "match": "(?<![A-Za-z0-9_-])(?:ancp|aodv|aoe|applemidi|ardp|ardrone|armagetronad|arp|artemis|artnet|arubaadp|arubaerm|asamcmp|asap|asterix|atcp|ath|atmtcp)(?![A-Za-z0-9_-])",
           "name": "entity.name.type.protocol.frameassembly"
         },
         {
-          "match": "(?<![A-Za-z0-9_-])(?:gtpc|gtpu|h323|hartip|hsr|hsrp|http|http2|icap|icmp|iec104|igmp|ikev2|imap|ipfix|ipip|ipmi|ipsec)(?![A-Za-z0-9_-])",
+          "match": "(?<![A-Za-z0-9_-])(?:atnbp|atsvc|autorp|autosarnm|avdeccacmp|avdeccadp|avdeccaecp|avsp|avtp|ax25|ax4000|ax4000ip|ayiya|babel|bacnet|bacp|banana|bap)(?![A-Za-z0-9_-])",
           "name": "entity.name.type.protocol.frameassembly"
         },
         {
-          "match": "(?<![A-Za-z0-9_-])(?:irc|iscsi|isis|isns|kafka|kerberos|knxnetip|kpasswd|l2tp|lacp|ldap|ldp|lisp|lldp|llmnr|lon|lspping|m3ua)(?![A-Za-z0-9_-])",
+          "match": "(?<![A-Za-z0-9_-])(?:batadv|batgw|batman|batvis|bcpbpdu|bcpncp|beanstalkd|beegfs|beep|bfcp|bfd|bgp|bhttp|bicc|bier|bitcoin|bittorrent|bjnp)(?![A-Za-z0-9_-])",
           "name": "entity.name.type.protocol.frameassembly"
         },
         {
-          "match": "(?<![A-Za-z0-9_-])(?:macsec|matter|mdns|melsec|memcached|mgcp|mka|mld|mms|modbus|mongodb|mpls|mqtt|mrp|mssql|mysql|nbdgm|nbns)(?![A-Za-z0-9_-])",
+          "match": "(?<![A-Za-z0-9_-])(?:bluecom|bmp|bncp|bofl|bolt|bootparams|bpq|bpv6|bpv7|brcmtag|brdwlk|brp|bsap|btdht|bttracker|btutp|busmirroring|bzr)(?![A-Za-z0-9_-])",
           "name": "entity.name.type.protocol.frameassembly"
         },
         {
-          "match": "(?<![A-Za-z0-9_-])(?:nbss|ndp|netconf|netflow|nfs|ngap|nhrp|nsh|ntlm|ntp|nvmetcp|ocsp|opcua|openflow|openvpn|ospf|p9|pcep)(?![A-Za-z0-9_-])",
+          "match": "(?<![A-Za-z0-9_-])(?:c1222|caldav|caneth|cannelloni|capnp|capwap|carddav|cast|cattp|cbcp|cboeboe|cbsp|cbt|ccp|ccsds|cdp|cdpcp|cdsclerk)(?![A-Za-z0-9_-])",
           "name": "entity.name.type.protocol.frameassembly"
         },
         {
-          "match": "(?<![A-Za-z0-9_-])(?:pcom|pfc|pfcp|pim|pop3|portmap|postgres|pppoe|profinet|proxyproto|prp|ptp|qinq|quic|radius|rdp|redis|rgoose)(?![A-Za-z0-9_-])",
+          "match": "(?<![A-Za-z0-9_-])(?:cdssolicit|ceph|cesoeth|cfdp|cfm|cfp|cgmp|chaos|chap|chargen|cia3093|cigi|cimd|ciscometadata|cl3|cldap|clickhouse|clnp)(?![A-Za-z0-9_-])",
           "name": "entity.name.type.protocol.frameassembly"
         },
         {
-          "match": "(?<![A-Za-z0-9_-])(?:rip|rocev2|rocplus|rpkirtr|rsvp|rtag|rtcp|rtp|rtps|rtsp|s1ap|s7comm|s7commplus|sccp|sctp|sercosiii|sflow|sip)(?![A-Za-z0-9_-])",
+          "match": "(?<![A-Za-z0-9_-])(?:cltp|clusapi|cmip|cmp|cmpp|coap|collectd|compstatus|comsat|conv|cops|corosync|cose|cotp|couchbase|cp2179|cpha|cql)(?![A-Za-z0-9_-])",
           "name": "entity.name.type.protocol.frameassembly"
         },
         {
-          "match": "(?<![A-Za-z0-9_-])(?:slp|smb|smb1|smpp|smtp|snmp1|snmp2|snmp3|socks|someip|srt|srv6|ssdp|ssh|stp|stun|sv|synchrophasor)(?![A-Za-z0-9_-])",
+          "match": "(?<![A-Za-z0-9_-])(?:crf|crl|csmencaps|csta|ctdb|cups|cvspserver|cwids|dap|daytime|dblsp|dblspdisc|dbus|dcc|dccp|dcerpc|dcomoxid|ddp)(?![A-Za-z0-9_-])",
           "name": "entity.name.type.protocol.frameassembly"
         },
         {
-          "match": "(?<![A-Za-z0-9_-])(?:syslog|tacacs|tcp|telnet|teredo|tftp|tls|tns|turn|twamp|udld|udp|udplite|vlan|vnc|vrrp|vtp|vxlan)(?![A-Za-z0-9_-])",
+          "match": "(?<![A-Za-z0-9_-])(?:ddtp|decdna|declat|decstp|dectmitel|dectmitelrfp|dectnr|derp|devp2p|dhcp|dhcpfo|dhcpv6bulk|diameter|dicom|dictp|dis|discard|disp)(?![A-Za-z0-9_-])",
           "name": "entity.name.type.protocol.frameassembly"
         },
         {
-          "match": "(?<![A-Za-z0-9_-])(?:websocket|whois|wireguard|wsdiscovery|x2ap|xnap|zabbix|zep)(?![A-Za-z0-9_-])",
+          "match": "(?<![A-Za-z0-9_-])(?:distcc|djiuav|dlep|dlm3|dlms|dlr|dlsw|dlt|dlt645|dmp|dmrd|dncp|dnp3|dnp3sa|dns|dnscrypt|dnsserverrpc|dof)(?![A-Za-z0-9_-])",
+          "name": "entity.name.type.protocol.frameassembly"
+        },
+        {
+          "match": "(?<![A-Za-z0-9_-])(?:doh|doip|doirp|dop|doq|dot|dpnet|dpp|drb|drda|drsuapi|dsi|dsmcc|dsp|dsr|dssetup|dstar|dtcpip)(?![A-Za-z0-9_-])",
+          "name": "entity.name.type.protocol.frameassembly"
+        },
+        {
+          "match": "(?<![A-Za-z0-9_-])(?:dtls|dtp|dtps|dtpt|dua|dubbo|dvbipdc|dvcs|dvmrp|e1ap|e2ap|eapol|echonetlite|echoproto|ecmp|ecp|ecpppp|ecpri)(?![A-Za-z0-9_-])",
+          "name": "entity.name.type.protocol.frameassembly"
+        },
+        {
+          "match": "(?<![A-Za-z0-9_-])(?:ectp|edhoc|edonkey|edp|eero|efmoam|efsrpc|egd|egp|ehs|eigrp|elasticsearch|elcom|elmi|emsmdb|enrp|enttec|eoe)(?![A-Za-z0-9_-])",
+          "name": "entity.name.type.protocol.frameassembly"
+        },
+        {
+          "match": "(?<![A-Za-z0-9_-])(?:epicsca|epl|epm|epm4|epmd|erldp|erspan|erspanmarker|escpos|esio|esis|esp|est|etag|etch|eth|ethdiscv4|ethdiscv5)(?![A-Za-z0-9_-])",
+          "name": "entity.name.type.protocol.frameassembly"
+        },
+        {
+          "match": "(?<![A-Za-z0-9_-])(?:ethercat|etherip|ethernetip|ethoverip|eventlog|eventlog6|f1ap|fc00|fcgi|fcipproto|fcoe|fdp|ff|fgcphb|fgcpsess|fhir|findnd|finger)(?![A-Za-z0-9_-])",
+          "name": "entity.name.type.protocol.frameassembly"
+        },
+        {
+          "match": "(?<![A-Za-z0-9_-])(?:fins|fip|fivecolegacy|fix|fixsbe|fluentd|fmp|fmtp|foe|forces|fortinetsso|fpmux|frsapi|frsrpc|frstrans|fsrvp|ftam|ftp)(?![A-Za-z0-9_-])",
+          "name": "entity.name.type.protocol.frameassembly"
+        },
+        {
+          "match": "(?<![A-Za-z0-9_-])(?:gadugadu|gdb|gdsdb|gearman|ged125|gemini|geneve|gesrtp|ggp|gift|giop|git|glbp|glustercbk|glusterdump|glusterfs|glusterhnd|glustermgmt)(?![A-Za-z0-9_-])",
+          "name": "entity.name.type.protocol.frameassembly"
+        },
+        {
+          "match": "(?<![A-Za-z0-9_-])(?:glusterpmap|gmr1bcch|gmrp|gnmi|gnutella|gnw|goose|gopher|gopherplus|gprsllc|gprsns|gprssndcp|gptp|gquic|graphite|graphql|gre|grpc)(?![A-Za-z0-9_-])",
+          "name": "entity.name.type.protocol.frameassembly"
+        },
+        {
+          "match": "(?<![A-Za-z0-9_-])(?:gryphon|gsmipa|gsmrlp|gsmsim|gsmtap|gsmtaplapd|gsmtaplog|gsup|gtpc|gtpprime|gtpu|gue|gvcp|gvrp|gvsp|h1|h223|h245)(?![A-Za-z0-9_-])",
+          "name": "entity.name.type.protocol.frameassembly"
+        },
+        {
+          "match": "(?<![A-Za-z0-9_-])(?:h248|h323|h501|hartip|haystack|hcrt|hdfs|hdfsdata|hessian|hip|hiqnet|hislip|hkp|hl7|hmp|hnbap|homa|homeplug)(?![A-Za-z0-9_-])",
+          "name": "entity.name.type.protocol.frameassembly"
+        },
+        {
+          "match": "(?<![A-Za-z0-9_-])(?:homeplugav|hopopt|hperm|hpextllc|hpfeeds|hpjpl|hsfz|hsms|hsr|hsrp|http|http2|hyperscsi|hzlcst|iapp|iax2|ibmrpl|icap)(?![A-Za-z0-9_-])",
+          "name": "entity.name.type.protocol.frameassembly"
+        },
+        {
+          "match": "(?<![A-Za-z0-9_-])(?:icep|icmp|icp|icpr|icq|idispatch|idmp|idn|idpr|idprcmtp|idrp|iec101|iec103|iec104|iec61162450|ieee1905|ieee20305|ieee802154)(?![A-Za-z0-9_-])",
+          "name": "entity.name.type.protocol.frameassembly"
+        },
+        {
+          "match": "(?<![A-Za-z0-9_-])(?:ieee802a|iexdeep|ifcp|ifmp|igap|igmp|ignite|igrp|ikev2|il|ilnp|ilp|imap|influxline|initshutdown|intelans|interlink|ipcomp)(?![A-Za-z0-9_-])",
+          "name": "entity.name.type.protocol.frameassembly"
+        },
+        {
+          "match": "(?<![A-Za-z0-9_-])(?:ipdc|ipdr|iperf2|iperf3|ipfix|ipip|ipmi|ipp|iprovclass|ipsec|ipv6cp|ipv6frag|ipv6nonxt|ipv6opts|ipv6route|ipvs|ipx|ipxcp)(?![A-Za-z0-9_-])",
+          "name": "entity.name.type.protocol.frameassembly"
+        },
+        {
+          "match": "(?<![A-Za-z0-9_-])(?:ipxinip|ipxllc|ipxspx|irc|iremotewinspool|iremunknown|iremunknown2|irtp|isakmp|iscsi|isis|isisipv4|ismp|isns|iso15118|iso8583|isotp4|isystemactivator)(?![A-Za-z0-9_-])",
+          "name": "entity.name.type.protocol.frameassembly"
+        },
+        {
+          "match": "(?<![A-Za-z0-9_-])(?:itypeinfo|iua|iwarpmpa|iwbem|iwbemcid|iwbemcidx|iwbemservices|jdwp|jgroups|jmap|jmirror|jsonrpc|jxta|kafka|kdp|kdsp|kerberos|kermit)(?![A-Za-z0-9_-])",
+          "name": "entity.name.type.protocol.frameassembly"
+        },
+        {
+          "match": "(?<![A-Za-z0-9_-])(?:kink|kismet|klm|knet|knxnetip|kpasswd|krb4|kt|l2isis|l2tp|lacp|lacpmarker|lapbether|lapd|lapdm|laplink|lbmr|lbmsrs)(?![A-Za-z0-9_-])",
+          "name": "entity.name.type.protocol.frameassembly"
+        },
+        {
+          "match": "(?<![A-Za-z0-9_-])(?:lbtrm|lbtru|lcp|lcsap|lct|ldap|ldp|lg8979|li5g|libp2p|lifx|linx|linxtcp|lisp|lisptcp|llap|llc|llcudp)(?![A-Za-z0-9_-])",
+          "name": "entity.name.type.protocol.frameassembly"
+        },
+        {
+          "match": "(?<![A-Za-z0-9_-])(?:lldp|llmnr|llrp|lls|llt|lltd|lmp|lmtp|loki|lon|lorapktfwd|lpd|lqr|lsarpc|lsc|lsd|lsdp|lspping)(?![A-Za-z0-9_-])",
+          "name": "entity.name.type.protocol.frameassembly"
+        },
+        {
+          "match": "(?<![A-Za-z0-9_-])(?:ltenas|lterrc|lterrcudp|ltp|lwapp|lwres|m17|m2ap|m2pa|m2ua|m3ap|m3ua|macc|macsec|mactelnet|manet|manolito|mapi)(?![A-Za-z0-9_-])",
+          "name": "entity.name.type.protocol.frameassembly"
+        },
+        {
+          "match": "(?<![A-Za-z0-9_-])(?:masque|matter|mausb|mavlink|mbmssync|mbrtu|mbus|mctp|mctpc|mdns|mdshdr|mdssvc|megaco|melsec|memcached|messenger|mgcp|mgmt)(?![A-Za-z0-9_-])",
+          "name": "entity.name.type.protocol.frameassembly"
+        },
+        {
+          "match": "(?<![A-Za-z0-9_-])(?:mih|mikey|mint|miop|mip|mipv6|mka|mld|mle|mmrp|mms|mndp|mobile|modbus|moldudp|moldudp64|monero|mongodb)(?![A-Za-z0-9_-])",
+          "name": "entity.name.type.protocol.frameassembly"
+        },
+        {
+          "match": "(?<![A-Za-z0-9_-])(?:mopdl|moprc|mp2t|mpls|mplscp|mplsinip|mplsinudp|mplsmac|mplsmcc|mplspmdlm|mplspmdlmdm|mplspmdm|mplspmilm|mplspmilmdm|mplspsc|mplstpfm|mplstplock|mplsy1711)(?![A-Za-z0-9_-])",
+          "name": "entity.name.type.protocol.frameassembly"
+        },
+        {
+          "match": "(?<![A-Za-z0-9_-])(?:mpoa|mq|mqtt|mqttsn|mrcpv2|mrp|mrpmsrp|msdp|msmms|msnip|msnlb|msnms|msp|msproxy|msrp|mssql|mtconnect|mtp)(?![A-Za-z0-9_-])",
+          "name": "entity.name.type.protocol.frameassembly"
+        },
+        {
+          "match": "(?<![A-Za-z0-9_-])(?:mux|mvrp|mysql|nameserver|nano|nasdaqsoup|nats|nbap|nbd|nbdgm|nbfcp|nbns|nbrtpmux|nbss|ncp|ncs|ncsi|ndmp)(?![A-Za-z0-9_-])",
+          "name": "entity.name.type.protocol.frameassembly"
+        },
+        {
+          "match": "(?<![A-Za-z0-9_-])(?:ndp|ndps|nebula|netbiosllc|netblt|netconf|netdfs|netdump|netflow|netlogon|netstat|netsync|nex|nfs|nfsacl|nfsauth|nfsmount|ngap)(?![A-Za-z0-9_-])",
+          "name": "entity.name.type.protocol.frameassembly"
+        },
+        {
+          "match": "(?<![A-Za-z0-9_-])(?:nhrp|nisplus|nispluscb|njack|nlm|nmea0183|nmf|nng|nntp|norm|nostr|nsh|nsm|nspi|nsrp|ntalk|ntlm|ntp)(?![A-Za-z0-9_-])",
+          "name": "entity.name.type.protocol.frameassembly"
+        },
+        {
+          "match": "(?<![A-Za-z0-9_-])(?:ntrip|ntscf|ntske|nvgre|nvmemi|nvmetcp|nvp2|nwp|nxp802154sniffer|oampdu|obex|ocfs2|ocp1|ocpi|ocpp|ocsp|odmr|odoh)(?![A-Za-z0-9_-])",
+          "name": "entity.name.type.protocol.frameassembly"
+        },
+        {
+          "match": "(?<![A-Za-z0-9_-])(?:ohttp|oicq|olsr|omapi|opafe|opcua|openadr|openflow|opensafetyudp|opentsdb|openvpn|openwire|opsi|optommp|oranfhcus|osc|oscore|osdp)(?![A-Za-z0-9_-])",
+          "name": "entity.name.type.protocol.frameassembly"
+        },
+        {
+          "match": "(?<![A-Za-z0-9_-])(?:osinlcp|osipres|osises|osmux|ospf|ossp|otlp|ouch|ovsdb|p772|p9|packetbb|pagp|pana|pap|papi|pathport|pbb)(?![A-Za-z0-9_-])",
+          "name": "entity.name.type.protocol.frameassembly"
+        },
+        {
+          "match": "(?<![A-Za-z0-9_-])(?:pcep|pcli|pcnfsd|pcom|pdc|pdutransport|peekremote|pfc|pfcp|pgm|pim|pkixtsp|pktc|pktccc|pktcmtafqdn|pldm|ple|pmcd)(?![A-Za-z0-9_-])",
+          "name": "entity.name.type.protocol.frameassembly"
+        },
+        {
+          "match": "(?<![A-Za-z0-9_-])(?:pmproxy|pmul|pnmrrt|pnp|pnptcp|pop3|poppassd|portcontrol|portmap|postgres|pppcomp|pppeap|pppeth|pppipcp|pppmp|pppmux|pppmuxcp|pppoe)(?![A-Za-z0-9_-])",
+          "name": "entity.name.type.protocol.frameassembly"
+        },
+        {
+          "match": "(?<![A-Za-z0-9_-])(?:pptp|profinet|prometheus|proxy|proxyproto|prp|ptp|ptpip|pulsar|pup|pwcesopsn|pwethcw|pwethnocw|pwoam|pwsatopcw|q931|qinq|qnet)(?![A-Za-z0-9_-])",
+          "name": "entity.name.type.protocol.frameassembly"
+        },
+        {
+          "match": "(?<![A-Za-z0-9_-])(?:qotd|quake|quake2|quake3|quakeworld|quic|radius|radsec|raknet|rarp|rawfr|rawip|rdaclif|rdmap|rdp|rdpudp|rdt|realmrsip)(?![A-Za-z0-9_-])",
+          "name": "entity.name.type.protocol.frameassembly"
+        },
+        {
+          "match": "(?<![A-Za-z0-9_-])(?:realtek|realtekrep|redbackli|redis|reloadframing|remact|restconf|rethinkdb|rexd|rexec|rfc1241encap|rfc1413|rfc908rdp|rfr|rftap|rgmp|rgoose|riemann)(?![A-Za-z0-9_-])",
+          "name": "entity.name.type.protocol.frameassembly"
+        },
+        {
+          "match": "(?<![A-Za-z0-9_-])(?:rip|rje|rldp|rlogin|rmi|roce|rocev2|rocplus|rohc|rohcinip|roofnet|ros|roughtime|rpcap|rpcecho|rpkirtr|rplllc|rquota)(?![A-Za-z0-9_-])",
+          "name": "entity.name.type.protocol.frameassembly"
+        },
+        {
+          "match": "(?<![A-Za-z0-9_-])(?:rras|rrcp|rsacct|rsh|rsmisc|rsp|rspgo|rsplcy|rstat|rsv|rsvp|rsvpe2ei|rsync|rtag|rtcdc|rtcfg|rtcp|rtls)(?![A-Za-z0-9_-])",
+          "name": "entity.name.type.protocol.frameassembly"
+        },
+        {
+          "match": "(?<![A-Za-z0-9_-])(?:rtmac|rtmp|rtp|rtpproxy|rtps|rtse|rtsp|rua|rudp|rusers|rwall|rwhois|rx|s101|s1ap|s5066sis|s7comm|s7commplus)(?![A-Za-z0-9_-])",
+          "name": "entity.name.type.protocol.frameassembly"
+        },
+        {
+          "match": "(?<![A-Za-z0-9_-])(?:sabp|sadmind|sametime|samr|sane|sap|sapdiag|saphdb|sapigs|sapni|saprfc|sbcap|sbus|sccp|scep|scim|scop|scps)(?![A-Za-z0-9_-])",
+          "name": "entity.name.type.protocol.frameassembly"
+        },
+        {
+          "match": "(?<![A-Za-z0-9_-])(?:sctp|scvp|scylla|sdrp|sebek|seedlink|selfm|sercosiii|serf|sflow|sgimount|sgp22|sgp32|sgsap|shim6|sickcolaa|sickcolab|sieve)(?![A-Za-z0-9_-])",
+          "name": "entity.name.type.protocol.frameassembly"
+        },
+        {
+          "match": "(?<![A-Za-z0-9_-])(?:sigcomp|siii|simple|simulcrypt|sip|sixlowpan|sixlowpaneth|skipproto|skype|slccp|slimp3|slmp|slp|slsk|slurm|smb|smb1|sml)(?![A-Za-z0-9_-])",
+          "name": "entity.name.type.protocol.frameassembly"
+        },
+        {
+          "match": "(?<![A-Za-z0-9_-])(?:smpp|smtp|smux|snaeth|snallc|snap|snmp1|snmp2|snmp3|snpp|soap|socketcand|socks|solr|someip|someipsd|sonmp|soupbintcp)(?![A-Za-z0-9_-])",
+          "name": "entity.name.type.protocol.frameassembly"
+        },
+        {
+          "match": "(?<![A-Za-z0-9_-])(?:spap|spartan|spdm|spdy|spice|spoolss|spray|sprt|srt|srtcp|srv6|srvsvc|sscop|sscopmce|ssdp|ssh|st2|statnotify)(?![A-Za-z0-9_-])",
+          "name": "entity.name.type.protocol.frameassembly"
+        },
+        {
+          "match": "(?<![A-Za-z0-9_-])(?:statsd|steamihsdiscovery|stomp|stp|stratumv1|stt|stun|sua|sv|svcctl|swipe|synchrophasor|syncthing|synergy|syslog|syslogtls|systat|t124)(?![A-Za-z0-9_-])",
+          "name": "entity.name.type.protocol.frameassembly"
+        },
+        {
+          "match": "(?<![A-Za-z0-9_-])(?:t125|tacacs|tacacsudp|tali|talk|tapa|tapi|tarantool|tcp|tcpcl|tcpencap|tcpros|tdmoe|teb|tecmp|telkonet|telnet|teredo)(?![A-Za-z0-9_-])",
+          "name": "entity.name.type.protocol.frameassembly"
+        },
+        {
+          "match": "(?<![A-Za-z0-9_-])(?:tetra|tfp|tftp|thrift|tibia|timeproto|tipc|tivoconnect|tls|tns|tor|tpcp|tpkt|tplinksmarthome|tpm|trdp|trel|trill)(?![A-Za-z0-9_-])",
+          "name": "entity.name.type.protocol.frameassembly"
+        },
+        {
+          "match": "(?<![A-Za-z0-9_-])(?:trksvr|ts2|tsch|tsdisco|tsdns|tsp|tte|turn|turnchannel|tuxedo|twamp|tzsp|uaudp|ubdp|ucp|udld|udp|udpencap)(?![A-Za-z0-9_-])",
+          "name": "entity.name.type.protocol.frameassembly"
+        },
+        {
+          "match": "(?<![A-Za-z0-9_-])(?:udplite|uds|udt|uftp4|uftp5|uhd|ulp|uma|umtsrrc|unistim|usbip|userlog|uucp|v5ua|vban|vicp|vinesecho|vinesfrp)(?![A-Za-z0-9_-])",
+          "name": "entity.name.type.protocol.frameassembly"
+        },
+        {
+          "match": "(?<![A-Za-z0-9_-])(?:vinesip|vinesllc|vjc|vjuc|vlacp|vlan|vmtp|vmwarehb|vnc|vntag|vrrp|vrt|vsip|vsncp|vsnp|vsomeip|vtp|vxi11async)(?![A-Za-z0-9_-])",
+          "name": "entity.name.type.protocol.frameassembly"
+        },
+        {
+          "match": "(?<![A-Za-z0-9_-])(?:vxi11core|vxi11intr|vxlan|vxlangpe|w1ap|wassp|wccp|webdav|websocket|wesp|who|whois|wimaxasncp|wimaxm2m|wimaxmacphy|winreg|winsrepl|wireguard)(?![A-Za-z0-9_-])",
+          "name": "entity.name.type.protocol.frameassembly"
+        },
+        {
+          "match": "(?<![A-Za-z0-9_-])(?:witness|wkssvc|wlan|wlccp|wol|wow|wpaneth|wsdiscovery|wsmp|wsp|wtls|wtp|x11|x25llc|x2ap|x400p1|x400p22|x400p3)(?![A-Za-z0-9_-])",
+          "name": "entity.name.type.protocol.frameassembly"
+        },
+        {
+          "match": "(?<![A-Za-z0-9_-])(?:x400p7|xcp|xdmcp|xip|xmcp|xmlrpc|xmpp|xnap|xnet|xnsidp|xnsspp|xot|xti|xtp|xyplex|yami|ymsg|ypbind)(?![A-Za-z0-9_-])",
+          "name": "entity.name.type.protocol.frameassembly"
+        },
+        {
+          "match": "(?<![A-Za-z0-9_-])(?:yppasswd|ypserv|ypxfr|z21|z3950|zabbix|zbeeaps|zbeebeacon|zbeegp|zbeenwk|zbeezcl|zbeezdp|zbipbeacon|zebra|zenoh|zep|ziop|zipkin)(?![A-Za-z0-9_-])",
+          "name": "entity.name.type.protocol.frameassembly"
+        },
+        {
+          "match": "(?<![A-Za-z0-9_-])(?:zmtp|zookeeper|zpl|zrtp|zvt)(?![A-Za-z0-9_-])",
           "name": "entity.name.type.protocol.frameassembly"
         }
       ]
@@ -105,135 +321,263 @@
     "constants": {
       "patterns": [
         {
-          "match": "(?<![A-Za-z0-9_-])(?:aaf|aare|aarq|abort|accept|acceptsession|accessaccept|accesschallenge|accessreject|accessrequest|accountingrequest|accountingresponse|accrdb|accsec|acct|ack|acknack|ackreq)(?![A-Za-z0-9_-])",
+          "match": "(?<![A-Za-z0-9_-])(?:a21ack|aaf|aare|aarq|abort|accept|accepting|acceptsession|accessaccept|accesschallenge|accessreject|accessrequest|accountingrequest|accountingresponse|accrdb|accsec|acct|ack)(?![A-Za-z0-9_-])",
           "name": "constant.language.frameassembly"
         },
         {
-          "match": "(?<![A-Za-z0-9_-])(?:ackv1|actionrequest|activechecks|ado|adv|advertise|advreq|aes|alert|alerting|alivecheckreq|alivecheckresp|allocate|altercontext|announce|announcement|apiversions|appdata)(?![A-Za-z0-9_-])",
+          "match": "(?<![A-Za-z0-9_-])(?:ackflag|ackframe|ackmsg|acknack|ackpdu|ackreq|ackrsp|ackv1|acm|actionrequest|activechecks|activetest|addcid|addrencoding|addressable|addrospec|adjacency|ado)(?![A-Za-z0-9_-])",
           "name": "constant.language.frameassembly"
         },
         {
-          "match": "(?<![A-Za-z0-9_-])(?:ascii|asnd|aspactive|aspactiveack|aspup|aspupack|asrep|asreq|associationsetuprequest|associationsetupresponse|at|attention|attrrqst|aucx|auep|authen|authenticate|author)(?![A-Za-z0-9_-])",
+          "match": "(?<![A-Za-z0-9_-])(?:adv|advertise|advreq|aeat|aes|aflag|airlink|alert|alerting|alignment|alive|alivecheckreq|alivecheckresp|allocate|altercontext|amrf|amrq|anm)(?![A-Za-z0-9_-])",
           "name": "constant.language.frameassembly"
         },
         {
-          "match": "(?<![A-Za-z0-9_-])(?:authresponse|basicdeliver|basicpublish|bearerctxsetupreq|beat|beatack|bind|bindack|bindingerror|bindingrequest|bindingresponse|bindnak|bindreq|bindres|bindtransceiver|broadcast|bye|c2hdata)(?![A-Za-z0-9_-])",
+          "match": "(?<![A-Za-z0-9_-])(?:announce|announcement|announcereq|announceresp|apiversions|appdata|aprep|apreq|arq|ascii|asnd|aspactive|aspactiveack|aspdown|aspdownack|aspup|aspupack|asrep)(?![A-Za-z0-9_-])",
           "name": "constant.language.frameassembly"
         },
         {
-          "match": "(?<![A-Za-z0-9_-])(?:cachereset|cacheresponse|callproceeding|callstate|cancel|cca|ccm|ccr|cea|cer|certificate|challenge|changed|channelbind|channeldata|channelopen|choke|chunked)(?![A-Za-z0-9_-])",
+          "match": "(?<![A-Za-z0-9_-])(?:asreq|asserver|assignreq|associationsetuprequest|associationsetupresponse|at|atp|attention|attrrqst|aucx|audit|auditvalue|auep|authbit|authen|authenticate|author|authresponse)(?![A-Za-z0-9_-])",
           "name": "constant.language.frameassembly"
         },
         {
-          "match": "(?<![A-Za-z0-9_-])(?:clienthello|close|closereq|coaack|coanak|coarequest|complexack|con|conclude|config|connack|connect|connectionstart|controlv1|cookie|cookieack|cookieecho|counter32)(?![A-Za-z0-9_-])",
+          "match": "(?<![A-Za-z0-9_-])(?:ba|backtoback|badcrc|badcsum|badend|badfixcsum|badheaderfcs|badxor|bargein|basicdeliver|basicpublish|bbit|bcast|be|bearerctxsetupreq|beat|beatack|becn)(?![A-Za-z0-9_-])",
           "name": "constant.language.frameassembly"
         },
         {
-          "match": "(?<![A-Za-z0-9_-])(?:counter64|crcx|createchildsa|created|createpermission|createsessionrequest|createsessionresponse|cvf|cwr|data|dataack|dataindication|datav1|datav2|dbd|dcf|delayreq|delayresp)(?![A-Za-z0-9_-])",
+          "match": "(?<![A-Za-z0-9_-])(?:beginverify|bflag|bigendian|bind|bindack|bindingerror|bindingrequest|bindingresponse|bindnak|bindreq|bindres|bindtransceiver|bitseq|bndack|bndupd|bodykind|bold|bom)(?![A-Za-z0-9_-])",
           "name": "constant.language.frameassembly"
         },
         {
-          "match": "(?<![A-Za-z0-9_-])(?:delete|deletesessionrequest|deletesessionresponse|deliversm|des|describe|destunreach|devattrqry|devattrreg|devgetnext|diagack|diagnack|diagnostic|directgroup|directip|directoperate|directunique|disconnect)(?![A-Za-z0-9_-])",
+          "match": "(?<![A-Za-z0-9_-])(?:bosval|broadcast|brr|bu|busy|bye|c2hdata|cache|cachereset|cacheresponse|call|callproc|callproceeding|callreq|callstate|cancel|cando|cantdo)(?![A-Za-z0-9_-])",
           "name": "constant.language.frameassembly"
         },
         {
-          "match": "(?<![A-Za-z0-9_-])(?:disconnectack|disconnectnak|disconnectrequest|discover|discoveryreq|discoveryresp|dlcx|dmm|dmr|dobit|done|downlinknastransport|drq|dump|duplicateaccept|duplicatediscard|dwa|dwr)(?![A-Za-z0-9_-])",
+          "match": "(?<![A-Za-z0-9_-])(?:cca|ccm|ccr|ccs|ce2e|cea|cellsetup|cer|certificate|certreq|cfi|challenge|changed|channelbind|channeldata|channelopen|chb|choke)(?![A-Za-z0-9_-])",
           "name": "constant.language.frameassembly"
         },
         {
-          "match": "(?<![A-Za-z0-9_-])(?:e1setupreq|e1setupresp|ece|echo|echoreply|echoreq|echorequest|echoresp|echoresponse|ecm|edns0|ehlo|endmarker|endofdata|enquirelink|err|error|errorindication)(?![A-Za-z0-9_-])",
+          "match": "(?<![A-Za-z0-9_-])(?:chunked|cidflag|cldt|clearreq|clearstate|clientcmd|clienthello|close|closereq|cmdpkt|cntl|coaack|coanak|coarequest|complete|complexack|compressed|con)(?![A-Za-z0-9_-])",
           "name": "constant.language.frameassembly"
         },
         {
-          "match": "(?<![A-Za-z0-9_-])(?:errorreport|event|excsat|excsatrd|f1setupreq|f1setupresp|fault|featuresreply|featuresreq|fetch|fin|findservice|finished|flogi|flowmod|flush|followup|gap)(?![A-Za-z0-9_-])",
+          "match": "(?<![A-Za-z0-9_-])(?:concat|conclude|config|configack|confignack|confirmed|conless|connack|connect|connectionless|connectionstart|connectreply|connectresp|connless|conoriented|contflag|continue|controlmsg)(?![A-Za-z0-9_-])",
           "name": "constant.language.frameassembly"
         },
         {
-          "match": "(?<![A-Za-z0-9_-])(?:garp|gauge|gauge32|gcf|get|getbulk|getnamelist|getnext|getport|getrequest|getresponse|gnbduconfigupd|goaway|gpdu|gratuitous|grq|h2cdata|handoverreq)(?![A-Za-z0-9_-])",
+          "match": "(?<![A-Za-z0-9_-])(?:controlv1|cookie|cookieack|cookieecho|coti|counter32|counter64|cpg|cr|crcflag|crctype|crcx|createchildsa|created|createpermission|createsessionrequest|createsessionresponse|createstrm)(?![A-Za-z0-9_-])",
           "name": "constant.language.frameassembly"
         },
         {
-          "match": "(?<![A-Za-z0-9_-])(?:handshake|hardresetclientv2|hardresetserverv2|have|head|headers|heartbeat|heartbeatack|heartbeatrequest|heartbeatresponse|hello|helloverifyrequest|helo|iam|icreq|icresp|identify|iec61883)(?![A-Za-z0-9_-])",
+          "match": "(?<![A-Za-z0-9_-])(?:crflag|crlf|ctrlack|ctrltype|custody|cut|cvf|cwr|cyclic|data|dataack|dataindication|dataplane|datarecordreq|datarecordresp|datav1|datav2|dbd)(?![A-Za-z0-9_-])",
           "name": "constant.language.frameassembly"
         },
         {
-          "match": "(?<![A-Za-z0-9_-])(?:ihu|info|infodst|inform|informational|infots|init|initack|initial|initialuemessage|initiation|int|interested|invite|ipv4prefix|ipv6prefix|ipval|joinprune)(?![A-Za-z0-9_-])",
+          "match": "(?<![A-Za-z0-9_-])(?:dcf|dec|decaps|definegrammar|deflate|delayreq|delayresp|delete|deletesessionrequest|deletesessionresponse|deletion|deliver|delivermsg|deliversm|denied|dereg|deregister|deregreq)(?![A-Za-z0-9_-])",
           "name": "constant.language.frameassembly"
         },
         {
-          "match": "(?<![A-Za-z0-9_-])(?:joinreq|joinresp|keepalive|keepaliveack|keypadbutton|krberror|l1csnp|l1iih|l1lsp|l1psnp|l2csnp|l2iih|l2lsp|l2psnp|labelmapping|labelrelease|labelrequest|labelwithdraw)(?![A-Za-z0-9_-])",
+          "match": "(?<![A-Za-z0-9_-])(?:des|describe|destunreach|destup|devattrqry|devattrreg|devgetnext|dgram|diagack|diagnack|diagnostic|digihbit|directgroup|directip|directoperate|directunique|directxfer|discoinfo)(?![A-Za-z0-9_-])",
           "name": "constant.language.frameassembly"
         },
         {
-          "match": "(?<![A-Za-z0-9_-])(?:lbm|lbr|leave|linkdown|linkup|listidentity|listinterfaces|listservices|local|logoff|logon|logout|loopback|lsack|lsr|lsu|ltm|ltr)(?![A-Za-z0-9_-])",
+          "match": "(?<![A-Za-z0-9_-])(?:disconnect|disconnectack|disconnectnak|disconnectrequest|discop|discovacc|discover|discovery|discoveryreq|discoveryresp|discovreq|displayres|dl|dlcx|dlunitdata|dmm|dmr|dobit)(?![A-Za-z0-9_-])",
           "name": "constant.language.frameassembly"
         },
         {
-          "match": "(?<![A-Za-z0-9_-])(?:m|maap|mapnotify|mapregister|mapreply|maprequest|mcs|md5|mdcx|mdt|metadata|modifybearerrequest|modifybearerresponse|mrpack|ms|msearch|mst|nack)(?![A-Za-z0-9_-])",
+          "match": "(?<![A-Za-z0-9_-])(?:done|dontfrag|downlinknastransport|dpheader|dreq|drq|dump|duplicateaccept|duplicatediscard|dwa|dwr|e1setupreq|e1setupresp|e2setup|eakflag|ece|echo|echoreply)(?![A-Za-z0-9_-])",
           "name": "constant.language.frameassembly"
         },
         {
-          "match": "(?<![A-Za-z0-9_-])(?:nak|ndscom|negotiate|negresp|neighboradvert|neighborsolicit|ngreset|ngsetupfailure|ngsetuprequest|ngsetupresponse|non|nop|notfound|notification|notify|ns|ntcf|ntfy)(?![A-Za-z0-9_-])",
+          "match": "(?<![A-Za-z0-9_-])(?:echoreq|echorequest|echoresp|echoresponse|ecm|edei|edns0|eff|ehlo|emeter|enablerospec|enbupd|endmarker|endnodehello|endofdata|endpkt|endpreamble|endverify)(?![A-Za-z0-9_-])",
           "name": "constant.language.frameassembly"
         },
         {
-          "match": "(?<![A-Za-z0-9_-])(?:null|nullval|oam|offer|offerservice|offhook|oidval|ok|onhook|open|openreceivechannel|openreceivechannelack|operate|options|origin|p2piih|packetin|packetout)(?![A-Za-z0-9_-])",
+          "match": "(?<![A-Za-z0-9_-])(?:enhanced|enquirelink|enquiry|eom|eot|er|err|errbyte|error|errorflag|errorind|errorindication|errorreport|esh|esmcflag|event|eventflag|eventind)(?![A-Za-z0-9_-])",
           "name": "constant.language.frameassembly"
         },
         {
-          "match": "(?<![A-Za-z0-9_-])(?:padi|pado|padr|pads|padt|pasepake1|patch|patherr|pathtear|pbkdfparamreq|pbkdfparamresp|pcinitiate|pcrep|pcreq|pcrpt|pcupd|pdelayreq|pdelayresp)(?![A-Za-z0-9_-])",
+          "match": "(?<![A-Za-z0-9_-])(?:eventnotif|evflag|exception|exchgresults|excsat|excsatrd|expectresp|extended|extendreq|extflag|f1setupreq|f1setupresp|failure|fault|fbit|fdf|featuresreply|featuresreq)(?![A-Za-z0-9_-])",
           "name": "constant.language.frameassembly"
         },
         {
-          "match": "(?<![A-Za-z0-9_-])(?:peerdown|peerup|piece|ping|pingreq|pingresp|play|pong|posresp|post|preface|prelogin|preq|pres|probe|produce|psh|puback)(?![A-Za-z0-9_-])",
+          "match": "(?<![A-Za-z0-9_-])(?:fecn|fetch|filedata|fin|find|findservice|fingerprint|finished|first|flagpresent|flogi|flowmod|flowstate|flush|followup|forward|found|fragbit)(?![A-Za-z0-9_-])",
           "name": "constant.language.frameassembly"
         },
         {
-          "match": "(?<![A-Za-z0-9_-])(?:publish|purgereq|put|query|queryreq|quit|r2t|raps|rattach|rcf|read|readcoils|readdeviceinfo|readdiscreteinputs|readholdingregisters|readinputregisters|readstate|readwrite)(?![A-Za-z0-9_-])",
+          "match": "(?<![A-Za-z0-9_-])(?:fragment|framed|freereq|gabn|gap|garp|gauge|gauge32|gcf|genxfer|get|getbulk|getcap|getnamelist|getnext|getparams|getport|getreadercaps)(?![A-Za-z0-9_-])",
           "name": "constant.language.frameassembly"
         },
         {
-          "match": "(?<![A-Za-z0-9_-])(?:ready|redirect|reflector|refuse|register|registerack|registersession|registrationrep|registrationreq|release|releasecomplete|reply|report|reqmod|request|requestnoreply|requestsession|reset)(?![A-Za-z0-9_-])",
+          "match": "(?<![A-Za-z0-9_-])(?:getreaderconf|getrequest|getresponse|getstatus|getsym|getsysinfo|getver|global|gnba|gnbduconfigupd|goaway|gpdu|grabjob|graft|graftack|gratuitous|grbn|grebit)(?![A-Za-z0-9_-])",
           "name": "constant.language.frameassembly"
         },
         {
-          "match": "(?<![A-Za-z0-9_-])(?:resetquery|resolutionrep|resolutionreq|respmod|response|result|resv|resvconf|resverr|resvtear|retarget|retry|routemon|routeradvert|routereq|routersolicit|routingreq|routingresp)(?![A-Za-z0-9_-])",
+          "match": "(?<![A-Za-z0-9_-])(?:grq|gtr|h2cdata|handoverreq|handoverresp|handshake|hangup|hardresetclientv2|hardresetserverv2|hashalg|hasorigin|hasseq|have|head|headers|heartbeat|heartbeatack|heartbeatrequest)(?![A-Za-z0-9_-])",
           "name": "constant.language.frameassembly"
         },
         {
-          "match": "(?<![A-Za-z0-9_-])(?:rpc|rpcreply|rqnt|rr|rrq|rsip|rst|rstp|rversion|rwalk|s|s1setupfailure|s1setuprequest|s1setupresponse|sack|sainit|sbfd|scccn)(?![A-Za-z0-9_-])",
+          "match": "(?<![A-Za-z0-9_-])(?:heartbeatresponse|hello|helloverifyrequest|helo|hereiam|hflag|hit|hna|homebit|hoti|hres|i1|i2|iam|ibit|ic|icreq|icresp)(?![A-Za-z0-9_-])",
           "name": "constant.language.frameassembly"
         },
         {
-          "match": "(?<![A-Za-z0-9_-])(?:sccrp|sccrq|scn|sdes|searchdone|searchentry|searchreq|secchk|select|senderdata|sendindication|sendrrdata|sendunitdata|seqnoreq|serialnotify|serialquery|serverhello|serverstart)(?![A-Za-z0-9_-])",
+          "match": "(?<![A-Za-z0-9_-])(?:idack|idei|identify|idget|idresp|iec61883|ietf|ihu|impliedport|incackport|indeterminate|info|infodst|inform|informational|infots|init|initack)(?![A-Za-z0-9_-])",
           "name": "constant.language.frameassembly"
         },
         {
-          "match": "(?<![A-Za-z0-9_-])(?:sessiondeletionrequest|sessiondeletionresponse|sessionestablishmentrequest|sessionestablishmentresponse|sessionmodificationrequest|sessionmodificationresponse|sessionreq|sessionsetup|set|setrequest|settings|setup|setupresponse|sframe|sha|sha256|sha384|sha512)(?![A-Za-z0-9_-])",
+          "match": "(?<![A-Za-z0-9_-])(?:initial|initialuemessage|initiating|initiation|innerdei|innerip6|inorder|int|interested|invite|invoke|ipc|iperfdone|ipv4prefix|ipv6prefix|ipval|iqdata|ir)(?![A-Za-z0-9_-])",
           "name": "constant.language.frameassembly"
         },
         {
-          "match": "(?<![A-Za-z0-9_-])(?:short|shutdown|shutdownack|shutdowncomplete|simulation|soa|soc|sol|solicit|sr|srvreg|srvrply|srvrqst|srvtyperqst|stamp|start|startack|startdt)(?![A-Za-z0-9_-])",
+          "match": "(?<![A-Za-z0-9_-])(?:irdyn|isack|iscontrol|iseeyou|iserror|ish|isreliable|isreply|isrequest|isresp|isssl|jobassign|joinempty|joinin|joinprune|joinreq|joinresp|ka)(?![A-Za-z0-9_-])",
           "name": "constant.language.frameassembly"
         },
         {
-          "match": "(?<![A-Za-z0-9_-])(?:startsessions|starttone|statsreport|statusreq|statusresp|stopccn|stopdt|stopsessions|stoptone|string|suback|submitsm|subscribe|subscribeack|subsetadv|summaryadv|supported|syn)(?![A-Za-z0-9_-])",
+          "match": "(?<![A-Za-z0-9_-])(?:kdcreply|kdcreq|keepalive|keepaliveack|keepalivecomp|keyconfig|keypadbutton|kill|krberror|l1csnp|l1iih|l1lsp|l1psnp|l2csnp|l2iih|l2lsp|l2only|l2psnp)(?![A-Za-z0-9_-])",
           "name": "constant.language.frameassembly"
         },
         {
-          "match": "(?<![A-Za-z0-9_-])(?:sync|syncack|szl|tattach|teardown|terminate|termination|test|testfr|tgsrep|tgsreq|timeexceeded|timeticks|topologychange|trafficind|trans2|trap|treaddir)(?![A-Za-z0-9_-])",
+          "match": "(?<![A-Za-z0-9_-])(?:labelmapping|labelrelease|labelrequest|labelwithdraw|largecid|lastblock|lastfrag|lastmsg|lbit|lbm|lbr|leave|leaveempty|leavein|legacy|lengthincl|lflag|linkdown)(?![A-Za-z0-9_-])",
           "name": "constant.language.frameassembly"
         },
         {
-          "match": "(?<![A-Za-z0-9_-])(?:treeconnect|treedisconnect|tscfa|tversion|twalk|udpassociate|uecontextreleasecommand|uecontextreleasecomplete|unbind|unbindreq|unchoke|unregistersession|unset|unsolicitedresponse|update|uplinknastransport|urg|us)(?![A-Za-z0-9_-])",
+          "match": "(?<![A-Za-z0-9_-])(?:linkstatus|linksummary|linkup|listidentity|listinterfaces|listservices|littleendian|loadquery|loadstatus|locabort|local|locreq|logoff|logon|logout|lookup|loopback|looped)(?![A-Za-z0-9_-])",
           "name": "constant.language.frameassembly"
         },
         {
-          "match": "(?<![A-Za-z0-9_-])(?:v1|v2|v3|v4|v6|varreq|varresp|vehicleeid|vehicleid|vehiclevin|vlanrep|vlanreq|windowupdate|withdraw|write|writectrl|writemultipleregisters|writesinglecoil)(?![A-Za-z0-9_-])",
+          "match": "(?<![A-Za-z0-9_-])(?:ls|lsack|lsr|lsu|ltm|ltr|luareq|lxt|lzjh|lzs|m|m2setup|m3setup|maap|map|mapnotify|mapregister|mapreply)(?![A-Za-z0-9_-])",
           "name": "constant.language.frameassembly"
         },
         {
-          "match": "(?<![A-Za-z0-9_-])(?:writesingleregister|wrq|x224cc|x224cr|x2setupreq|x2setupresp|xnsetupreq|xnsetupresp|zerortt)(?![A-Za-z0-9_-])",
+          "match": "(?<![A-Za-z0-9_-])(?:maprequest|master|mcastdst|mceupd|mcs|md5|mdcx|mdt|metadata|metrics|mflag|minenc|mini|mirror|miss|mlkem1024|mlkem768|mllp)(?![A-Za-z0-9_-])",
+          "name": "constant.language.frameassembly"
+        },
+        {
+          "match": "(?<![A-Za-z0-9_-])(?:modify|modifybearerrequest|modifybearerresponse|morefrags|moreseg|mrpack|ms|msearch|msgpayloadtype|msgstatus|msgtype2|mst|multidest|multimsg|multiparamget|multiparamset|multiplex|na)(?![A-Za-z0-9_-])",
+          "name": "constant.language.frameassembly"
+        },
+        {
+          "match": "(?<![A-Za-z0-9_-])(?:nack|nak|nbp|ncf|ndscom|needreliable|negative|negotiate|negresp|neighboradvert|neighborsolicit|netflag|newcall|ngreset|ngsetupfailure|ngsetuprequest|ngsetupresponse|noclientnul)(?![A-Za-z0-9_-])",
+          "name": "constant.language.frameassembly"
+        },
+        {
+          "match": "(?<![A-Za-z0-9_-])(?:nodealive|nodealiveresp|non|nonseq|nonstandard|noop|nop|noprop|notfound|notification|notify|ns|nsalive|nsaliveack|nsblock|nsblockack|nsreset|nsresetack)(?![A-Za-z0-9_-])",
+          "name": "constant.language.frameassembly"
+        },
+        {
+          "match": "(?<![A-Za-z0-9_-])(?:nsstatus|nsunblock|nsunblockack|ntcf|ntfy|nulflag|null|nulltlv|nullval|nulterm|nwinfo|oam|obit|odata|offer|offerservice|offhook|ogm)(?![A-Za-z0-9_-])",
+          "name": "constant.language.frameassembly"
+        },
+        {
+          "match": "(?<![A-Za-z0-9_-])(?:oidval|ok|omitck|oml|oneway|onhook|onscreen|ooo|oos|open|openack|openreceivechannel|openreceivechannelack|openreq|operate|opn|optind|options)(?![A-Za-z0-9_-])",
+          "name": "constant.language.frameassembly"
+        },
+        {
+          "match": "(?<![A-Za-z0-9_-])(?:ordered|origin|osmoext|owdelay|p2piih|packetin|packetout|padi|pado|padr|pads|padt|pagingrej|pagingreq|paramexchg|pasepake1|patch|patherr)(?![A-Za-z0-9_-])",
+          "name": "constant.language.frameassembly"
+        },
+        {
+          "match": "(?<![A-Za-z0-9_-])(?:pathtear|pbit|pbkdfparamreq|pbkdfparamresp|pcftype|pcinitiate|pcrep|pcreq|pcrpt|pcupd|pdelayreq|pdelayresp|peerdown|peerup|pend|pep|pf|pff)(?![A-Za-z0-9_-])",
+          "name": "constant.language.frameassembly"
+        },
+        {
+          "match": "(?<![A-Za-z0-9_-])(?:pflag|piece|ping|pingreq|pingresp|pinit|play|playscript|poke|pong|poolreq|port1active|port2active|portdown|portup|posresp|post|posting)(?![A-Za-z0-9_-])",
+          "name": "constant.language.frameassembly"
+        },
+        {
+          "match": "(?<![A-Za-z0-9_-])(?:ppos|preface|prelogin|prependtrue|preq|pres|printjob|probe|procoutage|procrecovered|produce|provingemergency|provingnormal|prune|psh|puback|publish|purgereq)(?![A-Za-z0-9_-])",
+          "name": "constant.language.frameassembly"
+        },
+        {
+          "match": "(?<![A-Za-z0-9_-])(?:push|pusi|put|pwscancel|pwsrestart|qackrel|qrel|query|queryreq|quit|r1|r2|r2t|raps|rattach|rawrecord|rbit|rcf)(?![A-Za-z0-9_-])",
+          "name": "constant.language.frameassembly"
+        },
+        {
+          "match": "(?<![A-Za-z0-9_-])(?:rd|read|readcoils|readdeviceinfo|readdiscreteinputs|readernotify|readholdingregisters|readinputregisters|readstate|readwrite|ready|recognize|redirect|redirectreq|redirectresp|reflector|refuse|reg)(?![A-Za-z0-9_-])",
+          "name": "constant.language.frameassembly"
+        },
+        {
+          "match": "(?<![A-Za-z0-9_-])(?:regaccept|regack|register|registerack|registersession|registrationrep|registrationreq|regreject|regrep|regreq|regrequest|regresp|regupd|rejected|rekey|rel|relayed|relcomp)(?![A-Za-z0-9_-])",
+          "name": "constant.language.frameassembly"
+        },
+        {
+          "match": "(?<![A-Za-z0-9_-])(?:release|releasecomplete|reliable|remotereset|removebulk|reply|replypkt|replyreq|report|reqack|reqaddr|reqflag|reqframe|reqmod|request|requestnoreply|requestsession|rerr)(?![A-Za-z0-9_-])",
+          "name": "constant.language.frameassembly"
+        },
+        {
+          "match": "(?<![A-Za-z0-9_-])(?:res|res1|resack|reset|resetack|resetcomplete|resetind|resetquery|resolutionrep|resolutionreq|resp|respend|respexp|respmod|response|respreq|resreq|resstatus)(?![A-Za-z0-9_-])",
+          "name": "constant.language.frameassembly"
+        },
+        {
+          "match": "(?<![A-Za-z0-9_-])(?:restart|restartreq|result|resv|resvconf|resverr|resvtear|retarget|retry|revtunnel|ricctrl|ricind|ricsub|rlc|rldelete|rlreconf|rlsetup|rmemaccess)(?![A-Za-z0-9_-])",
+          "name": "constant.language.frameassembly"
+        },
+        {
+          "match": "(?<![A-Za-z0-9_-])(?:roaccessrpt|ror|routemon|routeradvert|routereq|routerhello|routersolicit|routingreq|routingresp|rpc|rpcreply|rpt|rq|rqnt|rr|rrep|rrepack|rreq)(?![A-Za-z0-9_-])",
+          "name": "constant.language.frameassembly"
+        },
+        {
+          "match": "(?<![A-Za-z0-9_-])(?:rrf|rrq|rrt|rsip|rsl|rst|rstflag|rstp|rtctrl|rtpm|run|rversion|rwalk|s|s1setupfailure|s1setuprequest|s1setupresponse|sabm)(?![A-Za-z0-9_-])",
+          "name": "constant.language.frameassembly"
+        },
+        {
+          "match": "(?<![A-Za-z0-9_-])(?:sack|sainit|sareq|saresp|sbfd|sbit|scb|scccn|sccrp|sccrq|schan|schedinfo|scn|sdes|searchdone|searchentry|searchreq|searchres)(?![A-Za-z0-9_-])",
+          "name": "constant.language.frameassembly"
+        },
+        {
+          "match": "(?<![A-Za-z0-9_-])(?:secchk|sechdrflag|secp256r1mlkem768|secp384r1mlkem1024|secure|secureon|select|selectbucket|send|senderdata|sendfile|sendindication|sendrrdata|sendunitdata|seqnoreq|serialnotify|serialquery|serverhello)(?![A-Za-z0-9_-])",
+          "name": "constant.language.frameassembly"
+        },
+        {
+          "match": "(?<![A-Za-z0-9_-])(?:serverstart|servicechange|servreq|sessack|sessiondeletionrequest|sessiondeletionresponse|sessionestablishmentrequest|sessionestablishmentresponse|sessionmodificationrequest|sessionmodificationresponse|sessionreq|sessionsetup|sessionstart|sessionstop|sessionupdate|sessupd|set|setbulk)(?![A-Za-z0-9_-])",
+          "name": "constant.language.frameassembly"
+        },
+        {
+          "match": "(?<![A-Za-z0-9_-])(?:setparams|setreaderconf|setrelay|setrequest|settings|setup|setupresp|setupresponse|sflag|sframe|sha|sha256|sha384|sha512|shared|shere|short|shutdown)(?![A-Za-z0-9_-])",
+          "name": "constant.language.frameassembly"
+        },
+        {
+          "match": "(?<![A-Za-z0-9_-])(?:shutdownack|shutdowncomplete|simulation|simult|singleop|singleton|slowdata|slt|soa|soc|sol|solicit|sp|speak|spm|spp|spx|sr)(?![A-Za-z0-9_-])",
+          "name": "constant.language.frameassembly"
+        },
+        {
+          "match": "(?<![A-Za-z0-9_-])(?:srcpresent|srcrt|sreq|srvreg|srvrply|srvrqst|srvtyperqst|ssc|ssq|stamp|stanza|start|startack|startdt|startrospec|startsessions|starttone|statsreport)(?![A-Za-z0-9_-])",
+          "name": "constant.language.frameassembly"
+        },
+        {
+          "match": "(?<![A-Za-z0-9_-])(?:statusreq|statusresp|stdoutmode|stop|stopccn|stopdt|stoprospec|stopsessions|stoptone|stopwarning|store|streamproto|string|suback|submit|submitjob|submitmsg|submitsm)(?![A-Za-z0-9_-])",
+          "name": "constant.language.frameassembly"
+        },
+        {
+          "match": "(?<![A-Za-z0-9_-])(?:subscribe|subscribeack|subsetadv|subtract|success|summaryadv|suplend|suplinit|suplpos|suplposinit|suplresp|suplstart|supported|syn|sync|syncack|synflag|synlossy)(?![A-Za-z0-9_-])",
+          "name": "constant.language.frameassembly"
+        },
+        {
+          "match": "(?<![A-Za-z0-9_-])(?:systime|szl|tagged|tattach|tbit|tcmsg|tcpdelim|teardown|template|terminate|termination|test|testend|testfr|testrunning|teststart|tflag|tgsrep)(?![A-Za-z0-9_-])",
+          "name": "constant.language.frameassembly"
+        },
+        {
+          "match": "(?<![A-Za-z0-9_-])(?:tgsreq|tight|time|timeexceeded|timeticks|topologychange|trafficind|trans2|trap|treaddir|treeconnect|treedisconnect|tscfa|tsmflag|ttlone|tunnel|tversion|twalk)(?![A-Za-z0-9_-])",
+          "name": "constant.language.frameassembly"
+        },
+        {
+          "match": "(?<![A-Za-z0-9_-])(?:twoway|txack|txpending|txreply|txreq|typesonly|ua|uca|udpassociate|uecontextreleasecommand|uecontextreleasecomplete|uel|ui|uir|ulunitdata|unbind|unbindreq|unchoke)(?![A-Za-z0-9_-])",
+          "name": "constant.language.frameassembly"
+        },
+        {
+          "match": "(?<![A-Za-z0-9_-])(?:unicast|unitdata|unordered|unregistersession|unset|unsolicitedresponse|unsuccess|update|uplinknastransport|urg|us|useadler|usechecksum|usecrc|usesec|v1|v2|v3)(?![A-Za-z0-9_-])",
+          "name": "constant.language.frameassembly"
+        },
+        {
+          "match": "(?<![A-Za-z0-9_-])(?:v4|v4entry|v6|varreq|varresp|vbit|vdp|vehicleeid|vehicleid|vehiclevin|verify|versioncmd|versionnotsup|vlanrep|vlanreq|wakeup|watch|wbit)(?![A-Za-z0-9_-])",
+          "name": "constant.language.frameassembly"
+        },
+        {
+          "match": "(?<![A-Za-z0-9_-])(?:windowupdate|withdraw|workcomplete|write|writectrl|writemultipleregisters|writereplace|writesinglecoil|writesingleregister|wrq|x224cc|x224cr|x25519|x25519mlkem768|x2setupreq|x2setupresp|xnsetupreq|xnsetupresp)(?![A-Za-z0-9_-])",
+          "name": "constant.language.frameassembly"
+        },
+        {
+          "match": "(?<![A-Za-z0-9_-])(?:zerortt|zip)(?![A-Za-z0-9_-])",
           "name": "constant.language.frameassembly"
         }
       ]
@@ -241,159 +585,707 @@
     "properties": {
       "patterns": [
         {
-          "match": "(?<![A-Za-z0-9_-])(?:accookie|acknum|acks|acname|actorkey|actorport|actorstate|actorsys|addr|adp|advint|agentip|alpn|amfueid|an|ansttl|apikey|apn)(?![A-Za-z0-9_-])",
+          "match": "(?<![A-Za-z0-9_-])(?:abortcode|abortreason|abssyn|abstractsyntax|acceptver|accessno|accookie|account|accumlat|achver|ackchar|ackcode|ackmode|ackno|acknr|acknum|acknum2|acknum32)(?![A-Za-z0-9_-])",
           "name": "support.type.property-name.frameassembly"
         },
         {
-          "match": "(?<![A-Za-z0-9_-])(?:app|appid|area|areaid|arg|args|asn|asnum|auth|authok|avtptime|badchecksum|badfcs|badipchecksum|banner|basedn|bgpid|binary)(?![A-Za-z0-9_-])",
+          "match": "(?<![A-Za-z0-9_-])(?:ackpkt|acks|ackseq|acname|acnpid|actid|action|actiontype|actorkey|actorport|actorstate|actorsys|adaptlen|adc|add|addinfo|addr|addr1)(?![A-Za-z0-9_-])",
           "name": "support.type.property-name.frameassembly"
         },
         {
-          "match": "(?<![A-Za-z0-9_-])(?:block|body|bos|bridgeid|button|ca|calledap|calledid|calledname|calledparty|callid|callingap|callingid|callingname|callingparty|callref|capabilities|capability)(?![A-Za-z0-9_-])",
+          "match": "(?<![A-Za-z0-9_-])(?:addr2|address|addressbook|addrlen|addrmode|addrtype|adl|adler32|admin|adminproto|adp|advint|aead|afc|aflags|afpcmd|afppad|age)(?![A-Za-z0-9_-])",
           "name": "support.type.property-name.frameassembly"
         },
         {
-          "match": "(?<![A-Za-z0-9_-])(?:cas|cat|cause|ccval|certstatus|chaddr|channel|chassisid|checksum|chunk|chunktype|ciaddr|cipattr|cipclass|ciphersuite|cipinstance|cipservice|circuittype)(?![A-Za-z0-9_-])",
+          "match": "(?<![A-Za-z0-9_-])(?:agent|agentip|agport|aid|akeid|al2seq|alcver|alg|alias|align|alignnpdu|alivetime|almac|alpn|amfueid|amount|amrcmr|amrft)(?![A-Za-z0-9_-])",
           "name": "support.type.property-name.frameassembly"
         },
         {
-          "match": "(?<![A-Za-z0-9_-])(?:ckn|clientid|clientip|clientport|clientwport|clockid|cmd|cmdsn|cname|code|collection|command|commandcomplete|comment|community|compound|confirm|confrev)(?![A-Za-z0-9_-])",
+          "match": "(?<![A-Za-z0-9_-])(?:an|annexgver|ansaddr|ansno|ansttl|answer|answers|antenna|aoever|apdu|apduhex|apid|apikey|apmac|apn|app|appctx|appfunc)(?![A-Za-z0-9_-])",
           "name": "support.type.property-name.frameassembly"
         },
         {
-          "match": "(?<![A-Za-z0-9_-])(?:connid|contact|contentformat|contenttype|context|contextname|correlationid|correlid|cos|cost|cot|count|counter|coverage|crc|create|criticality|cscov)(?![A-Za-z0-9_-])",
+          "match": "(?<![A-Za-z0-9_-])(?:appguid|appid|applid|applsubid|appmajor|appminor|apptag|aprc|apscnt|apsfcf|arch|area|areaid|arfcn|arg|arg0|arg1|arg2)(?![A-Za-z0-9_-])",
           "name": "support.type.property-name.frameassembly"
         },
         {
-          "match": "(?<![A-Za-z0-9_-])(?:cseq|ctxid|cycle|cyclecnt|da1|da2|datastatus|datset|db|dbnum|dcid|deadinterval|deadtimer|dei|desktop|destqp|device|deviceid)(?![A-Za-z0-9_-])",
+          "match": "(?<![A-Za-z0-9_-])(?:argc|argcount|argder|arglen|args|argshex|argument|argv|articleid|asduaddr|asicts|asmrule|asn|asnum|aspid|assoccount|assocctx|associd)(?![A-Za-z0-9_-])",
           "name": "support.type.property-name.frameassembly"
         },
         {
-          "match": "(?<![A-Za-z0-9_-])(?:devicename|df|dgmid|diag|dialect|did|direction|dna|dnsserver|do|domain|domainid|dont|dpc|dpid|drpriority|dscp|dst)(?![A-Za-z0-9_-])",
+          "match": "(?<![A-Za-z0-9_-])(?:astype|asver|atnet|atnode|atomname|attnquantum|attr|attrcount|attrid|attrlen|attrmod|attrs|attrtype|audio|audiodata|auth|autharea|authchal)(?![A-Za-z0-9_-])",
           "name": "support.type.property-name.frameassembly"
         },
         {
-          "match": "(?<![A-Za-z0-9_-])(?:dstaddr|dstamsport|dsthost|dstip|dstmac|dstname|dstnode|dstport|dstrealm|eapcode|eapid|eapmethod|eappacket|ecn|edclass|eid|enable|enbid)(?![A-Za-z0-9_-])",
+          "match": "(?<![A-Za-z0-9_-])(?:authdata|authhash|authid|authkey|authlen|authmethod|authmode|authname|authok|authority|authpass|authproto|authsize|authtag|authtype|authuser|autopilot|availableidx)(?![A-Za-z0-9_-])",
           "name": "support.type.property-name.frameassembly"
         },
         {
-          "match": "(?<![A-Za-z0-9_-])(?:enbname|enbueid|endcode|endid|endpoint|endpointip|endpointport|endpointurl|engineboots|engineid|enginetime|enterprise|eof|epoch|epsemctrl|errcode|errmsg|errorestimate)(?![A-Za-z0-9_-])",
+          "match": "(?<![A-Za-z0-9_-])(?:avplen|avps|avptype|avtptime|axpid|backoff|backplane|badchecksum|badfcs|badipchecksum|bandwidth|banner|baseaddr|basedn|basever|basicnh|batttl|bcastflags)(?![A-Za-z0-9_-])",
           "name": "support.type.property-name.frameassembly"
         },
         {
-          "match": "(?<![A-Za-z0-9_-])(?:errorresponse|ethertype|etype|exchange|exchangeid|exp|expire|exptime|facility|fcfmac|fcs|fec|fid|filename|filter|finbit|flags|flowlabel)(?![A-Za-z0-9_-])",
+          "match": "(?<![A-Za-z0-9_-])(?:bcpflags|bdstmac|beaconint|bearer|beginstring|ber|bfirid|bgpid|bierttl|biftid|binary|bindport|bitmap|bitmap1|bitmap2|bits|bits03|bitstream)(?![A-Za-z0-9_-])",
           "name": "support.type.property-name.frameassembly"
         },
         {
-          "match": "(?<![A-Za-z0-9_-])(?:forwarddelay|forwarder|fracsec|fraction|fragoffset|framedip|frameid|from|func|gateway|gentrap|gid|gnbcuupname|gnbduid|gnbduname|gnbid|gocbref|goid)(?![A-Za-z0-9_-])",
+          "match": "(?<![A-Za-z0-9_-])(?:bitstring|blkoffset|blksize|block|blockid|blocklen|blocknb|blocknr|blocknum|blocks|blocksize|blocktype|blockver|board|body|bodyck|bodydata|bodyelem)(?![A-Za-z0-9_-])",
           "name": "support.type.property-name.frameassembly"
         },
         {
-          "match": "(?<![A-Za-z0-9_-])(?:greeting|grekey|greproto|greseq|group|grpcstatus|guidprefix|handle|handshakeversion|header|height|hellointerval|hellotime|hexpayload|holdtime|hopid|hosthdr|hostname)(?![A-Za-z0-9_-])",
+          "match": "(?<![A-Za-z0-9_-])(?:bodyhex|bodylen|bodytext|bodytype|boottime|bos|boxdata|bpdutype|bpqlen|bqos|branch|brand|bridgeid|bridgemac|bridgeprio|brptype|bsl|bsn)(?![A-Za-z0-9_-])",
           "name": "support.type.property-name.frameassembly"
         },
         {
-          "match": "(?<![A-Za-z0-9_-])(?:hostuniq|icf|icv|id|identity|idx|ifacever|iid|imsi|index|indexgroup|indexoffset|infohash|initiator|initiatorspi|innerdscp|innerethertype|inneripv6)(?![A-Za-z0-9_-])",
+          "match": "(?<![A-Za-z0-9_-])(?:bsrcmac|bssid|btype|bucket|bufcnt|buflen|bufspace|buildnum|bundleflags|bundlever|busdata|busid|busname|button|buysell|bval|bvci|bvid)(?![A-Za-z0-9_-])",
           "name": "support.type.property-name.frameassembly"
         },
         {
-          "match": "(?<![A-Za-z0-9_-])(?:innerttl|innervlan|instanceid|interval|invokeid|invversion|io|ioa|ip|ipid|irq|iscsiname|isresponse|issuerkeyhash|istag|item|itt|iv)(?![A-Za-z0-9_-])",
+          "match": "(?<![A-Za-z0-9_-])(?:bytecnt|bytecode|bytecount|bytelen|byteorder|bytesreq|bzrver|ca|calendar|calledae|calledap|calleddom|calledid|calledname|calledparty|callid|callingae|callingap)(?![A-Za-z0-9_-])",
           "name": "support.type.property-name.frameassembly"
         },
         {
-          "match": "(?<![A-Za-z0-9_-])(?:jitter|join|k1|kexinit|key|keyid|label|labelspace|lanid|leasetime|li|lifetime|line|localopts|location|login|lost|lqi)(?![A-Za-z0-9_-])",
+          "match": "(?<![A-Za-z0-9_-])(?:callingdom|callingid|callingname|callingparty|callname|callnum|callref|callsign|candata|canflags|canid|canlen|canver|cap|capabilities|capability|capacity|capinfo)(?![A-Za-z0-9_-])",
           "name": "support.type.property-name.frameassembly"
         },
         {
-          "match": "(?<![A-Za-z0-9_-])(?:lspid|lsrid|lun|mac|macaddress|maid|mailfrom|majorver|man|marker|maskkey|maxage|maxlen|maxrepetitions|maxresp|maxrespdelay|mcc|mdlevel)(?![A-Za-z0-9_-])",
+          "match": "(?<![A-Za-z0-9_-])(?:caplen|caps|capsule|careof|cas|cat|category|cause|causecode|causeinfo|cborbody|cbtdata|cbv|cc|cccid|cci|ccmd|ccmtype)(?![A-Za-z0-9_-])",
           "name": "support.type.property-name.frameassembly"
         },
         {
-          "match": "(?<![A-Za-z0-9_-])(?:mdtype|mediaport|mepid|message|method|methodid|metric|mf|mi|mid|minorver|minrx|mintx|mmeueid|mn|mnc|mode|mplsttl)(?![A-Za-z0-9_-])",
+          "match": "(?<![A-Za-z0-9_-])(?:ccrc|ccsid|cctype|ccval|cdir|cdport|cdt|cellbody|cellid|certhex|certstatus|cevlans|cflag|cflags1|cflags2|chaddr|challengeseq|change)(?![A-Za-z0-9_-])",
           "name": "support.type.property-name.frameassembly"
         },
         {
-          "match": "(?<![A-Za-z0-9_-])(?:mptcp|msg|msgcode|msgcounter|msgid|msgtype|msize|mss|mult|multicastaddr|mx|mydisc|nasip|naspdu|nativevlan|nbma|nbtype|neighbor)(?![A-Za-z0-9_-])",
+          "match": "(?<![A-Za-z0-9_-])(?:changegen|changenum|channel|channelid|channels|channeltype|chantype|chargebox|charname|charset|chass|chassis|chassisid|chattext|check|checkcode|checksum|checksumtype)(?![A-Za-z0-9_-])",
           "name": "support.type.property-name.frameassembly"
         },
         {
-          "match": "(?<![A-Za-z0-9_-])(?:netfn|netid|network|newkeys|nextheader|nexthop|nextpayload|nextproto|nick|nlri|nochecksum|node|nodeid|nonce|nonrepeaters|npdu|nr|nsid)(?![A-Za-z0-9_-])",
+          "match": "(?<![A-Za-z0-9_-])(?:checksumxor|checkval|chipid|chunk|chunks|chunksize|chunktype|ci|ciaddr|cic|cid|cipattr|cipclass|ciphersuite|ciphertext|cipinstance|cipservice|circid)(?![A-Za-z0-9_-])",
           "name": "support.type.property-name.frameassembly"
         },
         {
-          "match": "(?<![A-Za-z0-9_-])(?:nt|nts|ntstatus|numdatsetentries|obis|objectinstance|objecttype|octets|offset|oid|opaque|opc|opcode|operation|opnum|optclass|option|opttype)(?![A-Za-z0-9_-])",
+          "match": "(?<![A-Za-z0-9_-])(?:circtype|circuittype|ckn|cl3data|classid|classver|client|clientack|clientaddr|clientcode|clientguid|clienthandle|clientid|clientip|clientname|clientpk|clientport|clientproto)(?![A-Za-z0-9_-])",
           "name": "support.type.property-name.frameassembly"
         },
         {
-          "match": "(?<![A-Za-z0-9_-])(?:originhost|ownerid|oxid|packets|padding|panid|param|partition|partnerkey|partnerport|partnerstate|partnersys|password|path|pathid|payload|pc|pcp)(?![A-Za-z0-9_-])",
+          "match": "(?<![A-Za-z0-9_-])(?:clientstatus|clienttype|clientuser|clientver|clientwport|cliip|clipdata|cliport|clockid|clordid|closereason|cluster|clusterid|clusterip|clustername|cmd|cmdapp|cmdcode)(?![A-Za-z0-9_-])",
           "name": "support.type.property-name.frameassembly"
         },
         {
-          "match": "(?<![A-Za-z0-9_-])(?:pduref|peerid|peerip|peertype|phase|pieceindex|pkey|pktid|pktnum|pkttype|platform|plccontrol|plen|plmn|plugin|pn|poll|port)(?![A-Za-z0-9_-])",
+          "match": "(?<![A-Za-z0-9_-])(?:cmddata|cmddir|cmdext|cmdflags|cmdid|cmdpb|cmdset|cmdsize|cmdsn|cmdstart|cmdtext|cmdtype|cname|cndomain|coa|code|codec|codeid)(?![A-Za-z0-9_-])",
           "name": "support.type.property-name.frameassembly"
         },
         {
-          "match": "(?<![A-Za-z0-9_-])(?:portid|portrole|ppid|pppproto|precision|prefix|pri|prio|priority|priv|privmsg|proc|proccode|procid|prog|propertyid|prot|proto)(?![A-Za-z0-9_-])",
+          "match": "(?<![A-Za-z0-9_-])(?:codelen|codepage|codepoint|coffset|collection|colourcode|cols|comflag|comid|comm|command|commandcomplete|commandid|commandstr|comment|commit|commonaddr|commonnh)(?![A-Za-z0-9_-])",
           "name": "support.type.property-name.frameassembly"
         },
         {
-          "match": "(?<![A-Za-z0-9_-])(?:protoaddr|protocolheader|protocoltype|protoid|protover|pt|q0|q1|q2|q3|q4|q5|q6|q7|qfi|qid|qname|qos)(?![A-Za-z0-9_-])",
+          "match": "(?<![A-Za-z0-9_-])(?:community|compat|compbytes|compcode|compdata|compid|compmsg|compound|compress|compression|comptype|compvalue|confid|configseq|configsig|confirm|confrev|conn)(?![A-Za-z0-9_-])",
           "name": "support.type.property-name.frameassembly"
         },
         {
-          "match": "(?<![A-Za-z0-9_-])(?:qtype|quanta|ranname|ranueid|rasaddr|rat|rcode|rcptto|rdata|rdbnam|readerid|readproperty|readvar|readyforquery|real|realm|reason|receiver)(?![A-Za-z0-9_-])",
+          "match": "(?<![A-Za-z0-9_-])(?:connclass|connctrl|connectorid|connectport|connectseq|connhi|connid|connlo|connnum|conntype|constfield|contact|content|contentformat|contentid|contentlen|contenttype|context)(?![A-Za-z0-9_-])",
           "name": "support.type.property-name.frameassembly"
         },
         {
-          "match": "(?<![A-Za-z0-9_-])(?:recordversion|recovery|refid|refresh|registrar|replymode|replytype|reqid|requestedtransport|resetcode|responderspi|responseto|resultcode|retain|returncode|revision|ringstate|rloc)(?![A-Za-z0-9_-])",
+          "match": "(?<![A-Za-z0-9_-])(?:contextid|contextname|control|controlid|controllercaps|controls|convid|convstate|cookiehash|core|correlationid|correlator|correlid|corrid|cos|cost|cot|count)(?![A-Za-z0-9_-])",
           "name": "support.type.property-name.frameassembly"
         },
         {
-          "match": "(?<![A-Za-z0-9_-])(?:rootid|rosctr|router|routeralert|routerid|routerlifetime|routingctx|routingkey|rp|rqseq|rxseq|sa|sa1|sa2|sac|sackblock|sackperm|samples)(?![A-Za-z0-9_-])",
+          "match": "(?<![A-Za-z0-9_-])(?:counter|counter1|counter2|country|covcode|coverage|cpi|cplen|crc|crc16|create|creation|credcount|credflavor|credtype|credver|crflen|critical)(?![A-Za-z0-9_-])",
           "name": "support.type.property-name.frameassembly"
         },
         {
-          "match": "(?<![A-Za-z0-9_-])(?:sci|scid|scope|scopelist|scopes|sdservice|sdttl|securechannelid|securitytype|segleft|seid|sender|senderip|sendermac|senderttl|seq|seqid|seqno)(?![A-Za-z0-9_-])",
+          "match": "(?<![A-Za-z0-9_-])(?:criticality|crlder|crosstype|cryptokey|cryptotype|csbid|cscount|cscov|csctl|cseq|csi|csid|csmaptype|csport|cstaversion|ct|ctag|ctid)(?![A-Za-z0-9_-])",
           "name": "support.type.property-name.frameassembly"
         },
         {
-          "match": "(?<![A-Za-z0-9_-])(?:seqnum|serial|serverip|serverport|serverversion|serverwport|service|servicecode|serviceid|servicename|servicetype|session|sessionhandle|sessionid|setupcomm|severity|share|si)(?![A-Za-z0-9_-])",
+          "match": "(?<![A-Za-z0-9_-])(?:ctladdr|ctr|ctrl|ctrlcode|ctrlhost|ctrlid|ctrltitle|ctrluser|ctrlword|ctx|ctxid|ctype|currentma|currentnpt|cvlan|cwlen|cwseq|cycle)(?![A-Za-z0-9_-])",
           "name": "support.type.property-name.frameassembly"
         },
         {
-          "match": "(?<![A-Za-z0-9_-])(?:siaddr|sic|sid|sl|slla|smpcnt|smprate|smpsynch|sna|sname|sni|sockid|sof|software|source|spa|spduid|spectrap)(?![A-Za-z0-9_-])",
+          "match": "(?<![A-Za-z0-9_-])(?:cyclecnt|cypher|da1|da2|database|datablock|datacount|datacrc|datafield|dataflags|datafmt|datahex|dataid|datainst|dataip|datalen|datamode|dataphase)(?![A-Za-z0-9_-])",
           "name": "support.type.property-name.frameassembly"
         },
         {
-          "match": "(?<![A-Za-z0-9_-])(?:spi|spid|sql|sqnum|src|srcaddr|srcamsport|srcip|srcmac|srcname|srcnetid|srcnode|srcnodeid|srcport|srvnam|srvtype|ssid|ssn)(?![A-Za-z0-9_-])",
+          "match": "(?<![A-Za-z0-9_-])(?:datapoint|datarate|dataseq|dataset|datastatus|datastore|datatype|datset|datsig|day|db|dbid|dbname|dbnr|dbnum|dccflags|dcclen|dccop)(?![A-Za-z0-9_-])",
           "name": "support.type.property-name.frameassembly"
         },
         {
-          "match": "(?<![A-Za-z0-9_-])(?:ssrc|st|startup|state|station|statsn|status|stnum|stratum|stream|streamid|subagentid|subcmd|subnet|subnetmask|svid|swversion|sysdesc)(?![A-Za-z0-9_-])",
+          "match": "(?<![A-Za-z0-9_-])(?:dccseq|dcctag|dccver|dcid|ddplen|ddptype|ddpver|deadinterval|deadtimer|decision|dectdata|defaulthostid|defaultpid|defect|definition|dei|delay|delim)(?![A-Za-z0-9_-])",
           "name": "support.type.property-name.frameassembly"
         },
         {
-          "match": "(?<![A-Za-z0-9_-])(?:sysid|sysname|systemid|sysuptime|tableid|tac|tag|target|targetip|targetmac|targetnetid|targetport|tc|tci|tcpao|tcpmd5|teid|text)(?![A-Za-z0-9_-])",
+          "match": "(?<![A-Za-z0-9_-])(?:delta|deltas|deoj|depth|deref|descid|descr|desctype|desktop|dest|destaddr|destid|destination|destname|destnode|destport|destqp|devaddr)(?![A-Za-z0-9_-])",
           "name": "support.type.property-name.frameassembly"
         },
         {
-          "match": "(?<![A-Za-z0-9_-])(?:tfo|tha|tid|timeout|timer|timestamp|timetolive|tlla|tlvflags|tlvtype|tlvvalue|to|token|tokenid|tone|topic|tpa|transferstatus)(?![A-Za-z0-9_-])",
+          "match": "(?<![A-Za-z0-9_-])(?:devcap|devflags|devhandle|device|deviceid|devicename|devid|devmac|devname|devtype|df|dflags|dgid|dgmid|diag|dialect|dialogueid|dicomver)(?![A-Za-z0-9_-])",
           "name": "support.type.property-name.frameassembly"
         },
         {
-          "match": "(?<![A-Za-z0-9_-])(?:transid|transport|transporthdr|treeid|trunkstatus|trunktype|ts|tsecr|tsn|tsval|ttl|tunnelid|txid|txseq|txtimestamp|type|typeid|types)(?![A-Za-z0-9_-])",
+          "match": "(?<![A-Za-z0-9_-])(?:dict|did|digest|digicall|digissid|dir|direction|directive|directory|discipline|discriminator|dispatch|dispclass|display|displayname|displaynum|displaytext|distance)(?![A-Za-z0-9_-])",
           "name": "support.type.property-name.frameassembly"
         },
         {
-          "match": "(?<![A-Za-z0-9_-])(?:udpsize|uid|uname|unitid|uptime|urgent|uri|uripath|url|user|useragent|usn|uuid|value|varbind|variation|vers|version)(?![A-Za-z0-9_-])",
+          "match": "(?<![A-Za-z0-9_-])(?:disthigh|distlow|distver|dlc|dlci|dlen|dlrport|dlvrmask|dmx|dna|dnpflags|dnpseq|dnpversion|dnsserver|do|docflags|docformat|dochash)(?![A-Za-z0-9_-])",
           "name": "support.type.property-name.frameassembly"
         },
         {
-          "match": "(?<![A-Za-z0-9_-])(?:via|vid|vin|vip|vlanid|vmac|vn|vni|vnid|vrid|vtag|wait|weight|width|will|win|window|wkc)(?![A-Za-z0-9_-])",
+          "match": "(?<![A-Za-z0-9_-])(?:doff|doi|domain|domainid|domainname|domainstr|dont|doti|doto|downlink|downloaded|downstreammtu|dpath|dpc|dpid|dport|dppversion|drawable)(?![A-Za-z0-9_-])",
           "name": "support.type.property-name.frameassembly"
         },
         {
-          "match": "(?<![A-Za-z0-9_-])(?:wont|workstation|writeproperty|writerid|writevar|wscale|wtpname|xaddrs|xid|xormappedaddr|xorpeeraddr|xorrelayedaddr|xpos|yiaddr|yourdisc|ypos)(?![A-Za-z0-9_-])",
+          "match": "(?<![A-Za-z0-9_-])(?:drpriority|dsap|dscp|dsctype|dsicmd|dsiflags|dst|dstaddr|dstamsport|dstcall|dstchan|dstconn|dstdnpport|dsteid|dstentity|dstep|dsthost|dsthw)(?![A-Za-z0-9_-])",
+          "name": "support.type.property-name.frameassembly"
+        },
+        {
+          "match": "(?<![A-Za-z0-9_-])(?:dstid|dstidx|dstip|dstipval|dstlid|dstmac|dstmacval|dstname|dstnet|dstnode|dstnodeid|dstnsap|dstoffset|dstport|dstportmap|dstportnum|dstportval|dstrealm)(?![A-Za-z0-9_-])",
+          "name": "support.type.property-name.frameassembly"
+        },
+        {
+          "match": "(?<![A-Za-z0-9_-])(?:dstref|dstscheme|dstseq|dstshort|dstsock|dstsockid|dstssid|dststation|dstsub|dstsubnode|dstsvc|dstswitch|dsttag|dsttsap|dstunit|dsturi|dstv6|dstvif)(?![A-Za-z0-9_-])",
+          "name": "support.type.property-name.frameassembly"
+        },
+        {
+          "match": "(?<![A-Za-z0-9_-])(?:dtd|dtntime|duid|dummy|duration|dwnr|dword0|dword1|dxsap|eapcode|eapid|eapmethod|eappacket|eaptype|eaxc|echodata|echoed|ecid)(?![A-Za-z0-9_-])",
+          "name": "support.type.property-name.frameassembly"
+        },
+        {
+          "match": "(?<![A-Za-z0-9_-])(?:ecidbase|ecidext|ecn|eco|ecuid|edata|edclass|edition|edproto|edptype|edpver|edt|efaddr|egpdata|egressnick|ehd1|ehd2|eid)(?![A-Za-z0-9_-])",
+          "name": "support.type.property-name.frameassembly"
+        },
+        {
+          "match": "(?<![A-Za-z0-9_-])(?:eidafi|eidprefixlen|elapsedoct|elemid|elems|email|enable|enbid|enbname|enbueid|enc|encap|encflags|encmajor|encminor|encoding|encrypt|encrypted)(?![A-Za-z0-9_-])",
+          "name": "support.type.property-name.frameassembly"
+        },
+        {
+          "match": "(?<![A-Za-z0-9_-])(?:encryptmethod|enctype|endcode|endian|endid|endmark|endpoint|endpointip|endpointport|endpointurl|endport|engineboots|engineid|enginetime|enterprise|entitycaps|entityid|entries)(?![A-Za-z0-9_-])",
+          "name": "support.type.property-name.frameassembly"
+        },
+        {
+          "match": "(?<![A-Za-z0-9_-])(?:entropy|entropyport|entry|entrycount|entrytype|enumerator|eoeport|eoetype|eof|eol|epc|epcp|ephandle|epid|epoch|epsemctrl|errcode|errdesc)(?![A-Za-z0-9_-])",
+          "name": "support.type.property-name.frameassembly"
+        },
+        {
+          "match": "(?<![A-Za-z0-9_-])(?:errmsg|errno|erroff|errorcode|errorestimate|errorresponse|errortype|errsubcode|errtext|esc|esiolen|esrpip|esv|esversion|etbtopo|ethertype|etx|etype)(?![A-Za-z0-9_-])",
+          "name": "support.type.property-name.frameassembly"
+        },
+        {
+          "match": "(?<![A-Za-z0-9_-])(?:euiccinfo1|evcid|evcstatus|event1|event2|event3|eventid|evhost|evtime|evttl|exchange|exchangeid|exchangetype|excrecsize|exerciseid|exidata|exp|expiration)(?![A-Za-z0-9_-])",
+          "name": "support.type.property-name.frameassembly"
+        },
+        {
+          "match": "(?<![A-Za-z0-9_-])(?:expire|exportname|expr|exprid|exptime|ext|extctrl|extdata|extensions|exterior|extip|extport|extproto|extra|extradata|extras|extrashex|facility)(?![A-Za-z0-9_-])",
+          "name": "support.type.property-name.frameassembly"
+        },
+        {
+          "match": "(?<![A-Za-z0-9_-])(?:failinfo|failreason|family|faultcode|favoredpeer|fcf|fcfmac|fcs|fcsbuf|fcsstatus|fct|fctl|fctype|fd|fdaaddr|features|fec|fectype)(?![A-Za-z0-9_-])",
+          "name": "support.type.property-name.frameassembly"
+        },
+        {
+          "match": "(?<![A-Za-z0-9_-])(?:feed|feedback|fepreamble|fid|field|fieldi32|fieldid|fieldlen|fields|fieldslen|fieldstr|fieldtype|fifono|filehash|filename|files|fill|fillbyte)(?![A-Za-z0-9_-])",
+          "name": "support.type.property-name.frameassembly"
+        },
+        {
+          "match": "(?<![A-Za-z0-9_-])(?:filter|final|finbit|firm|firmware|firsten|firstseq|firstvid|flabel|flag|flags|flags1|flags2|flowctrl|flowid|flowlabel|fmflags|fmi)(?![A-Za-z0-9_-])",
+          "name": "support.type.property-name.frameassembly"
+        },
+        {
+          "match": "(?<![A-Za-z0-9_-])(?:fmsn|fmt|fn|fnmi|foedata|font|forceid|fork|format|forwarddelay|forwarder|fpath|fpttl|fqdn|fracsec|fraction|frag|fragdata)(?![A-Za-z0-9_-])",
+          "name": "support.type.property-name.frameassembly"
+        },
+        {
+          "match": "(?<![A-Za-z0-9_-])(?:fragflags|fragid|fragno|fragoffset|framecnt|framecounter|framedip|frameid|framelen|frameno|framenum|frames|frameseq|framesize|frametype|framing|freetext|freq)(?![A-Za-z0-9_-])",
+          "name": "support.type.property-name.frameassembly"
+        },
+        {
+          "match": "(?<![A-Za-z0-9_-])(?:freqofs|frg|frnlpid|from|fromid|frompath|fromseq|fromtag|fromval|fsn|ft|ftag|ftype|func|func2|funccode|funcname|funcnum)(?![A-Za-z0-9_-])",
+          "name": "support.type.property-name.frameassembly"
+        },
+        {
+          "match": "(?<![A-Za-z0-9_-])(?:funcstate|function|functype|futureuse|fuz1ck|fuz2ck|fwdaddr|fwdaddr2|fwdcnt|fwddelay|gamename|gateway|gaz|gcid|gda|gda2|generation|genid)(?![A-Za-z0-9_-])",
+          "name": "support.type.property-name.frameassembly"
+        },
+        {
+          "match": "(?<![A-Za-z0-9_-])(?:gennum|genstamp|gentrap|gfi|gfilgn|ggpdata|gid|giopmaj|giopmin|gitver|globalseq|glow|gnaddr|gnbcuupname|gnbduid|gnbduname|gnbid|gocbref)(?![A-Za-z0-9_-])",
+          "name": "support.type.property-name.frameassembly"
+        },
+        {
+          "match": "(?<![A-Za-z0-9_-])(?:goid|gpcmd|gpdata|gpfcf|grantcount|granularity|greeting|grekey|greproto|greseq|grhver|group|groupaddr|groupcount|groupid|groupidx1|groupidx2|groupinst)(?![A-Za-z0-9_-])",
+          "name": "support.type.property-name.frameassembly"
+        },
+        {
+          "match": "(?<![A-Za-z0-9_-])(?:groupip|groupmac|groupname|groupno|groupnum|groupprio|groupsize|grouptype|grp|grpcount|grpcstatus|grtt|gsi|gsize|gttl|gueflags|guid|guidprefix)(?![A-Za-z0-9_-])",
+          "name": "support.type.property-name.frameassembly"
+        },
+        {
+          "match": "(?<![A-Za-z0-9_-])(?:gweui|gwflags|gwid|gwport|gwtype|gx|h1data|h1len|h221|haddr|haddrlen|handle|handler|handshakeversion|hashdigest|hashrev|hashtype|hbcounter)(?![A-Za-z0-9_-])",
+          "name": "support.type.property-name.frameassembly"
+        },
+        {
+          "match": "(?<![A-Za-z0-9_-])(?:hdport|hdrcksum|hdrcount|hdrcrc|hdrext|hdrextlen|hdrexts|hdrfmt|hdrhex|hdrid|hdrlen|hdrnum|hdrrev|hdrsize|hdrsz|hdrtype|hdrunk1|hdrunk2)(?![A-Za-z0-9_-])",
+          "name": "support.type.property-name.frameassembly"
+        },
+        {
+          "match": "(?<![A-Za-z0-9_-])(?:hdrver|hdrword|header|headerlen|headername|heading|heartbeatms|heartbtint|height|hellointerval|hellotime|hellotimer|hexdata|hexlen|hexpayload|hflags|hid|hidcount)(?![A-Za-z0-9_-])",
+          "name": "support.type.property-name.frameassembly"
+        },
+        {
+          "match": "(?<![A-Za-z0-9_-])(?:hl7ver|hlen|hlim|hmajor|hminor|hmpdata|hnacount|hnaip|hnamask|hnbid|holdtime|holduntil|homeaddr|homeagent|hook|hopcnt|hopcount|hopid)(?![A-Za-z0-9_-])",
+          "name": "support.type.property-name.frameassembly"
+        },
+        {
+          "match": "(?<![A-Za-z0-9_-])(?:hoplimit|hops|hopttl|hostaddr|hostcode|hosthdr|hostid|hostint|hostip|hostkey|hostname|hosttype|hostuniq|hour|hpdata|hseq|hsflags|hsport)(?![A-Za-z0-9_-])",
+          "name": "support.type.property-name.frameassembly"
+        },
+        {
+          "match": "(?<![A-Za-z0-9_-])(?:hstype|httpver|htyp|htype|hver|hwindow|hwinfo|hwlen|hwtype|hwver|icf|icqcmd|icqseq1|icqseq2|icqver|icqzero|icv|id)(?![A-Za-z0-9_-])",
+          "name": "support.type.property-name.frameassembly"
+        },
+        {
+          "match": "(?<![A-Za-z0-9_-])(?:idauth|ident|identity|idle|idlen|idletimeout|idmplen|idmpver|idname|idnum|idstr|idtag|idtype|idx|iebytes|ies|iface|ifaceid)(?![A-Za-z0-9_-])",
+          "name": "support.type.property-name.frameassembly"
+        },
+        {
+          "match": "(?<![A-Za-z0-9_-])(?:ifacever|ifindex|ifname|ifnum|ifuuid|ifver|igmode|igsid|iid|iinfo|ilack|ildst|ilid|ilsrc|iltype|immediate|implid|implname)(?![A-Za-z0-9_-])",
+          "name": "support.type.property-name.frameassembly"
+        },
+        {
+          "match": "(?<![A-Za-z0-9_-])(?:impluid|implver|imprinthex|imsi|incarnation|incllen|incompat|index|indexgroup|indexid|indexoffset|info1|info2|infohash|infojson|infonum|infostr|ingressecidbase)(?![A-Za-z0-9_-])",
+          "name": "support.type.property-name.frameassembly"
+        },
+        {
+          "match": "(?<![A-Za-z0-9_-])(?:ingressecidext|ingressnick|initiator|initiatorspi|innerbytes|innerdata|innerdport|innerdscp|innerdstip|innerdstmac|innerethertype|innerframe|innerhex|innerip|inneripv6|innerpcp|innerpid|innerproto)(?![A-Za-z0-9_-])",
+          "name": "support.type.property-name.frameassembly"
+        },
+        {
+          "match": "(?<![A-Za-z0-9_-])(?:innersport|innersrcip|innersrcmac|innerttl|innervlan|inode|instance|instanceid|instid|interceptid|interfaceid|interior|interval|intport|invokeid|invver|invversion|io)(?![A-Za-z0-9_-])",
+          "name": "support.type.property-name.frameassembly"
+        },
+        {
+          "match": "(?<![A-Za-z0-9_-])(?:ioa|iodata|iomodule|ip|ipaddr|ipcp|ipid|ippmajor|ippminor|ipv4addr|ipv6addr|ipxlen|ipxnet|ircode|ird|irformat|irpd|irq)(?![A-Za-z0-9_-])",
+          "name": "support.type.property-name.frameassembly"
+        },
+        {
+          "match": "(?<![A-Za-z0-9_-])(?:irtime|irtplen|irtpport|iscsiname|iseqno|isid|iso|ispi|isresponse|issuerkeyhash|istag|item|itemtype|itt|iv|jgver|jidfrom|jidto)(?![A-Za-z0-9_-])",
+          "name": "support.type.property-name.frameassembly"
+        },
+        {
+          "match": "(?<![A-Za-z0-9_-])(?:jitter|jobcount|jobhandle|jobid|jobname|jobnum|join|jsonbody|jsondata|jsonparams|jwsbody|k1|kbytes|kdf|kdspver|kem|kexinit|key)(?![A-Za-z0-9_-])",
+          "name": "support.type.property-name.frameassembly"
+        },
+        {
+          "match": "(?<![A-Za-z0-9_-])(?:keyexpr|keyid|keylen|keymask|keyname|keyshare|keytext|keytype|kid|kidctx|kijalg|kind|kmmid|kpalg|krbbytes|l3bytes|l4offset|la)(?![A-Za-z0-9_-])",
+          "name": "support.type.property-name.frameassembly"
+        },
+        {
+          "match": "(?<![A-Za-z0-9_-])(?:label|label2|labels|labelspace|lac|lang|lanid|lapbdata|lapblen|largestframe|last|lasten|lastigframe|lastoutlqrs|lastoutocts|lastoutpkts|lastpos|lastzxid)(?![A-Za-z0-9_-])",
+          "name": "support.type.property-name.frameassembly"
+        },
+        {
+          "match": "(?<![A-Za-z0-9_-])(?:lat|latency|lba|lcn|lead|leadsqn|lease|leasetime|leaveall|ledoff|left|len|length|lengthoverride|lentype|lenwords|level|li)(?![A-Za-z0-9_-])",
+          "name": "support.type.property-name.frameassembly"
+        },
+        {
+          "match": "(?<![A-Za-z0-9_-])(?:lichdst|lichsrc|lifetime|liid|limit|limittype|line|lineno|linid|linkaddr|linkid|linknum|linkseq|linkspeed|linktype|linkver|linxdata|listener)(?![A-Za-z0-9_-])",
+          "name": "support.type.property-name.frameassembly"
+        },
+        {
+          "match": "(?<![A-Za-z0-9_-])(?:listenercaps|listenersinks|listenport|listkw|listlen|literalname|lkid|llaptype|llcdata|llid|lm|load1|load15|load5|localaddr|localcid|localdevid|locale)(?![A-Za-z0-9_-])",
+          "name": "support.type.property-name.frameassembly"
+        },
+        {
+          "match": "(?<![A-Za-z0-9_-])(?:localgroup|localif|localip|locallearn|localopts|localport|localprio|location|lockspace|locktoken|locoaddr|login|loginhash|loginname|logintype|logline|logtype|longname)(?![A-Za-z0-9_-])",
+          "name": "support.type.property-name.frameassembly"
+        },
+        {
+          "match": "(?<![A-Za-z0-9_-])(?:loopid|lost|lpdata|lqi|lspid|lsrid|lu|lun|luser|luwid|lwl4data|m2mdata|mac|macaddr|macaddress|macalg|macdata|machine)(?![A-Za-z0-9_-])",
+          "name": "support.type.property-name.frameassembly"
+        },
+        {
+          "match": "(?<![A-Za-z0-9_-])(?:macpdu|macseq|mactype|madhex|magic|magicend|magicnum|magicstart|maid|mailbox|mailfrom|major|majorver|majver|makemodel|man|manuf|manufid)(?![A-Za-z0-9_-])",
+          "name": "support.type.property-name.frameassembly"
+        },
+        {
+          "match": "(?<![A-Za-z0-9_-])(?:mapname|mark|marker|marking|maskingiv|maskkey|masteraddr|matchingunit|mavtype|maxage|maxchannels|maxframe|maxl|maxlen|maxmsgs|maxpdu|maxpkt|maxplayers)(?![A-Za-z0-9_-])",
+          "name": "support.type.property-name.frameassembly"
+        },
+        {
+          "match": "(?<![A-Za-z0-9_-])(?:maxrepetitions|maxresp|maxrespdelay|maxunacked|maxver|mbcnt|mbit|mbprio|mbusver|mc|mcc|mccdata|mcid|mclt|mcnt|mctrlres|mdata|mdlevel)(?![A-Za-z0-9_-])",
+          "name": "support.type.property-name.frameassembly"
+        },
+        {
+          "match": "(?<![A-Za-z0-9_-])(?:mdr|mdstport|mdtype|measid|measurement|mechanism|mediaip|mediaport|mediatype|mel|memberid|memberlen|memberport|membership|memcount|menu|mepid|message)(?![A-Za-z0-9_-])",
+          "name": "support.type.property-name.frameassembly"
+        },
+        {
+          "match": "(?<![A-Za-z0-9_-])(?:meta|meteraddr|method|methodid|methodidx|methodlevel|methodname|metric|mev|mf|mfgcode|mgmtclass|mhl|mhtype|mi|mid|midip|midpoint)(?![A-Za-z0-9_-])",
+          "name": "support.type.property-name.frameassembly"
+        },
+        {
+          "match": "(?<![A-Za-z0-9_-])(?:midport|mime|mimetype|minor|minorver|minqty|minrx|mintttl|mintx|minute|minver|miralg|mission|mki|mkid|mmename|mmeueid|mmtype)(?![A-Za-z0-9_-])",
+          "name": "support.type.property-name.frameassembly"
+        },
+        {
+          "match": "(?<![A-Za-z0-9_-])(?:mmv|mn|mnc|mnid|mo|mode|model|modelid|modestat|modifier|module|moduleid|modulever|moff|month|mopdata|mopdev|mopfunc)(?![A-Za-z0-9_-])",
+          "name": "support.type.property-name.frameassembly"
+        },
+        {
+          "match": "(?<![A-Za-z0-9_-])(?:moplen|mopres|mopver|more|motd|mountpoint|mpducode|mpl|mplsttl|mpoadata|mproto|mpseq|mptcp|mr|mru|msg|msgage|msgchoice)(?![A-Za-z0-9_-])",
+          "name": "support.type.property-name.frameassembly"
+        },
+        {
+          "match": "(?<![A-Za-z0-9_-])(?:msgclass|msgcode|msgcount|msgcounter|msgdata|msgdir|msgflags|msgheader|msgid|msgidhash|msginfo|msglen|msglength|msgmethod|msgno|msgnum|msgop|msgrc)(?![A-Za-z0-9_-])",
+          "name": "support.type.property-name.frameassembly"
+        },
+        {
+          "match": "(?<![A-Za-z0-9_-])(?:msgseq|msgseqnum|msgsize|msgsz|msgtext|msgtime|msgts|msgtype|msguniqid|msgval|msgver|msid|msin|msisdn|msize|msn|msrcport|mss)(?![A-Za-z0-9_-])",
+          "name": "support.type.property-name.frameassembly"
+        },
+        {
+          "match": "(?<![A-Za-z0-9_-])(?:mstctrl|msulen|mtaip|mtamac|mti|mtu|mtusize|mtype|mult|multicastaddr|multiline|muxdstport|muxsrcport|mwflags|mx|mycall|mydisc|myhostid)(?![A-Za-z0-9_-])",
+          "name": "support.type.property-name.frameassembly"
+        },
+        {
+          "match": "(?<![A-Za-z0-9_-])(?:nakcode|name|namespace|namespaces|nasip|naspdu|nativevlan|nbaltack|nbchannels|nbcmd|nbdport|nblen|nbma|nbname|nbrsp|nbrtransfers|nbsamples|nbsport)(?![A-Za-z0-9_-])",
+          "name": "support.type.property-name.frameassembly"
+        },
+        {
+          "match": "(?<![A-Za-z0-9_-])(?:nbtype|nbxmit|ncpseq|ncptype|ncpver|ndid|ndmpseq|ndmpver|nebver|neighbor|net|netflags|netfn|netid|netmask|netno|netnum|nettype)(?![A-Za-z0-9_-])",
+          "name": "support.type.property-name.frameassembly"
+        },
+        {
+          "match": "(?<![A-Za-z0-9_-])(?:network|networkmsgid|newkeys|newsgroup|nextent|nexthdr|nextheader|nexthop|nexthop4|nextpayload|nextproto|nextseq|nfid|nfmi|nibble|nick|nickname|nilength)(?![A-Za-z0-9_-])",
+          "name": "support.type.property-name.frameassembly"
+        },
+        {
+          "match": "(?<![A-Za-z0-9_-])(?:niversion|nlinks|nlpid|nlri|nmimt|noa|noar|nochecksum|node|nodeaddr|nodeid|nodemac|nodename|nodetype|noise|noisedbm|nomfreq|nonce)(?![A-Za-z0-9_-])",
+          "name": "support.type.property-name.frameassembly"
+        },
+        {
+          "match": "(?<![A-Za-z0-9_-])(?:nonrepeaters|nopdus|npad|npdu|nr|nrconns|nrseq|nsap|nsec|nsei|nsid|nsport|nsrplen|nt|ntripver|nts|ntstatus|numaddrs)(?![A-Za-z0-9_-])",
+          "name": "support.type.property-name.frameassembly"
+        },
+        {
+          "match": "(?<![A-Za-z0-9_-])(?:numdatsetentries|numlinks|nummme|numnodes|numparts|numpkts|numsegm|numslots|numstations|numtags|numthreads|numvals|numwant|nwkaddr|nwkdata|nwkdst|nwkfcf|nwkseq)(?![A-Za-z0-9_-])",
+          "name": "support.type.property-name.frameassembly"
+        },
+        {
+          "match": "(?<![A-Za-z0-9_-])(?:nwksrc|nxthdr|nxtproto|oadc|oadrmsg|oamflags|obis|objclass|object|objectinstance|objecttype|objhandle|objid|objkey|objname|objtid|objtype|ocpiversion)(?![A-Za-z0-9_-])",
+          "name": "support.type.property-name.frameassembly"
+        },
+        {
+          "match": "(?<![A-Za-z0-9_-])(?:ocppver|octets|offset|offsetx|offsety|oflag|oid|oldorig|oob|oobmagic|oooptions|op|opaque|opc|opclass|opcode|operation|opertopo)(?![A-Za-z0-9_-])",
+          "name": "support.type.property-name.frameassembly"
+        },
+        {
+          "match": "(?<![A-Za-z0-9_-])(?:opflag|opid|opmode|opname|opnum|optclass|optcode|optdata|optdata1|optdata2|optflags|option|optlen|optptr|opts|opttype|optype|ord)(?![A-Za-z0-9_-])",
+          "name": "support.type.property-name.frameassembly"
+        },
+        {
+          "match": "(?<![A-Za-z0-9_-])(?:orderqty|ordertoken|org|orig|origaddr|origdst|originator|originhost|originip|originmac|originsap|origip|origlen|origport|origseq|origsrc|os|oscode)(?![A-Za-z0-9_-])",
+          "name": "support.type.property-name.frameassembly"
+        },
+        {
+          "match": "(?<![A-Za-z0-9_-])(?:oseqno|osname|ossubtype|ostype|ot|otf|oui|overlay|overwrite|owner|ownerid|ownerip|oxid|packetcount|packetid|packetlen|packetno|packetopts)(?![A-Za-z0-9_-])",
+          "name": "support.type.property-name.frameassembly"
+        },
+        {
+          "match": "(?<![A-Za-z0-9_-])(?:packets|packetsize|pad|padbyte|padding|paddinglen|padlen|pagerid|pairkey|pairval|panid|param|param1|param2|paramlen|params|paramsize|paramtype)(?![A-Za-z0-9_-])",
+          "name": "support.type.property-name.frameassembly"
+        },
+        {
+          "match": "(?<![A-Za-z0-9_-])(?:parent|parentid|parentpid|partition|partitionid|partnerdevid|partnergroup|partnerif|partnerkey|partnerport|partnerstate|partnersys|partyid|pass|passlen|passwd|password|passwordhash)(?![A-Za-z0-9_-])",
+          "name": "support.type.property-name.frameassembly"
+        },
+        {
+          "match": "(?<![A-Za-z0-9_-])(?:path|pathid|patlen|pattern|paylen|payload|payloadbytes|payloadcrc|payloaddata|payloadfmt|payloadlen|payloadstr|payloadtype|paytype|pc|pcid|pcodepage|pcp)(?![A-Za-z0-9_-])",
+          "name": "support.type.property-name.frameassembly"
+        },
+        {
+          "match": "(?<![A-Za-z0-9_-])(?:pcr|pd|pdnid|pdntype|pdu|pdubytes|pduid|pdukind|pdulen|pduref|pdus|pdutype|peer|peercount|peerid|peerindisc|peerinerrs|peerinlqrs)(?![A-Za-z0-9_-])",
+          "name": "support.type.property-name.frameassembly"
+        },
+        {
+          "match": "(?<![A-Za-z0-9_-])(?:peerinocts|peerinpkts|peerip|peerkey|peername|peeroutocts|peeroutpkts|peerport|peertype|peid|peip|peport|perbytes|pfn|phase|physical|picsig|pid)(?![A-Za-z0-9_-])",
+          "name": "support.type.property-name.frameassembly"
+        },
+        {
+          "match": "(?<![A-Za-z0-9_-])(?:pieceindex|pilotpn|pimver|pingid|pitch|piv|pixelformat|pkey|pkgid|pkider|pkistatus|pktclass|pktcnt|pktcode|pktflags|pktid|pktindex|pktkind)(?![A-Za-z0-9_-])",
+          "name": "support.type.property-name.frameassembly"
+        },
+        {
+          "match": "(?<![A-Za-z0-9_-])(?:pktlen|pktline|pktnr|pktnum|pktseq|pktsize|pkttype|platform|playeridx|players|plccontrol|plcno|pldmtype|plen|plmn|ploffset|plugin|plusflag)(?![A-Za-z0-9_-])",
+          "name": "support.type.property-name.frameassembly"
+        },
+        {
+          "match": "(?<![A-Za-z0-9_-])(?:pmflags|pmid|pn|pointer|policyid|poll|pollrate|pollref|pongip|pongport|poolhandle|port|portid|portidx|portno|portnum|portrole|portrules)(?![A-Za-z0-9_-])",
+          "name": "support.type.property-name.frameassembly"
+        },
+        {
+          "match": "(?<![A-Za-z0-9_-])(?:porttag|postamble|power|powermw|ppid|pppdata|pppproto|preamble|precedence|precision|prefix|prefix4|prefixlen|prefmsgsize|prevnode|prevsender|prffunc|pri)(?![A-Za-z0-9_-])",
+          "name": "support.type.property-name.frameassembly"
+        },
+        {
+          "match": "(?<![A-Za-z0-9_-])(?:price|pridns|primitive|printeruri|prio|priority|priv|privdata|privkey|privmsg|proc|proccode|procflags|procid|producerid|profile|profileid|prog)(?![A-Za-z0-9_-])",
+          "name": "support.type.property-name.frameassembly"
+        },
+        {
+          "match": "(?<![A-Za-z0-9_-])(?:program|progver|project|prologue|prop|propcount|propertyid|prot|protflags|protid|proto|protoaddr|protocol|protocolheader|protocolid|protocoltype|protocolver|protoctype)(?![A-Za-z0-9_-])",
+          "name": "support.type.property-name.frameassembly"
+        },
+        {
+          "match": "(?<![A-Za-z0-9_-])(?:protoid|protolen|protomaj|protomajor|protominor|protooid|prototype|protover|protoversion|psi|psid|pt|pti|ptype|pubaddr|pubkey|puflags|pupid)(?![A-Za-z0-9_-])",
+          "name": "support.type.property-name.frameassembly"
+        },
+        {
+          "match": "(?<![A-Za-z0-9_-])(?:puplen|pvno|q0|q1|q2|q3|q3marker|q4|q5|q6|q7|qack|qcode|qfi|qid|qirs|ql|qn)(?![A-Za-z0-9_-])",
+          "name": "support.type.property-name.frameassembly"
+        },
+        {
+          "match": "(?<![A-Za-z0-9_-])(?:qname|qoi|qos|qosclass|qospri|qostos|qosvlid|qport|qqid|qqrs|qseq|qtf|qty|qtype|quanta|queryjson|queryname|querystr)(?![A-Za-z0-9_-])",
+          "name": "support.type.property-name.frameassembly"
+        },
+        {
+          "match": "(?<![A-Za-z0-9_-])(?:questions|queue|quicver|quote|qver|rac|ralert|ranfuncid|range|rank|ranname|ranueid|rasaddr|rat|rate|raw|rawbody|rawdata)(?![A-Za-z0-9_-])",
+          "name": "support.type.property-name.frameassembly"
+        },
+        {
+          "match": "(?<![A-Za-z0-9_-])(?:rawframe|rawhex|rawjson|rawmp|rcode|rcount|rcptto|rctl|rcvseq|rcvstamp|rdata|rdbnam|rdpack|rdpdport|rdpsport|rdtseq|readerid|readproperty)(?![A-Za-z0-9_-])",
+          "name": "support.type.property-name.frameassembly"
+        },
+        {
+          "match": "(?<![A-Za-z0-9_-])(?:readvar|readyforquery|real|realdst|realm|realsrc|reason|reasoncode|reccipher|receipt|received|receiver|receiverhit|receiverid|receivername|receivewin|recipient|recipientdn)(?![A-Za-z0-9_-])",
+          "name": "support.type.property-name.frameassembly"
+        },
+        {
+          "match": "(?<![A-Za-z0-9_-])(?:recipnonce|reciptty|reclen|reclength|record|recordip|recordtype|recordversion|recovery|recseq|rectype|recvapp|recvfac|recvlen|recvseq|recvtime|referral|refid)(?![A-Za-z0-9_-])",
+          "name": "support.type.property-name.frameassembly"
+        },
+        {
+          "match": "(?<![A-Za-z0-9_-])(?:refresh|refreshtimer|reftag|regaddr|regdata|regid|registrar|regval|rejectcode|rejectreason|rejectresult|relayip|relaystate|reliability|remid|remoteaddr|remotedlc|remotedlcpid)(?![A-Za-z0-9_-])",
+          "name": "support.type.property-name.frameassembly"
+        },
+        {
+          "match": "(?<![A-Za-z0-9_-])(?:remotehost|remoteidx|rep|repeatcount|repetitions|replication|replyaddr|replybuf|replycomid|replyip|replymode|replyseq|replystatus|replytimeout|replyto|replytype|repmsg|repo)(?![A-Za-z0-9_-])",
+          "name": "support.type.property-name.frameassembly"
+        },
+        {
+          "match": "(?<![A-Za-z0-9_-])(?:reportnode|reportsvc|reporttype|repperiod|req|reqblocktype|reqcode|reqder|reqid|reqnum|reqpolicy|reqport|reqstamp|reqsys|reqtxid|reqtype|requestedtransport|requestid)(?![A-Za-z0-9_-])",
+          "name": "support.type.property-name.frameassembly"
+        },
+        {
+          "match": "(?<![A-Za-z0-9_-])(?:reqwords|res2|resbits|reserved|reservedlen|resetcode|resetid|resfilter|resource|resourceid|respcode|respcorrelator|responderspi|responseto|resptype|restnodes|resultcode|resvalue)(?![A-Za-z0-9_-])",
+          "name": "support.type.property-name.frameassembly"
+        },
+        {
+          "match": "(?<![A-Za-z0-9_-])(?:retain|retcode|retention|retries|returncode|returnport|rev|revid|revision|rfpid|rhl|ricreqid|rid|ringstate|riolost|riostatus|rlen|rlnhname)(?![A-Za-z0-9_-])",
+          "name": "support.type.property-name.frameassembly"
+        },
+        {
+          "match": "(?<![A-Za-z0-9_-])(?:rloc|rlpdata|rlpver|rmiproto|rmiver|robust|rohcpkt|role|roll|roomname|root|rootcost|roothex|rootid|rootmac|rootprio|rosctr|routedata)(?![A-Za-z0-9_-])",
+          "name": "support.type.property-name.frameassembly"
+        },
+        {
+          "match": "(?<![A-Za-z0-9_-])(?:routeflags|routeip|routelen|routeoffset|router|routeralert|routerid|routerlifetime|routetype|routever|routingctx|routingkey|rows|rp|rpaddr|rpcid|rpcname|rpcount)(?![A-Za-z0-9_-])",
+          "name": "support.type.property-name.frameassembly"
+        },
+        {
+          "match": "(?<![A-Za-z0-9_-])(?:rpcver|rpcvers|rplcmd|rplcycle|rpldata|rpllen|rplslot|rport|rptf|rptr1|rptr2|rptrid|rqseq|rreqid|rseqno|rspi|rssi|rtdata)(?![A-Za-z0-9_-])",
+          "name": "support.type.property-name.frameassembly"
+        },
+        {
+          "match": "(?<![A-Za-z0-9_-])(?:rtf|rtpdata|rtpmap|rtty|rtuaddr|rtype|rulename|ruser|rxflags|rxid|rxrate|rxseq|rxtype|sa|sa1|sa2|sac|sackblock)(?![A-Za-z0-9_-])",
+          "name": "support.type.property-name.frameassembly"
+        },
+        {
+          "match": "(?<![A-Za-z0-9_-])(?:sackperm|saddr|safetydata|salt|salvage|samplerate|samples|sanever|sapi|sapid|saslblob|saslmech|savar|sbktype|sbkver|scaledenum|scalenum|schedxmit)(?![A-Za-z0-9_-])",
+          "name": "support.type.property-name.frameassembly"
+        },
+        {
+          "match": "(?<![A-Za-z0-9_-])(?:schemaid|schemaver|scheme|sci|scid|scimid|scnt|scope|scopelist|scopes|scrambling|script|scriptname|sdp|sdservice|sdttl|sductrl|search)(?![A-Za-z0-9_-])",
+          "name": "support.type.property-name.frameassembly"
+        },
+        {
+          "match": "(?<![A-Za-z0-9_-])(?:sec|seccip|secclass|seccport|secdns|secflags|sechdr|secindex|secopt|secpolicy|secproto|secret|secsdata|sectorid|securechannelid|secureport|securityid|securitytype)(?![A-Za-z0-9_-])",
+          "name": "support.type.property-name.frameassembly"
+        },
+        {
+          "match": "(?<![A-Za-z0-9_-])(?:seed|seg0words|segcode|segcount|segleft|seglen|segmentid|segments|segmkind|segmlen|segmnum|segmofs|segoff|segtype|seid|selector|sender|sendercomp)(?![A-Za-z0-9_-])",
+          "name": "support.type.property-name.frameassembly"
+        },
+        {
+          "match": "(?<![A-Za-z0-9_-])(?:sendercompid|senderdn|senderhit|senderid|senderip|senderkey|sendermac|sendername|sendernonce|senderport|senderts|senderttl|sendingapp|sendingfac|sendingtime|sendseq|sendseqno|sendtime)(?![A-Za-z0-9_-])",
+          "name": "support.type.property-name.frameassembly"
+        },
+        {
+          "match": "(?<![A-Za-z0-9_-])(?:sendttl|sendtty|sendver|sensormac|sentence|seoj|seq|seqcnt|seqcount|seqflags|seqid|seqno|seqnr|seqnum|sequence|serdata|serial|serialid)(?![A-Za-z0-9_-])",
+          "name": "support.type.property-name.frameassembly"
+        },
+        {
+          "match": "(?<![A-Za-z0-9_-])(?:serialno|serialnum|sermagic|serr|server|serverack|serveraddr|serverhost|serverid|serverip|serverkey|servername|serverport|serverquantum|serveruser|serverver|serverversion|serverwport)(?![A-Za-z0-9_-])",
+          "name": "support.type.property-name.frameassembly"
+        },
+        {
+          "match": "(?<![A-Za-z0-9_-])(?:service|servicecode|serviceid|servicemode|servicename|serviceopt|services|servicetype|servicever|servind|sessid|session|sessionhandle|sessionid|sessionname|sessionno|sessionstate|sessstate)(?![A-Za-z0-9_-])",
+          "name": "support.type.property-name.frameassembly"
+        },
+        {
+          "match": "(?<![A-Za-z0-9_-])(?:sesstype|setupcomm|severity|sfdi|sgid|sgt|share|shares|shortname|shortnwid|show|si|siaddr|sic|sid|side|sig|sigbyte)(?![A-Za-z0-9_-])",
+          "name": "support.type.property-name.frameassembly"
+        },
+        {
+          "match": "(?<![A-Za-z0-9_-])(?:sighex|siglen|signal|signaldbm|signature|sigprefix|sigsuffix|sinstance|site|siteid|siteinfover|situation|size|sizedlen|sizelimit|sizex|sizey|skip)(?![A-Za-z0-9_-])",
+          "name": "support.type.property-name.frameassembly"
+        },
+        {
+          "match": "(?<![A-Za-z0-9_-])(?:skipcount|sl|slicelen|slla|slot|smdp|smpcnt|smprate|smpsynch|smuxver|sna|snadata|snalen|sname|snapdata|sni|snifferid|sninitial)(?![A-Za-z0-9_-])",
+          "name": "support.type.property-name.frameassembly"
+        },
+        {
+          "match": "(?<![A-Za-z0-9_-])(?:snpa|snr|snsourceack|soapver|socket|sockid|sof|sofbits|softid|software|som|somid|somtype|sort|source|sourceaddr|sourceid|sourceip)(?![A-Za-z0-9_-])",
+          "name": "support.type.property-name.frameassembly"
+        },
+        {
+          "match": "(?<![A-Za-z0-9_-])(?:sourcename|sout|spa|spaceid|spanid|spanname|spare|spdmver|spdu|spduid|spduseq|spdyver|specgen|special|spectrap|speed|spi|spid)(?![A-Za-z0-9_-])",
+          "name": "support.type.property-name.frameassembly"
+        },
+        {
+          "match": "(?<![A-Za-z0-9_-])(?:spmagic|sport|spproto|spreserved|sprsig|sql|sqltext|sqn|sqnum|src|srcaddr|srcamsport|srccall|srcchan|srcconn|srcdnpport|srceid|srcentity)(?![A-Za-z0-9_-])",
+          "name": "support.type.property-name.frameassembly"
+        },
+        {
+          "match": "(?<![A-Za-z0-9_-])(?:srcep|srchost|srchw|srcid|srcidx|srcip|srcipval|srclassid|srclassprio|srclid|srcmac|srcmacval|srcname|srcnet|srcnetid|srcnode|srcnodeid|srcnsap)(?![A-Za-z0-9_-])",
+          "name": "support.type.property-name.frameassembly"
+        },
+        {
+          "match": "(?<![A-Za-z0-9_-])(?:srcport|srcportid|srcportnum|srcportval|srcref|srcscheme|srcshort|srcsock|srcssid|srcstation|srcsub|srcsubnode|srcsvc|srcswitch|srctag|srctsap|srcunit|srcuri)(?![A-Za-z0-9_-])",
+          "name": "support.type.property-name.frameassembly"
+        },
+        {
+          "match": "(?<![A-Za-z0-9_-])(?:srcuuid|srcv6|srcvif|srindex|srvapp|srvhash|srvid|srvip|srvnam|srvport|srvtype|ssap|ssi|ssid|ssn|sspflags|ssrc|ssrccount)(?![A-Za-z0-9_-])",
+          "name": "support.type.property-name.frameassembly"
+        },
+        {
+          "match": "(?<![A-Za-z0-9_-])(?:st|stackprof|stag|stamac|stanzaid|stanzatype|startcode|startheight|startmarker|startnpt|startoffset|startpt|startup|stat|state|stateid|statelen|station)(?![A-Za-z0-9_-])",
+          "name": "support.type.property-name.frameassembly"
+        },
+        {
+          "match": "(?<![A-Za-z0-9_-])(?:stationno|statsn|status|statuscode|statusflags|statusmsg|statusstr|statustext|stderrport|steamid|stepid|stlen|stnum|stock|stopnpt|stoppt|stoptions|strategy)(?![A-Za-z0-9_-])",
+          "name": "support.type.property-name.frameassembly"
+        },
+        {
+          "match": "(?<![A-Za-z0-9_-])(?:stratum|stream|streamctrl|streamdata|streamhandle|streamid|streamname|streamnum|streamoffset|strflags|structid|sttflags|sttmss|sttpcp|sttvlan|sttype|stubhex|stx)(?![A-Za-z0-9_-])",
+          "name": "support.type.property-name.frameassembly"
+        },
+        {
+          "match": "(?<![A-Za-z0-9_-])(?:stype|subaddr|subagentid|subchan|subclass|subcmd|subdata|subfunc|subheader|subid|subindex|subject|submode|subnet|subnetmask|subpid|subproto|subslot)(?![A-Za-z0-9_-])",
+          "name": "support.type.property-name.frameassembly"
+        },
+        {
+          "match": "(?<![A-Za-z0-9_-])(?:subtime|subtree|subtype|suffix|suite|superframe|supportmode|svcbyte|svcflags|svcid|svcproto|svctype|svid|switches|switchip|swver|swversion|sxsap)(?![A-Za-z0-9_-])",
+          "name": "support.type.property-name.frameassembly"
+        },
+        {
+          "match": "(?<![A-Za-z0-9_-])(?:symbol|sync1|sync2|syncbyte|syncbytes|syncdomain|syncflag|syncid|syncport|syncprio|synctime|syncval|sysdesc|sysid|sysmac|sysname|sysstatus|system)(?![A-Za-z0-9_-])",
+          "name": "support.type.property-name.frameassembly"
+        },
+        {
+          "match": "(?<![A-Za-z0-9_-])(?:systembytes|systemid|sysuptime|ta|tableid|tables|tablever|tac|tag|tags|tai|talker|talkercaps|talkersources|talkmode|talktome|talkver|tapafive)(?![A-Za-z0-9_-])",
+          "name": "support.type.property-name.frameassembly"
+        },
+        {
+          "match": "(?<![A-Za-z0-9_-])(?:tapalen|tapaseq|tapatype|tapaver|taptype|target|targetaddr|targetcnt|targetcomp|targethost|targethw|targetid|targetip|targetmac|targetnetid|targetono|targetport|targetpos)(?![A-Za-z0-9_-])",
+          "name": "support.type.property-name.frameassembly"
+        },
+        {
+          "match": "(?<![A-Za-z0-9_-])(?:targetsap|targettype|task|tc|tchan|tci|tcl|tclass|tcode|tcpao|tcpcsum|tcpmd5|tcpmsgtype|tctrl|tcval|tdmaver|tdstmac|te)(?![A-Za-z0-9_-])",
+          "name": "support.type.property-name.frameassembly"
+        },
+        {
+          "match": "(?<![A-Za-z0-9_-])(?:teamid|tei|teid|templateid|tenantid|termid|termlen|termoffset|termspeed|termtype|text|textreason|tfo|tfplen|tfpseq|tfpuid|tha|threadid)(?![A-Za-z0-9_-])",
+          "name": "support.type.property-name.frameassembly"
+        },
+        {
+          "match": "(?<![A-Za-z0-9_-])(?:ti|tid|tif|timelimit|timeo|timeofkey|timeout|timer|timesec|timeslot|timestamp|timestr|timetolive|timetonext|timeusec|timeval|tipcver|tirs)(?![A-Za-z0-9_-])",
+          "name": "support.type.property-name.frameassembly"
+        },
+        {
+          "match": "(?<![A-Za-z0-9_-])(?:tkdata|tktype|tl|tlgid|tlgtype|tlla|tlvdata|tlvflags|tlvlen|tlvs|tlvseq|tlvtype|tlvvalue|tmgi|tmsgtype|to|toi|token)(?![A-Za-z0-9_-])",
+          "name": "support.type.property-name.frameassembly"
+        },
+        {
+          "match": "(?<![A-Za-z0-9_-])(?:tokenid|tone|topath|topic|topicid|tos|totag|totallen|totalsize|totaltlvlen|totlen|toval|tp|tpa|tpcptype|tpcpver|tpdu|tpducode)(?![A-Za-z0-9_-])",
+          "name": "support.type.property-name.frameassembly"
+        },
+        {
+          "match": "(?<![A-Za-z0-9_-])(?:tpdunr|tpduref|tpdusize|tpid|tq|tqmax|tqrs|tqval|tracebody|traceid|tracepoint|trail|trailsqn|trans|transclock|transferid|transferstatus|transfersyntax)(?![A-Za-z0-9_-])",
+          "name": "support.type.property-name.frameassembly"
+        },
+        {
+          "match": "(?<![A-Za-z0-9_-])(?:transid|transmode|transport|transporthdr|transportport|transportuse|transproto|treeid|trid|trlexts|trn|trunkstatus|trunktype|ts|ts1|ts3|tsdiffus|tsdu)(?![A-Za-z0-9_-])",
+          "name": "support.type.property-name.frameassembly"
+        },
+        {
+          "match": "(?<![A-Za-z0-9_-])(?:tsecr|tseqid|tsf|tsi|tsint|tsn|tspnonce|tspver|tsrcmac|tssec|tstmp|tsus|tsusec|tsval|tsver|ttl|ttlval|ttr)(?![A-Za-z0-9_-])",
+          "name": "support.type.property-name.frameassembly"
+        },
+        {
+          "match": "(?<![A-Za-z0-9_-])(?:ttsitype|tty|ttyline|tube|tunnelid|turnoutaddr|tvlvlen|txid|txmode|txnid|txport|txpower|txrate|txseq|txtimestamp|txtkey|txtval|type)(?![A-Za-z0-9_-])",
+          "name": "support.type.property-name.frameassembly"
+        },
+        {
+          "match": "(?<![A-Za-z0-9_-])(?:typecode|typedata|typefield|typeid|types|typetag|tzsptype|tzspver|ucastport|udid|udpsize|udsdata|uflags|uftpseq|uid|uin|uname|uniname)(?![A-Za-z0-9_-])",
+          "name": "support.type.property-name.frameassembly"
+        },
+        {
+          "match": "(?<![A-Za-z0-9_-])(?:uniqueid|unitid|unitname|universe|unknown|unused|updateseq|uperbytes|upgrade|uplink|uplinkmac|uploaded|uptime|urgent|uri|uripath|url|usa)(?![A-Za-z0-9_-])",
+          "name": "support.type.property-name.frameassembly"
+        },
+        {
+          "match": "(?<![A-Za-z0-9_-])(?:usa2|usec|user|useragent|usercmd|userdata|usereco|userhash|userid|userinfo|userlen|userlevel|username|userstatus|userstr|using|usn|usrnum)(?![A-Za-z0-9_-])",
+          "name": "support.type.property-name.frameassembly"
+        },
+        {
+          "match": "(?<![A-Za-z0-9_-])(?:utcoffset|utcsec|utcusec|utptype|uuid|v2gver|val1|val2|val3|validation|validresp|validtime|vallen|value|valuebytes|varbind|variable|variables)(?![A-Za-z0-9_-])",
+          "name": "support.type.property-name.frameassembly"
+        },
+        {
+          "match": "(?<![A-Za-z0-9_-])(?:variation|varpartlen|varpartsize|vbucket|vc|vci|vdata|vector|vendor|vendorid|vendoroui|venid|ver|ver1|ver2|ver3|ver4|verb)(?![A-Za-z0-9_-])",
+          "name": "support.type.property-name.frameassembly"
+        },
+        {
+          "match": "(?<![A-Za-z0-9_-])(?:verfflavor|verlist|vermaj|vermajor|vermax|vermin|verminor|vernum|verpatch|vers|version|versionstr|verusing|via|vid|views|vin|vip)(?![A-Za-z0-9_-])",
+          "name": "support.type.property-name.frameassembly"
+        },
+        {
+          "match": "(?<![A-Za-z0-9_-])(?:vipcksum|vipproto|visver|vlanid|vlanname|vlantag|vlrname|vmac|vn|vni|vnid|volid|voltagemv|voltype|vpi|vport|vproto|vrfid)(?![A-Za-z0-9_-])",
+          "name": "support.type.property-name.frameassembly"
+        },
+        {
+          "match": "(?<![A-Za-z0-9_-])(?:vrid|vsan|vsdgrp|vsid|vsnpdata|vsq|vtag|vtime|vtnid|wait|waitport|wcip|wcount|weight|wespflags|whatami|whotype|whover)(?![A-Za-z0-9_-])",
+          "name": "support.type.property-name.frameassembly"
+        },
+        {
+          "match": "(?<![A-Za-z0-9_-])(?:width|will|win|winacksize|window|windowsize|windowval|winid|winsize|wkc|wlanframe|wndsize|wont|word|wordlen|worker|workerid|workload)(?![A-Za-z0-9_-])",
+          "name": "support.type.property-name.frameassembly"
+        },
+        {
+          "match": "(?<![A-Za-z0-9_-])(?:workstation|wpanbytes|writeproperty|writerid|writevar|wrop|wrsize|wscale|wsmdata|wsmlen|wspuri|wt|wtpname|x|x25data|xaddrs|xdb0|xdmcpver)(?![A-Za-z0-9_-])",
+          "name": "support.type.property-name.frameassembly"
+        },
+        {
+          "match": "(?<![A-Za-z0-9_-])(?:xheader|xid|xipdata|xmitstamp|xmlbody|xmllang|xmlns|xmppver|xormappedaddr|xorpeeraddr|xorrelayedaddr|xotlen|xotver|xpixel|xport|xpos|xtrid|y)(?![A-Za-z0-9_-])",
+          "name": "support.type.property-name.frameassembly"
+        },
+        {
+          "match": "(?<![A-Za-z0-9_-])(?:yaw|year|yiaddr|ymsgver|yourcall|yourdisc|ypixel|ypos|z21cmd|zapicmd|zapilen|zapimarker|zapiver|zclcmd|zcldata|zclfc|zclseq|zdpdata)(?![A-Za-z0-9_-])",
+          "name": "support.type.property-name.frameassembly"
+        },
+        {
+          "match": "(?<![A-Za-z0-9_-])(?:zdpseq|zeroes|zid|zincbody|zone)(?![A-Za-z0-9_-])",
           "name": "support.type.property-name.frameassembly"
         }
       ]

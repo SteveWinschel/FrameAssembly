@@ -1,9 +1,9 @@
 ---
 title: "CLI Reference"
-description: "Complete FrameAssembly v3.7.0 CLI reference: root default compile, 5 subcommands, -o/--output, reverse -c/--confidential, and safety guards."
+description: "Complete FrameAssembly v3.8.0 CLI reference: root default compile, 5 subcommands, -o/--output, reverse -c/--confidential, and safety guards."
 ---
 
-FrameAssembly `v3.7.0` keeps its CLI deliberately lean: compiling `.frasm` code is the default root command, paired with **5 subcommands** (`show`, `reverse`, `update`, `version`, `help`) and visible global `-h` / `--help` and `-V` / `--version` flags.
+FrameAssembly `v3.8.0` keeps its CLI deliberately lean: compiling `.frasm` code is the default root command, paired with **5 subcommands** (`show`, `reverse`, `update`, `version`, `help`) and visible global `-h` / `--help` and `-V` / `--version` flags.
 
 There are no `compile` or `confidential` subcommands and no `-q`, `--quiet`, `-v`, `--verbose`, `--color`, or `--json` flags.
 
@@ -15,7 +15,7 @@ There are no `compile` or `confidential` subcommands and no `-q`, `--quiet`, `-v
 | `frameassembly show <in.frasm\|capture.pcap\|capture.pcapng\|->` | Validates `.frasm` code or reads a `.pcap`/`.pcapng` capture and prints a relative-timestamp packet ladder to `stdout` without writing files. |
 | `frameassembly reverse [-c\|--confidential] <in.pcap\|-> [out.frasm\|-]` | Decompiles `.pcap`/`.pcapng` back into `.frasm` code (`-o`/`--output <FILE>` accepted instead of positional output). Defaults to `<input_stem>.frasm`, or `stdout` for `-`. |
 | `frameassembly update` | Self-updates via Cargo (if installed with Cargo) or SHA-256 verified GitHub Release archive. |
-| `frameassembly version` | Prints `frameassembly 3.7.0` (equivalent to `-V` / `--version`). |
+| `frameassembly version` | Prints `frameassembly 3.8.0` (equivalent to `-V` / `--version`). |
 | `frameassembly help [subcommand]` | Prints root or subcommand help (equivalent to `-h` / `--help`). |
 
 ## Global & Command Flags

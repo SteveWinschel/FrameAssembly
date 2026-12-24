@@ -15,8 +15,16 @@ jobs:
     runs-on: ubuntu-latest
     steps:
     - uses: actions/checkout@v7
-    - name: Verify WASM Cargo.lock sync
-      run: cargo metadata --locked --manifest-path frameassembly-wasm/Cargo.toml --no-deps --format-version 1 >/dev/null
+    - name: Verify Cargo.lock sync across all manifests
+      run: |
+        cargo metadata --locked --no-deps --format-version 1 >/dev/null
+        cargo metadata --locked --manifest-path frameassembly-wasm/Cargo.toml --no-deps --format-version 1 >/dev/null
+        cargo metadata --locked --manifest-path contrib/datasets/Cargo.toml --no-deps --format-version 1 >/dev/null
+    - name: Check formatting across all manifests
+      run: |
+        cargo fmt --check
+        cargo fmt --check --manifest-path frameassembly-wasm/Cargo.toml
+        cargo fmt --check --manifest-path contrib/datasets/Cargo.toml
     - name: Build
       run: cargo build --locked --verbose
     - name: Verify CLI commands
@@ -29,12 +37,30 @@ jobs:
         rm -f /tmp/ci_smoke.frasm /tmp/ci_smoke.pcap /tmp/ci_smoke_rev.frasm
     - name: Run tests
       run: cargo test --locked --verbose
-    - name: Run clippy
-      run: cargo clippy --locked --all-targets -- -D warnings
-    - name: Run documentation check
-      run: RUSTDOCFLAGS="-D warnings" cargo doc --locked --no-deps --verbose
     - name: Run WebAssembly crate tests
       run: cargo test --locked --manifest-path frameassembly-wasm/Cargo.toml
+    - name: Run clippy across all manifests
+      run: |
+        cargo clippy --locked --all-targets -- -D warnings
+        cargo clippy --locked --manifest-path frameassembly-wasm/Cargo.toml --all-targets -- -D warnings
+        cargo clippy --locked --manifest-path contrib/datasets/Cargo.toml --all-targets -- -D warnings
+    - name: Run documentation checks
+      run: |
+        RUSTDOCFLAGS="-D warnings" cargo doc --locked --no-deps --verbose
+        RUSTDOCFLAGS="-D warnings" cargo doc --locked --manifest-path frameassembly-wasm/Cargo.toml --no-deps --verbose
+    - name: Verify VS Code extension tests
+      run: node --test frameassembly-vscode/test/extension.test.js
+    - name: Verify dataset scripts, integrity, and RLVR rewards
+      run: |
+        python3 -m py_compile contrib/datasets/verify_dataset.py contrib/datasets/export_parquet.py contrib/datasets/rlvr_reward.py
+        python3 contrib/datasets/verify_dataset.py
+        python3 contrib/datasets/rlvr_reward.py --self-test
+    - name: Check shell script syntax
+      run: |
+        sh -n install.sh
+        bash -n contrib/datasets/publish.sh
+        bash -n contrib/packaging/update-checksums.sh
+        bash -n contrib/packaging/apt/build-deb.sh
 
   msrv:
     name: MSRV Check (Rust 1.89.0)
@@ -42,5 +68,7 @@ jobs:
     steps:
     - uses: actions/checkout@v7
     - uses: dtolnay/rust-toolchain@1.89.0
-    - name: Verify MSRV 1.89.0 compilation
-      run: cargo check --locked --all-targets
+    - name: Verify MSRV 1.89.0 compilation (root and WASM)
+      run: |
+        cargo check --locked --all-targets
+        cargo check --locked --manifest-path frameassembly-wasm/Cargo.toml --all-targets

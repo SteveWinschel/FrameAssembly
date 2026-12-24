@@ -1,23 +1,27 @@
 //! SNMPv1, SNMPv2c, and SNMPv3 ASN.1 BER wire payload builder implementation.
 //!
 //! This module implements [`build_snmp1_payload`], [`build_snmp2_payload`], and
-//! [`build_snmp3_payload`] using `rasn`, `rasn_smi`, and `rasn_snmp` ASN.1 BER encoders over UDP
-//! ports 161 (queries) and 162 (traps/informs). It translates FrameAssembly
-//! [`Snmp1Spec`], [`Snmp2Spec`],
-//! and [`Snmp3Spec`] AST specifications into deterministic wire
+//! [`build_snmp3_payload`] using the zero-dependency, bounded ASN.1 BER codec in [`super::ber`]
+//! over UDP ports 161 (queries) and 162 (traps/informs). It translates FrameAssembly
+//! [`Snmp1Spec`], [`Snmp2Spec`], and [`Snmp3Spec`] AST specifications into deterministic wire
 //! bytes, supporting all 8 SNMP PDU types (`Trap`, `GetRequest`, `GetNextRequest`, `Response`,
-//! `SetRequest`, `InformRequest`, `GetBulkRequest`, `Report`) and all 9 SMIv1/SMIv2 VarBind value types
-//! (`nullval`, `string`, `int`, `timeticks`, `ipval`, `oidval`, `counter32`, `gauge32`, `counter64`).
+//! `SetRequest`, `InformRequest`, `GetBulkRequest`, `Report`) and all 9 SMIv1/SMIv2 VarBind value
+//! types (`nullval`, `string`, `int`, `timeticks`, `ipval`, `oidval`, `counter32`, `gauge32`,
+//! `counter64`).
 
+use super::ber::{
+    Oid, ScopedPdu, ScopedPduData, SmiV1Value, SmiV2Value, Snmp3HeaderData, Snmp3Message,
+    SnmpV1Message, SnmpV1Pdu, SnmpV1Pdus, SnmpV1TrapPdu, SnmpV1VarBind, SnmpV2BulkPdu,
+    SnmpV2Message, SnmpV2Pdu, SnmpV2Pdus, SnmpV2VarBind, SnmpV2VarBindValue, TAG_OCTET_STRING,
+    TAG_SEQUENCE, UsmSecurityParameters, encode_scoped_pdu, encode_snmp1_message,
+    encode_snmp2_message, encode_snmp3_message, encode_usm_security_parameters, parse_tlv_header,
+};
 use super::crypto::*;
 use crate::ast::*;
 use alloc::string::{String, ToString};
+use alloc::vec;
 use alloc::vec::Vec;
 use core::net::IpAddr;
-use rasn::types::{Integer, ObjectIdentifier, OctetString};
-use rasn_smi::v1::{IpAddress, NetworkAddress, TimeTicks};
-use rasn_smi::v2::{ApplicationSyntax, ObjectSyntax, SimpleSyntax};
-use rasn_snmp::v2::{BulkPdu, Pdu, Pdus as PdusV2, VarBind, VarBindValue};
 use std::collections::HashMap;
 
 /// Compact hashable discriminant for [`SnmpAuthType`] used in [`SnmpUsmKeyCache`] keys.
@@ -64,50 +68,22 @@ fn derive_or_cached_usm_key(
         if let Some(existing) = cache.get(&key) {
             return existing.clone();
         }
-        let derived = match auth_type {
-            SnmpAuthType::Md5 => password_to_key_md5(pass.as_bytes(), engine_id_bytes),
-            SnmpAuthType::Sha => password_to_key_sha1(pass.as_bytes(), engine_id_bytes),
-            SnmpAuthType::Sha256 => password_to_key_sha256(pass.as_bytes(), engine_id_bytes),
-            SnmpAuthType::Sha384 => password_to_key_sha384(pass.as_bytes(), engine_id_bytes),
-            SnmpAuthType::Sha512 => password_to_key_sha512(pass.as_bytes(), engine_id_bytes),
-        };
+        let derived = derive_usm_key(auth_type, pass.as_bytes(), engine_id_bytes);
         cache.insert(key, derived.clone());
         return derived;
     }
-    match auth_type {
-        SnmpAuthType::Md5 => password_to_key_md5(pass.as_bytes(), engine_id_bytes),
-        SnmpAuthType::Sha => password_to_key_sha1(pass.as_bytes(), engine_id_bytes),
-        SnmpAuthType::Sha256 => password_to_key_sha256(pass.as_bytes(), engine_id_bytes),
-        SnmpAuthType::Sha384 => password_to_key_sha384(pass.as_bytes(), engine_id_bytes),
-        SnmpAuthType::Sha512 => password_to_key_sha512(pass.as_bytes(), engine_id_bytes),
-    }
+    derive_usm_key(auth_type, pass.as_bytes(), engine_id_bytes)
 }
 
-/// Parses a single ASN.1 BER definite-length TLV header at `pos`, returning `(tag, value_start, value_end)`.
-fn parse_ber_tlv_bounds(buf: &[u8], pos: usize) -> Option<(u8, usize, usize)> {
-    let tag = *buf.get(pos)?;
-    let len_byte = *buf.get(pos + 1)?;
-    let (val_start, val_len) = if (len_byte & 0x80) == 0 {
-        (pos + 2, usize::from(len_byte))
-    } else {
-        let num_octets = usize::from(len_byte & 0x7F);
-        if num_octets == 0 || num_octets > 4 {
-            return None;
-        }
-        let start = pos + 2;
-        let end = start.checked_add(num_octets)?;
-        let len_slice = buf.get(start..end)?;
-        let mut len = 0usize;
-        for &b in len_slice {
-            len = (len << 8) | usize::from(b);
-        }
-        (end, len)
-    };
-    let val_end = val_start.checked_add(val_len)?;
-    if val_end > buf.len() {
-        return None;
+/// Dispatches password-to-key localization for the selected SNMPv3 authentication digest.
+fn derive_usm_key(auth_type: &SnmpAuthType, pass: &[u8], engine_id_bytes: &[u8]) -> Vec<u8> {
+    match auth_type {
+        SnmpAuthType::Md5 => password_to_key_md5(pass, engine_id_bytes),
+        SnmpAuthType::Sha => password_to_key_sha1(pass, engine_id_bytes),
+        SnmpAuthType::Sha256 => password_to_key_sha256(pass, engine_id_bytes),
+        SnmpAuthType::Sha384 => password_to_key_sha384(pass, engine_id_bytes),
+        SnmpAuthType::Sha512 => password_to_key_sha512(pass, engine_id_bytes),
     }
-    Some((tag, val_start, val_end))
 }
 
 /// Locates the exact byte offset of the zeroed `auth_len`-byte `authentication_parameters`
@@ -117,31 +93,31 @@ fn find_usm_auth_params_offset(
     usm_bytes: &[u8],
     auth_len: usize,
 ) -> Option<usize> {
-    // 1. Inside USMSecurityParameters SEQUENCE, locate element #5 (`authentication_parameters` OCTET STRING).
-    let (usm_tag, mut usm_pos, usm_end) = parse_ber_tlv_bounds(usm_bytes, 0)?;
-    if usm_tag != 0x30 || usm_end != usm_bytes.len() {
+    // 1. Inside UsmSecurityParameters SEQUENCE, locate element #5 (`authentication_parameters` OCTET STRING).
+    let (usm_tag, mut usm_pos, usm_end) = parse_tlv_header(usm_bytes, 0).ok()?;
+    if usm_tag != TAG_SEQUENCE || usm_end != usm_bytes.len() {
         return None;
     }
     for _ in 0..4 {
-        let (_, _, next_pos) = parse_ber_tlv_bounds(usm_bytes, usm_pos)?;
+        let (_, _, next_pos) = parse_tlv_header(usm_bytes, usm_pos).ok()?;
         usm_pos = next_pos;
     }
-    let (auth_tag, auth_rel_start, auth_rel_end) = parse_ber_tlv_bounds(usm_bytes, usm_pos)?;
-    if auth_tag != 0x04 || auth_rel_end.checked_sub(auth_rel_start)? != auth_len {
+    let (auth_tag, auth_rel_start, auth_rel_end) = parse_tlv_header(usm_bytes, usm_pos).ok()?;
+    if auth_tag != TAG_OCTET_STRING || auth_rel_end.checked_sub(auth_rel_start)? != auth_len {
         return None;
     }
 
     // 2. Inside top-level SNMPv3 Message SEQUENCE, locate element #3 (`msgSecurityParameters` OCTET STRING).
-    let (msg_tag, mut msg_pos, msg_end) = parse_ber_tlv_bounds(whole_msg, 0)?;
-    if msg_tag != 0x30 || msg_end != whole_msg.len() {
+    let (msg_tag, mut msg_pos, msg_end) = parse_tlv_header(whole_msg, 0).ok()?;
+    if msg_tag != TAG_SEQUENCE || msg_end != whole_msg.len() {
         return None;
     }
     for _ in 0..2 {
-        let (_, _, next_pos) = parse_ber_tlv_bounds(whole_msg, msg_pos)?;
+        let (_, _, next_pos) = parse_tlv_header(whole_msg, msg_pos).ok()?;
         msg_pos = next_pos;
     }
-    let (sec_tag, sec_val_start, sec_val_end) = parse_ber_tlv_bounds(whole_msg, msg_pos)?;
-    if sec_tag != 0x04 || whole_msg.get(sec_val_start..sec_val_end)? != usm_bytes {
+    let (sec_tag, sec_val_start, sec_val_end) = parse_tlv_header(whole_msg, msg_pos).ok()?;
+    if sec_tag != TAG_OCTET_STRING || whole_msg.get(sec_val_start..sec_val_end)? != usm_bytes {
         return None;
     }
 
@@ -160,10 +136,8 @@ fn find_usm_auth_params_offset(
 /// Implements RFC 1157 PDU construction for `Trap`, `Get`, `GetNext`, `Response`, and `Set` PDUs,
 /// mapping generic trap OIDs (`1.3.6.1.6.3.1.1.5.1` through `.6`) to `generic_trap` `0..=5`,
 /// falling back IPv6 `agent-addr` to `0.0.0.0` per RFC 3584 §3.2 unless overridden by `agentip`,
-/// and rejecting SNMPv2-only PDUs (`getbulk` and `inform`).
+/// and rejecting SNMPv2-only PDUs (`getbulk`, `inform`, and `report`).
 pub fn build_snmp1_payload(stmt: &FrameStatement, src_ip: IpAddr) -> Result<Vec<u8>, String> {
-    use rasn_snmp::v1::{Message, Pdus, Trap};
-
     let spec = match &stmt.protocol_spec {
         Some(ProtocolSpec::Snmp1(s)) => Some(s),
         _ => None,
@@ -186,7 +160,7 @@ pub fn build_snmp1_payload(stmt: &FrameStatement, src_ip: IpAddr) -> Result<Vec<
         .community
         .or_else(|| spec.and_then(|s| s.community))
         .unwrap_or("public");
-    let community = OctetString::from(community_str.as_bytes().to_vec());
+    let community = community_str.as_bytes().to_vec();
 
     let pdu_type = eff_pdu_type.unwrap_or(&SnmpPduType::Trap);
 
@@ -203,9 +177,9 @@ pub fn build_snmp1_payload(stmt: &FrameStatement, src_ip: IpAddr) -> Result<Vec<
     let v1_varbinds = if !vbs_slice.is_empty() {
         convert_v1_varbinds(vbs_slice)?
     } else if let Some(oid_str) = stmt.oid {
-        vec![rasn_snmp::v1::VarBind {
+        vec![SnmpV1VarBind {
             name: parse_oid(oid_str)?,
-            value: rasn_smi::v1::ObjectSyntax::Simple(rasn_smi::v1::SimpleSyntax::Empty),
+            value: SmiV1Value::Null,
         }]
     } else {
         vec![]
@@ -253,70 +227,45 @@ pub fn build_snmp1_payload(stmt: &FrameStatement, src_ip: IpAddr) -> Result<Vec<
                 }
             };
 
-            let trap = Trap {
+            SnmpV1Pdus::Trap(SnmpV1TrapPdu {
                 enterprise: trap_oid,
-                agent_addr: NetworkAddress::Internet(IpAddress(agent_ip.into())),
-                generic_trap: Integer::from(generic_trap),
-                specific_trap: Integer::from(specific_trap),
-                time_stamp: TimeTicks(eff_sys_up_time.unwrap_or(0)),
+                agent_addr: agent_ip,
+                generic_trap: i64::from(generic_trap),
+                specific_trap: i64::from(specific_trap),
+                time_stamp: eff_sys_up_time.unwrap_or(0),
                 variable_bindings: v1_varbinds,
-            };
-            Pdus::Trap(trap)
+            })
         }
-        SnmpPduType::Get => {
-            let pdu = rasn_snmp::v1::Pdu {
-                request_id: Integer::from(stmt.req_id.unwrap_or(1)),
-                error_status: Integer::from(0),
-                error_index: Integer::from(0),
-                variable_bindings: v1_varbinds,
-            };
-            Pdus::GetRequest(rasn_snmp::v1::GetRequest(pdu))
-        }
-        SnmpPduType::GetNext => {
-            let pdu = rasn_snmp::v1::Pdu {
-                request_id: Integer::from(stmt.req_id.unwrap_or(1)),
-                error_status: Integer::from(0),
-                error_index: Integer::from(0),
-                variable_bindings: v1_varbinds,
-            };
-            Pdus::GetNextRequest(rasn_snmp::v1::GetNextRequest(pdu))
-        }
-        SnmpPduType::Response => {
-            let pdu = rasn_snmp::v1::Pdu {
-                request_id: Integer::from(stmt.req_id.unwrap_or(1)),
-                error_status: Integer::from(0),
-                error_index: Integer::from(0),
-                variable_bindings: v1_varbinds,
-            };
-            Pdus::GetResponse(rasn_snmp::v1::GetResponse(pdu))
-        }
-        SnmpPduType::Set => {
-            let pdu = rasn_snmp::v1::Pdu {
-                request_id: Integer::from(stmt.req_id.unwrap_or(1)),
-                error_status: Integer::from(0),
-                error_index: Integer::from(0),
-                variable_bindings: v1_varbinds,
-            };
-            Pdus::SetRequest(rasn_snmp::v1::SetRequest(pdu))
-        }
+        SnmpPduType::Get => SnmpV1Pdus::GetRequest(make_v1_pdu(stmt.req_id, v1_varbinds)),
+        SnmpPduType::GetNext => SnmpV1Pdus::GetNextRequest(make_v1_pdu(stmt.req_id, v1_varbinds)),
+        SnmpPduType::Response => SnmpV1Pdus::GetResponse(make_v1_pdu(stmt.req_id, v1_varbinds)),
+        SnmpPduType::Set => SnmpV1Pdus::SetRequest(make_v1_pdu(stmt.req_id, v1_varbinds)),
         SnmpPduType::GetBulk | SnmpPduType::Inform | SnmpPduType::Report => {
             return Err("SNMPv1 does not support GETBULK, INFORM, or REPORT".to_string());
         }
     };
 
-    let message = Message {
-        version: Integer::from(0),
+    let message = SnmpV1Message {
+        version: 0,
         community,
         data: pdu_data,
     };
 
-    rasn::ber::encode(&message).map_err(|e| alloc::format!("SNMP1 encode error: {:?}", e))
+    encode_snmp1_message(&message).map_err(|e| alloc::format!("SNMP1 encode error: {e}"))
+}
+
+/// Constructs a standard SNMPv1 request/response PDU with zeroed error fields.
+fn make_v1_pdu(req_id: Option<u32>, variable_bindings: Vec<SnmpV1VarBind>) -> SnmpV1Pdu {
+    SnmpV1Pdu {
+        request_id: i64::from(req_id.unwrap_or(1)),
+        error_status: 0,
+        error_index: 0,
+        variable_bindings,
+    }
 }
 
 /// Builds an SNMPv2c Trap/Inform/Get payload from a [`FrameStatement`].
 pub fn build_snmp2_payload(stmt: &FrameStatement) -> Result<Vec<u8>, String> {
-    use rasn_snmp::v2c::Message;
-
     let spec = match &stmt.protocol_spec {
         Some(ProtocolSpec::Snmp2(s)) => Some(s),
         _ => None,
@@ -325,17 +274,14 @@ pub fn build_snmp2_payload(stmt: &FrameStatement) -> Result<Vec<u8>, String> {
         .community
         .or_else(|| spec.and_then(|s| s.community))
         .unwrap_or("public");
-    let community = OctetString::from(community_str.as_bytes().to_vec());
 
-    let pdu_data = build_v2_pdus(stmt)?;
-
-    let message = Message {
-        version: Integer::from(1),
-        community,
-        data: pdu_data,
+    let message = SnmpV2Message {
+        version: 1,
+        community: community_str.as_bytes().to_vec(),
+        data: build_v2_pdus(stmt)?,
     };
 
-    rasn::ber::encode(&message).map_err(|e| alloc::format!("SNMP2 encode error: {:?}", e))
+    encode_snmp2_message(&message).map_err(|e| alloc::format!("SNMP2 encode error: {e}"))
 }
 
 /// Builds an SNMPv3 payload from a [`FrameStatement`].
@@ -350,8 +296,6 @@ pub(crate) fn build_snmp3_payload_with_cache(
     stmt: &FrameStatement,
     mut key_cache: Option<&mut SnmpUsmKeyCache>,
 ) -> Result<Vec<u8>, String> {
-    use rasn_snmp::v3::{HeaderData, Message, ScopedPdu, ScopedPduData, USMSecurityParameters};
-
     let spec = match &stmt.protocol_spec {
         Some(ProtocolSpec::Snmp3(s)) => Some(s),
         _ => None,
@@ -360,13 +304,11 @@ pub(crate) fn build_snmp3_payload_with_cache(
         .user
         .or_else(|| spec.and_then(|s| s.user))
         .unwrap_or("admin");
-    let user = OctetString::from(user_str.as_bytes().to_vec());
     let engine_id_str = stmt
         .engine_id
         .or_else(|| spec.and_then(|s| s.engine_id))
         .unwrap_or("8000000001");
     let engine_id_bytes = hex_to_bytes(engine_id_str)?;
-    let engine_id = OctetString::from(engine_id_bytes.clone());
 
     let pdu_data = build_v2_pdus(stmt)?;
 
@@ -375,8 +317,8 @@ pub(crate) fn build_snmp3_payload_with_cache(
         .or_else(|| spec.and_then(|s| s.context_name))
         .unwrap_or("");
     let scoped_pdu = ScopedPdu {
-        engine_id: engine_id.clone(),
-        name: OctetString::from(context_name_str.as_bytes().to_vec()),
+        context_engine_id: engine_id_bytes.clone(),
+        context_name: context_name_str.as_bytes().to_vec(),
         data: pdu_data,
     };
 
@@ -452,75 +394,58 @@ pub(crate) fn build_snmp3_payload_with_cache(
     // Deterministic 8-byte salt for reproducible PCAP generation (RFC 3414 / RFC 3826)
     let deterministic_salt: [u8; 8] = [0x01, 0x02, 0x03, 0x04, 0x05, 0x06, 0x07, 0x08];
 
-    let mut usm_params = USMSecurityParameters {
-        authoritative_engine_id: engine_id.clone(),
-        authoritative_engine_boots: Integer::from(eff_boots),
-        authoritative_engine_time: Integer::from(eff_time),
-        user_name: user,
-        authentication_parameters: OctetString::from(vec![0; auth_len]),
-        privacy_parameters: OctetString::from(if eff_priv.is_some() {
+    let mut usm_params = UsmSecurityParameters {
+        authoritative_engine_id: engine_id_bytes.clone(),
+        authoritative_engine_boots: i64::from(eff_boots),
+        authoritative_engine_time: i64::from(eff_time),
+        user_name: user_str.as_bytes().to_vec(),
+        authentication_parameters: vec![0; auth_len],
+        privacy_parameters: if eff_priv.is_some() {
             deterministic_salt.to_vec()
         } else {
             vec![]
-        }),
+        },
     };
 
-    let mut auth_key = None;
-    if let Some((auth_type, pass)) = eff_auth {
-        auth_key = Some(derive_or_cached_usm_key(
-            auth_type,
-            pass,
-            &engine_id_bytes,
-            key_cache.as_deref_mut(),
-        ));
-    }
+    let auth_key = eff_auth.map(|(auth_type, pass)| {
+        derive_or_cached_usm_key(auth_type, pass, &engine_id_bytes, key_cache.as_deref_mut())
+    });
 
-    let mut priv_key = None;
-    if let Some((_priv_type, pass)) = eff_priv {
+    let priv_key = eff_priv.map(|(_priv_type, pass)| {
         let hasher = eff_auth.map(|(t, _)| t).unwrap_or(&SnmpAuthType::Md5);
-        priv_key = Some(derive_or_cached_usm_key(
-            hasher,
-            pass,
-            &engine_id_bytes,
-            key_cache,
-        ));
-    }
+        derive_or_cached_usm_key(hasher, pass, &engine_id_bytes, key_cache)
+    });
 
-    if eff_auth.is_none() {
-        usm_params.authentication_parameters = OctetString::from(vec![]);
-    }
-
-    let usm_bytes =
-        rasn::ber::encode(&usm_params).map_err(|e| alloc::format!("USM encode error: {:?}", e))?;
+    let usm_bytes = encode_usm_security_parameters(&usm_params)
+        .map_err(|e| alloc::format!("USM encode error: {e}"))?;
 
     let scoped_data = if let Some((priv_type, _)) = eff_priv {
-        let plaintext_scoped = rasn::ber::encode(&scoped_pdu)
-            .map_err(|e| alloc::format!("ScopedPdu encode error: {:?}", e))?;
+        let plaintext_scoped = encode_scoped_pdu(&scoped_pdu)
+            .map_err(|e| alloc::format!("ScopedPdu encode error: {e}"))?;
         let pk = priv_key
             .as_ref()
             .ok_or_else(|| "Privacy key missing".to_string())?;
         let ciphertext = match priv_type {
             SnmpPrivType::Des => {
-                if pk.len() < 16 {
-                    return Err(
-                        "Privacy key too short for DES (need at least 16 bytes)".to_string()
-                    );
-                }
-                let des_key = &pk[0..8];
-                let pre_iv = &pk[8..16];
+                let des_key = pk.get(0..8).ok_or_else(|| {
+                    "Privacy key too short for DES (need at least 16 bytes)".to_string()
+                })?;
+                let pre_iv = pk.get(8..16).ok_or_else(|| {
+                    "Privacy key too short for DES (need at least 16 bytes)".to_string()
+                })?;
                 let mut iv = [0u8; 8];
-                for i in 0..8 {
-                    iv[i] = pre_iv[i] ^ deterministic_salt[i];
+                for (dst, (&p, &s)) in iv
+                    .iter_mut()
+                    .zip(pre_iv.iter().zip(deterministic_salt.iter()))
+                {
+                    *dst = p ^ s;
                 }
                 encrypt_des(des_key, &iv, &plaintext_scoped)?
             }
             SnmpPrivType::Aes => {
-                if pk.len() < 16 {
-                    return Err(
-                        "Privacy key too short for AES (need at least 16 bytes)".to_string()
-                    );
-                }
-                let aes_key = &pk[0..16];
+                let aes_key = pk.get(0..16).ok_or_else(|| {
+                    "Privacy key too short for AES (need at least 16 bytes)".to_string()
+                })?;
                 let mut iv = [0u8; 16];
                 iv[0..4].copy_from_slice(&eff_boots.to_be_bytes());
                 iv[4..8].copy_from_slice(&eff_time.to_be_bytes());
@@ -528,26 +453,26 @@ pub(crate) fn build_snmp3_payload_with_cache(
                 encrypt_aes128(aes_key, &iv, &plaintext_scoped)?
             }
         };
-        ScopedPduData::EncryptedPdu(OctetString::from(ciphertext))
+        ScopedPduData::Encrypted(ciphertext)
     } else {
-        ScopedPduData::CleartextPdu(scoped_pdu)
+        ScopedPduData::Cleartext(scoped_pdu)
     };
 
-    let mut message = Message {
-        version: Integer::from(3),
-        global_data: HeaderData {
-            message_id: Integer::from(eff_req_id),
-            max_size: Integer::from(65507),
-            flags: OctetString::from(vec![flags]),
-            security_model: Integer::from(3),
+    let mut message = Snmp3Message {
+        version: 3,
+        global_data: Snmp3HeaderData {
+            message_id: i64::from(eff_req_id),
+            max_size: 65507,
+            flags,
+            security_model: 3,
         },
-        security_parameters: OctetString::from(usm_bytes.clone()),
+        security_parameters: usm_bytes.clone(),
         scoped_data,
     };
 
     if let Some((auth_type, _)) = eff_auth {
         let mut whole_msg =
-            rasn::ber::encode(&message).map_err(|e| alloc::format!("Msg encode error: {:?}", e))?;
+            encode_snmp3_message(&message).map_err(|e| alloc::format!("Msg encode error: {e}"))?;
         let ak = auth_key
             .as_ref()
             .ok_or_else(|| "Auth key missing".to_string())?;
@@ -560,17 +485,18 @@ pub(crate) fn build_snmp3_payload_with_cache(
         };
         if mac.len() == auth_len
             && let Some(auth_off) = find_usm_auth_params_offset(&whole_msg, &usm_bytes, auth_len)
+            && let Some(auth_end) = auth_off.checked_add(auth_len)
+            && let Some(slot) = whole_msg.get_mut(auth_off..auth_end)
         {
-            whole_msg[auth_off..auth_off + auth_len].copy_from_slice(&mac);
+            slot.copy_from_slice(&mac);
             return Ok(whole_msg);
         }
-        usm_params.authentication_parameters = OctetString::from(mac);
-        let usm_bytes = rasn::ber::encode(&usm_params)
-            .map_err(|e| alloc::format!("USM encode error: {:?}", e))?;
-        message.security_parameters = OctetString::from(usm_bytes);
+        usm_params.authentication_parameters = mac;
+        message.security_parameters = encode_usm_security_parameters(&usm_params)
+            .map_err(|e| alloc::format!("USM encode error: {e}"))?;
     }
 
-    rasn::ber::encode(&message).map_err(|e| alloc::format!("SNMP3 encode error: {:?}", e))
+    encode_snmp3_message(&message).map_err(|e| alloc::format!("SNMP3 encode error: {e}"))
 }
 
 /// Decodes a non-empty, even-length ASCII hexadecimal string (with optional `0x` / `0X` prefix) into bytes.
@@ -598,124 +524,75 @@ fn hex_to_bytes(hex: &str) -> Result<Vec<u8>, String> {
     Ok(bytes)
 }
 
-/// Parses an OID dot-notation string into a `rasn` `ObjectIdentifier`.
-fn parse_oid(oid_str: &str) -> Result<ObjectIdentifier, String> {
+/// Parses an OID dot-notation string into a validated [`Oid`].
+fn parse_oid(oid_str: &str) -> Result<Oid, String> {
     let mut oid_vec = Vec::new();
     for s in oid_str.trim_start_matches('.').split('.') {
         match s.parse::<u32>() {
             Ok(val) => oid_vec.push(val),
-            Err(_) => return Err(alloc::format!("Invalid OID segment: '{}'", s)),
+            Err(_) => return Err(alloc::format!("Invalid OID segment: '{s}'")),
         }
     }
     if oid_vec.len() < 2 {
         return Err(alloc::format!(
-            "Invalid OID '{}': must contain at least 2 arcs",
-            oid_str
+            "Invalid OID '{oid_str}': must contain at least 2 arcs"
         ));
     }
     if oid_vec[0] > 2 || (oid_vec[0] < 2 && oid_vec[1] >= 40) {
         return Err(alloc::format!(
-            "Invalid OID '{}': invalid root/second arc combination",
-            oid_str
+            "Invalid OID '{oid_str}': invalid root/second arc combination"
         ));
     }
-    ObjectIdentifier::new(oid_vec).ok_or_else(|| "Invalid OID structure".to_string())
+    Oid::new(oid_vec).map_err(|_| "Invalid OID structure".to_string())
 }
 
-/// Converts AST [`VarBindAst`] nodes into `rasn` SNMPv2/v3 Variable Bindings.
-fn convert_varbinds(vbs: &[VarBindAst]) -> Result<Vec<VarBind>, String> {
-    let mut out = Vec::new();
+/// Converts AST [`VarBindAst`] nodes into BER SNMPv2/v3 variable bindings.
+fn convert_varbinds(vbs: &[VarBindAst]) -> Result<Vec<SnmpV2VarBind>, String> {
+    let mut out = Vec::with_capacity(vbs.len());
     for vb in vbs {
         let name = parse_oid(vb.oid)?;
         let value = match &vb.val {
-            VarBindType::Null => VarBindValue::Unspecified,
-            VarBindType::String(s) => VarBindValue::Value(ObjectSyntax::Simple(
-                SimpleSyntax::String(s.as_bytes().to_vec().into()),
-            )),
-            VarBindType::Int(i) => VarBindValue::Value(ObjectSyntax::Simple(
-                SimpleSyntax::Integer(rasn::types::Integer::from(*i)),
-            )),
-            VarBindType::TimeTicks(t) => VarBindValue::Value(ObjectSyntax::ApplicationWide(
-                ApplicationSyntax::Ticks(TimeTicks(*t)),
-            )),
+            VarBindType::Null => SnmpV2VarBindValue::Unspecified,
+            VarBindType::String(s) => {
+                SnmpV2VarBindValue::Value(SmiV2Value::OctetString(s.as_bytes().to_vec()))
+            }
+            VarBindType::Int(i) => SnmpV2VarBindValue::Value(SmiV2Value::Integer(i64::from(*i))),
+            VarBindType::TimeTicks(t) => SnmpV2VarBindValue::Value(SmiV2Value::TimeTicks(*t)),
             VarBindType::Ip(ip) => match ip {
-                IpAddr::V4(v4) => {
-                    let addr = v4.octets();
-                    VarBindValue::Value(ObjectSyntax::ApplicationWide(ApplicationSyntax::Address(
-                        IpAddress(addr.into()),
-                    )))
-                }
+                IpAddr::V4(v4) => SnmpV2VarBindValue::Value(SmiV2Value::IpAddress(v4.octets())),
                 IpAddr::V6(v6) => {
-                    let addr = v6.octets();
-                    VarBindValue::Value(ObjectSyntax::Simple(SimpleSyntax::String(
-                        addr.to_vec().into(),
-                    )))
+                    SnmpV2VarBindValue::Value(SmiV2Value::OctetString(v6.octets().to_vec()))
                 }
             },
             VarBindType::OidVal(oid_str) => {
-                let oid = parse_oid(oid_str)?;
-                VarBindValue::Value(ObjectSyntax::Simple(SimpleSyntax::ObjectId(oid)))
+                SnmpV2VarBindValue::Value(SmiV2Value::ObjectId(parse_oid(oid_str)?))
             }
-            VarBindType::Counter32(c) => VarBindValue::Value(ObjectSyntax::ApplicationWide(
-                ApplicationSyntax::Counter(rasn_smi::v1::Counter(*c)),
-            )),
-            VarBindType::Gauge32(g) => VarBindValue::Value(ObjectSyntax::ApplicationWide(
-                ApplicationSyntax::Unsigned(rasn_smi::v1::Gauge(*g)),
-            )),
-            VarBindType::Counter64(c) => VarBindValue::Value(ObjectSyntax::ApplicationWide(
-                ApplicationSyntax::BigCounter(rasn_smi::v2::Counter64(*c)),
-            )),
+            VarBindType::Counter32(c) => SnmpV2VarBindValue::Value(SmiV2Value::Counter32(*c)),
+            VarBindType::Gauge32(g) => SnmpV2VarBindValue::Value(SmiV2Value::Gauge32(*g)),
+            VarBindType::Counter64(c) => SnmpV2VarBindValue::Value(SmiV2Value::Counter64(*c)),
         };
-        out.push(VarBind { name, value });
+        out.push(SnmpV2VarBind { name, value });
     }
     Ok(out)
 }
 
-/// Converts AST [`VarBindAst`] nodes into `rasn` SNMPv1 Variable Bindings.
-fn convert_v1_varbinds(vbs: &[VarBindAst]) -> Result<Vec<rasn_snmp::v1::VarBind>, String> {
-    use rasn_snmp::v1::VarBind;
-    let mut out = Vec::new();
+/// Converts AST [`VarBindAst`] nodes into BER SNMPv1 variable bindings.
+fn convert_v1_varbinds(vbs: &[VarBindAst]) -> Result<Vec<SnmpV1VarBind>, String> {
+    let mut out = Vec::with_capacity(vbs.len());
     for vb in vbs {
         let name = parse_oid(vb.oid)?;
         let value = match &vb.val {
-            VarBindType::Null => {
-                rasn_smi::v1::ObjectSyntax::Simple(rasn_smi::v1::SimpleSyntax::Empty)
-            }
-            VarBindType::String(s) => rasn_smi::v1::ObjectSyntax::Simple(
-                rasn_smi::v1::SimpleSyntax::String(s.as_bytes().to_vec().into()),
-            ),
-            VarBindType::Int(i) => rasn_smi::v1::ObjectSyntax::Simple(
-                rasn_smi::v1::SimpleSyntax::Number(rasn::types::Integer::from(*i)),
-            ),
-            VarBindType::TimeTicks(t) => rasn_smi::v1::ObjectSyntax::ApplicationWide(
-                rasn_smi::v1::ApplicationSyntax::Ticks(TimeTicks(*t)),
-            ),
+            VarBindType::Null => SmiV1Value::Null,
+            VarBindType::String(s) => SmiV1Value::OctetString(s.as_bytes().to_vec()),
+            VarBindType::Int(i) => SmiV1Value::Integer(i64::from(*i)),
+            VarBindType::TimeTicks(t) => SmiV1Value::TimeTicks(*t),
             VarBindType::Ip(ip) => match ip {
-                IpAddr::V4(v4) => {
-                    let addr = v4.octets();
-                    rasn_smi::v1::ObjectSyntax::ApplicationWide(
-                        rasn_smi::v1::ApplicationSyntax::Address(
-                            rasn_smi::v1::NetworkAddress::Internet(IpAddress(addr.into())),
-                        ),
-                    )
-                }
-                IpAddr::V6(v6) => {
-                    let addr = v6.octets();
-                    rasn_smi::v1::ObjectSyntax::Simple(rasn_smi::v1::SimpleSyntax::String(
-                        addr.to_vec().into(),
-                    ))
-                }
+                IpAddr::V4(v4) => SmiV1Value::IpAddress(v4.octets()),
+                IpAddr::V6(v6) => SmiV1Value::OctetString(v6.octets().to_vec()),
             },
-            VarBindType::OidVal(oid_str) => {
-                let oid = parse_oid(oid_str)?;
-                rasn_smi::v1::ObjectSyntax::Simple(rasn_smi::v1::SimpleSyntax::Object(oid))
-            }
-            VarBindType::Counter32(c) => rasn_smi::v1::ObjectSyntax::ApplicationWide(
-                rasn_smi::v1::ApplicationSyntax::Counter(rasn_smi::v1::Counter(*c)),
-            ),
-            VarBindType::Gauge32(g) => rasn_smi::v1::ObjectSyntax::ApplicationWide(
-                rasn_smi::v1::ApplicationSyntax::Gauge(rasn_smi::v1::Gauge(*g)),
-            ),
+            VarBindType::OidVal(oid_str) => SmiV1Value::ObjectId(parse_oid(oid_str)?),
+            VarBindType::Counter32(c) => SmiV1Value::Counter32(*c),
+            VarBindType::Gauge32(g) => SmiV1Value::Gauge32(*g),
             VarBindType::Counter64(_) => {
                 return Err(
                     "Counter64 is not supported in SNMPv1 (introduced in SNMPv2 SMIv2 RFC 2578)"
@@ -723,17 +600,17 @@ fn convert_v1_varbinds(vbs: &[VarBindAst]) -> Result<Vec<rasn_snmp::v1::VarBind>
                 );
             }
         };
-        out.push(VarBind { name, value });
+        out.push(SnmpV1VarBind { name, value });
     }
     Ok(out)
 }
 
-/// Builds SNMPv2 PDUs respecting RFC 3416 `VarBind` ordering.
+/// Builds SNMPv2/v3 PDUs respecting RFC 3416 `VarBind` ordering.
 ///
 /// For `Trap` and `Inform` PDUs, `sysUpTime.0` and `snmpTrapOID.0` are always prepended
 /// as the first two `VarBind` entries, followed by user `VarBind` entries.
 /// For request PDUs, only requested `VarBind` entries are encoded.
-fn build_v2_pdus(stmt: &FrameStatement) -> Result<PdusV2, String> {
+fn build_v2_pdus(stmt: &FrameStatement) -> Result<SnmpV2Pdus, String> {
     let (s2, s3) = match &stmt.protocol_spec {
         Some(ProtocolSpec::Snmp2(s)) => (Some(s), None),
         Some(ProtocolSpec::Snmp3(s)) => (None, Some(s)),
@@ -762,28 +639,25 @@ fn build_v2_pdus(stmt: &FrameStatement) -> Result<PdusV2, String> {
     };
 
     let varbinds = if is_notification {
-        let sys_up_time_oid = ObjectIdentifier::new(vec![1, 3, 6, 1, 2, 1, 1, 3, 0])
-            .ok_or_else(|| "Invalid sysUpTime OID".to_string())?;
-        let snmp_trap_oid_name = ObjectIdentifier::new(vec![1, 3, 6, 1, 6, 3, 1, 1, 4, 1, 0])
-            .ok_or_else(|| "Invalid snmpTrapOID".to_string())?;
+        let sys_up_time_oid = Oid::new(vec![1, 3, 6, 1, 2, 1, 1, 3, 0])
+            .map_err(|_| "Invalid sysUpTime OID".to_string())?;
+        let snmp_trap_oid_name = Oid::new(vec![1, 3, 6, 1, 6, 3, 1, 1, 4, 1, 0])
+            .map_err(|_| "Invalid snmpTrapOID".to_string())?;
         let requested_trap_oid = parse_oid(stmt.oid.unwrap_or("1.3.6.1.6.3.1.1.5.3"))?;
 
         let mut vbs = vec![
-            VarBind {
+            SnmpV2VarBind {
                 name: sys_up_time_oid,
-                value: VarBindValue::Value(ObjectSyntax::ApplicationWide(
-                    ApplicationSyntax::Ticks(TimeTicks(stmt.sys_up_time.unwrap_or(0))),
+                value: SnmpV2VarBindValue::Value(SmiV2Value::TimeTicks(
+                    stmt.sys_up_time.unwrap_or(0),
                 )),
             },
-            VarBind {
+            SnmpV2VarBind {
                 name: snmp_trap_oid_name,
-                value: VarBindValue::Value(ObjectSyntax::Simple(SimpleSyntax::ObjectId(
-                    requested_trap_oid,
-                ))),
+                value: SnmpV2VarBindValue::Value(SmiV2Value::ObjectId(requested_trap_oid)),
             },
         ];
-        let user_vbs = convert_varbinds(vbs_slice)?;
-        vbs.extend(user_vbs);
+        vbs.extend(convert_varbinds(vbs_slice)?);
         vbs
     } else if !vbs_slice.is_empty() {
         convert_varbinds(vbs_slice)?
@@ -791,17 +665,14 @@ fn build_v2_pdus(stmt: &FrameStatement) -> Result<PdusV2, String> {
         // RFC 3414 §2.2 / §3.2: Report PDUs convey an authoritative USM counter VarBind
         // (`usmStatsUnknownEngineIDs.0` = `1.3.6.1.6.3.15.1.1.4.0` when no OID is specified).
         let report_oid = parse_oid(stmt.oid.unwrap_or("1.3.6.1.6.3.15.1.1.4.0"))?;
-        vec![VarBind {
+        vec![SnmpV2VarBind {
             name: report_oid,
-            value: VarBindValue::Value(ObjectSyntax::ApplicationWide(ApplicationSyntax::Counter(
-                rasn_smi::v1::Counter(1),
-            ))),
+            value: SnmpV2VarBindValue::Value(SmiV2Value::Counter32(1)),
         }]
     } else if let Some(oid_str) = stmt.oid {
-        let oid = parse_oid(oid_str)?;
-        vec![VarBind {
-            name: oid,
-            value: VarBindValue::Unspecified,
+        vec![SnmpV2VarBind {
+            name: parse_oid(oid_str)?,
+            value: SnmpV2VarBindValue::Unspecified,
         }]
     } else {
         vec![]
@@ -811,7 +682,8 @@ fn build_v2_pdus(stmt: &FrameStatement) -> Result<PdusV2, String> {
         .req_id
         .or_else(|| s2.and_then(|s| s.req_id))
         .or_else(|| s3.and_then(|s| s.req_id))
-        .unwrap_or(1) as i32;
+        .unwrap_or(1)
+        .cast_signed();
     let non_repeaters = stmt
         .non_repeaters
         .or_else(|| s2.and_then(|s| s.non_repeaters))
@@ -823,37 +695,30 @@ fn build_v2_pdus(stmt: &FrameStatement) -> Result<PdusV2, String> {
         .or_else(|| s3.and_then(|s| s.max_repetitions))
         .unwrap_or(10);
 
+    if matches!(pdu_type, SnmpPduType::GetBulk) {
+        return Ok(SnmpV2Pdus::GetBulkRequest(SnmpV2BulkPdu {
+            request_id: req_id,
+            non_repeaters,
+            max_repetitions,
+            variable_bindings: varbinds,
+        }));
+    }
+
+    let pdu = SnmpV2Pdu {
+        request_id: req_id,
+        error_status: 0,
+        error_index: 0,
+        variable_bindings: varbinds,
+    };
+
     match pdu_type {
-        SnmpPduType::GetBulk => {
-            let bulk_pdu = BulkPdu {
-                request_id: req_id,
-                non_repeaters,
-                max_repetitions,
-                variable_bindings: varbinds,
-            };
-            Ok(PdusV2::GetBulkRequest(rasn_snmp::v2::GetBulkRequest(
-                bulk_pdu,
-            )))
-        }
-        other => {
-            let pdu = Pdu {
-                request_id: req_id,
-                error_status: 0,
-                error_index: 0,
-                variable_bindings: varbinds,
-            };
-            match other {
-                SnmpPduType::Trap => Ok(PdusV2::Trap(rasn_snmp::v2::Trap(pdu))),
-                SnmpPduType::Get => Ok(PdusV2::GetRequest(rasn_snmp::v2::GetRequest(pdu))),
-                SnmpPduType::Set => Ok(PdusV2::SetRequest(rasn_snmp::v2::SetRequest(pdu))),
-                SnmpPduType::Response => Ok(PdusV2::Response(rasn_snmp::v2::Response(pdu))),
-                SnmpPduType::Inform => Ok(PdusV2::InformRequest(rasn_snmp::v2::InformRequest(pdu))),
-                SnmpPduType::GetNext => {
-                    Ok(PdusV2::GetNextRequest(rasn_snmp::v2::GetNextRequest(pdu)))
-                }
-                SnmpPduType::Report => Ok(PdusV2::Report(rasn_snmp::v2::Report(pdu))),
-                SnmpPduType::GetBulk => unreachable!(),
-            }
-        }
+        SnmpPduType::Trap => Ok(SnmpV2Pdus::Trap(pdu)),
+        SnmpPduType::Get => Ok(SnmpV2Pdus::GetRequest(pdu)),
+        SnmpPduType::Set => Ok(SnmpV2Pdus::SetRequest(pdu)),
+        SnmpPduType::Response => Ok(SnmpV2Pdus::Response(pdu)),
+        SnmpPduType::Inform => Ok(SnmpV2Pdus::InformRequest(pdu)),
+        SnmpPduType::GetNext => Ok(SnmpV2Pdus::GetNextRequest(pdu)),
+        SnmpPduType::Report => Ok(SnmpV2Pdus::Report(pdu)),
+        SnmpPduType::GetBulk => Err("Unexpected GETBULK PDU".to_string()),
     }
 }

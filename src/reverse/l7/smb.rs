@@ -151,7 +151,7 @@ pub(crate) fn dissect_smb(
                 return None;
             }
             tokens.push_str(" create");
-            let name_len = le_u16(body, 48) as usize;
+            let name_len = le_u16(body, 46) as usize;
             let consumed = if name_len == 0 { 2usize } else { name_len };
             let end_off = 56usize.checked_add(consumed)?;
             if body.len() < end_off {

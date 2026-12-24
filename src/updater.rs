@@ -98,12 +98,15 @@ impl TempWorkDir {
             let directory = base_dir.join(format!(
                 "frameassembly_{prefix}_{process_id}_{sequence_id}_{timestamp_nanos:x}"
             ));
-            let mut builder = DirBuilder::new();
             #[cfg(unix)]
-            {
+            let builder = {
                 use std::os::unix::fs::DirBuilderExt;
-                builder.mode(0o700);
-            }
+                let mut unix_builder = DirBuilder::new();
+                unix_builder.mode(0o700);
+                unix_builder
+            };
+            #[cfg(not(unix))]
+            let builder = DirBuilder::new();
             match builder.create(&directory) {
                 Ok(()) => return Ok(Self(directory)),
                 Err(io_error) if io_error.kind() == io::ErrorKind::AlreadyExists => continue,
@@ -707,7 +710,7 @@ fn atomic_replace_binary(src_bin: &Path, target_exe: &Path) -> io::Result<()> {
             .and_then(|()| fs::rename(&staged_path, target_exe))
     };
     #[cfg(windows)]
-    let replace_result = {
+    let replace_result = (|| -> io::Result<()> {
         let backup_path = parent_dir.join("frameassembly.exe.old");
         let _ = fs::remove_file(&backup_path);
         let moved_backup = if target_exe.exists() {
@@ -730,7 +733,7 @@ fn atomic_replace_binary(src_bin: &Path, target_exe: &Path) -> io::Result<()> {
                 Err(io_error)
             }
         }
-    };
+    })();
     if replace_result.is_err() {
         let _ = fs::remove_file(&staged_path);
     }
@@ -902,7 +905,6 @@ fn windows_sys32_tool(name: &str) -> PathBuf {
 }
 
 /// Extracts the `Location:` redirect URL from `wget --server-response` stderr output.
-#[cfg_attr(windows, allow(dead_code))]
 fn parse_wget_location_header(stderr: &str) -> Option<String> {
     stderr.lines().find_map(|line| {
         let trimmed = line.trim();
@@ -1181,6 +1183,11 @@ fn extract_archive(archive: &Path, dest_dir: &Path) -> Result<()> {
 
 /// Unit tests for `SemVer`, release URLs, Crates.io index, SHA-256 verification, and `CARGO_HOME`.
 #[cfg(test)]
+#[allow(
+    clippy::unwrap_used,
+    clippy::expect_used,
+    reason = "unit test assertions"
+)]
 mod tests {
     use super::*;
 

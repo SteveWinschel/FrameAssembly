@@ -16,21 +16,22 @@ use crate::parser::{ParsedField, Stream, parse_str_val, parse_u16, tag};
 /// Parses an `isns` protocol keyword, function flag, or storage discovery attribute modifier.
 pub(crate) fn parse_isns_field<'i, 'a>(input: &mut Stream<'i, 'a>) -> PResult<ParsedField<'a>> {
     alt((
-        tag(Token::Isns)
+        tag(Token::Kw("isns"))
             .map(|(_, s)| ParsedField::Protocol(Protocol::Isns, (s.start, s.end - s.start))),
-        tag(Token::DevAttrReg)
+        tag(Token::Kw("devattrreg"))
             .map(|(_, s)| ParsedField::L7Flag("ISNS_DEV_ATTR_REG", (s.start, s.end - s.start))),
-        tag(Token::DevAttrQry)
+        tag(Token::Kw("devattrqry"))
             .map(|(_, s)| ParsedField::L7Flag("ISNS_DEV_ATTR_QRY", (s.start, s.end - s.start))),
-        tag(Token::DevGetNext)
+        tag(Token::Kw("devgetnext"))
             .map(|(_, s)| ParsedField::L7Flag("ISNS_DEV_GET_NEXT", (s.start, s.end - s.start))),
-        tag(Token::Scn).map(|(_, s)| ParsedField::L7Flag("ISNS_SCN", (s.start, s.end - s.start))),
-        tag(Token::Response)
+        tag(Token::Kw("scn"))
+            .map(|(_, s)| ParsedField::L7Flag("ISNS_SCN", (s.start, s.end - s.start))),
+        tag(Token::Kw("response"))
             .map(|(_, s)| ParsedField::L7Flag("ISNS_RESPONSE", (s.start, s.end - s.start))),
-        (tag(Token::Txid), cut_err(parse_u16)).map(|((_, s), v)| {
+        (tag(Token::Kw("txid")), cut_err(parse_u16)).map(|((_, s), v)| {
             ParsedField::L7U32Field("ISNS_TXID", u32::from(v), (s.start, s.end - s.start))
         }),
-        (tag(Token::IscsiName), cut_err(parse_str_val)).map(|((_, s), v)| {
+        (tag(Token::Kw("iscsiname")), cut_err(parse_str_val)).map(|((_, s), v)| {
             ParsedField::L7StringField("ISNS_ISCSI_NAME", v, (s.start, s.end - s.start))
         }),
     ))

@@ -17,24 +17,25 @@ use crate::parser::{ParsedField, Stream, parse_str_val, parse_u8, tag};
 /// Parses an EAPOL protocol declaration or frame field.
 pub(crate) fn parse_eapol_field<'i, 'a>(input: &mut Stream<'i, 'a>) -> PResult<ParsedField<'a>> {
     alt((
-        tag(Token::Eapol).map(|(_, s)| ParsedField::Protocol(Protocol::Eapol, (s.start, s.len()))),
-        (tag(Token::Version), parse_u8)
+        tag(Token::Kw("eapol"))
+            .map(|(_, s)| ParsedField::Protocol(Protocol::Eapol, (s.start, s.len()))),
+        (tag(Token::Kw("version")), parse_u8)
             .map(|((_, s), v)| ParsedField::VersionByte(v, (s.start, s.end - s.start))),
-        (tag(Token::EapCode), cut_err(parse_u8))
+        (tag(Token::Kw("eapcode")), cut_err(parse_u8))
             .map(|((_, s), v)| ParsedField::EapCode(v, (s.start, s.end - s.start))),
-        (tag(Token::EapId), cut_err(parse_u8))
+        (tag(Token::Kw("eapid")), cut_err(parse_u8))
             .map(|((_, s), v)| ParsedField::EapId(v, (s.start, s.end - s.start))),
-        (tag(Token::EapMethod), cut_err(parse_u8))
+        (tag(Token::Kw("eapmethod")), cut_err(parse_u8))
             .map(|((_, s), v)| ParsedField::EapMethod(v, (s.start, s.end - s.start))),
-        (tag(Token::Identity), cut_err(parse_str_val))
+        (tag(Token::Kw("identity")), cut_err(parse_str_val))
             .map(|((_, s), v)| ParsedField::Identity(v, (s.start, s.end - s.start))),
         (
-            opt(tag(Token::Type)),
+            opt(tag(Token::Kw("type"))),
             alt((
-                tag(Token::Start).map(|(_, s)| (EapolType::Start, s)),
-                tag(Token::Logoff).map(|(_, s)| (EapolType::Logoff, s)),
-                tag(Token::Key).map(|(_, s)| (EapolType::Key, s)),
-                tag(Token::EapPacket).map(|(_, s)| (EapolType::EapPacket, s)),
+                tag(Token::Kw("start")).map(|(_, s)| (EapolType::Start, s)),
+                tag(Token::Kw("logoff")).map(|(_, s)| (EapolType::Logoff, s)),
+                tag(Token::Kw("key")).map(|(_, s)| (EapolType::Key, s)),
+                tag(Token::Kw("eappacket")).map(|(_, s)| (EapolType::EapPacket, s)),
             )),
         )
             .map(|(opt_t, (t, s2))| {

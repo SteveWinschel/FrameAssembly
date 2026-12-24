@@ -18,31 +18,31 @@ use crate::parser::{ParsedField, Stream, parse_str_val, parse_u32, tag};
 pub(crate) fn parse_syslog_field<'i, 'a>(input: &mut Stream<'i, 'a>) -> PResult<ParsedField<'a>> {
     alt((
         alt((
-            tag(Token::Syslog)
+            tag(Token::Kw("syslog"))
                 .map(|(_, s)| ParsedField::Protocol(Protocol::Syslog, (s.start, s.len()))),
-            (tag(Token::Facility), cut_err(parse_u32)).map(|((_, s), v)| {
+            (tag(Token::Kw("facility")), cut_err(parse_u32)).map(|((_, s), v)| {
                 ParsedField::L7U32Field("FACILITY", v, (s.start, s.end - s.start))
             }),
-            (tag(Token::Severity), cut_err(parse_u32)).map(|((_, s), v)| {
+            (tag(Token::Kw("severity")), cut_err(parse_u32)).map(|((_, s), v)| {
                 ParsedField::L7U32Field("SEVERITY", v, (s.start, s.end - s.start))
             }),
-            (tag(Token::Pri), cut_err(parse_u32))
+            (tag(Token::Kw("pri")), cut_err(parse_u32))
                 .map(|((_, s), v)| ParsedField::L7U32Field("PRI", v, (s.start, s.end - s.start))),
-            (tag(Token::Hostname), cut_err(parse_str_val)).map(|((_, s), v)| {
+            (tag(Token::Kw("hostname")), cut_err(parse_str_val)).map(|((_, s), v)| {
                 ParsedField::L7StringField("HOSTNAME", v, (s.start, s.end - s.start))
             }),
         )),
         alt((
-            (tag(Token::App), cut_err(parse_str_val)).map(|((_, s), v)| {
+            (tag(Token::Kw("app")), cut_err(parse_str_val)).map(|((_, s), v)| {
                 ParsedField::L7StringField("APP", v, (s.start, s.end - s.start))
             }),
-            (tag(Token::Procid), cut_err(parse_str_val)).map(|((_, s), v)| {
+            (tag(Token::Kw("procid")), cut_err(parse_str_val)).map(|((_, s), v)| {
                 ParsedField::L7StringField("PROCID", v, (s.start, s.end - s.start))
             }),
-            (tag(Token::MsgId), parse_str_val).map(|((_, s), v)| {
+            (tag(Token::Kw("msgid")), parse_str_val).map(|((_, s), v)| {
                 ParsedField::L7StringField("MSGID", v, (s.start, s.end - s.start))
             }),
-            (tag(Token::Msg), cut_err(parse_str_val)).map(|((_, s), v)| {
+            (tag(Token::Kw("msg")), cut_err(parse_str_val)).map(|((_, s), v)| {
                 ParsedField::L7StringField("MSG", v, (s.start, s.end - s.start))
             }),
         )),

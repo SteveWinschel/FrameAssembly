@@ -21,30 +21,31 @@ use crate::parser::{
 pub(crate) fn parse_cdp_field<'i, 'a>(input: &mut Stream<'i, 'a>) -> PResult<ParsedField<'a>> {
     alt((
         alt((
-            tag(Token::Cdp).map(|(_, s)| ParsedField::Protocol(Protocol::Cdp, (s.start, s.len()))),
-            (tag(Token::Version), cut_err(parse_u8))
+            tag(Token::Kw("cdp"))
+                .map(|(_, s)| ParsedField::Protocol(Protocol::Cdp, (s.start, s.len()))),
+            (tag(Token::Kw("version")), cut_err(parse_u8))
                 .map(|((_, s), v)| ParsedField::VersionByte(v, (s.start, s.end - s.start))),
-            (tag(Token::DeviceId), cut_err(parse_any_str)).map(|((_, s), v)| {
+            (tag(Token::Kw("deviceid")), cut_err(parse_any_str)).map(|((_, s), v)| {
                 ParsedField::L7StringField("CDP_DEVICE_ID", v, (s.start, s.end - s.start))
             }),
-            (tag(Token::Addr), cut_err(parse_ip)).map(|((_, s), v)| {
+            (tag(Token::Kw("addr")), cut_err(parse_ip)).map(|((_, s), v)| {
                 ParsedField::L7IpField("CDP_ADDR", v, (s.start, s.end - s.start))
             }),
-            (tag(Token::PortId), cut_err(parse_any_str)).map(|((_, s), v)| {
+            (tag(Token::Kw("portid")), cut_err(parse_any_str)).map(|((_, s), v)| {
                 ParsedField::PortIdVal(Some(v), None, (s.start, s.end - s.start))
             }),
         )),
         alt((
-            (tag(Token::Capabilities), cut_err(parse_u32)).map(|((_, s), v)| {
+            (tag(Token::Kw("capabilities")), cut_err(parse_u32)).map(|((_, s), v)| {
                 ParsedField::L7U32Field("CDP_CAPABILITIES", v, (s.start, s.end - s.start))
             }),
-            (tag(Token::SwVersion), cut_err(parse_any_str)).map(|((_, s), v)| {
+            (tag(Token::Kw("swversion")), cut_err(parse_any_str)).map(|((_, s), v)| {
                 ParsedField::L7StringField("CDP_SW_VERSION", v, (s.start, s.end - s.start))
             }),
-            (tag(Token::Platform), cut_err(parse_any_str)).map(|((_, s), v)| {
+            (tag(Token::Kw("platform")), cut_err(parse_any_str)).map(|((_, s), v)| {
                 ParsedField::L7StringField("CDP_PLATFORM", v, (s.start, s.end - s.start))
             }),
-            (tag(Token::NativeVlan), cut_err(parse_u16)).map(|((_, s), v)| {
+            (tag(Token::Kw("nativevlan")), cut_err(parse_u16)).map(|((_, s), v)| {
                 ParsedField::L7U32Field("CDP_NATIVE_VLAN", u32::from(v), (s.start, s.end - s.start))
             }),
         )),

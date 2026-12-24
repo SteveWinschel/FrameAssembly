@@ -40,9 +40,9 @@
   "conformsTo": "http://mlcommons.org/croissant/1.0",
   "name": "frameassembly-ai-dataset",
   "alternateName": "FrameAssembly AI Dataset",
-  "description": "Compiler-verified text-to-.frasm generation, PCAPNG decompilation and five-category confidential redaction, DPO compiler repair pairs, and FrameAssembly-Eval benchmark tasks covering all 206 native L2-L7 protocols in FrameAssembly v3.7.0.",
-  "version": "3.7.0",
-  "datePublished": "2026-12-20",
+  "description": "55,000 compiler-verified records across 7 configurations and 13 splits covering ChatML text-to-.frasm, multi-linktype PCAPNG decompilation and five-category confidential redaction, expanded DPO compiler repair, .frasm editing/refactoring, bounded wire-hex decoding, RLVR (GRPOTrainer) verifiable tasks, and FrameAssembly-Eval across all 1,175 native L2-L7 protocols in FrameAssembly v3.8.0.",
+  "version": "3.8.0",
+  "datePublished": "2026-12-24",
   "license": "https://opensource.org/licenses/MIT",
   "url": "https://huggingface.co/datasets/SteveWinschel/frameassembly-ai-dataset",
   "sameAs": "https://frameassembly-lang.dev/",
@@ -50,6 +50,14 @@
     "@type": "Person",
     "name": "Steve Winschel"
   },
+  "rai:dataCollection": "Deterministically synthesized offline from a fixed 64-bit PRNG seed using the FrameAssembly v3.8.0 Rust compiler, multi-linktype PCAPNG serializer, five-category confidentiality scanner/redactor, and reverse decompiler across all 1,175 native L2-L7 protocols using strictly RFC 1918, RFC 5737, and RFC 3849 private/documentation address ranges with zero live network captures or personal data.",
+  "rai:dataUseCases": [
+    "Supervised fine-tuning (SFTTrainer) via native ChatML messages",
+    "Direct Preference Optimization (DPOTrainer) on real miette compiler diagnostics and help hints",
+    "Reinforcement Learning with Verifiable Rewards (GRPOTrainer RLVR) with compiler-in-the-loop verification",
+    "Multi-linktype PCAPNG decompilation, five-category confidentiality redaction, wire-hex dissection, and held-out LLM benchmarking"
+  ],
+  "rai:dataLimitations": "All network topologies, protocol payloads, hostnames, and credentials are deterministic synthetic constructs over private and documentation IP/MAC ranges; models trained solely on this dataset target offline rootless .frasm synthesis and capture redaction rather than statistical anomaly detection on live production traffic.",
   "keywords": [
     "frameassembly",
     "frasm",
@@ -60,6 +68,8 @@
     "cybersecurity",
     "code-generation",
     "dpo",
+    "rlvr",
+    "grpo",
     "synthetic"
   ],
   "distribution": [
@@ -70,8 +80,8 @@
       "description": "JSONL split train for configuration text_to_frasm.",
       "contentUrl": "data/text_to_frasm/train.jsonl",
       "encodingFormat": "application/jsonlines",
-      "contentSize": "6166755 B",
-      "sha256": "f1ed669ddd75ffe99c5547faeab74a63c8c6cf2cb1877f9f1a14d52bb9b51158"
+      "contentSize": "20876364 B",
+      "sha256": "4caf600205566d8ea5db1229f62ffc4f354a7d3e88041302600e01a7be744c49"
     },
     {
       "@type": "cr:FileObject",
@@ -80,8 +90,8 @@
       "description": "JSONL split test for configuration text_to_frasm.",
       "contentUrl": "data/text_to_frasm/test.jsonl",
       "encodingFormat": "application/jsonlines",
-      "contentSize": "592777 B",
-      "sha256": "64c7dbdff48ba8e57a4bac1619b9c62a7aa1237553b937b621ec1665525156b8"
+      "contentSize": "4302699 B",
+      "sha256": "b33b77649ac087a1352e75e6948597a7c2ab238047add14ebca1adf160d8cef6"
     },
     {
       "@type": "cr:FileObject",
@@ -90,8 +100,8 @@
       "description": "JSONL split train for configuration pcap_decompile_and_redact.",
       "contentUrl": "data/pcap_decompile_and_redact/train.jsonl",
       "encodingFormat": "application/jsonlines",
-      "contentSize": "4222321 B",
-      "sha256": "8320e032128a701204eb3a2a61c92ff7bf384be4fbd9fe457191a5caab9624c7"
+      "contentSize": "21574135 B",
+      "sha256": "57d602ace9cf5938c9d97f9d480b2e5121ec93cf1db0120f8e6c985fc19c6bd9"
     },
     {
       "@type": "cr:FileObject",
@@ -100,8 +110,8 @@
       "description": "JSONL split test for configuration pcap_decompile_and_redact.",
       "contentUrl": "data/pcap_decompile_and_redact/test.jsonl",
       "encodingFormat": "application/jsonlines",
-      "contentSize": "468465 B",
-      "sha256": "fc74752fb7d8157789aefa9710c00e67a194006a5572ca5a68e69b3362a971ca"
+      "contentSize": "5865344 B",
+      "sha256": "11e3ff4937964f6f7ac666d5e93a93016ad5ee47af424a780ff9fa42d034dd60"
     },
     {
       "@type": "cr:FileObject",
@@ -110,8 +120,8 @@
       "description": "JSONL split train for configuration compiler_dpo_repair.",
       "contentUrl": "data/compiler_dpo_repair/train.jsonl",
       "encodingFormat": "application/jsonlines",
-      "contentSize": "2101362 B",
-      "sha256": "b5b992c794e3b5b9915ce7ac8f1b84d1fb773d63788335bcb699d05dbd13ce94"
+      "contentSize": "6878792 B",
+      "sha256": "d312c905b3beebe686290b8a6f4f2104e3ac5d6a4e60589d14e9f9f52b9e8a47"
     },
     {
       "@type": "cr:FileObject",
@@ -120,8 +130,68 @@
       "description": "JSONL split test for configuration compiler_dpo_repair.",
       "contentUrl": "data/compiler_dpo_repair/test.jsonl",
       "encodingFormat": "application/jsonlines",
-      "contentSize": "233351 B",
-      "sha256": "a2df044ed8e60ebbf121079e20648024f20444c64efbed933955dcbac7666d64"
+      "contentSize": "2092175 B",
+      "sha256": "a6c99b6a6436dec8cf4d680908a9381ebb260a6c5e6ab694d735047913070b98"
+    },
+    {
+      "@type": "cr:FileObject",
+      "@id": "frasm_edit_and_refactor_train_file",
+      "name": "data/frasm_edit_and_refactor/train.jsonl",
+      "description": "JSONL split train for configuration frasm_edit_and_refactor.",
+      "contentUrl": "data/frasm_edit_and_refactor/train.jsonl",
+      "encodingFormat": "application/jsonlines",
+      "contentSize": "8101373 B",
+      "sha256": "9e0eb13062c89ac7f7b41d85cc6f5a4f7e7cacd6b9848eb8425fd66db32f12a8"
+    },
+    {
+      "@type": "cr:FileObject",
+      "@id": "frasm_edit_and_refactor_test_file",
+      "name": "data/frasm_edit_and_refactor/test.jsonl",
+      "description": "JSONL split test for configuration frasm_edit_and_refactor.",
+      "contentUrl": "data/frasm_edit_and_refactor/test.jsonl",
+      "encodingFormat": "application/jsonlines",
+      "contentSize": "2975552 B",
+      "sha256": "d03ae1a5e5a8c8fb61bc03c9c53470611d8b4e1bc2363286786350cdaabad881"
+    },
+    {
+      "@type": "cr:FileObject",
+      "@id": "wire_hex_to_frasm_and_summary_train_file",
+      "name": "data/wire_hex_to_frasm_and_summary/train.jsonl",
+      "description": "JSONL split train for configuration wire_hex_to_frasm_and_summary.",
+      "contentUrl": "data/wire_hex_to_frasm_and_summary/train.jsonl",
+      "encodingFormat": "application/jsonlines",
+      "contentSize": "8509433 B",
+      "sha256": "53b4b842938be8cf1c1cfc12ca3eecdebe4ea810d6f3607927420743592214bc"
+    },
+    {
+      "@type": "cr:FileObject",
+      "@id": "wire_hex_to_frasm_and_summary_test_file",
+      "name": "data/wire_hex_to_frasm_and_summary/test.jsonl",
+      "description": "JSONL split test for configuration wire_hex_to_frasm_and_summary.",
+      "contentUrl": "data/wire_hex_to_frasm_and_summary/test.jsonl",
+      "encodingFormat": "application/jsonlines",
+      "contentSize": "3388508 B",
+      "sha256": "768b407a3f169392533c9342700ecc49ec5b365e841403901c21105cae56b28b"
+    },
+    {
+      "@type": "cr:FileObject",
+      "@id": "rlvr_verifiable_tasks_train_file",
+      "name": "data/rlvr_verifiable_tasks/train.jsonl",
+      "description": "JSONL split train for configuration rlvr_verifiable_tasks.",
+      "contentUrl": "data/rlvr_verifiable_tasks/train.jsonl",
+      "encodingFormat": "application/jsonlines",
+      "contentSize": "8042799 B",
+      "sha256": "787d3815781042432e381272b080be24dd450caf3f272ceb1d50e9e6eda22a76"
+    },
+    {
+      "@type": "cr:FileObject",
+      "@id": "rlvr_verifiable_tasks_test_file",
+      "name": "data/rlvr_verifiable_tasks/test.jsonl",
+      "description": "JSONL split test for configuration rlvr_verifiable_tasks.",
+      "contentUrl": "data/rlvr_verifiable_tasks/test.jsonl",
+      "encodingFormat": "application/jsonlines",
+      "contentSize": "3171566 B",
+      "sha256": "047a4014d558946e4cea9a8f4f401e35bae23787565b1e1afef581d41619f993"
     },
     {
       "@type": "cr:FileObject",
@@ -130,8 +200,8 @@
       "description": "JSONL split test for configuration eval_benchmark.",
       "contentUrl": "data/eval_benchmark/test.jsonl",
       "encodingFormat": "application/jsonlines",
-      "contentSize": "381169 B",
-      "sha256": "5b6b63f3a4f9914c1c41d68d862f6b5f7c64d34b342db5c6e926c8f22e2c01a3"
+      "contentSize": "2354460 B",
+      "sha256": "aac03fee2371aee082f4f67d2453cceb48ae331220b8cea810a40c353852132c"
     },
     {
       "@type": "cr:FileSet",
@@ -156,6 +226,30 @@
       "description": "All train and test JSONL splits for the compiler_dpo_repair configuration.",
       "encodingFormat": "application/jsonlines",
       "includes": "data/compiler_dpo_repair/*.jsonl"
+    },
+    {
+      "@type": "cr:FileSet",
+      "@id": "frasm_edit_and_refactor_files",
+      "name": "frasm_edit_and_refactor_files",
+      "description": "All train and test JSONL splits for the frasm_edit_and_refactor configuration.",
+      "encodingFormat": "application/jsonlines",
+      "includes": "data/frasm_edit_and_refactor/*.jsonl"
+    },
+    {
+      "@type": "cr:FileSet",
+      "@id": "wire_hex_to_frasm_and_summary_files",
+      "name": "wire_hex_to_frasm_and_summary_files",
+      "description": "All train and test JSONL splits for the wire_hex_to_frasm_and_summary configuration.",
+      "encodingFormat": "application/jsonlines",
+      "includes": "data/wire_hex_to_frasm_and_summary/*.jsonl"
+    },
+    {
+      "@type": "cr:FileSet",
+      "@id": "rlvr_verifiable_tasks_files",
+      "name": "rlvr_verifiable_tasks_files",
+      "description": "All train and test JSONL splits for the rlvr_verifiable_tasks configuration.",
+      "encodingFormat": "application/jsonlines",
+      "includes": "data/rlvr_verifiable_tasks/*.jsonl"
     }
   ],
   "recordSet": [
@@ -163,7 +257,7 @@
       "@type": "cr:RecordSet",
       "@id": "text_to_frasm",
       "name": "text_to_frasm",
-      "description": "Unique practitioner prompts paired with compiler-verified .frasm programs, packet ladders, and capped first-frame hex across all 206 native L2-L7 protocols.",
+      "description": "Practitioner prompts paired with compiler-verified .frasm programs, packet ladders, capped first-frame hex, and native ChatML messages across all 1,175 protocols.",
       "field": [
         { "@type": "cr:Field", "@id": "text_to_frasm/id", "name": "id", "dataType": "sc:Text", "source": { "fileSet": { "@id": "text_to_frasm_files" }, "extract": { "column": "id" } } },
         { "@type": "cr:Field", "@id": "text_to_frasm/split", "name": "split", "dataType": "sc:Text", "source": { "fileSet": { "@id": "text_to_frasm_files" }, "extract": { "column": "split" } } },
@@ -174,14 +268,25 @@
         { "@type": "cr:Field", "@id": "text_to_frasm/packet_count", "name": "packet_count", "dataType": "sc:Integer", "source": { "fileSet": { "@id": "text_to_frasm_files" }, "extract": { "column": "packet_count" } } },
         { "@type": "cr:Field", "@id": "text_to_frasm/wire_bytes", "name": "wire_bytes", "dataType": "sc:Integer", "source": { "fileSet": { "@id": "text_to_frasm_files" }, "extract": { "column": "wire_bytes" } } },
         { "@type": "cr:Field", "@id": "text_to_frasm/packet_ladder", "name": "packet_ladder", "dataType": "sc:Text", "source": { "fileSet": { "@id": "text_to_frasm_files" }, "extract": { "column": "packet_ladder" } } },
-        { "@type": "cr:Field", "@id": "text_to_frasm/first_frame_hex", "name": "first_frame_hex", "dataType": "sc:Text", "source": { "fileSet": { "@id": "text_to_frasm_files" }, "extract": { "column": "first_frame_hex" } } }
+        { "@type": "cr:Field", "@id": "text_to_frasm/first_frame_hex", "name": "first_frame_hex", "dataType": "sc:Text", "source": { "fileSet": { "@id": "text_to_frasm_files" }, "extract": { "column": "first_frame_hex" } } },
+        {
+          "@type": "cr:Field",
+          "@id": "text_to_frasm/messages",
+          "name": "messages",
+          "dataType": "sc:StructuredValue",
+          "repeated": true,
+          "subField": [
+            { "@type": "cr:Field", "@id": "text_to_frasm/messages/role", "name": "role", "dataType": "sc:Text", "source": { "fileSet": { "@id": "text_to_frasm_files" }, "extract": { "jsonPath": "$.messages[*].role" } } },
+            { "@type": "cr:Field", "@id": "text_to_frasm/messages/content", "name": "content", "dataType": "sc:Text", "source": { "fileSet": { "@id": "text_to_frasm_files" }, "extract": { "jsonPath": "$.messages[*].content" } } }
+          ]
+        }
       ]
     },
     {
       "@type": "cr:RecordSet",
       "@id": "pcap_decompile_and_redact",
       "name": "pcap_decompile_and_redact",
-      "description": "Synthetic PCAPNG captures reversed into canonical .frasm, inventoried across five confidentiality categories, and deterministically redacted.",
+      "description": "Multi-linktype PCAPNG captures reversed into canonical .frasm, inventoried across five confidentiality categories, deterministically redacted, and formatted as ChatML messages.",
       "field": [
         { "@type": "cr:Field", "@id": "pcap_decompile_and_redact/id", "name": "id", "dataType": "sc:Text", "source": { "fileSet": { "@id": "pcap_decompile_and_redact_files" }, "extract": { "column": "id" } } },
         { "@type": "cr:Field", "@id": "pcap_decompile_and_redact/split", "name": "split", "dataType": "sc:Text", "source": { "fileSet": { "@id": "pcap_decompile_and_redact_files" }, "extract": { "column": "split" } } },
@@ -204,14 +309,25 @@
           ]
         },
         { "@type": "cr:Field", "@id": "pcap_decompile_and_redact/redacted_frasm", "name": "redacted_frasm", "dataType": "sc:Text", "source": { "fileSet": { "@id": "pcap_decompile_and_redact_files" }, "extract": { "column": "redacted_frasm" } } },
-        { "@type": "cr:Field", "@id": "pcap_decompile_and_redact/protocols", "name": "protocols", "dataType": "sc:Text", "repeated": true, "source": { "fileSet": { "@id": "pcap_decompile_and_redact_files" }, "extract": { "column": "protocols" } } }
+        { "@type": "cr:Field", "@id": "pcap_decompile_and_redact/protocols", "name": "protocols", "dataType": "sc:Text", "repeated": true, "source": { "fileSet": { "@id": "pcap_decompile_and_redact_files" }, "extract": { "column": "protocols" } } },
+        {
+          "@type": "cr:Field",
+          "@id": "pcap_decompile_and_redact/messages",
+          "name": "messages",
+          "dataType": "sc:StructuredValue",
+          "repeated": true,
+          "subField": [
+            { "@type": "cr:Field", "@id": "pcap_decompile_and_redact/messages/role", "name": "role", "dataType": "sc:Text", "source": { "fileSet": { "@id": "pcap_decompile_and_redact_files" }, "extract": { "jsonPath": "$.messages[*].role" } } },
+            { "@type": "cr:Field", "@id": "pcap_decompile_and_redact/messages/content", "name": "content", "dataType": "sc:Text", "source": { "fileSet": { "@id": "pcap_decompile_and_redact_files" }, "extract": { "jsonPath": "$.messages[*].content" } } }
+          ]
+        }
       ]
     },
     {
       "@type": "cr:RecordSet",
       "@id": "compiler_dpo_repair",
       "name": "compiler_dpo_repair",
-      "description": "Preference pairs linking valid chosen .frasm programs to genuinely failing rejected .frasm snippets with compiler error text and miette help hints.",
+      "description": "Preference pairs linking valid chosen .frasm programs to genuinely failing rejected .frasm snippets with compiler errors and non-empty miette help hints.",
       "field": [
         { "@type": "cr:Field", "@id": "compiler_dpo_repair/id", "name": "id", "dataType": "sc:Text", "source": { "fileSet": { "@id": "compiler_dpo_repair_files" }, "extract": { "column": "id" } } },
         { "@type": "cr:Field", "@id": "compiler_dpo_repair/split", "name": "split", "dataType": "sc:Text", "source": { "fileSet": { "@id": "compiler_dpo_repair_files" }, "extract": { "column": "split" } } },
@@ -226,11 +342,124 @@
     },
     {
       "@type": "cr:RecordSet",
+      "@id": "frasm_edit_and_refactor",
+      "name": "frasm_edit_and_refactor",
+      "description": "Baseline .frasm programs paired with edit/refactoring instructions, verified target .frasm outputs, signed frame/byte deltas, and native ChatML messages.",
+      "field": [
+        { "@type": "cr:Field", "@id": "frasm_edit_and_refactor/id", "name": "id", "dataType": "sc:Text", "source": { "fileSet": { "@id": "frasm_edit_and_refactor_files" }, "extract": { "column": "id" } } },
+        { "@type": "cr:Field", "@id": "frasm_edit_and_refactor/split", "name": "split", "dataType": "sc:Text", "source": { "fileSet": { "@id": "frasm_edit_and_refactor_files" }, "extract": { "column": "split" } } },
+        { "@type": "cr:Field", "@id": "frasm_edit_and_refactor/edit_type", "name": "edit_type", "dataType": "sc:Text", "source": { "fileSet": { "@id": "frasm_edit_and_refactor_files" }, "extract": { "column": "edit_type" } } },
+        { "@type": "cr:Field", "@id": "frasm_edit_and_refactor/instruction", "name": "instruction", "dataType": "sc:Text", "source": { "fileSet": { "@id": "frasm_edit_and_refactor_files" }, "extract": { "column": "instruction" } } },
+        { "@type": "cr:Field", "@id": "frasm_edit_and_refactor/baseline_frasm", "name": "baseline_frasm", "dataType": "sc:Text", "source": { "fileSet": { "@id": "frasm_edit_and_refactor_files" }, "extract": { "column": "baseline_frasm" } } },
+        { "@type": "cr:Field", "@id": "frasm_edit_and_refactor/target_frasm", "name": "target_frasm", "dataType": "sc:Text", "source": { "fileSet": { "@id": "frasm_edit_and_refactor_files" }, "extract": { "column": "target_frasm" } } },
+        { "@type": "cr:Field", "@id": "frasm_edit_and_refactor/protocols", "name": "protocols", "dataType": "sc:Text", "repeated": true, "source": { "fileSet": { "@id": "frasm_edit_and_refactor_files" }, "extract": { "column": "protocols" } } },
+        { "@type": "cr:Field", "@id": "frasm_edit_and_refactor/baseline_packet_count", "name": "baseline_packet_count", "dataType": "sc:Integer", "source": { "fileSet": { "@id": "frasm_edit_and_refactor_files" }, "extract": { "column": "baseline_packet_count" } } },
+        { "@type": "cr:Field", "@id": "frasm_edit_and_refactor/target_packet_count", "name": "target_packet_count", "dataType": "sc:Integer", "source": { "fileSet": { "@id": "frasm_edit_and_refactor_files" }, "extract": { "column": "target_packet_count" } } },
+        { "@type": "cr:Field", "@id": "frasm_edit_and_refactor/packet_delta", "name": "packet_delta", "dataType": "sc:Integer", "source": { "fileSet": { "@id": "frasm_edit_and_refactor_files" }, "extract": { "column": "packet_delta" } } },
+        { "@type": "cr:Field", "@id": "frasm_edit_and_refactor/baseline_wire_bytes", "name": "baseline_wire_bytes", "dataType": "sc:Integer", "source": { "fileSet": { "@id": "frasm_edit_and_refactor_files" }, "extract": { "column": "baseline_wire_bytes" } } },
+        { "@type": "cr:Field", "@id": "frasm_edit_and_refactor/target_wire_bytes", "name": "target_wire_bytes", "dataType": "sc:Integer", "source": { "fileSet": { "@id": "frasm_edit_and_refactor_files" }, "extract": { "column": "target_wire_bytes" } } },
+        { "@type": "cr:Field", "@id": "frasm_edit_and_refactor/wire_byte_delta", "name": "wire_byte_delta", "dataType": "sc:Integer", "source": { "fileSet": { "@id": "frasm_edit_and_refactor_files" }, "extract": { "column": "wire_byte_delta" } } },
+        {
+          "@type": "cr:Field",
+          "@id": "frasm_edit_and_refactor/messages",
+          "name": "messages",
+          "dataType": "sc:StructuredValue",
+          "repeated": true,
+          "subField": [
+            { "@type": "cr:Field", "@id": "frasm_edit_and_refactor/messages/role", "name": "role", "dataType": "sc:Text", "source": { "fileSet": { "@id": "frasm_edit_and_refactor_files" }, "extract": { "jsonPath": "$.messages[*].role" } } },
+            { "@type": "cr:Field", "@id": "frasm_edit_and_refactor/messages/content", "name": "content", "dataType": "sc:Text", "source": { "fileSet": { "@id": "frasm_edit_and_refactor_files" }, "extract": { "jsonPath": "$.messages[*].content" } } }
+          ]
+        }
+      ]
+    },
+    {
+      "@type": "cr:RecordSet",
+      "@id": "wire_hex_to_frasm_and_summary",
+      "name": "wire_hex_to_frasm_and_summary",
+      "description": "Bounded raw frame hex decoded into canonical .frasm, structured FrameSummary (endpoints, protocol, summary), and ChatML messages.",
+      "field": [
+        { "@type": "cr:Field", "@id": "wire_hex_to_frasm_and_summary/id", "name": "id", "dataType": "sc:Text", "source": { "fileSet": { "@id": "wire_hex_to_frasm_and_summary_files" }, "extract": { "column": "id" } } },
+        { "@type": "cr:Field", "@id": "wire_hex_to_frasm_and_summary/split", "name": "split", "dataType": "sc:Text", "source": { "fileSet": { "@id": "wire_hex_to_frasm_and_summary_files" }, "extract": { "column": "split" } } },
+        { "@type": "cr:Field", "@id": "wire_hex_to_frasm_and_summary/instruction", "name": "instruction", "dataType": "sc:Text", "source": { "fileSet": { "@id": "wire_hex_to_frasm_and_summary_files" }, "extract": { "column": "instruction" } } },
+        { "@type": "cr:Field", "@id": "wire_hex_to_frasm_and_summary/linktype", "name": "linktype", "dataType": "sc:Integer", "source": { "fileSet": { "@id": "wire_hex_to_frasm_and_summary_files" }, "extract": { "column": "linktype" } } },
+        { "@type": "cr:Field", "@id": "wire_hex_to_frasm_and_summary/wire_bytes", "name": "wire_bytes", "dataType": "sc:Integer", "source": { "fileSet": { "@id": "wire_hex_to_frasm_and_summary_files" }, "extract": { "column": "wire_bytes" } } },
+        { "@type": "cr:Field", "@id": "wire_hex_to_frasm_and_summary/frame_hex_truncated", "name": "frame_hex_truncated", "dataType": "sc:Boolean", "source": { "fileSet": { "@id": "wire_hex_to_frasm_and_summary_files" }, "extract": { "column": "frame_hex_truncated" } } },
+        { "@type": "cr:Field", "@id": "wire_hex_to_frasm_and_summary/frame_hex", "name": "frame_hex", "dataType": "sc:Text", "source": { "fileSet": { "@id": "wire_hex_to_frasm_and_summary_files" }, "extract": { "column": "frame_hex" } } },
+        { "@type": "cr:Field", "@id": "wire_hex_to_frasm_and_summary/decompiled_frasm", "name": "decompiled_frasm", "dataType": "sc:Text", "source": { "fileSet": { "@id": "wire_hex_to_frasm_and_summary_files" }, "extract": { "column": "decompiled_frasm" } } },
+        {
+          "@type": "cr:Field",
+          "@id": "wire_hex_to_frasm_and_summary/frame_summary",
+          "name": "frame_summary",
+          "dataType": "sc:StructuredValue",
+          "subField": [
+            { "@type": "cr:Field", "@id": "wire_hex_to_frasm_and_summary/frame_summary/endpoints", "name": "endpoints", "dataType": "sc:Text", "source": { "fileSet": { "@id": "wire_hex_to_frasm_and_summary_files" }, "extract": { "jsonPath": "$.frame_summary.endpoints" } } },
+            { "@type": "cr:Field", "@id": "wire_hex_to_frasm_and_summary/frame_summary/protocol", "name": "protocol", "dataType": "sc:Text", "source": { "fileSet": { "@id": "wire_hex_to_frasm_and_summary_files" }, "extract": { "jsonPath": "$.frame_summary.protocol" } } },
+            { "@type": "cr:Field", "@id": "wire_hex_to_frasm_and_summary/frame_summary/summary", "name": "summary", "dataType": "sc:Text", "source": { "fileSet": { "@id": "wire_hex_to_frasm_and_summary_files" }, "extract": { "jsonPath": "$.frame_summary.summary" } } }
+          ]
+        },
+        { "@type": "cr:Field", "@id": "wire_hex_to_frasm_and_summary/protocols", "name": "protocols", "dataType": "sc:Text", "repeated": true, "source": { "fileSet": { "@id": "wire_hex_to_frasm_and_summary_files" }, "extract": { "column": "protocols" } } },
+        {
+          "@type": "cr:Field",
+          "@id": "wire_hex_to_frasm_and_summary/messages",
+          "name": "messages",
+          "dataType": "sc:StructuredValue",
+          "repeated": true,
+          "subField": [
+            { "@type": "cr:Field", "@id": "wire_hex_to_frasm_and_summary/messages/role", "name": "role", "dataType": "sc:Text", "source": { "fileSet": { "@id": "wire_hex_to_frasm_and_summary_files" }, "extract": { "jsonPath": "$.messages[*].role" } } },
+            { "@type": "cr:Field", "@id": "wire_hex_to_frasm_and_summary/messages/content", "name": "content", "dataType": "sc:Text", "source": { "fileSet": { "@id": "wire_hex_to_frasm_and_summary_files" }, "extract": { "jsonPath": "$.messages[*].content" } } }
+          ]
+        }
+      ]
+    },
+    {
+      "@type": "cr:RecordSet",
+      "@id": "rlvr_verifiable_tasks",
+      "name": "rlvr_verifiable_tasks",
+      "description": "Conversational RLVR tasks for Hugging Face TRL GRPOTrainer pairing verifiable constraint prompts with reference completions and compiler reward kwargs across all 1,175 protocols.",
+      "field": [
+        { "@type": "cr:Field", "@id": "rlvr_verifiable_tasks/id", "name": "id", "dataType": "sc:Text", "source": { "fileSet": { "@id": "rlvr_verifiable_tasks_files" }, "extract": { "column": "id" } } },
+        { "@type": "cr:Field", "@id": "rlvr_verifiable_tasks/split", "name": "split", "dataType": "sc:Text", "source": { "fileSet": { "@id": "rlvr_verifiable_tasks_files" }, "extract": { "column": "split" } } },
+        { "@type": "cr:Field", "@id": "rlvr_verifiable_tasks/task_family", "name": "task_family", "dataType": "sc:Text", "source": { "fileSet": { "@id": "rlvr_verifiable_tasks_files" }, "extract": { "column": "task_family" } } },
+        { "@type": "cr:Field", "@id": "rlvr_verifiable_tasks/difficulty", "name": "difficulty", "dataType": "sc:Text", "source": { "fileSet": { "@id": "rlvr_verifiable_tasks_files" }, "extract": { "column": "difficulty" } } },
+        {
+          "@type": "cr:Field",
+          "@id": "rlvr_verifiable_tasks/prompt",
+          "name": "prompt",
+          "dataType": "sc:StructuredValue",
+          "repeated": true,
+          "subField": [
+            { "@type": "cr:Field", "@id": "rlvr_verifiable_tasks/prompt/role", "name": "role", "dataType": "sc:Text", "source": { "fileSet": { "@id": "rlvr_verifiable_tasks_files" }, "extract": { "jsonPath": "$.prompt[*].role" } } },
+            { "@type": "cr:Field", "@id": "rlvr_verifiable_tasks/prompt/content", "name": "content", "dataType": "sc:Text", "source": { "fileSet": { "@id": "rlvr_verifiable_tasks_files" }, "extract": { "jsonPath": "$.prompt[*].content" } } }
+          ]
+        },
+        {
+          "@type": "cr:Field",
+          "@id": "rlvr_verifiable_tasks/completion",
+          "name": "completion",
+          "dataType": "sc:StructuredValue",
+          "repeated": true,
+          "subField": [
+            { "@type": "cr:Field", "@id": "rlvr_verifiable_tasks/completion/role", "name": "role", "dataType": "sc:Text", "source": { "fileSet": { "@id": "rlvr_verifiable_tasks_files" }, "extract": { "jsonPath": "$.completion[*].role" } } },
+            { "@type": "cr:Field", "@id": "rlvr_verifiable_tasks/completion/content", "name": "content", "dataType": "sc:Text", "source": { "fileSet": { "@id": "rlvr_verifiable_tasks_files" }, "extract": { "jsonPath": "$.completion[*].content" } } }
+          ]
+        },
+        { "@type": "cr:Field", "@id": "rlvr_verifiable_tasks/expected_protocols", "name": "expected_protocols", "dataType": "sc:Text", "repeated": true, "source": { "fileSet": { "@id": "rlvr_verifiable_tasks_files" }, "extract": { "column": "expected_protocols" } } },
+        { "@type": "cr:Field", "@id": "rlvr_verifiable_tasks/required_modifiers", "name": "required_modifiers", "dataType": "sc:Text", "repeated": true, "source": { "fileSet": { "@id": "rlvr_verifiable_tasks_files" }, "extract": { "column": "required_modifiers" } } },
+        { "@type": "cr:Field", "@id": "rlvr_verifiable_tasks/expected_linktypes", "name": "expected_linktypes", "dataType": "sc:Integer", "repeated": true, "source": { "fileSet": { "@id": "rlvr_verifiable_tasks_files" }, "extract": { "column": "expected_linktypes" } } },
+        { "@type": "cr:Field", "@id": "rlvr_verifiable_tasks/exact_packet_count", "name": "exact_packet_count", "dataType": "sc:Integer", "source": { "fileSet": { "@id": "rlvr_verifiable_tasks_files" }, "extract": { "column": "exact_packet_count" } } },
+        { "@type": "cr:Field", "@id": "rlvr_verifiable_tasks/min_wire_bytes", "name": "min_wire_bytes", "dataType": "sc:Integer", "source": { "fileSet": { "@id": "rlvr_verifiable_tasks_files" }, "extract": { "column": "min_wire_bytes" } } },
+        { "@type": "cr:Field", "@id": "rlvr_verifiable_tasks/reference_frasm", "name": "reference_frasm", "dataType": "sc:Text", "source": { "fileSet": { "@id": "rlvr_verifiable_tasks_files" }, "extract": { "column": "reference_frasm" } } },
+        { "@type": "cr:Field", "@id": "rlvr_verifiable_tasks/reference_first_frame_hex", "name": "reference_first_frame_hex", "dataType": "sc:Text", "source": { "fileSet": { "@id": "rlvr_verifiable_tasks_files" }, "extract": { "column": "reference_first_frame_hex" } } }
+      ]
+    },
+    {
+      "@type": "cr:RecordSet",
       "@id": "eval_benchmark",
       "name": "eval_benchmark",
-      "description": "Held-out FrameAssembly-Eval test tasks covering all 206 native protocols and multi-protocol workflows.",
+      "description": "Held-out multi-task FrameAssembly-Eval benchmark spanning all five task families and all 1,175 native protocols.",
       "field": [
         { "@type": "cr:Field", "@id": "eval_benchmark/id", "name": "id", "dataType": "sc:Text", "source": { "fileObject": { "@id": "eval_benchmark_test_file" }, "extract": { "column": "id" } } },
+        { "@type": "cr:Field", "@id": "eval_benchmark/task_family", "name": "task_family", "dataType": "sc:Text", "source": { "fileObject": { "@id": "eval_benchmark_test_file" }, "extract": { "column": "task_family" } } },
         { "@type": "cr:Field", "@id": "eval_benchmark/category", "name": "category", "dataType": "sc:Text", "source": { "fileObject": { "@id": "eval_benchmark_test_file" }, "extract": { "column": "category" } } },
         { "@type": "cr:Field", "@id": "eval_benchmark/difficulty", "name": "difficulty", "dataType": "sc:Text", "source": { "fileObject": { "@id": "eval_benchmark_test_file" }, "extract": { "column": "difficulty" } } },
         { "@type": "cr:Field", "@id": "eval_benchmark/prompt", "name": "prompt", "dataType": "sc:Text", "source": { "fileObject": { "@id": "eval_benchmark_test_file" }, "extract": { "column": "prompt" } } },

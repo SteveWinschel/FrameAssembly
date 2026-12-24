@@ -15,11 +15,11 @@ use crate::parser::{ParsedField, Stream, parse_u8, parse_u32, tag};
 /// Parses a VLAN tag or modifier field.
 pub(crate) fn parse_vlan_field<'i, 'a>(input: &mut Stream<'i, 'a>) -> PResult<ParsedField<'a>> {
     alt((
-        (tag(Token::Vlan), opt(parse_u32))
+        (tag(Token::Kw("vlan")), opt(parse_u32))
             .map(|((_, s), v)| ParsedField::Vlan(v.unwrap_or(1), (s.start, s.end - s.start))),
-        (tag(Token::Pcp), cut_err(parse_u8))
+        (tag(Token::Kw("pcp")), cut_err(parse_u8))
             .map(|((_, s), v)| ParsedField::Pcp(v, (s.start, s.end - s.start))),
-        (tag(Token::Dei), cut_err(parse_u8))
+        (tag(Token::Kw("dei")), cut_err(parse_u8))
             .map(|((_, s), v)| ParsedField::Dei(v, (s.start, s.end - s.start))),
     ))
     .parse_next(input)

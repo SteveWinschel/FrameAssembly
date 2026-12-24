@@ -43,57 +43,57 @@ fn encode_ras_addr_field(ip: IpAddr, port: Option<u32>) -> Vec<u8> {
 pub(crate) fn parse_h323_field<'i, 'a>(input: &mut Stream<'i, 'a>) -> PResult<ParsedField<'a>> {
     alt((
         alt((
-            tag(Token::H323)
+            tag(Token::Kw("h323"))
                 .map(|(_, s)| ParsedField::Protocol(Protocol::H323, (s.start, s.len()))),
-            tag(Token::Setup)
+            tag(Token::Kw("setup"))
                 .map(|(_, s)| ParsedField::L7StringField("MSG_TYPE", "SETUP", (s.start, s.len()))),
-            tag(Token::CallProceeding).map(|(_, s)| {
+            tag(Token::Kw("callproceeding")).map(|(_, s)| {
                 ParsedField::L7StringField("MSG_TYPE", "CALLPROCEEDING", (s.start, s.len()))
             }),
-            tag(Token::Alerting).map(|(_, s)| {
+            tag(Token::Kw("alerting")).map(|(_, s)| {
                 ParsedField::L7StringField("MSG_TYPE", "ALERTING", (s.start, s.len()))
             }),
-            tag(Token::Connect).map(|(_, s)| {
+            tag(Token::Kw("connect")).map(|(_, s)| {
                 ParsedField::L7StringField("MSG_TYPE", "CONNECT", (s.start, s.len()))
             }),
-            tag(Token::ReleaseComplete).map(|(_, s)| {
+            tag(Token::Kw("releasecomplete")).map(|(_, s)| {
                 ParsedField::L7StringField("MSG_TYPE", "RELEASECOMPLETE", (s.start, s.len()))
             }),
-            tag(Token::Grq)
+            tag(Token::Kw("grq"))
                 .map(|(_, s)| ParsedField::L7StringField("MSG_TYPE", "GRQ", (s.start, s.len()))),
-            tag(Token::Gcf)
+            tag(Token::Kw("gcf"))
                 .map(|(_, s)| ParsedField::L7StringField("MSG_TYPE", "GCF", (s.start, s.len()))),
         )),
         alt((
-            tag(Token::Rrq)
+            tag(Token::Kw("rrq"))
                 .map(|(_, s)| ParsedField::L7StringField("MSG_TYPE", "RRQ", (s.start, s.len()))),
-            tag(Token::Rcf)
+            tag(Token::Kw("rcf"))
                 .map(|(_, s)| ParsedField::L7StringField("MSG_TYPE", "RCF", (s.start, s.len()))),
-            tag(Token::Drq)
+            tag(Token::Kw("drq"))
                 .map(|(_, s)| ParsedField::L7StringField("MSG_TYPE", "DRQ", (s.start, s.len()))),
-            tag(Token::Dcf)
+            tag(Token::Kw("dcf"))
                 .map(|(_, s)| ParsedField::L7StringField("MSG_TYPE", "DCF", (s.start, s.len()))),
-            (tag(Token::MsgType), cut_err(parse_any_str)).map(|((_, s), v)| {
+            (tag(Token::Kw("msgtype")), cut_err(parse_any_str)).map(|((_, s), v)| {
                 ParsedField::L7StringField("MSG_TYPE", v, (s.start, s.end - s.start))
             }),
-            (tag(Token::CallRef), cut_err(parse_u32)).map(|((_, s), v)| {
+            (tag(Token::Kw("callref")), cut_err(parse_u32)).map(|((_, s), v)| {
                 ParsedField::L7U32Field("CALL_REF", v, (s.start, s.end - s.start))
             }),
         )),
         alt((
-            (tag(Token::CallingParty), cut_err(parse_any_str)).map(|((_, s), v)| {
+            (tag(Token::Kw("callingparty")), cut_err(parse_any_str)).map(|((_, s), v)| {
                 ParsedField::L7StringField("CALLING_PARTY", v, (s.start, s.end - s.start))
             }),
-            (tag(Token::CalledParty), cut_err(parse_any_str)).map(|((_, s), v)| {
+            (tag(Token::Kw("calledparty")), cut_err(parse_any_str)).map(|((_, s), v)| {
                 ParsedField::L7StringField("CALLED_PARTY", v, (s.start, s.end - s.start))
             }),
-            (tag(Token::Cause), cut_err(parse_u32))
+            (tag(Token::Kw("cause")), cut_err(parse_u32))
                 .map(|((_, s), v)| ParsedField::L7U32Field("CAUSE", v, (s.start, s.end - s.start))),
-            (tag(Token::SeqNum), cut_err(parse_u32)).map(|((_, s), v)| {
+            (tag(Token::Kw("seqnum")), cut_err(parse_u32)).map(|((_, s), v)| {
                 ParsedField::L7U32Field("SEQ_NUM", v, (s.start, s.end - s.start))
             }),
             (
-                tag(Token::RasAddr),
+                tag(Token::Kw("rasaddr")),
                 cut_err(parse_spanned_ip),
                 opt(parse_spanned_u32),
             )

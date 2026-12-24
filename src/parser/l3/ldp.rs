@@ -18,50 +18,51 @@ use crate::parser::{ParsedField, Stream, parse_any_str, parse_ip, parse_u32, tag
 pub(crate) fn parse_ldp_field<'i, 'a>(input: &mut Stream<'i, 'a>) -> PResult<ParsedField<'a>> {
     alt((
         alt((
-            tag(Token::Ldp).map(|(_, s)| ParsedField::Protocol(Protocol::Ldp, (s.start, s.len()))),
-            tag(Token::Hello)
+            tag(Token::Kw("ldp"))
+                .map(|(_, s)| ParsedField::Protocol(Protocol::Ldp, (s.start, s.len()))),
+            tag(Token::Kw("hello"))
                 .map(|(_, s)| ParsedField::L7StringField("LDP_MSG", "hello", (s.start, s.len()))),
-            tag(Token::Init)
+            tag(Token::Kw("init"))
                 .map(|(_, s)| ParsedField::L7StringField("LDP_MSG", "init", (s.start, s.len()))),
-            tag(Token::Keepalive).map(|(_, s)| {
+            tag(Token::Kw("keepalive")).map(|(_, s)| {
                 ParsedField::L7StringField("LDP_MSG", "keepalive", (s.start, s.len()))
             }),
-            tag(Token::Notification).map(|(_, s)| {
+            tag(Token::Kw("notification")).map(|(_, s)| {
                 ParsedField::L7StringField("LDP_MSG", "notification", (s.start, s.len()))
             }),
-            tag(Token::LabelMapping).map(|(_, s)| {
+            tag(Token::Kw("labelmapping")).map(|(_, s)| {
                 ParsedField::L7StringField("LDP_MSG", "labelmapping", (s.start, s.len()))
             }),
-            tag(Token::LabelRequest).map(|(_, s)| {
+            tag(Token::Kw("labelrequest")).map(|(_, s)| {
                 ParsedField::L7StringField("LDP_MSG", "labelrequest", (s.start, s.len()))
             }),
-            tag(Token::LabelWithdraw).map(|(_, s)| {
+            tag(Token::Kw("labelwithdraw")).map(|(_, s)| {
                 ParsedField::L7StringField("LDP_MSG", "labelwithdraw", (s.start, s.len()))
             }),
         )),
         alt((
-            tag(Token::LabelRelease).map(|(_, s)| {
+            tag(Token::Kw("labelrelease")).map(|(_, s)| {
                 ParsedField::L7StringField("LDP_MSG", "labelrelease", (s.start, s.len()))
             }),
-            (tag(Token::LsrId), cut_err(parse_ip)).map(|((_, s), v)| {
+            (tag(Token::Kw("lsrid")), cut_err(parse_ip)).map(|((_, s), v)| {
                 ParsedField::L7IpField("LDP_LSR_ID", v, (s.start, s.end - s.start))
             }),
-            (tag(Token::LabelSpace), cut_err(parse_u32)).map(|((_, s), v)| {
+            (tag(Token::Kw("labelspace")), cut_err(parse_u32)).map(|((_, s), v)| {
                 ParsedField::L7U32Field("LDP_LABEL_SPACE", v, (s.start, s.end - s.start))
             }),
-            (tag(Token::MsgId), cut_err(parse_u32)).map(|((_, s), v)| {
+            (tag(Token::Kw("msgid")), cut_err(parse_u32)).map(|((_, s), v)| {
                 ParsedField::L7U32Field("LDP_MSGID", v, (s.start, s.end - s.start))
             }),
-            (tag(Token::HoldTime), cut_err(parse_u32)).map(|((_, s), v)| {
+            (tag(Token::Kw("holdtime")), cut_err(parse_u32)).map(|((_, s), v)| {
                 ParsedField::L7U32Field("LDP_HOLDTIME", v, (s.start, s.end - s.start))
             }),
-            (tag(Token::Label), cut_err(parse_u32)).map(|((_, s), v)| {
+            (tag(Token::Kw("label")), cut_err(parse_u32)).map(|((_, s), v)| {
                 ParsedField::L7U32Field("LDP_LABEL", v, (s.start, s.end - s.start))
             }),
-            (tag(Token::Prefix), cut_err(parse_any_str)).map(|((_, s), v)| {
+            (tag(Token::Kw("prefix")), cut_err(parse_any_str)).map(|((_, s), v)| {
                 ParsedField::L7StringField("LDP_PREFIX", v, (s.start, s.end - s.start))
             }),
-            (tag(Token::Status), cut_err(parse_u32)).map(|((_, s), v)| {
+            (tag(Token::Kw("status")), cut_err(parse_u32)).map(|((_, s), v)| {
                 ParsedField::L7U32Field("LDP_STATUS", v, (s.start, s.end - s.start))
             }),
         )),

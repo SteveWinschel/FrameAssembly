@@ -17,27 +17,27 @@ use crate::parser::{ParsedField, Stream, parse_ip, parse_u32, parse_u64, tag};
 /// Parses an MPLS LSP Ping (`lspping`) protocol declaration or Echo header modifier.
 pub(crate) fn parse_lspping_field<'i, 'a>(input: &mut Stream<'i, 'a>) -> PResult<ParsedField<'a>> {
     alt((
-        tag(Token::Lspping)
+        tag(Token::Kw("lspping"))
             .map(|(_, s)| ParsedField::Protocol(Protocol::Lspping, (s.start, s.len()))),
-        tag(Token::Request).map(|(_, s)| {
+        tag(Token::Kw("request")).map(|(_, s)| {
             ParsedField::L7StringField("LSPPING_MSG_TYPE", "request", (s.start, s.len()))
         }),
-        tag(Token::Reply).map(|(_, s)| {
+        tag(Token::Kw("reply")).map(|(_, s)| {
             ParsedField::L7StringField("LSPPING_MSG_TYPE", "reply", (s.start, s.len()))
         }),
-        (tag(Token::ReplyMode), cut_err(parse_u32)).map(|((_, s), v)| {
+        (tag(Token::Kw("replymode")), cut_err(parse_u32)).map(|((_, s), v)| {
             ParsedField::L7U32Field("LSPPING_REPLYMODE", v, (s.start, s.end - s.start))
         }),
-        (tag(Token::ReturnCode), cut_err(parse_u32)).map(|((_, s), v)| {
+        (tag(Token::Kw("returncode")), cut_err(parse_u32)).map(|((_, s), v)| {
             ParsedField::L7U32Field("LSPPING_RETURNCODE", v, (s.start, s.end - s.start))
         }),
-        (tag(Token::Handle), cut_err(parse_u64)).map(|((_, s), v)| {
+        (tag(Token::Kw("handle")), cut_err(parse_u64)).map(|((_, s), v)| {
             ParsedField::L7U64Field("LSPPING_HANDLE", v, (s.start, s.end - s.start))
         }),
-        (tag(Token::SeqNum), cut_err(parse_u32)).map(|((_, s), v)| {
+        (tag(Token::Kw("seqnum")), cut_err(parse_u32)).map(|((_, s), v)| {
             ParsedField::L7U32Field("LSPPING_SEQNUM", v, (s.start, s.end - s.start))
         }),
-        (tag(Token::Fec), cut_err(parse_ip)).map(|((_, s), v)| {
+        (tag(Token::Kw("fec")), cut_err(parse_ip)).map(|((_, s), v)| {
             ParsedField::L7IpField("LSPPING_FEC", v, (s.start, s.end - s.start))
         }),
     ))

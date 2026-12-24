@@ -19,17 +19,18 @@ use crate::parser::{
 /// Parses a STUN protocol declaration or binding attribute field.
 pub(crate) fn parse_stun_field<'i, 'a>(input: &mut Stream<'i, 'a>) -> PResult<ParsedField<'a>> {
     alt((
-        tag(Token::Stun).map(|(_, s)| ParsedField::Protocol(Protocol::Stun, (s.start, s.len()))),
-        tag(Token::BindingRequest)
+        tag(Token::Kw("stun"))
+            .map(|(_, s)| ParsedField::Protocol(Protocol::Stun, (s.start, s.len()))),
+        tag(Token::Kw("bindingrequest"))
             .map(|(_, s)| ParsedField::L7Flag("BINDING_REQUEST", (s.start, s.len()))),
-        tag(Token::BindingResponse)
+        tag(Token::Kw("bindingresponse"))
             .map(|(_, s)| ParsedField::L7Flag("BINDING_RESPONSE", (s.start, s.len()))),
-        tag(Token::BindingError)
+        tag(Token::Kw("bindingerror"))
             .map(|(_, s)| ParsedField::L7Flag("BINDING_ERROR", (s.start, s.len()))),
-        (tag(Token::Txid), cut_err(parse_u32))
+        (tag(Token::Kw("txid")), cut_err(parse_u32))
             .map(|((_, s), v)| ParsedField::L7U32Field("TXID", v, (s.start, s.end - s.start))),
         (
-            tag(Token::XorMappedAddr),
+            tag(Token::Kw("xormappedaddr")),
             cut_err(parse_spanned_ip),
             opt(parse_spanned_u32),
         )
@@ -37,7 +38,7 @@ pub(crate) fn parse_stun_field<'i, 'a>(input: &mut Stream<'i, 'a>) -> PResult<Pa
                 let end = port.map_or(ip_sp.0 + ip_sp.1, |(_, p_sp)| p_sp.0 + p_sp.1);
                 ParsedField::StunXorMapped(ip, port.map(|(p, _)| p), (s.start, end - s.start))
             }),
-        (tag(Token::Software), cut_err(parse_str_val)).map(|((_, s), v)| {
+        (tag(Token::Kw("software")), cut_err(parse_str_val)).map(|((_, s), v)| {
             ParsedField::L7StringField("SOFTWARE", v, (s.start, s.end - s.start))
         }),
     ))

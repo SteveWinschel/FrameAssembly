@@ -19,71 +19,71 @@ use crate::parser::{ParsedField, Stream, parse_any_str, parse_ip, parse_u32, tag
 pub(crate) fn parse_sccp_field<'i, 'a>(input: &mut Stream<'i, 'a>) -> PResult<ParsedField<'a>> {
     alt((
         alt((
-            tag(Token::Sccp)
+            tag(Token::Kw("sccp"))
                 .map(|(_, s)| ParsedField::Protocol(Protocol::Sccp, (s.start, s.len()))),
-            tag(Token::Register).map(|(_, s)| {
+            tag(Token::Kw("register")).map(|(_, s)| {
                 ParsedField::L7StringField("MSG_TYPE", "REGISTER", (s.start, s.len()))
             }),
-            tag(Token::RegisterAck).map(|(_, s)| {
+            tag(Token::Kw("registerack")).map(|(_, s)| {
                 ParsedField::L7StringField("MSG_TYPE", "REGISTERACK", (s.start, s.len()))
             }),
-            tag(Token::Keepalive).map(|(_, s)| {
+            tag(Token::Kw("keepalive")).map(|(_, s)| {
                 ParsedField::L7StringField("MSG_TYPE", "KEEPALIVE", (s.start, s.len()))
             }),
-            tag(Token::KeepaliveAck).map(|(_, s)| {
+            tag(Token::Kw("keepaliveack")).map(|(_, s)| {
                 ParsedField::L7StringField("MSG_TYPE", "KEEPALIVEACK", (s.start, s.len()))
             }),
-            tag(Token::OffHook).map(|(_, s)| {
+            tag(Token::Kw("offhook")).map(|(_, s)| {
                 ParsedField::L7StringField("MSG_TYPE", "OFFHOOK", (s.start, s.len()))
             }),
-            tag(Token::OnHook)
+            tag(Token::Kw("onhook"))
                 .map(|(_, s)| ParsedField::L7StringField("MSG_TYPE", "ONHOOK", (s.start, s.len()))),
-            tag(Token::KeypadButton).map(|(_, s)| {
+            tag(Token::Kw("keypadbutton")).map(|(_, s)| {
                 ParsedField::L7StringField("MSG_TYPE", "KEYPADBUTTON", (s.start, s.len()))
             }),
         )),
         alt((
-            tag(Token::CallState).map(|(_, s)| {
+            tag(Token::Kw("callstate")).map(|(_, s)| {
                 ParsedField::L7StringField("MSG_TYPE", "CALLSTATE", (s.start, s.len()))
             }),
-            tag(Token::StartTone).map(|(_, s)| {
+            tag(Token::Kw("starttone")).map(|(_, s)| {
                 ParsedField::L7StringField("MSG_TYPE", "STARTTONE", (s.start, s.len()))
             }),
-            tag(Token::StopTone).map(|(_, s)| {
+            tag(Token::Kw("stoptone")).map(|(_, s)| {
                 ParsedField::L7StringField("MSG_TYPE", "STOPTONE", (s.start, s.len()))
             }),
-            tag(Token::OpenReceiveChannel).map(|(_, s)| {
+            tag(Token::Kw("openreceivechannel")).map(|(_, s)| {
                 ParsedField::L7StringField("MSG_TYPE", "OPENRECEIVECHANNEL", (s.start, s.len()))
             }),
-            tag(Token::OpenReceiveChannelAck).map(|(_, s)| {
+            tag(Token::Kw("openreceivechannelack")).map(|(_, s)| {
                 ParsedField::L7StringField("MSG_TYPE", "OPENRECEIVECHANNELACK", (s.start, s.len()))
             }),
-            (tag(Token::MsgType), cut_err(parse_any_str)).map(|((_, s), v)| {
+            (tag(Token::Kw("msgtype")), cut_err(parse_any_str)).map(|((_, s), v)| {
                 ParsedField::L7StringField("MSG_TYPE", v, (s.start, s.end - s.start))
             }),
-            (tag(Token::Version), cut_err(parse_u32)).map(|((_, s), v)| {
+            (tag(Token::Kw("version")), cut_err(parse_u32)).map(|((_, s), v)| {
                 ParsedField::L7U32Field("VERSION", v, (s.start, s.end - s.start))
             }),
-            (tag(Token::DeviceName), cut_err(parse_any_str)).map(|((_, s), v)| {
+            (tag(Token::Kw("devicename")), cut_err(parse_any_str)).map(|((_, s), v)| {
                 ParsedField::L7StringField("DEVICE_NAME", v, (s.start, s.end - s.start))
             }),
         )),
         alt((
-            (tag(Token::Line), cut_err(parse_u32))
+            (tag(Token::Kw("line")), cut_err(parse_u32))
                 .map(|((_, s), v)| ParsedField::L7U32Field("LINE", v, (s.start, s.end - s.start))),
-            (tag(Token::CallId), cut_err(parse_u32)).map(|((_, s), v)| {
+            (tag(Token::Kw("callid")), cut_err(parse_u32)).map(|((_, s), v)| {
                 ParsedField::L7U32Field("CALL_ID", v, (s.start, s.end - s.start))
             }),
-            (tag(Token::State), cut_err(parse_u32))
+            (tag(Token::Kw("state")), cut_err(parse_u32))
                 .map(|((_, s), v)| ParsedField::L7U32Field("STATE", v, (s.start, s.end - s.start))),
-            (tag(Token::Button), cut_err(parse_u32)).map(|((_, s), v)| {
+            (tag(Token::Kw("button")), cut_err(parse_u32)).map(|((_, s), v)| {
                 ParsedField::L7U32Field("BUTTON", v, (s.start, s.end - s.start))
             }),
-            (tag(Token::Tone), cut_err(parse_u32))
+            (tag(Token::Kw("tone")), cut_err(parse_u32))
                 .map(|((_, s), v)| ParsedField::L7U32Field("TONE", v, (s.start, s.end - s.start))),
-            (tag(Token::Addr), cut_err(parse_ip))
+            (tag(Token::Kw("addr")), cut_err(parse_ip))
                 .map(|((_, s), v)| ParsedField::L7IpField("ADDR", v, (s.start, s.end - s.start))),
-            (tag(Token::MediaPort), cut_err(parse_u32)).map(|((_, s), v)| {
+            (tag(Token::Kw("mediaport")), cut_err(parse_u32)).map(|((_, s), v)| {
                 ParsedField::L7U32Field("MEDIA_PORT", v, (s.start, s.end - s.start))
             }),
         )),

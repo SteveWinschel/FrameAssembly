@@ -18,44 +18,44 @@ use crate::parser::{ParsedField, Stream, parse_u8, parse_u16, parse_u32, parse_u
 pub(crate) fn parse_openflow_field<'i, 'a>(input: &mut Stream<'i, 'a>) -> PResult<ParsedField<'a>> {
     alt((
         alt((
-            tag(Token::Openflow)
+            tag(Token::Kw("openflow"))
                 .map(|(_, s)| ParsedField::Protocol(Protocol::Openflow, (s.start, s.len()))),
-            (tag(Token::Version), parse_u8)
+            (tag(Token::Kw("version")), parse_u8)
                 .map(|((_, s), v)| ParsedField::VersionByte(v, (s.start, s.end - s.start))),
-            (tag(Token::Xid), cut_err(parse_u32))
+            (tag(Token::Kw("xid")), cut_err(parse_u32))
                 .map(|((_, s), v)| ParsedField::Xid(v, (s.start, s.end - s.start))),
-            (tag(Token::Dpid), cut_err(parse_u64))
+            (tag(Token::Kw("dpid")), cut_err(parse_u64))
                 .map(|((_, s), v)| ParsedField::Dpid(v, (s.start, s.end - s.start))),
-            (tag(Token::TableId), cut_err(parse_u8))
+            (tag(Token::Kw("tableid")), cut_err(parse_u8))
                 .map(|((_, s), v)| ParsedField::TableId(v, (s.start, s.end - s.start))),
-            (tag(Token::Priority), parse_u16)
+            (tag(Token::Kw("priority")), parse_u16)
                 .map(|((_, s), v)| ParsedField::PriorityVal(v, (s.start, s.end - s.start))),
         )),
         (
-            opt(tag(Token::Type)),
+            opt(tag(Token::Kw("type"))),
             alt((
-                tag(Token::FeaturesReq).map(|(_, s)| {
+                tag(Token::Kw("featuresreq")).map(|(_, s)| {
                     ParsedField::OpenflowType(OpenflowType::FeaturesReq, (s.start, s.len()))
                 }),
-                tag(Token::FeaturesReply).map(|(_, s)| {
+                tag(Token::Kw("featuresreply")).map(|(_, s)| {
                     ParsedField::OpenflowType(OpenflowType::FeaturesReply, (s.start, s.len()))
                 }),
-                tag(Token::PacketIn).map(|(_, s)| {
+                tag(Token::Kw("packetin")).map(|(_, s)| {
                     ParsedField::OpenflowType(OpenflowType::PacketIn, (s.start, s.len()))
                 }),
-                tag(Token::PacketOut).map(|(_, s)| {
+                tag(Token::Kw("packetout")).map(|(_, s)| {
                     ParsedField::OpenflowType(OpenflowType::PacketOut, (s.start, s.len()))
                 }),
-                tag(Token::FlowMod).map(|(_, s)| {
+                tag(Token::Kw("flowmod")).map(|(_, s)| {
                     ParsedField::OpenflowType(OpenflowType::FlowMod, (s.start, s.len()))
                 }),
-                alt((tag(Token::EchoReq), tag(Token::EchoRequest))).map(|(_, s)| {
+                alt((tag(Token::Kw("echoreq")), tag(Token::Kw("echorequest")))).map(|(_, s)| {
                     ParsedField::OpenflowType(OpenflowType::EchoReq, (s.start, s.len()))
                 }),
-                tag(Token::EchoReply).map(|(_, s)| {
+                tag(Token::Kw("echoreply")).map(|(_, s)| {
                     ParsedField::OpenflowType(OpenflowType::EchoReply, (s.start, s.len()))
                 }),
-                tag(Token::Hello).map(|(_, s)| ParsedField::HelloWord((s.start, s.len()))),
+                tag(Token::Kw("hello")).map(|(_, s)| ParsedField::HelloWord((s.start, s.len()))),
             )),
         )
             .map(|(opt_t, mut field)| {

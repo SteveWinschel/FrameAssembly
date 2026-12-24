@@ -16,22 +16,23 @@ use crate::parser::{ParsedField, Stream, parse_ip, parse_str_val, parse_u16, tag
 /// Parses an LLDP protocol declaration or TLV field.
 pub(crate) fn parse_lldp_field<'i, 'a>(input: &mut Stream<'i, 'a>) -> PResult<ParsedField<'a>> {
     alt((
-        tag(Token::Lldp).map(|(_, s)| ParsedField::Protocol(Protocol::Lldp, (s.start, s.len()))),
-        (tag(Token::ChassisId), cut_err(parse_str_val))
+        tag(Token::Kw("lldp"))
+            .map(|(_, s)| ParsedField::Protocol(Protocol::Lldp, (s.start, s.len()))),
+        (tag(Token::Kw("chassisid")), cut_err(parse_str_val))
             .map(|((_, s), v)| ParsedField::ChassisId(v, (s.start, s.end - s.start))),
-        (tag(Token::SysName), cut_err(parse_str_val))
+        (tag(Token::Kw("sysname")), cut_err(parse_str_val))
             .map(|((_, s), v)| ParsedField::SysName(v, (s.start, s.end - s.start))),
-        (tag(Token::SysDesc), cut_err(parse_str_val))
+        (tag(Token::Kw("sysdesc")), cut_err(parse_str_val))
             .map(|((_, s), v)| ParsedField::SysDesc(v, (s.start, s.end - s.start))),
         (
-            tag(Token::PortId),
+            tag(Token::Kw("portid")),
             cut_err(alt((
                 parse_u16.map(|p| (None, Some(p))),
                 parse_str_val.map(|s| (Some(s), None)),
             ))),
         )
             .map(|((_, s), (ps, pu))| ParsedField::PortIdVal(ps, pu, (s.start, s.end - s.start))),
-        (tag(Token::Addr), parse_ip)
+        (tag(Token::Kw("addr")), parse_ip)
             .map(|((_, s), v)| ParsedField::L7IpField("LLDP_ADDR", v, (s.start, s.end - s.start))),
     ))
     .parse_next(input)

@@ -17,36 +17,37 @@ use crate::parser::{ParsedField, Stream, parse_str_val, parse_u32, tag};
 pub(crate) fn parse_capwap_field<'i, 'a>(input: &mut Stream<'i, 'a>) -> PResult<ParsedField<'a>> {
     alt((
         alt((
-            tag(Token::Capwap)
+            tag(Token::Kw("capwap"))
                 .map(|(_, s)| ParsedField::Protocol(Protocol::Capwap, (s.start, s.len()))),
-            tag(Token::Discoveryreq).map(|(_, s)| {
+            tag(Token::Kw("discoveryreq")).map(|(_, s)| {
                 ParsedField::L7StringField("CAPWAP_TYPE", "discoveryreq", (s.start, s.len()))
             }),
-            tag(Token::Discoveryresp).map(|(_, s)| {
+            tag(Token::Kw("discoveryresp")).map(|(_, s)| {
                 ParsedField::L7StringField("CAPWAP_TYPE", "discoveryresp", (s.start, s.len()))
             }),
-            tag(Token::Joinreq).map(|(_, s)| {
+            tag(Token::Kw("joinreq")).map(|(_, s)| {
                 ParsedField::L7StringField("CAPWAP_TYPE", "joinreq", (s.start, s.len()))
             }),
-            tag(Token::Joinresp).map(|(_, s)| {
+            tag(Token::Kw("joinresp")).map(|(_, s)| {
                 ParsedField::L7StringField("CAPWAP_TYPE", "joinresp", (s.start, s.len()))
             }),
-            tag(Token::EchoReq).map(|(_, s)| {
+            tag(Token::Kw("echoreq")).map(|(_, s)| {
                 ParsedField::L7StringField("CAPWAP_TYPE", "echoreq", (s.start, s.len()))
             }),
         )),
         alt((
-            tag(Token::Echoresp).map(|(_, s)| {
+            tag(Token::Kw("echoresp")).map(|(_, s)| {
                 ParsedField::L7StringField("CAPWAP_TYPE", "echoresp", (s.start, s.len()))
             }),
-            tag(Token::Data).map(|(_, s)| ParsedField::L7Flag("CAPWAP_DATA", (s.start, s.len()))),
-            (tag(Token::MsgType), cut_err(parse_u32)).map(|((_, s), v)| {
+            tag(Token::Kw("data"))
+                .map(|(_, s)| ParsedField::L7Flag("CAPWAP_DATA", (s.start, s.len()))),
+            (tag(Token::Kw("msgtype")), cut_err(parse_u32)).map(|((_, s), v)| {
                 ParsedField::L7U32Field("CAPWAP_MSGTYPE", v, (s.start, s.end - s.start))
             }),
-            (tag(Token::SeqNum), cut_err(parse_u32)).map(|((_, s), v)| {
+            (tag(Token::Kw("seqnum")), cut_err(parse_u32)).map(|((_, s), v)| {
                 ParsedField::L7U32Field("CAPWAP_SEQNUM", v, (s.start, s.end - s.start))
             }),
-            (tag(Token::Wtpname), cut_err(parse_str_val)).map(|((_, s), v)| {
+            (tag(Token::Kw("wtpname")), cut_err(parse_str_val)).map(|((_, s), v)| {
                 ParsedField::L7StringField("CAPWAP_WTPNAME", v, (s.start, s.end - s.start))
             }),
         )),

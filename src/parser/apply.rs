@@ -1117,7 +1117,8 @@ impl<'a> FrameBuilder<'a> {
             | ParsedField::L7IpField(..)
             | ParsedField::L7MacField(..)
             | ParsedField::L7Flag(..)
-            | ParsedField::L7Header(..) => self.apply_l7_field(f),
+            | ParsedField::L7Header(..)
+            | ParsedField::Field(..) => self.apply_l7_field(f),
         }
     }
 
@@ -1373,6 +1374,9 @@ impl<'a> FrameBuilder<'a> {
                         self.tls_spec.alpn = Some(*val);
                         self.dtls_spec.alpn = Some(*val);
                         self.quic_spec.alpn = Some(*val);
+                    }
+                    "KEYSHARE" => {
+                        self.tls_spec.keyshare = Some(*val);
                     }
                     "DCID" => {
                         let digits = val
@@ -3222,6 +3226,17 @@ impl<'a> FrameBuilder<'a> {
                     "MATTER_PASE_PAKE1" => self.matter_spec.is_pase_pake1 = true,
                     "MATTER_MRP_ACK" => self.matter_spec.is_mrp_ack = true,
                     _ => {}
+                }
+            }
+            ParsedField::Field(proto, mod_name, val, span) => {
+                self.touch_mod(mod_name, *span);
+                if self.ext_spec.is_none()
+                    && let Some(default_spec) = crate::ast::field_bag::default_spec(*proto)
+                {
+                    self.ext_spec = Some(alloc::boxed::Box::new(default_spec));
+                }
+                if let Some(boxed) = self.ext_spec.as_mut() {
+                    let _ = crate::ast::field_bag::apply_field_mod(boxed, mod_name, val);
                 }
             }
             ParsedField::L7Header(k, v, span) => {

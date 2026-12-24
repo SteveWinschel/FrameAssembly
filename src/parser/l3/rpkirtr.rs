@@ -21,33 +21,33 @@ use crate::parser::{
 fn parse_rpkirtr_type<'i, 'a>(input: &mut Stream<'i, 'a>) -> PResult<ParsedField<'a>> {
     alt((
         alt((
-            tag(Token::SerialNotify).map(|(_, s)| {
+            tag(Token::Kw("serialnotify")).map(|(_, s)| {
                 ParsedField::L7StringField("RPKIRTR_TYPE", "SERIALNOTIFY", (s.start, s.len()))
             }),
-            tag(Token::SerialQuery).map(|(_, s)| {
+            tag(Token::Kw("serialquery")).map(|(_, s)| {
                 ParsedField::L7StringField("RPKIRTR_TYPE", "SERIALQUERY", (s.start, s.len()))
             }),
-            tag(Token::ResetQuery).map(|(_, s)| {
+            tag(Token::Kw("resetquery")).map(|(_, s)| {
                 ParsedField::L7StringField("RPKIRTR_TYPE", "RESETQUERY", (s.start, s.len()))
             }),
-            tag(Token::CacheResponse).map(|(_, s)| {
+            tag(Token::Kw("cacheresponse")).map(|(_, s)| {
                 ParsedField::L7StringField("RPKIRTR_TYPE", "CACHERESPONSE", (s.start, s.len()))
             }),
-            tag(Token::Ipv4Prefix).map(|(_, s)| {
+            tag(Token::Kw("ipv4prefix")).map(|(_, s)| {
                 ParsedField::L7StringField("RPKIRTR_TYPE", "IPV4PREFIX", (s.start, s.len()))
             }),
         )),
         alt((
-            tag(Token::Ipv6Prefix).map(|(_, s)| {
+            tag(Token::Kw("ipv6prefix")).map(|(_, s)| {
                 ParsedField::L7StringField("RPKIRTR_TYPE", "IPV6PREFIX", (s.start, s.len()))
             }),
-            tag(Token::EndOfData).map(|(_, s)| {
+            tag(Token::Kw("endofdata")).map(|(_, s)| {
                 ParsedField::L7StringField("RPKIRTR_TYPE", "ENDOFDATA", (s.start, s.len()))
             }),
-            tag(Token::CacheReset).map(|(_, s)| {
+            tag(Token::Kw("cachereset")).map(|(_, s)| {
                 ParsedField::L7StringField("RPKIRTR_TYPE", "CACHERESET", (s.start, s.len()))
             }),
-            tag(Token::ErrorReport).map(|(_, s)| {
+            tag(Token::Kw("errorreport")).map(|(_, s)| {
                 ParsedField::L7StringField("RPKIRTR_TYPE", "ERRORREPORT", (s.start, s.len()))
             }),
         )),
@@ -59,50 +59,50 @@ fn parse_rpkirtr_type<'i, 'a>(input: &mut Stream<'i, 'a>) -> PResult<ParsedField
 pub(crate) fn parse_rpkirtr_field<'i, 'a>(input: &mut Stream<'i, 'a>) -> PResult<ParsedField<'a>> {
     alt((
         alt((
-            tag(Token::Rpkirtr)
+            tag(Token::Kw("rpkirtr"))
                 .map(|(_, s)| ParsedField::Protocol(Protocol::Rpkirtr, (s.start, s.len()))),
             parse_rpkirtr_type,
-            (tag(Token::Version), parse_u8)
+            (tag(Token::Kw("version")), parse_u8)
                 .map(|((_, s), v)| ParsedField::VersionByte(v, (s.start, s.end - s.start))),
-            (tag(Token::SessionId), parse_u16).map(|((_, s), v)| {
+            (tag(Token::Kw("sessionid")), parse_u16).map(|((_, s), v)| {
                 ParsedField::L7U32Field(
                     "RPKIRTR_SESSION_ID",
                     u32::from(v),
                     (s.start, s.end - s.start),
                 )
             }),
-            (tag(Token::Serial), cut_err(parse_u32)).map(|((_, s), v)| {
+            (tag(Token::Kw("serial")), cut_err(parse_u32)).map(|((_, s), v)| {
                 ParsedField::L7U32Field("RPKIRTR_SERIAL", v, (s.start, s.end - s.start))
             }),
-            tag(Token::Announce).map(|(_, s)| ParsedField::FlagsByte(1, (s.start, s.len()))),
-            tag(Token::Withdraw).map(|(_, s)| ParsedField::FlagsByte(0, (s.start, s.len()))),
+            tag(Token::Kw("announce")).map(|(_, s)| ParsedField::FlagsByte(1, (s.start, s.len()))),
+            tag(Token::Kw("withdraw")).map(|(_, s)| ParsedField::FlagsByte(0, (s.start, s.len()))),
         )),
         alt((
-            (tag(Token::Flags), parse_u8)
+            (tag(Token::Kw("flags")), parse_u8)
                 .map(|((_, s), v)| ParsedField::FlagsByte(v, (s.start, s.end - s.start))),
-            (tag(Token::Prefix), parse_any_str).map(|((_, s), v)| {
+            (tag(Token::Kw("prefix")), parse_any_str).map(|((_, s), v)| {
                 ParsedField::PrefixVal(None, Some(v), (s.start, s.end - s.start))
             }),
-            (tag(Token::MaxLen), cut_err(parse_u8)).map(|((_, s), v)| {
+            (tag(Token::Kw("maxlen")), cut_err(parse_u8)).map(|((_, s), v)| {
                 ParsedField::L7U32Field("RPKIRTR_MAX_LEN", u32::from(v), (s.start, s.end - s.start))
             }),
-            (tag(Token::Asn), parse_u32)
+            (tag(Token::Kw("asn")), parse_u32)
                 .map(|((_, s), v)| ParsedField::Asn(v, (s.start, s.end - s.start))),
-            (tag(Token::Refresh), cut_err(parse_u32)).map(|((_, s), v)| {
+            (tag(Token::Kw("refresh")), cut_err(parse_u32)).map(|((_, s), v)| {
                 ParsedField::L7U32Field("RPKIRTR_REFRESH", v, (s.start, s.end - s.start))
             }),
         )),
         alt((
-            (tag(Token::Retry), parse_u32).map(|((_, s), v)| {
+            (tag(Token::Kw("retry")), parse_u32).map(|((_, s), v)| {
                 ParsedField::L7U32Field("RPKIRTR_RETRY", v, (s.start, s.end - s.start))
             }),
-            (tag(Token::Expire), cut_err(parse_u32)).map(|((_, s), v)| {
+            (tag(Token::Kw("expire")), cut_err(parse_u32)).map(|((_, s), v)| {
                 ParsedField::L7U32Field("RPKIRTR_EXPIRE", v, (s.start, s.end - s.start))
             }),
-            (tag(Token::ErrCode), parse_u16).map(|((_, s), v)| {
+            (tag(Token::Kw("errcode")), parse_u16).map(|((_, s), v)| {
                 ParsedField::L7U32Field("ERRCODE", u32::from(v), (s.start, s.end - s.start))
             }),
-            (tag(Token::ErrMsg), parse_str_val).map(|((_, s), v)| {
+            (tag(Token::Kw("errmsg")), parse_str_val).map(|((_, s), v)| {
                 ParsedField::L7StringField("ERRMSG", v, (s.start, s.end - s.start))
             }),
         )),

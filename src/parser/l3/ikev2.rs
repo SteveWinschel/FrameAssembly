@@ -18,39 +18,39 @@ use crate::parser::{ParsedField, Stream, parse_u8, parse_u32, parse_u64, tag};
 pub(crate) fn parse_ikev2_field<'i, 'a>(input: &mut Stream<'i, 'a>) -> PResult<ParsedField<'a>> {
     alt((
         alt((
-            tag(Token::Ikev2)
+            tag(Token::Kw("ikev2"))
                 .map(|(_, s)| ParsedField::Protocol(Protocol::Ikev2, (s.start, s.len()))),
-            (tag(Token::InitiatorSpi), cut_err(parse_u64))
+            (tag(Token::Kw("initiatorspi")), cut_err(parse_u64))
                 .map(|((_, s), v)| ParsedField::InitiatorSpi(v, (s.start, s.end - s.start))),
-            (tag(Token::ResponderSpi), cut_err(parse_u64))
+            (tag(Token::Kw("responderspi")), cut_err(parse_u64))
                 .map(|((_, s), v)| ParsedField::ResponderSpi(v, (s.start, s.end - s.start))),
             (
-                tag(Token::Exchange),
+                tag(Token::Kw("exchange")),
                 cut_err(alt((
-                    tag(Token::SaInit).map(|(_, s)| (IkeExchange::SaInit, s)),
-                    tag(Token::Auth).map(|(_, s)| (IkeExchange::Auth, s)),
-                    tag(Token::CreateChildSa).map(|(_, s)| (IkeExchange::CreateChildSa, s)),
-                    tag(Token::Informational).map(|(_, s)| (IkeExchange::Informational, s)),
+                    tag(Token::Kw("sainit")).map(|(_, s)| (IkeExchange::SaInit, s)),
+                    tag(Token::Kw("auth")).map(|(_, s)| (IkeExchange::Auth, s)),
+                    tag(Token::Kw("createchildsa")).map(|(_, s)| (IkeExchange::CreateChildSa, s)),
+                    tag(Token::Kw("informational")).map(|(_, s)| (IkeExchange::Informational, s)),
                 ))),
             )
                 .map(|((_, s1), (ex, s2))| {
                     ParsedField::IkeExchange(ex, (s1.start, s2.end - s1.start))
                 }),
             alt((
-                tag(Token::SaInit).map(|(_, s)| (IkeExchange::SaInit, s)),
-                tag(Token::CreateChildSa).map(|(_, s)| (IkeExchange::CreateChildSa, s)),
-                tag(Token::Informational).map(|(_, s)| (IkeExchange::Informational, s)),
+                tag(Token::Kw("sainit")).map(|(_, s)| (IkeExchange::SaInit, s)),
+                tag(Token::Kw("createchildsa")).map(|(_, s)| (IkeExchange::CreateChildSa, s)),
+                tag(Token::Kw("informational")).map(|(_, s)| (IkeExchange::Informational, s)),
             ))
             .map(|(ex, s2)| ParsedField::IkeExchange(ex, (s2.start, s2.end - s2.start))),
         )),
         alt((
-            (tag(Token::MsgId), parse_u32)
+            (tag(Token::Kw("msgid")), parse_u32)
                 .map(|((_, s), v)| ParsedField::MsgId(v, (s.start, s.end - s.start))),
-            (tag(Token::Flags), cut_err(parse_u8))
+            (tag(Token::Kw("flags")), cut_err(parse_u8))
                 .map(|((_, s), v)| ParsedField::FlagsByte(v, (s.start, s.end - s.start))),
-            (tag(Token::NextPayload), cut_err(parse_u8))
+            (tag(Token::Kw("nextpayload")), cut_err(parse_u8))
                 .map(|((_, s), v)| ParsedField::NextPayload(v, (s.start, s.end - s.start))),
-            (tag(Token::NextHeader), cut_err(parse_u8))
+            (tag(Token::Kw("nextheader")), cut_err(parse_u8))
                 .map(|((_, s), v)| ParsedField::NextPayload(v, (s.start, s.end - s.start))),
         )),
     ))
@@ -63,7 +63,7 @@ pub(crate) fn parse_ikev2_scoped_field<'i, 'a>(
 ) -> PResult<ParsedField<'a>> {
     alt((
         parse_ikev2_field,
-        tag(Token::Auth)
+        tag(Token::Kw("auth"))
             .map(|(_, s)| ParsedField::IkeExchange(IkeExchange::Auth, (s.start, s.len()))),
     ))
     .parse_next(input)

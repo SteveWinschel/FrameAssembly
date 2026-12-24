@@ -47,41 +47,41 @@ pub(crate) fn parse_bittorrent_field<'i, 'a>(
 ) -> PResult<ParsedField<'a>> {
     alt((
         alt((
-            tag(Token::Bittorrent)
+            tag(Token::Kw("bittorrent"))
                 .map(|(_, s)| ParsedField::Protocol(Protocol::Bittorrent, (s.start, s.len()))),
-            tag(Token::Handshake).map(|(_, s)| {
+            tag(Token::Kw("handshake")).map(|(_, s)| {
                 ParsedField::L7StringField("BITTORRENT_MSG_TYPE", "handshake", (s.start, s.len()))
             }),
-            tag(Token::Keepalive).map(|(_, s)| {
+            tag(Token::Kw("keepalive")).map(|(_, s)| {
                 ParsedField::L7StringField("BITTORRENT_MSG_TYPE", "keepalive", (s.start, s.len()))
             }),
-            tag(Token::Choke).map(|(_, s)| {
+            tag(Token::Kw("choke")).map(|(_, s)| {
                 ParsedField::L7StringField("BITTORRENT_MSG_TYPE", "choke", (s.start, s.len()))
             }),
-            tag(Token::Unchoke).map(|(_, s)| {
+            tag(Token::Kw("unchoke")).map(|(_, s)| {
                 ParsedField::L7StringField("BITTORRENT_MSG_TYPE", "unchoke", (s.start, s.len()))
             }),
-            tag(Token::Interested).map(|(_, s)| {
+            tag(Token::Kw("interested")).map(|(_, s)| {
                 ParsedField::L7StringField("BITTORRENT_MSG_TYPE", "interested", (s.start, s.len()))
             }),
         )),
         alt((
-            tag(Token::Have).map(|(_, s)| {
+            tag(Token::Kw("have")).map(|(_, s)| {
                 ParsedField::L7StringField("BITTORRENT_MSG_TYPE", "have", (s.start, s.len()))
             }),
-            tag(Token::Request).map(|(_, s)| {
+            tag(Token::Kw("request")).map(|(_, s)| {
                 ParsedField::L7StringField("BITTORRENT_MSG_TYPE", "request", (s.start, s.len()))
             }),
-            tag(Token::Piece).map(|(_, s)| {
+            tag(Token::Kw("piece")).map(|(_, s)| {
                 ParsedField::L7StringField("BITTORRENT_MSG_TYPE", "piece", (s.start, s.len()))
             }),
-            (tag(Token::InfoHash), cut_err(parse_bt_hex)).map(|((_, s), v)| {
+            (tag(Token::Kw("infohash")), cut_err(parse_bt_hex)).map(|((_, s), v)| {
                 ParsedField::L7StringField("BITTORRENT_INFO_HASH", v, (s.start, s.end - s.start))
             }),
-            (tag(Token::PeerId), cut_err(parse_bt_hex)).map(|((_, s), v)| {
+            (tag(Token::Kw("peerid")), cut_err(parse_bt_hex)).map(|((_, s), v)| {
                 ParsedField::L7StringField("BITTORRENT_PEER_ID", v, (s.start, s.end - s.start))
             }),
-            (tag(Token::PieceIndex), cut_err(parse_u32)).map(|((_, s), v)| {
+            (tag(Token::Kw("pieceindex")), cut_err(parse_u32)).map(|((_, s), v)| {
                 ParsedField::L7U32Field("BITTORRENT_PIECE_INDEX", v, (s.start, s.end - s.start))
             }),
         )),

@@ -19,41 +19,43 @@ use crate::parser::{ParsedField, Stream, parse_any_str, parse_str_val, parse_u32
 pub(crate) fn parse_socks_field<'i, 'a>(input: &mut Stream<'i, 'a>) -> PResult<ParsedField<'a>> {
     alt((
         alt((
-            tag(Token::Socks)
+            tag(Token::Kw("socks"))
                 .map(|(_, s)| ParsedField::Protocol(Protocol::Socks, (s.start, s.len()))),
-            tag(Token::Greeting).map(|(_, s)| ParsedField::L7Flag("GREETING", (s.start, s.len()))),
-            tag(Token::Reply).map(|(_, s)| ParsedField::L7Flag("SOCKS_REPLY", (s.start, s.len()))),
-            tag(Token::Connect)
+            tag(Token::Kw("greeting"))
+                .map(|(_, s)| ParsedField::L7Flag("GREETING", (s.start, s.len()))),
+            tag(Token::Kw("reply"))
+                .map(|(_, s)| ParsedField::L7Flag("SOCKS_REPLY", (s.start, s.len()))),
+            tag(Token::Kw("connect"))
                 .map(|(_, s)| ParsedField::L7StringField("CMD", "CONNECT", (s.start, s.len()))),
-            tag(Token::Bind)
+            tag(Token::Kw("bind"))
                 .map(|(_, s)| ParsedField::L7StringField("CMD", "BIND", (s.start, s.len()))),
-            tag(Token::Udpassociate).map(|(_, s)| {
+            tag(Token::Kw("udpassociate")).map(|(_, s)| {
                 ParsedField::L7StringField("CMD", "UDPASSOCIATE", (s.start, s.len()))
             }),
-            (tag(Token::Cmd), cut_err(parse_any_str)).map(|((_, s), v)| {
+            (tag(Token::Kw("cmd")), cut_err(parse_any_str)).map(|((_, s), v)| {
                 ParsedField::L7StringField("CMD", v, (s.start, s.end - s.start))
             }),
         )),
         alt((
-            (tag(Token::Version), cut_err(parse_u32)).map(|((_, s), v)| {
+            (tag(Token::Kw("version")), cut_err(parse_u32)).map(|((_, s), v)| {
                 ParsedField::L7U32Field("SOCKS_VERSION", v, (s.start, s.end - s.start))
             }),
-            (tag(Token::Method), cut_err(parse_any_str)).map(|((_, s), v)| {
+            (tag(Token::Kw("method")), cut_err(parse_any_str)).map(|((_, s), v)| {
                 ParsedField::L7StringField("METHOD", v, (s.start, s.end - s.start))
             }),
-            (tag(Token::Status), cut_err(parse_u32)).map(|((_, s), v)| {
+            (tag(Token::Kw("status")), cut_err(parse_u32)).map(|((_, s), v)| {
                 ParsedField::L7U32Field("SOCKS_STATUS", v, (s.start, s.end - s.start))
             }),
-            (tag(Token::Addr), cut_err(parse_any_str)).map(|((_, s), v)| {
+            (tag(Token::Kw("addr")), cut_err(parse_any_str)).map(|((_, s), v)| {
                 ParsedField::L7StringField("SOCKS_ADDR", v, (s.start, s.end - s.start))
             }),
-            (tag(Token::TargetPort), cut_err(parse_u32)).map(|((_, s), v)| {
+            (tag(Token::Kw("targetport")), cut_err(parse_u32)).map(|((_, s), v)| {
                 ParsedField::L7U32Field("TARGET_PORT", v, (s.start, s.end - s.start))
             }),
-            (tag(Token::User), cut_err(parse_str_val)).map(|((_, s), v)| {
+            (tag(Token::Kw("user")), cut_err(parse_str_val)).map(|((_, s), v)| {
                 ParsedField::L7StringField("USER", v, (s.start, s.end - s.start))
             }),
-            (tag(Token::Password), cut_err(parse_str_val)).map(|((_, s), v)| {
+            (tag(Token::Kw("password")), cut_err(parse_str_val)).map(|((_, s), v)| {
                 ParsedField::L7StringField("PASSWORD", v, (s.start, s.end - s.start))
             }),
         )),

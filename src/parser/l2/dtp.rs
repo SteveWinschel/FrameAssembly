@@ -17,17 +17,18 @@ use crate::parser::{ParsedField, Stream, parse_mac, parse_str_val, parse_u32, ta
 /// Parses a DTP (`dtp`) protocol declaration or TLV modifier.
 pub(crate) fn parse_dtp_field<'i, 'a>(input: &mut Stream<'i, 'a>) -> PResult<ParsedField<'a>> {
     alt((
-        tag(Token::Dtp).map(|(_, s)| ParsedField::Protocol(Protocol::Dtp, (s.start, s.len()))),
-        (tag(Token::Domain), cut_err(parse_str_val)).map(|((_, s), v)| {
+        tag(Token::Kw("dtp"))
+            .map(|(_, s)| ParsedField::Protocol(Protocol::Dtp, (s.start, s.len()))),
+        (tag(Token::Kw("domain")), cut_err(parse_str_val)).map(|((_, s), v)| {
             ParsedField::L7StringField("DTP_DOMAIN", v, (s.start, s.end - s.start))
         }),
-        (tag(Token::TrunkStatus), cut_err(parse_u32)).map(|((_, s), v)| {
+        (tag(Token::Kw("trunkstatus")), cut_err(parse_u32)).map(|((_, s), v)| {
             ParsedField::L7U32Field("DTP_TRUNKSTATUS", v, (s.start, s.end - s.start))
         }),
-        (tag(Token::TrunkType), cut_err(parse_u32)).map(|((_, s), v)| {
+        (tag(Token::Kw("trunktype")), cut_err(parse_u32)).map(|((_, s), v)| {
             ParsedField::L7U32Field("DTP_TRUNKTYPE", v, (s.start, s.end - s.start))
         }),
-        (tag(Token::Neighbor), cut_err(parse_mac)).map(|((_, s), v)| {
+        (tag(Token::Kw("neighbor")), cut_err(parse_mac)).map(|((_, s), v)| {
             ParsedField::L7MacField("DTP_NEIGHBOR", v, (s.start, s.end - s.start))
         }),
     ))

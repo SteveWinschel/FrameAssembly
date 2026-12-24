@@ -18,31 +18,31 @@ use crate::parser::{ParsedField, Stream, parse_any_str, parse_u32, tag};
 pub(crate) fn parse_icap_field<'i, 'a>(input: &mut Stream<'i, 'a>) -> PResult<ParsedField<'a>> {
     alt((
         alt((
-            tag(Token::Icap)
+            tag(Token::Kw("icap"))
                 .map(|(_, s)| ParsedField::Protocol(Protocol::Icap, (s.start, s.len()))),
-            tag(Token::Options).map(|(_, s)| {
+            tag(Token::Kw("options")).map(|(_, s)| {
                 ParsedField::L7StringField("MSG_TYPE", "options", (s.start, s.len()))
             }),
-            tag(Token::Reqmod)
+            tag(Token::Kw("reqmod"))
                 .map(|(_, s)| ParsedField::L7StringField("MSG_TYPE", "reqmod", (s.start, s.len()))),
-            tag(Token::Respmod).map(|(_, s)| {
+            tag(Token::Kw("respmod")).map(|(_, s)| {
                 ParsedField::L7StringField("MSG_TYPE", "respmod", (s.start, s.len()))
             }),
-            tag(Token::Response).map(|(_, s)| {
+            tag(Token::Kw("response")).map(|(_, s)| {
                 ParsedField::L7StringField("MSG_TYPE", "response", (s.start, s.len()))
             }),
         )),
         alt((
-            (tag(Token::Status), cut_err(parse_u32)).map(|((_, s), v)| {
+            (tag(Token::Kw("status")), cut_err(parse_u32)).map(|((_, s), v)| {
                 ParsedField::L7U32Field("STATUS", v, (s.start, s.end - s.start))
             }),
-            (tag(Token::Uri), cut_err(parse_any_str)).map(|((_, s), v)| {
+            (tag(Token::Kw("uri")), cut_err(parse_any_str)).map(|((_, s), v)| {
                 ParsedField::L7StringField("URI", v, (s.start, s.end - s.start))
             }),
-            (tag(Token::Service), cut_err(parse_any_str)).map(|((_, s), v)| {
+            (tag(Token::Kw("service")), cut_err(parse_any_str)).map(|((_, s), v)| {
                 ParsedField::L7StringField("SERVICE", v, (s.start, s.end - s.start))
             }),
-            (tag(Token::IsTag), cut_err(parse_any_str)).map(|((_, s), v)| {
+            (tag(Token::Kw("istag")), cut_err(parse_any_str)).map(|((_, s), v)| {
                 ParsedField::L7StringField("ICAP_ISTAG", v, (s.start, s.end - s.start))
             }),
         )),

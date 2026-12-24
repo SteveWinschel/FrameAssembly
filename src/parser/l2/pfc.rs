@@ -18,37 +18,38 @@ use crate::parser::{ParsedField, Stream, parse_u16, tag};
 pub(crate) fn parse_pfc_field<'i, 'a>(input: &mut Stream<'i, 'a>) -> PResult<ParsedField<'a>> {
     alt((
         alt((
-            tag(Token::Pfc).map(|(_, s)| ParsedField::Protocol(Protocol::Pfc, (s.start, s.len()))),
-            (tag(Token::Enable), cut_err(parse_u16)).map(|((_, s), v)| {
+            tag(Token::Kw("pfc"))
+                .map(|(_, s)| ParsedField::Protocol(Protocol::Pfc, (s.start, s.len()))),
+            (tag(Token::Kw("enable")), cut_err(parse_u16)).map(|((_, s), v)| {
                 ParsedField::L7U32Field("PFC_ENABLE", u32::from(v), (s.start, s.end - s.start))
             }),
-            (tag(Token::Quanta), cut_err(parse_u16)).map(|((_, s), v)| {
+            (tag(Token::Kw("quanta")), cut_err(parse_u16)).map(|((_, s), v)| {
                 ParsedField::L7U32Field("PFC_QUANTA", u32::from(v), (s.start, s.end - s.start))
             }),
-            (tag(Token::Q0), cut_err(parse_u16)).map(|((_, s), v)| {
+            (tag(Token::Kw("q0")), cut_err(parse_u16)).map(|((_, s), v)| {
                 ParsedField::L7U32Field("PFC_Q0", u32::from(v), (s.start, s.end - s.start))
             }),
-            (tag(Token::Q1), cut_err(parse_u16)).map(|((_, s), v)| {
+            (tag(Token::Kw("q1")), cut_err(parse_u16)).map(|((_, s), v)| {
                 ParsedField::L7U32Field("PFC_Q1", u32::from(v), (s.start, s.end - s.start))
             }),
-            (tag(Token::Q2), cut_err(parse_u16)).map(|((_, s), v)| {
+            (tag(Token::Kw("q2")), cut_err(parse_u16)).map(|((_, s), v)| {
                 ParsedField::L7U32Field("PFC_Q2", u32::from(v), (s.start, s.end - s.start))
             }),
         )),
         alt((
-            (tag(Token::Q3), cut_err(parse_u16)).map(|((_, s), v)| {
+            (tag(Token::Kw("q3")), cut_err(parse_u16)).map(|((_, s), v)| {
                 ParsedField::L7U32Field("PFC_Q3", u32::from(v), (s.start, s.end - s.start))
             }),
-            (tag(Token::Q4), cut_err(parse_u16)).map(|((_, s), v)| {
+            (tag(Token::Kw("q4")), cut_err(parse_u16)).map(|((_, s), v)| {
                 ParsedField::L7U32Field("PFC_Q4", u32::from(v), (s.start, s.end - s.start))
             }),
-            (tag(Token::Q5), cut_err(parse_u16)).map(|((_, s), v)| {
+            (tag(Token::Kw("q5")), cut_err(parse_u16)).map(|((_, s), v)| {
                 ParsedField::L7U32Field("PFC_Q5", u32::from(v), (s.start, s.end - s.start))
             }),
-            (tag(Token::Q6), cut_err(parse_u16)).map(|((_, s), v)| {
+            (tag(Token::Kw("q6")), cut_err(parse_u16)).map(|((_, s), v)| {
                 ParsedField::L7U32Field("PFC_Q6", u32::from(v), (s.start, s.end - s.start))
             }),
-            (tag(Token::Q7), cut_err(parse_u16)).map(|((_, s), v)| {
+            (tag(Token::Kw("q7")), cut_err(parse_u16)).map(|((_, s), v)| {
                 ParsedField::L7U32Field("PFC_Q7", u32::from(v), (s.start, s.end - s.start))
             }),
         )),

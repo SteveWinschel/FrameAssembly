@@ -6,6 +6,12 @@
 //! colons, strict-lowercase time suffixes (`ns`, `us`, `ms`, `s`, `m`), flexible user-defined
 //! identifiers (`fw-dmz-01`, `core_sw`), and all strict-lowercase `[a-z0-9]+` protocol keywords.
 
+#![allow(
+    clippy::unwrap_used,
+    clippy::expect_used,
+    reason = "unit test assertions"
+)]
+
 use super::*;
 
 /// Verifies that 4-octet IPv4 addresses are tokenized as `Token::IpAddress` rather than `Token::OidStr`.
@@ -56,9 +62,9 @@ fn test_hexpayload_and_time_units() {
     assert_eq!(tokens[5].0, Token::Number("20"));
     assert_eq!(tokens[6].0, Token::Ms);
     assert_eq!(tokens[7].0, Token::Number("1"));
-    assert_eq!(tokens[8].0, Token::Sec);
+    assert_eq!(tokens[8].0, Token::S);
     assert_eq!(tokens[9].0, Token::Number("2"));
-    assert_eq!(tokens[10].0, Token::Min);
+    assert_eq!(tokens[10].0, Token::M);
 }
 
 /// Verifies tokenization of escaped string literals.
@@ -87,24 +93,24 @@ fn test_strict_lowercase_keywords_and_flexible_identifiers() {
             Token::Flow,
             Token::Compile,
             Token::Wait,
-            Token::Tcp,
-            Token::Syn,
-            Token::Ack,
-            Token::SackPerm,
-            Token::AgentIp,
-            Token::HelloTime,
-            Token::Whois,
-            Token::PktType,
-            Token::Read,
-            Token::Write,
-            Token::Nop,
-            Token::ErrorKw,
-            Token::ShutdownAck,
-            Token::EchoRequest,
-            Token::InnerVlan,
-            Token::ClientHello,
-            Token::HostHdr,
-            Token::TransportHdr,
+            Token::Kw("tcp"),
+            Token::Kw("syn"),
+            Token::Kw("ack"),
+            Token::Kw("sackperm"),
+            Token::Kw("agentip"),
+            Token::Kw("hellotime"),
+            Token::Kw("whois"),
+            Token::Kw("pkttype"),
+            Token::Kw("read"),
+            Token::Kw("write"),
+            Token::Kw("nop"),
+            Token::Kw("error"),
+            Token::Kw("shutdownack"),
+            Token::Kw("echorequest"),
+            Token::Kw("innervlan"),
+            Token::Kw("clienthello"),
+            Token::Kw("hosthdr"),
+            Token::Kw("transporthdr"),
         ]
     );
 
@@ -217,16 +223,16 @@ fn test_wave1_modifier_tokens_and_repeat() {
         vec![
             Token::Repeat,
             Token::Comment,
-            Token::Fcs,
-            Token::BadFcs,
-            Token::RouterAlert,
-            Token::BadIpChecksum,
-            Token::BadChecksum,
-            Token::NoChecksum,
-            Token::SackBlock,
-            Token::TcpMd5,
-            Token::Tfo,
-            Token::ShutdownComplete,
+            Token::Kw("fcs"),
+            Token::Kw("badfcs"),
+            Token::Kw("routeralert"),
+            Token::Kw("badipchecksum"),
+            Token::Kw("badchecksum"),
+            Token::Kw("nochecksum"),
+            Token::Kw("sackblock"),
+            Token::Kw("tcpmd5"),
+            Token::Kw("tfo"),
+            Token::Kw("shutdowncomplete"),
         ]
     );
 }

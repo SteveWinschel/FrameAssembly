@@ -225,6 +225,11 @@ fn check_protocol_registry_parity(
             ));
             continue;
         };
+        if template_tail.contains("<arg>") {
+            violations.push(format!(
+                "{source_label}: '{protocol_name}' contains banned untyped '<arg>' placeholder in syntax template"
+            ));
+        }
 
         let normalized_tail = normalize_bracket_placeholders(template_tail).replace("<ARG>", " ");
         let documented_modifiers: HashSet<&str> = normalized_tail
@@ -256,6 +261,21 @@ fn check_protocol_registry_parity(
                     if !valid_transports.contains(&carrier) {
                         violations.push(format!(
                             "{source_label}: Invalid transport '{carrier}' documented on '{protocol_name}'"
+                        ));
+                        continue;
+                    }
+                    let tp = match carrier {
+                        "tcp" => frameassembly::ast::TransportProto::Tcp,
+                        "udp" => frameassembly::ast::TransportProto::Udp,
+                        "sctp" => frameassembly::ast::TransportProto::Sctp,
+                        "dccp" => frameassembly::ast::TransportProto::Dccp,
+                        "udplite" => frameassembly::ast::TransportProto::Udplite,
+                        _ => unreachable!(),
+                    };
+                    if !meta.supports_transport(tp) {
+                        violations.push(format!(
+                            "{source_label}: Protocol '{protocol_name}' ({:?}) documents unsupported transport '{carrier}'",
+                            meta.transport
                         ));
                     }
                 }
@@ -338,7 +358,7 @@ fn verify_yaml_frontmatter(path: &Path) -> Result<(), String> {
     Ok(())
 }
 
-/// Verifies `Protocol::Mdns` uses UDP `5353` and all 206 `ALL_PROTOCOLS` entries agree on
+/// Verifies `Protocol::Mdns` uses UDP `5353` and all 1,175 `ALL_PROTOCOLS` entries agree on
 /// `TransportClass` versus `default_tcp`.
 #[test]
 fn test_registry_transport_class_consistency() {
@@ -382,13 +402,14 @@ fn test_registry_transport_class_consistency() {
     }
 }
 
-/// Verifies `llms.txt` lists all 206 protocols and `llms-full.txt` Section 2 matches `registry.rs`.
+/// Verifies `llms.txt` lists all 1,175 protocols, keeps `## Optional` strictly 1-link-per-bullet,
+/// and `llms-full.txt` Section 2 matches `registry.rs`.
 #[test]
 fn test_llms_protocol_and_modifier_registry_parity() {
     assert_eq!(
         ALL_PROTOCOLS.len(),
-        206,
-        "Expected 206 registered protocols"
+        1175,
+        "Expected 1175 registered protocols"
     );
     if !is_in_git_repo()
         && (!Path::new("llms.txt").is_file() || !Path::new("llms-full.txt").is_file())
@@ -411,6 +432,21 @@ fn test_llms_protocol_and_modifier_registry_parity() {
             "llms.txt missing protocol keyword '{}'",
             meta.keyword
         );
+    }
+
+    if let Some((_, opt_section)) = llms_txt.split_once("\n## Optional") {
+        let opt_body = opt_section
+            .split_once("\n## ")
+            .map_or(opt_section, |(b, _)| b);
+        for line in opt_body.lines() {
+            let t = line.trim();
+            if t.starts_with("- ") {
+                assert!(
+                    t.starts_with("- [") && t.contains("](") && t.matches("](").count() == 1,
+                    "llms.txt ## Optional bullet must contain exactly 1 Markdown link: {t}"
+                );
+            }
+        }
     }
 
     let llms_full = fs::read_to_string("llms-full.txt").expect("Missing llms-full.txt");
@@ -454,10 +490,14 @@ fn test_docs7_context7_citation_and_datasets_contracts() {
         && [
             "context7.json",
             "docs/docs.json",
+            "docs/containers-and-grammars.md",
             "CITATION.cff",
+            "datasets/CITATION.cff",
             "docs/protocols",
             "contrib/datasets/Cargo.toml",
+            "contrib/datasets/export_parquet.py",
             "contrib/datasets/verify_dataset.py",
+            "contrib/datasets/rlvr_reward.py",
         ]
         .iter()
         .any(|required_path| !Path::new(required_path).exists())
@@ -529,6 +569,66 @@ fn test_docs7_context7_citation_and_datasets_contracts() {
         citation_normalized.contains("license: MIT"),
         "CITATION.cff must declare license: MIT"
     );
+    let datasets_citation_raw =
+        fs::read_to_string("datasets/CITATION.cff").expect("Missing datasets/CITATION.cff");
+    let datasets_citation_normalized = datasets_citation_raw.replace("\r\n", "\n");
+    let root_release_date = citation_normalized
+        .lines()
+        .find(|line| line.trim_start().starts_with("date-released:"))
+        .map(str::trim);
+    let datasets_release_date = datasets_citation_normalized
+        .lines()
+        .find(|line| line.trim_start().starts_with("date-released:"))
+        .map(str::trim);
+    assert_eq!(
+        root_release_date,
+        Some("date-released: \"2026-12-24\""),
+        "CITATION.cff must declare date-released: \"2026-12-24\""
+    );
+    assert_eq!(
+        root_release_date, datasets_release_date,
+        "CITATION.cff and datasets/CITATION.cff must have matching date-released lines"
+    );
+
+    let containers_doc = fs::read_to_string("docs/containers-and-grammars.md")
+        .expect("Missing docs/containers-and-grammars.md");
+    let expected_dataset_configs: HashSet<&str> = [
+        "text_to_frasm",
+        "pcap_decompile_and_redact",
+        "compiler_dpo_repair",
+        "frasm_edit_and_refactor",
+        "wire_hex_to_frasm_and_summary",
+        "rlvr_verifiable_tasks",
+        "eval_benchmark",
+    ]
+    .into_iter()
+    .collect();
+    for &cfg_name in &expected_dataset_configs {
+        let expected_dir = PathBuf::from(format!("datasets/data/{cfg_name}"));
+        assert!(
+            expected_dir.is_dir(),
+            "Expected real dataset config directory {}",
+            expected_dir.display()
+        );
+        assert!(
+            containers_doc.contains(&format!("datasets/data/{cfg_name}")),
+            "docs/containers-and-grammars.md must mention datasets/data/{cfg_name}"
+        );
+    }
+    let mut scan_doc = containers_doc.as_str();
+    while let Some((_, after_prefix)) = scan_doc.split_once("datasets/data/") {
+        let cfg_name: String = after_prefix
+            .chars()
+            .take_while(|ch| ch.is_ascii_alphanumeric() || *ch == '_' || *ch == '-')
+            .collect();
+        assert!(
+            !cfg_name.is_empty()
+                && expected_dataset_configs.contains(cfg_name.as_str())
+                && Path::new(&format!("datasets/data/{cfg_name}")).is_dir(),
+            "docs/containers-and-grammars.md mentions non-existent dataset directory 'datasets/data/{cfg_name}'"
+        );
+        scan_doc = &after_prefix[cfg_name.len()..];
+    }
 
     let slugs_stdout = String::from_utf8(python_output.stdout).expect("UTF-8 page slugs");
     let mut frontmatter_errors = Vec::new();
@@ -613,6 +713,23 @@ fn test_docs7_context7_citation_and_datasets_contracts() {
         );
     }
 
+    let py_compile_output = Command::new("python3")
+        .env("PYTHONPYCACHEPREFIX", std::env::temp_dir())
+        .args([
+            "-m",
+            "py_compile",
+            "contrib/datasets/export_parquet.py",
+            "contrib/datasets/verify_dataset.py",
+            "contrib/datasets/rlvr_reward.py",
+        ])
+        .output()
+        .expect("invoke python3 -m py_compile on contrib/datasets/*.py");
+    assert!(
+        py_compile_output.status.success(),
+        "python3 -m py_compile failed on contrib/datasets/*.py:\n{}",
+        String::from_utf8_lossy(&py_compile_output.stderr)
+    );
+
     let verify_output = Command::new("python3")
         .arg("contrib/datasets/verify_dataset.py")
         .output()
@@ -629,22 +746,81 @@ fn test_docs7_context7_citation_and_datasets_contracts() {
 #[test]
 fn test_lexer_parser_and_textmate_keyword_sync() {
     let lexer_src = fs::read_to_string("src/lexer/mod.rs").expect("Missing src/lexer/mod.rs");
+    let keywords_src =
+        fs::read_to_string("src/lexer/keywords.rs").expect("Missing src/lexer/keywords.rs");
     assert!(
         !lexer_src.contains("ignore(ascii_case)"),
         "src/lexer/mod.rs must not use ignore(ascii_case)"
     );
-    let punct: HashSet<&str> = ["{", "}", "(", ")", "->", "<-", ","].into_iter().collect();
+    assert!(
+        !keywords_src.contains("ignore(ascii_case)"),
+        "src/lexer/keywords.rs must not use ignore(ascii_case)"
+    );
+    // Include `\"` for `Token::StringLit`'s opening-quote delimiter (`#[token("\"", lex_string_lit)]`).
+    let punct: HashSet<&str> = ["{", "}", "(", ")", "->", "<-", ",", r#"\""#]
+        .into_iter()
+        .collect();
     let mut keywords = HashSet::new();
+    let mut keyword_order = Vec::new();
     let mut variants = HashSet::new();
     let mut in_enum = false;
+    let mut in_builtin_table = false;
+
+    for line in keywords_src.lines() {
+        let trimmed = line.trim();
+        if trimmed.starts_with("pub(crate) const BUILTIN_KEYWORDS:") {
+            in_builtin_table = true;
+            continue;
+        }
+        if in_builtin_table {
+            if trimmed == "];" {
+                in_builtin_table = false;
+                continue;
+            }
+            for item in trimmed.split('"').skip(1).step_by(2) {
+                assert!(
+                    !item.is_empty()
+                        && item.chars().next().unwrap().is_ascii_lowercase()
+                        && item
+                            .chars()
+                            .all(|c| c.is_ascii_lowercase() || c.is_ascii_digit())
+                        && item != "loop",
+                    "Invalid lexer keyword '{item}' in src/lexer/keywords.rs"
+                );
+                assert!(
+                    keywords.insert(item.to_string()),
+                    "Duplicate lexer keyword '{item}' in BUILTIN_KEYWORDS"
+                );
+                keyword_order.push(item.to_string());
+            }
+        }
+    }
+    assert!(
+        keyword_order.windows(2).all(|pair| pair[0] < pair[1]),
+        "BUILTIN_KEYWORDS in src/lexer/keywords.rs must be strictly sorted and unique"
+    );
 
     for line in lexer_src.lines() {
         let trimmed = line.trim();
-        if let Some(rest) = trimmed.strip_prefix("#[token(\"")
-            && let Some(end_idx) = rest.find('"')
-        {
-            let tok = &rest[..end_idx];
-            if !punct.contains(tok) {
+        if let Some(rest) = trimmed.strip_prefix("#[token(\"") {
+            // Skip backslash-escaped characters so `#[token("\"", ...)]` does not truncate at `\"`.
+            let bytes = rest.as_bytes();
+            let mut i = 0;
+            let mut end_idx = None;
+            while let Some(&b) = bytes.get(i) {
+                match b {
+                    b'\\' => i += 2,
+                    b'"' => {
+                        end_idx = Some(i);
+                        break;
+                    }
+                    _ => i += 1,
+                }
+            }
+            if let Some(end_idx) = end_idx
+                && let Some(tok) = rest.get(..end_idx)
+                && !punct.contains(tok)
+            {
                 assert!(
                     !tok.is_empty()
                         && tok.chars().next().unwrap().is_ascii_lowercase()
@@ -914,4 +1090,67 @@ fn test_vscode_mime_nul_and_gitignore_sanity() {
             }
         }
     }
+}
+
+/// Scans all registered protocol modifiers for broad sensitive-field names and asserts every hit
+/// is either detected by `scan_confidential_inventory` or listed in the documented non-secret allowlist.
+#[test]
+fn test_registry_sensitive_modifier_confidential_coverage_contract() {
+    use frameassembly::reverse::confidential::scan_confidential_inventory;
+
+    const SENSITIVE_MODS: &[&str] = &[
+        "password",
+        "passwd",
+        "secret",
+        "authkey",
+        "privkey",
+        "apikey",
+        "community",
+        "engineid",
+        "serverkey",
+        "passphrase",
+    ];
+    // Explicitly documented non-secret numeric/structural modifiers matching broad audit names.
+    const NON_SECRET_ALLOWLIST: &[(&str, &str)] = &[("snmp1", "engineid"), ("snmp2", "engineid")];
+
+    let mut uncovered = Vec::new();
+    for meta in ALL_PROTOCOLS {
+        for &modifier in meta.modifiers {
+            if !SENSITIVE_MODS.contains(&modifier) {
+                continue;
+            }
+            if NON_SECRET_ALLOWLIST.contains(&(meta.keyword, modifier)) {
+                continue;
+            }
+            let sample_val = match (meta.keyword, modifier) {
+                ("rrcp" | "rldp", "authkey") => "0x1234",
+                ("ts2", "privkey") | ("foe", "password") => "135792468",
+                ("snmp3", "engineid") => "\"80001f8880abcdef12\"",
+                ("derp", "serverkey") => "\"01020304050607080102030405060708\"",
+                _ => "\"SuperSecretValue1234\"",
+            };
+            let snippet = format!(
+                "host h1 {{ ip 10.0.0.1 mac 02:00:00:00:00:01 }}\n\
+                 host h2 {{ ip 10.0.0.2 mac 02:00:00:00:00:02 }}\n\
+                 compile {{ h1 -> h2 {} {modifier} {sample_val} }}\n",
+                meta.keyword
+            );
+            let Ok(inv) = scan_confidential_inventory(&snippet) else {
+                uncovered.push(format!("{} {modifier} (lex failed)", meta.keyword));
+                continue;
+            };
+            if inv.credentials_count == 0
+                && inv.names_and_ids_count == 0
+                && inv.mac_and_l2_count == 0
+                && inv.payloads_and_bodies_count == 0
+            {
+                uncovered.push(format!("{} {modifier}", meta.keyword));
+            }
+        }
+    }
+    assert!(
+        uncovered.is_empty(),
+        "Uncovered sensitive modifiers in confidential.rs:\n{}",
+        uncovered.join("\n")
+    );
 }

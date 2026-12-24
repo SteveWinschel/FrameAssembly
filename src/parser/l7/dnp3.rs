@@ -19,41 +19,41 @@ use crate::parser::{ParsedField, Stream, parse_any_str, parse_u32, tag};
 pub(crate) fn parse_dnp3_field<'i, 'a>(input: &mut Stream<'i, 'a>) -> PResult<ParsedField<'a>> {
     alt((
         alt((
-            tag(Token::Dnp3)
+            tag(Token::Kw("dnp3"))
                 .map(|(_, s)| ParsedField::Protocol(Protocol::Dnp3, (s.start, s.len()))),
-            tag(Token::Confirm)
+            tag(Token::Kw("confirm"))
                 .map(|(_, s)| ParsedField::L7StringField("FUNC", "CONFIRM", (s.start, s.len()))),
-            tag(Token::Read)
+            tag(Token::Kw("read"))
                 .map(|(_, s)| ParsedField::L7StringField("FUNC", "READ", (s.start, s.len()))),
-            tag(Token::Write)
+            tag(Token::Kw("write"))
                 .map(|(_, s)| ParsedField::L7StringField("FUNC", "WRITE", (s.start, s.len()))),
-            tag(Token::Select)
+            tag(Token::Kw("select"))
                 .map(|(_, s)| ParsedField::L7StringField("FUNC", "SELECT", (s.start, s.len()))),
-            tag(Token::Operate)
+            tag(Token::Kw("operate"))
                 .map(|(_, s)| ParsedField::L7StringField("FUNC", "OPERATE", (s.start, s.len()))),
-            tag(Token::DirectOperate).map(|(_, s)| {
+            tag(Token::Kw("directoperate")).map(|(_, s)| {
                 ParsedField::L7StringField("FUNC", "DIRECT_OPERATE", (s.start, s.len()))
             }),
-            tag(Token::UnsolicitedResponse).map(|(_, s)| {
+            tag(Token::Kw("unsolicitedresponse")).map(|(_, s)| {
                 ParsedField::L7StringField("FUNC", "UNSOLICITED_RESPONSE", (s.start, s.len()))
             }),
         )),
         alt((
-            tag(Token::Response)
+            tag(Token::Kw("response"))
                 .map(|(_, s)| ParsedField::L7StringField("FUNC", "RESPONSE", (s.start, s.len()))),
-            (tag(Token::Func), parse_any_str).map(|((_, s), v)| {
+            (tag(Token::Kw("func")), parse_any_str).map(|((_, s), v)| {
                 ParsedField::L7StringField("FUNC", v, (s.start, s.end - s.start))
             }),
-            (tag(Token::Src), cut_err(parse_u32))
+            (tag(Token::Kw("src")), cut_err(parse_u32))
                 .map(|((_, s), v)| ParsedField::L7U32Field("SRC", v, (s.start, s.end - s.start))),
-            (tag(Token::Dst), cut_err(parse_u32))
+            (tag(Token::Kw("dst")), cut_err(parse_u32))
                 .map(|((_, s), v)| ParsedField::L7U32Field("DST", v, (s.start, s.end - s.start))),
-            (tag(Token::Group), parse_u32)
+            (tag(Token::Kw("group")), parse_u32)
                 .map(|((_, s), v)| ParsedField::L7U32Field("GROUP", v, (s.start, s.end - s.start))),
-            (tag(Token::Variation), cut_err(parse_u32)).map(|((_, s), v)| {
+            (tag(Token::Kw("variation")), cut_err(parse_u32)).map(|((_, s), v)| {
                 ParsedField::L7U32Field("VARIATION", v, (s.start, s.end - s.start))
             }),
-            (tag(Token::Crc), cut_err(parse_u32))
+            (tag(Token::Kw("crc")), cut_err(parse_u32))
                 .map(|((_, s), v)| ParsedField::L7U32Field("CRC", v, (s.start, s.end - s.start))),
         )),
     ))

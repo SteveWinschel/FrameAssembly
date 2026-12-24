@@ -15,9 +15,9 @@ use crate::parser::{ParsedField, Stream, parse_u16, tag};
 /// Parses a QinQ double-VLAN tag or field.
 pub(crate) fn parse_qinq_field<'i, 'a>(input: &mut Stream<'i, 'a>) -> PResult<ParsedField<'a>> {
     alt((
-        (tag(Token::Qinq), opt(parse_u16))
+        (tag(Token::Kw("qinq")), opt(parse_u16))
             .map(|((_, s), v)| ParsedField::Qinq(v.unwrap_or(1), (s.start, s.end - s.start))),
-        (tag(Token::InnerVlan), cut_err(parse_u16))
+        (tag(Token::Kw("innervlan")), cut_err(parse_u16))
             .map(|((_, s), v)| ParsedField::InnerVlan(v, (s.start, s.end - s.start))),
     ))
     .parse_next(input)

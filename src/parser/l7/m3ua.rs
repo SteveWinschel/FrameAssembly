@@ -16,20 +16,22 @@ use crate::parser::{ParsedField, Stream, parse_u32, tag};
 /// Parses primary `m3ua` protocol token and message-type flags (`<= 8` `alt` arms).
 fn parse_m3ua_flags<'i, 'a>(input: &mut Stream<'i, 'a>) -> PResult<ParsedField<'a>> {
     alt((
-        tag(Token::M3ua)
+        tag(Token::Kw("m3ua"))
             .map(|(_, s)| ParsedField::Protocol(Protocol::M3ua, (s.start, s.end - s.start))),
-        tag(Token::AspUp)
+        tag(Token::Kw("aspup"))
             .map(|(_, s)| ParsedField::L7Flag("M3UA_ASP_UP", (s.start, s.end - s.start))),
-        tag(Token::AspUpAck)
+        tag(Token::Kw("aspupack"))
             .map(|(_, s)| ParsedField::L7Flag("M3UA_ASP_UP_ACK", (s.start, s.end - s.start))),
-        tag(Token::AspActive)
+        tag(Token::Kw("aspactive"))
             .map(|(_, s)| ParsedField::L7Flag("M3UA_ASP_ACTIVE", (s.start, s.end - s.start))),
-        tag(Token::AspActiveAck)
+        tag(Token::Kw("aspactiveack"))
             .map(|(_, s)| ParsedField::L7Flag("M3UA_ASP_ACTIVE_ACK", (s.start, s.end - s.start))),
-        tag(Token::Beat).map(|(_, s)| ParsedField::L7Flag("M3UA_BEAT", (s.start, s.end - s.start))),
-        tag(Token::BeatAck)
+        tag(Token::Kw("beat"))
+            .map(|(_, s)| ParsedField::L7Flag("M3UA_BEAT", (s.start, s.end - s.start))),
+        tag(Token::Kw("beatack"))
             .map(|(_, s)| ParsedField::L7Flag("M3UA_BEAT_ACK", (s.start, s.end - s.start))),
-        tag(Token::Data).map(|(_, s)| ParsedField::L7Flag("M3UA_DATA", (s.start, s.end - s.start))),
+        tag(Token::Kw("data"))
+            .map(|(_, s)| ParsedField::L7Flag("M3UA_DATA", (s.start, s.end - s.start))),
     ))
     .parse_next(input)
 }
@@ -37,12 +39,12 @@ fn parse_m3ua_flags<'i, 'a>(input: &mut Stream<'i, 'a>) -> PResult<ParsedField<'
 /// Parses M3UA parameter value modifiers (`routingctx`, `opc`, `dpc`).
 fn parse_m3ua_params<'i, 'a>(input: &mut Stream<'i, 'a>) -> PResult<ParsedField<'a>> {
     alt((
-        (tag(Token::RoutingCtx), cut_err(parse_u32)).map(|((_, s), v)| {
+        (tag(Token::Kw("routingctx")), cut_err(parse_u32)).map(|((_, s), v)| {
             ParsedField::L7U32Field("M3UA_ROUTING_CTX", v, (s.start, s.end - s.start))
         }),
-        (tag(Token::Opc), cut_err(parse_u32))
+        (tag(Token::Kw("opc")), cut_err(parse_u32))
             .map(|((_, s), v)| ParsedField::L7U32Field("M3UA_OPC", v, (s.start, s.end - s.start))),
-        (tag(Token::Dpc), cut_err(parse_u32))
+        (tag(Token::Kw("dpc")), cut_err(parse_u32))
             .map(|((_, s), v)| ParsedField::L7U32Field("M3UA_DPC", v, (s.start, s.end - s.start))),
     ))
     .parse_next(input)

@@ -1,4 +1,4 @@
-# FrameAssembly - A language for creating, editing & sanitizing PCAPs
+# FrameAssembly - A language for creating & editing PCAPs
 
 [![Try in Browser](https://img.shields.io/badge/Try%20in%20Browser-frameassembly--lang.dev-0ea5e9.svg)](https://frameassembly-lang.dev/)
 [![Learn FrameAssembly](https://img.shields.io/badge/Learn-frameassembly--lang.dev%2Flearn-8b5cf6.svg)](https://frameassembly-lang.dev/learn)

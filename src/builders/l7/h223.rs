@@ -7,20 +7,30 @@ use alloc::vec::Vec;
 use crate::ast::H223Spec;
 use crate::builders::WireContext;
 
-/// Default zero-modifier `h223` wire payload verified against `sharkd 4.6.10`.
-pub(crate) const DEFAULT_BODY: &[u8] = &[0xE1, 0x4D, 0x00, 0x01, 0x02, 0xE1, 0x4D, 0xE1, 0x4D];
-
-/// Builds a `h223` wire payload from `spec` and `payload_bytes`.
+/// Builds an `h223` wire payload from `spec` and `payload_bytes`.
 pub fn build_h223_payload(
     _ctx: &WireContext<'_>,
     spec: &H223Spec,
     payload_bytes: &[u8],
 ) -> Vec<u8> {
-    let _ = spec;
-    let mut body = Vec::with_capacity(DEFAULT_BODY.len() + payload_bytes.len());
-    body.extend_from_slice(DEFAULT_BODY);
-    if !payload_bytes.is_empty() {
-        body.extend_from_slice(payload_bytes);
+    let syncflag = spec.syncflag.unwrap_or(0xE14D);
+    let mc = spec.mc.unwrap_or(0) & 0x0F;
+    let mpl = spec.mpl.unwrap_or(1);
+
+    let mut out = Vec::with_capacity(9 + payload_bytes.len());
+    out.extend_from_slice(&syncflag.to_be_bytes());
+    out.push(mc);
+    out.push(mpl);
+    if spec.vc.is_some() || spec.al2seq.is_some() {
+        out.extend_from_slice(&spec.vc.unwrap_or(0).to_be_bytes());
+        out.push(spec.al2seq.unwrap_or(0));
+    } else {
+        out.push(0x02);
+        out.extend_from_slice(&syncflag.to_be_bytes());
     }
-    body
+    out.extend_from_slice(&syncflag.to_be_bytes());
+    if !payload_bytes.is_empty() {
+        out.extend_from_slice(payload_bytes);
+    }
+    out
 }

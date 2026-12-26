@@ -13,17 +13,32 @@ pub(crate) const DEFAULT_BODY: &[u8] = &[
     0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00,
 ];
 
+/// Default 4-byte zero host key preserved in `DEFAULT_BODY`.
+const DEFAULT_HOSTKEY: &[u8] = &[0u8; 4];
+
 /// Builds a `vmwarehb` wire payload from `spec` and `payload_bytes`.
 pub fn build_vmwarehb_payload(
     _ctx: &WireContext<'_>,
     spec: &VmwarehbSpec,
     payload_bytes: &[u8],
 ) -> Vec<u8> {
-    let _ = spec;
-    let mut body = Vec::with_capacity(DEFAULT_BODY.len() + payload_bytes.len());
-    body.extend_from_slice(DEFAULT_BODY);
-    if !payload_bytes.is_empty() {
+    if *spec == VmwarehbSpec::default() {
+        let mut body = Vec::with_capacity(DEFAULT_BODY.len() + payload_bytes.len());
+        body.extend_from_slice(DEFAULT_BODY);
         body.extend_from_slice(payload_bytes);
+        return body;
     }
-    body
+
+    let hostkey = spec.hostkey.as_deref().unwrap_or(DEFAULT_HOSTKEY);
+    let mut out = Vec::with_capacity(28 + hostkey.len() + payload_bytes.len());
+    out.extend_from_slice(&spec.magic.unwrap_or(1).to_le_bytes());
+    out.extend_from_slice(&spec.buildnum.unwrap_or(0).to_le_bytes());
+    out.extend_from_slice(&spec.serverid.unwrap_or(0).to_le_bytes());
+    out.extend_from_slice(hostkey);
+    out.extend_from_slice(&spec.changegen.unwrap_or(0).to_le_bytes());
+    out.extend_from_slice(&spec.specgen.unwrap_or(0).to_le_bytes());
+    out.extend_from_slice(&spec.bundlever.unwrap_or(0).to_le_bytes());
+    out.extend_from_slice(&spec.hbcounter.unwrap_or(0).to_le_bytes());
+    out.extend_from_slice(payload_bytes);
+    out
 }

@@ -34,7 +34,7 @@ pub(crate) fn dissect_gue(payload: &[u8]) -> Option<ProtocolDissection> {
     push_if(&mut tokens, "gueflags", gueflags, 0);
     push_bytes_if(&mut tokens, "extdata", ext, &[]);
     let rest = payload.get(ext_end..).unwrap_or(&[]);
-    let resid = if rest == &def[4..] {
+    let resid = if rest == def.get(4..).unwrap_or(&[]) {
         alloc::vec::Vec::new()
     } else {
         rest.to_vec()

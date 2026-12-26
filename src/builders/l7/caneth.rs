@@ -7,22 +7,29 @@ use alloc::vec::Vec;
 use crate::ast::CanethSpec;
 use crate::builders::WireContext;
 
-/// Default zero-modifier `caneth` wire payload verified against `sharkd 4.6.10`.
-pub(crate) const DEFAULT_BODY: &[u8] = &[
-    0x49, 0x53, 0x4F, 0x31, 0x31, 0x38, 0x39, 0x38, 0x01, 0x00, 0x00, 0x00,
-];
-
 /// Builds a `caneth` wire payload from `spec` and `payload_bytes`.
 pub fn build_caneth_payload(
     _ctx: &WireContext<'_>,
     spec: &CanethSpec<'_>,
     payload_bytes: &[u8],
 ) -> Vec<u8> {
-    let _ = spec;
-    let mut body = Vec::with_capacity(DEFAULT_BODY.len() + payload_bytes.len());
-    body.extend_from_slice(DEFAULT_BODY);
-    if !payload_bytes.is_empty() {
-        body.extend_from_slice(payload_bytes);
+    let mut magic = [0u8; 8];
+    let mb = spec.magic.unwrap_or("ISO11898").as_bytes();
+    let mlen = mb.len().min(8);
+    if let Some(src) = mb.get(..mlen)
+        && let Some(dst) = magic.get_mut(..mlen)
+    {
+        dst.copy_from_slice(src);
     }
-    body
+    let data = spec.data.as_deref().unwrap_or(&[]);
+    let mut out = Vec::with_capacity(12 + data.len() + payload_bytes.len());
+    out.extend_from_slice(&magic);
+    out.push(spec.version.unwrap_or(1));
+    out.push(spec.frames.unwrap_or(0));
+    out.extend_from_slice(&spec.options.unwrap_or(0).to_be_bytes());
+    out.extend_from_slice(data);
+    if !payload_bytes.is_empty() {
+        out.extend_from_slice(payload_bytes);
+    }
+    out
 }

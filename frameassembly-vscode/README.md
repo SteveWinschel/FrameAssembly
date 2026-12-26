@@ -1,34 +1,36 @@
-# FrameAssembly (.frasm v3.8.0) - Syntax Highlighting & Live Linter
+# FrameAssembly (.frasm v3.9.0) - Syntax Highlighting & Live Linter
 
 [**Try in Browser**](https://frameassembly-lang.dev/) • [**Learn**](https://frameassembly-lang.dev/learn) • [**Documentation**](https://frameassembly-lang.dev/docs) • [**Use Cases**](https://frameassembly-lang.dev/use-cases) • [**Crates.io (`cargo install frameassembly`)**](https://crates.io/crates/frameassembly) • [**GitHub**](https://github.com/SteveWinschel/FrameAssembly)
 
-Syntax highlighting, editor navigation, and live WebAssembly error checking for **FrameAssembly** (`.frasm` v3.8.0) files across 1,175 Layer 2 through Layer 7 protocols (`221` L2, `138` L3, `8` L4, `808` L7), built for engineers generating and editing traffic captures for Wireshark, `tshark`, `tcpreplay`, Suricata, Zeek, Checkmk, and Zabbix.
+Syntax highlighting, editor navigation, and live WebAssembly diagnostics for **FrameAssembly** (`.frasm` v3.9.0) across **1,175 Layer 2–Layer 7 protocols** (`221` L2, `138` L3, `8` L4, `808` L7), built for practitioners generating and editing packet captures for Wireshark, `tshark`, `tcpreplay`, Suricata, Zeek, Checkmk, and Zabbix.
 
 ## Features
 
 1. **Syntax Highlighting & Snippets (`.frasm` & Markdown Runbooks):**
-   - Highlights `host`, `flow`, `repeat`, and `compile` blocks, all 1,175 protocols and modifiers, IPv4/IPv6/MAC addresses, OIDs, and `wait` durations (`ns`, `us`, `ms`, `s`, `m`) using `source.frameassembly` (`text/vnd.frameassembly`).
-   - Provides structural snippets for `host`, `flow`, `compile`, and `repeat` blocks, and highlights fenced ```` ```frameassembly ```` and ```` ```frasm ```` blocks inside Markdown (`markdown.frameassembly.codeblock`).
-   - Configures `//` comments, hyphen-aware selection (`fw-dmz-01`), `{...}`/`(...)`/`"..."` pairs, and the `.frasm` file icon without colliding with x86 Flat Assembler (`;` comments) or FPGA FASM (`#` comments).
-2. **Live Linting & 1-Click Quick Fixes:**
-   - Validates `.frasm` code in memory with the bundled WebAssembly engine for unknown keywords, out-of-range fields, mixed IPv4/IPv6 endpoints, and missing hosts.
-   - Offers `Ctrl+.` / `Cmd+.` Quick Fixes to turn pasted `ECHO_REQUEST`, `inner_vlan`, `sport`, or `#` comments into `echorequest`, `innervlan`, `srcport`, or `//`.
-3. **Hover Cards, Outline, Go-to-Definition & Keyword Completions:**
-   - Shows protocol layer, default transport/port, and valid modifiers on hover.
-   - Populates the Document Outline for `host`, `flow`, and `compile` blocks, supports Go-to-Definition (`F12`) on `host` and `flow` references, and offers context-aware keyword completions.
-4. **Restricted Mode & Browser Editor Ready:**
-   - Runs read-only in memory without writing files, spawning shell processes, or opening network connections.
+   - Highlights `host`, `flow`, `repeat`, and `compile` blocks, all 1,175 protocols and modifiers, IPv4/IPv6/MAC literals, OIDs, and `wait` durations (`ns`, `us`, `ms`, `s`, `m`) via `source.frameassembly` (`text/vnd.frameassembly`).
+   - Bundles declarative snippets for `host`, `flow`, `compile`, and `repeat`, plus fenced ```` ```frameassembly ```` and ```` ```frasm ```` highlighting inside Markdown (`markdown.frameassembly.codeblock`).
+   - Configures `//` comments, hyphen-aware identifier selection (`fw-dmz-01`), `{...}`/`(...)`/`"..."` pairs, and the `.frasm` icon without colliding with x86 Flat Assembler (`;` comments) or FPGA FASM (`#` comments).
+2. **Live WebAssembly Linting & 1-Click Quick Fixes:**
+   - Validates `.frasm` code in memory as you type for unknown keywords, modifier arity mistakes, out-of-range fields, mixed IPv4/IPv6 endpoints, and undeclared hosts.
+   - Provides `Ctrl+.` / `Cmd+.` Quick Fixes to rewrite `ECHO_REQUEST`, `inner_vlan`, `sport`, or `#` comments into `echorequest`, `innervlan`, `srcport`, or `//`.
+3. **Hover Cards, Outline, Go-to-Definition & Completions:**
+   - Displays OSI layer, default transport/port, and valid modifiers on hover.
+   - Populates the Document Outline for `host`, `flow`, and `compile` blocks, jumps to `host` and `flow` definitions (`F12`), and offers context-aware keyword completions.
+4. **Restricted Mode & Web Editor Ready:**
+   - Runs read-only in memory with zero file writes, shell spawns, or network sockets.
    - Works in VS Code Restricted Mode, `vscode.dev` / `github.dev`, Cursor, Windsurf, VSCodium, and Antigravity.
 
 ## Companion CLI
 
-Install the `frameassembly` CLI to compile `.frasm` files into `.pcap` / `.pcapng`, inspect packet ladders, or reverse captures:
+Install the `frameassembly` CLI to compile `.frasm` files into `.pcap` / `.pcapng`, inspect packet ladders, or reverse and sanitize captures (file-based; positional output and `-o`/`--output` are mutually exclusive):
 
 ```sh
 cargo install frameassembly
-frameassembly demo.frasm         # writes demo.pcap (pass demo.pcapng for PCAPNG)
-frameassembly show demo.frasm    # prints terminal packet ladder
-frameassembly reverse cap.pcap   # decompiles capture into cap.frasm
+frameassembly demo.frasm                            # writes demo.pcap
+frameassembly demo.frasm -o demo.pcapng             # writes PCAPNG (or positional: frameassembly demo.frasm demo.pcapng)
+frameassembly show demo.frasm                       # prints terminal packet ladder (zero disk writes)
+frameassembly reverse cap.pcap -o cap.frasm         # decompiles capture (or positional: frameassembly reverse cap.pcap cap.frasm)
+frameassembly reverse -c cap.pcap -o sanitized.frasm # interactive [Y/n] 5-category redaction (TTY required)
 ```
 
 Prebuilt OS archives and `.deb` packages live on [**GitHub Releases**](https://github.com/SteveWinschel/FrameAssembly/releases/latest); full CLI options live at [**frameassembly-lang.dev/docs**](https://frameassembly-lang.dev/docs).

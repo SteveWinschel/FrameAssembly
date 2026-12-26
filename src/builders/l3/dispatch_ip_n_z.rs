@@ -402,13 +402,20 @@ pub(super) fn try_build_l3_ip_n_z(
             )
         }
         Protocol::Rgmp => {
-            let body = match &stmt.protocol_spec {
-                Some(ProtocolSpec::Rgmp(spec)) => {
-                    super::rgmp::build_rgmp_payload(ctx, spec, payload_bytes)
-                }
-                _ => super::rgmp::build_rgmp_payload(ctx, &Default::default(), payload_bytes),
+            let (body, use_mcast, force_ttl1) = match &stmt.protocol_spec {
+                Some(ProtocolSpec::Rgmp(spec)) => (
+                    super::rgmp::build_rgmp_payload(ctx, spec, payload_bytes),
+                    spec.mcastdst != Some(false),
+                    spec.ttlone == Some(true),
+                ),
+                _ => (
+                    super::rgmp::build_rgmp_payload(ctx, &Default::default(), payload_bytes),
+                    true,
+                    false,
+                ),
             };
-            let dst_ip = if ctx.dst_ip.is_ipv4()
+            let dst_ip = if use_mcast
+                && ctx.dst_ip.is_ipv4()
                 && !matches!(ctx.dst_ip, IpAddr::V4(v4) if v4.is_multicast())
             {
                 IpAddr::V4(Ipv4Addr::new(224, 0, 0, 25))
@@ -421,7 +428,11 @@ pub(super) fn try_build_l3_ip_n_z(
                 } else {
                     ctx.dst_mac
                 };
-            let ip_pkt = match build_ip_packet(ctx.src_ip, dst_ip, 2, ctx.l3, &body) {
+            let mut l3_eff = ctx.l3.clone();
+            if force_ttl1 && l3_eff.ttl.is_none() {
+                l3_eff.ttl = Some(1);
+            }
+            let ip_pkt = match build_ip_packet(ctx.src_ip, dst_ip, 2, &l3_eff, &body) {
                 Ok(p) => p,
                 Err(e) => return Some(Err(err_msg(e))),
             };

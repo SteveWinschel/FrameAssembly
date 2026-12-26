@@ -204,11 +204,19 @@ pub(crate) fn dissect_l7(
     .or_else(|| dissect_infra(transport, payload, src_port, dst_port, is_ipv6, ep_ctx))
     .or_else(|| dissect_web(transport, payload, src_port, dst_port, ep_ctx))
     .or_else(|| dissect_data_ot(transport, src_port, dst_port, payload))?;
-    if transport.is_universal_carrier()
-        && out.explicit_transport.is_none()
-        && !(transport == TransportProto::Sctp && crate::backend::is_native_sctp(&out.protocol))
-    {
-        out.explicit_transport = Some(transport);
+    if out.explicit_transport.is_none() {
+        let meta = crate::ast::registry::protocol_meta(out.protocol);
+        let needs_explicit = (transport.is_universal_carrier()
+            && !(transport == TransportProto::Sctp
+                && crate::backend::is_native_sctp(&out.protocol)))
+            || (matches!(
+                meta.transport,
+                crate::ast::registry::TransportClass::L7DualTcpUdp
+            ) && ((transport == TransportProto::Tcp && !meta.default_tcp)
+                || (transport == TransportProto::Udp && meta.default_tcp)));
+        if needs_explicit {
+            out.explicit_transport = Some(transport);
+        }
     }
     Some(out)
 }

@@ -7,8 +7,8 @@ use alloc::vec::Vec;
 use crate::ast::Cp2179Spec;
 use crate::builders::WireContext;
 
-/// Default zero-modifier `cp2179` wire payload verified against `sharkd 4.6.10`.
-pub(crate) const DEFAULT_BODY: &[u8] = &[0x01, 0x02, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00];
+/// Default 4-byte zero payload trailer.
+pub(crate) const DEFAULT_DATA: &[u8] = &[0x00; 4];
 
 /// Builds a `cp2179` wire payload from `spec` and `payload_bytes`.
 pub fn build_cp2179_payload(
@@ -16,11 +16,15 @@ pub fn build_cp2179_payload(
     spec: &Cp2179Spec,
     payload_bytes: &[u8],
 ) -> Vec<u8> {
-    let _ = spec;
-    let mut body = Vec::with_capacity(DEFAULT_BODY.len() + payload_bytes.len());
-    body.extend_from_slice(DEFAULT_BODY);
+    let data = spec.data.as_deref().unwrap_or(DEFAULT_DATA);
+    let mut out = Vec::with_capacity(4 + data.len() + payload_bytes.len());
+    out.push(spec.rtuaddr.unwrap_or(1));
+    out.push(spec.func.unwrap_or(2));
+    out.push(spec.masteraddr.unwrap_or(0));
+    out.push(u8::from(spec.reqframe.unwrap_or(false)));
+    out.extend_from_slice(data);
     if !payload_bytes.is_empty() {
-        body.extend_from_slice(payload_bytes);
+        out.extend_from_slice(payload_bytes);
     }
-    body
+    out
 }

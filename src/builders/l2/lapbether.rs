@@ -21,10 +21,12 @@ pub fn build_lapbether_frame(
     spec: &LapbetherSpec,
     payload_bytes: &[u8],
 ) -> Result<Vec<u8>, CompilerError> {
-    let lapblen = spec.lapblen.unwrap_or(4);
+    let data = spec.lapbdata.as_deref().unwrap_or(&[0u8; 2]);
+    let lapblen = spec
+        .lapblen
+        .unwrap_or_else(|| u16::try_from(2usize.saturating_add(data.len())).unwrap_or(u16::MAX));
     let addr = spec.addr.unwrap_or(1);
     let ctrl = spec.ctrl.unwrap_or(1);
-    let data = spec.lapbdata.as_deref().unwrap_or(&[0u8; 2]);
     let mut body = Vec::with_capacity(DEFAULT_BODY.len().max(4 + data.len()) + payload_bytes.len());
     body.extend_from_slice(&lapblen.to_le_bytes());
     body.push(addr);

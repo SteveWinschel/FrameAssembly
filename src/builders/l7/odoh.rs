@@ -2,27 +2,17 @@
 //!
 //! Standard: RFC 9230 (<https://datatracker.ietf.org/doc/html/rfc9230>).
 
+use alloc::string::String;
 use alloc::vec::Vec;
+use core::fmt::Write as _;
 
 use crate::ast::OdohSpec;
 use crate::builders::WireContext;
 
-/// Default zero-modifier `odoh` wire payload verified against `sharkd 4.6.10`.
-pub(crate) const DEFAULT_BODY: &[u8] = &[
-    0x50, 0x4F, 0x53, 0x54, 0x20, 0x2F, 0x64, 0x6E, 0x73, 0x2D, 0x71, 0x75, 0x65, 0x72, 0x79, 0x20,
-    0x48, 0x54, 0x54, 0x50, 0x2F, 0x31, 0x2E, 0x31, 0x0D, 0x0A, 0x48, 0x6F, 0x73, 0x74, 0x3A, 0x20,
-    0x6F, 0x64, 0x6F, 0x68, 0x2E, 0x65, 0x78, 0x61, 0x6D, 0x70, 0x6C, 0x65, 0x2E, 0x74, 0x65, 0x73,
-    0x74, 0x0D, 0x0A, 0x43, 0x6F, 0x6E, 0x74, 0x65, 0x6E, 0x74, 0x2D, 0x54, 0x79, 0x70, 0x65, 0x3A,
-    0x20, 0x61, 0x70, 0x70, 0x6C, 0x69, 0x63, 0x61, 0x74, 0x69, 0x6F, 0x6E, 0x2F, 0x6F, 0x62, 0x6C,
-    0x69, 0x76, 0x69, 0x6F, 0x75, 0x73, 0x2D, 0x64, 0x6E, 0x73, 0x2D, 0x6D, 0x65, 0x73, 0x73, 0x61,
-    0x67, 0x65, 0x0D, 0x0A, 0x41, 0x63, 0x63, 0x65, 0x70, 0x74, 0x3A, 0x20, 0x61, 0x70, 0x70, 0x6C,
-    0x69, 0x63, 0x61, 0x74, 0x69, 0x6F, 0x6E, 0x2F, 0x6F, 0x62, 0x6C, 0x69, 0x76, 0x69, 0x6F, 0x75,
-    0x73, 0x2D, 0x64, 0x6E, 0x73, 0x2D, 0x6D, 0x65, 0x73, 0x73, 0x61, 0x67, 0x65, 0x0D, 0x0A, 0x43,
-    0x6F, 0x6E, 0x74, 0x65, 0x6E, 0x74, 0x2D, 0x4C, 0x65, 0x6E, 0x67, 0x74, 0x68, 0x3A, 0x20, 0x31,
-    0x33, 0x0D, 0x0A, 0x43, 0x6F, 0x6E, 0x6E, 0x65, 0x63, 0x74, 0x69, 0x6F, 0x6E, 0x3A, 0x20, 0x63,
-    0x6C, 0x6F, 0x73, 0x65, 0x0D, 0x0A, 0x0D, 0x0A, 0x01, 0x00, 0x04, 0x01, 0x02, 0x03, 0x04, 0x00,
-    0x04, 0xAA, 0xBB, 0xCC, 0xDD,
-];
+/// Default 4-byte ODoH KeyConfig identifier placeholder.
+pub(crate) const DEFAULT_KEYID: [u8; 4] = [0x01, 0x02, 0x03, 0x04];
+/// Default 4-byte HPKE-encrypted DNS message placeholder.
+pub(crate) const DEFAULT_ENCRYPTED: [u8; 4] = [0xAA, 0xBB, 0xCC, 0xDD];
 
 /// Builds a `odoh` wire payload from `spec` and `payload_bytes`.
 pub fn build_odoh_payload(
@@ -30,11 +20,46 @@ pub fn build_odoh_payload(
     spec: &OdohSpec<'_>,
     payload_bytes: &[u8],
 ) -> Vec<u8> {
-    let _ = spec;
-    let mut body = Vec::with_capacity(DEFAULT_BODY.len() + payload_bytes.len());
-    body.extend_from_slice(DEFAULT_BODY);
-    if !payload_bytes.is_empty() {
-        body.extend_from_slice(payload_bytes);
+    let default_mt = if spec.status.is_some() { 2 } else { 1 };
+    let msgtype = spec.msgtype.unwrap_or(default_mt);
+    let keyid = spec.keyid.as_deref().unwrap_or(&DEFAULT_KEYID);
+    let encrypted = spec.encrypted.as_deref().unwrap_or(&DEFAULT_ENCRYPTED);
+    let mut msg = Vec::with_capacity(5 + keyid.len() + encrypted.len());
+    msg.push(msgtype);
+    msg.extend_from_slice(&(keyid.len().min(u16::MAX as usize) as u16).to_be_bytes());
+    msg.extend_from_slice(keyid);
+    msg.extend_from_slice(&(encrypted.len().min(u16::MAX as usize) as u16).to_be_bytes());
+    msg.extend_from_slice(encrypted);
+
+    let mut head = String::new();
+    if let Some(status) = spec.status {
+        let reason = match status {
+            200 => "OK",
+            400 => "Bad Request",
+            401 => "Unauthorized",
+            502 => "Bad Gateway",
+            _ => "OK",
+        };
+        let _ = write!(
+            head,
+            "HTTP/1.1 {status} {reason}\r\nContent-Type: application/oblivious-dns-message\r\nContent-Length: {}\r\nConnection: close\r\n\r\n",
+            msg.len()
+        );
+    } else {
+        let method = spec.method.unwrap_or("POST");
+        let uri = spec.uri.unwrap_or("/dns-query");
+        let hosthdr = spec.hosthdr.unwrap_or("odoh.example.test");
+        let _ = write!(
+            head,
+            "{method} {uri} HTTP/1.1\r\nHost: {hosthdr}\r\nContent-Type: application/oblivious-dns-message\r\nAccept: application/oblivious-dns-message\r\nContent-Length: {}\r\nConnection: close\r\n\r\n",
+            msg.len()
+        );
     }
-    body
+    let mut out = Vec::with_capacity(head.len() + msg.len() + payload_bytes.len());
+    out.extend_from_slice(head.as_bytes());
+    out.extend_from_slice(&msg);
+    if !payload_bytes.is_empty() {
+        out.extend_from_slice(payload_bytes);
+    }
+    out
 }

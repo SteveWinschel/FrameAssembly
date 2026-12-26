@@ -1746,5 +1746,40 @@ fn dissect_udp_primary(src_port: u16, dst_port: u16, payload: &[u8]) -> Option<P
     {
         return Some(d);
     }
+    if (src_port == 44109 || dst_port == 44109)
+        && let Some(d) = super::li5g::dissect_li5g(payload)
+    {
+        return Some(d);
+    }
+    if (src_port == 11 || dst_port == 11)
+        && let Some(d) = super::systat::dissect_systat(payload)
+    {
+        return Some(d);
+    }
+    if (src_port == 44110 || dst_port == 44110)
+        && let Some(d) = super::lsc::dissect_lsc(payload)
+    {
+        return Some(d);
+    }
+    if (src_port == 4061 || dst_port == 4061)
+        && let Some(d) = super::icep::dissect_icep(payload)
+    {
+        return Some(d);
+    }
+    if (src_port == 6801 || dst_port == 6801)
+        && let Some(d) = super::hsfz::dissect_hsfz(payload)
+    {
+        return Some(d);
+    }
+    if (src_port == 44103 || dst_port == 44103)
+        && let Some(d) = super::h245::dissect_h245(payload)
+    {
+        return Some(d);
+    }
+    if (src_port == 1547 || dst_port == 1547)
+        && let Some(d) = super::laplink::dissect_laplink(payload)
+    {
+        return Some(d);
+    }
     None
 }

@@ -7,11 +7,10 @@ use alloc::vec::Vec;
 use crate::ast::MbusSpec;
 use crate::builders::WireContext;
 
-/// Default zero-modifier `mbus` wire payload verified against `sharkd 4.6.10`.
-pub(crate) const DEFAULT_BODY: &[u8] = &[
-    0x68, 0x0F, 0x0F, 0x68, 0x08, 0x01, 0x72, 0x78, 0x56, 0x34, 0x12, 0xA5, 0x11, 0x01, 0x07, 0x01,
-    0x00, 0x00, 0x00, 0x4E, 0x16,
-];
+/// Computes the EN 13757-2 8-bit wrapping additive checksum.
+pub(crate) fn mbus_checksum(bytes: &[u8]) -> u8 {
+    bytes.iter().fold(0u8, |acc, &b| acc.wrapping_add(b))
+}
 
 /// Builds a `mbus` wire payload from `spec` and `payload_bytes`.
 pub fn build_mbus_payload(
@@ -19,9 +18,36 @@ pub fn build_mbus_payload(
     spec: &MbusSpec<'_>,
     payload_bytes: &[u8],
 ) -> Vec<u8> {
-    let _ = spec;
-    let mut body = Vec::with_capacity(DEFAULT_BODY.len() + payload_bytes.len());
-    body.extend_from_slice(DEFAULT_BODY);
+    let ft = spec.frametype.unwrap_or("long");
+    let ctrl = spec.ctrl.unwrap_or(0x08);
+    let addr = spec.addr.unwrap_or(1);
+    let mut body = Vec::with_capacity(32 + payload_bytes.len());
+    if ft.eq_ignore_ascii_case("single") {
+        body.push(0xE5);
+    } else if ft.eq_ignore_ascii_case("short") {
+        let ck = spec.checksum.unwrap_or_else(|| ctrl.wrapping_add(addr));
+        body.extend_from_slice(&[0x10, ctrl, addr, ck, 0x16]);
+    } else {
+        let userdata = spec.userdata.as_deref().unwrap_or(&[]);
+        let mut inner = Vec::with_capacity(15 + userdata.len());
+        inner.push(ctrl);
+        inner.push(addr);
+        inner.push(spec.ci.unwrap_or(0x72));
+        inner.extend_from_slice(&spec.ident.unwrap_or(0x1234_5678).to_le_bytes());
+        inner.extend_from_slice(&spec.manuf.unwrap_or(0x11A5).to_le_bytes());
+        inner.push(spec.mbusver.unwrap_or(1));
+        inner.push(spec.devtype.unwrap_or(7));
+        inner.push(spec.accessno.unwrap_or(1));
+        inner.push(spec.status.unwrap_or(0));
+        inner.extend_from_slice(&[0x00, 0x00]);
+        inner.extend_from_slice(userdata);
+        let len_byte = inner.len().min(255) as u8;
+        let ck = spec.checksum.unwrap_or_else(|| mbus_checksum(&inner));
+        body.extend_from_slice(&[0x68, len_byte, len_byte, 0x68]);
+        body.extend_from_slice(&inner);
+        body.push(ck);
+        body.push(0x16);
+    }
     if !payload_bytes.is_empty() {
         body.extend_from_slice(payload_bytes);
     }

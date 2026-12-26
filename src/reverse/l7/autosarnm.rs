@@ -3,20 +3,29 @@
 //! Standard: AUTOSAR Specification of UDP Network Management.
 
 use alloc::string::String;
+use alloc::vec::Vec;
 
 use crate::ast::Protocol;
-use crate::reverse::ProtocolDissection;
+use crate::reverse::carriers::push_bytes_if;
+use crate::reverse::{ProtocolDissection, push_if, sd};
 
-/// Attempts to dissect a `autosarnm` wire payload back into canonical `.frasm` tokens.
+/// Attempts to dissect an `autosarnm` wire payload back into canonical `.frasm` tokens.
 pub(crate) fn dissect_autosarnm(payload: &[u8]) -> Option<ProtocolDissection> {
-    let def = crate::builders::l7::autosarnm::DEFAULT_BODY;
-    if payload.starts_with(def) {
-        return Some(ProtocolDissection {
-            protocol: Protocol::Autosarnm,
-            tokens: String::from("autosarnm"),
-            residual_payload: payload.get(def.len()..).unwrap_or(&[]).to_vec(),
-            explicit_transport: None,
-        });
+    if payload.len() < 2 {
+        return None;
     }
-    None
+    let nodeid = *payload.first()?;
+    let cbv = *payload.get(1)?;
+    let userdata = payload.get(2..).unwrap_or(&[]);
+
+    let mut t = String::from("autosarnm");
+    push_if(&mut t, "nodeid", nodeid, 1);
+    push_if(&mut t, "cbv", cbv, 0);
+    push_bytes_if(
+        &mut t,
+        "userdata",
+        userdata,
+        crate::builders::l7::autosarnm::DEFAULT_USERDATA,
+    );
+    Some(sd(Protocol::Autosarnm, t, Vec::new()))
 }

@@ -23,8 +23,9 @@ pub(crate) fn dissect_gopher(payload: &[u8]) -> Option<ProtocolDissection> {
     let mut t = String::from("gopher");
     let cols: alloc::vec::Vec<&str> = line.split('\t').collect();
     if cols.len() >= 4 && !cols[0].is_empty() {
-        let itemtype = cols[0].as_bytes()[0];
-        let display = cols[0].get(1..)?;
+        let ch = cols[0].chars().next()?;
+        let itemtype = u8::try_from(u32::from(ch)).ok()?;
+        let display = cols[0].get(ch.len_utf8()..)?;
         let selector = cols[1];
         let serverhost = cols[2];
         let port = cols[3].parse::<u16>().ok()?;

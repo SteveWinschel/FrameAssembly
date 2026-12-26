@@ -507,15 +507,45 @@ pub(super) fn try_build_l2_a_m(
             }
             .map_err(err_msg),
         ),
-        Protocol::Ecpri => Some(
-            match &stmt.protocol_spec {
+        Protocol::Ecpri => {
+            let frame_res = match &stmt.protocol_spec {
                 Some(ProtocolSpec::Ecpri(spec)) => {
                     super::ecpri::build_ecpri_frame(ctx, spec, payload_bytes)
                 }
                 _ => super::ecpri::build_ecpri_frame(ctx, &Default::default(), payload_bytes),
+            };
+            if stmt.l4.transport == Some(crate::ast::TransportProto::Udp) {
+                let frame = match frame_res {
+                    Ok(f) => f,
+                    Err(e) => return Some(Err(err_msg(e))),
+                };
+                let body = frame.get(14..).unwrap_or(&frame);
+                let target_port = if dst_port == 0 { 44798 } else { dst_port };
+                Some(
+                    build_wire_packet(
+                        ctx.src_ip,
+                        ctx.dst_ip,
+                        ctx.src_mac,
+                        ctx.dst_mac,
+                        &stmt.l2,
+                        ctx.l3,
+                        &stmt.l4,
+                        false,
+                        src_port,
+                        target_port,
+                        &stmt.flags,
+                        seq,
+                        ack_num,
+                        stmt.win,
+                        stmt.urgent,
+                        Some(body),
+                    )
+                    .map_err(err_msg),
+                )
+            } else {
+                Some(frame_res.map_err(err_msg))
             }
-            .map_err(err_msg),
-        ),
+        }
         Protocol::Ectp => Some(
             match &stmt.protocol_spec {
                 Some(ProtocolSpec::Ectp(spec)) => {

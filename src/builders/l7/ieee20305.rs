@@ -25,7 +25,7 @@ pub fn build_ieee20305_payload(
     if status != 0 {
         let _ = write!(
             head,
-            "HTTP/1.1 {status} OK\r\nContent-Type: {mtype}\r\nContent-Length: {}\r\nConnection: close\r\n\r\n",
+            "HTTP/1.1 {status} OK\r\nContent-Type: {mtype}\r\nContent-Length: {}\r\n",
             body_text.len()
         );
     } else {
@@ -43,8 +43,14 @@ pub fn build_ieee20305_payload(
                 body_text.len()
             );
         }
-        head.push_str("Connection: close\r\n\r\n");
     }
+    if let Some(sfdi) = spec.sfdi {
+        let _ = write!(head, "X-SFDI: {sfdi}\r\n");
+    }
+    if let Some(pollrate) = spec.pollrate {
+        let _ = write!(head, "X-PollRate: {pollrate}\r\n");
+    }
+    head.push_str("Connection: close\r\n\r\n");
     let mut out = Vec::with_capacity(head.len() + body_text.len() + payload_bytes.len());
     out.extend_from_slice(head.as_bytes());
     out.extend_from_slice(body_text.as_bytes());

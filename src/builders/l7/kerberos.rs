@@ -82,8 +82,7 @@ fn encode_generalized_time(utc: &str) -> Vec<u8> {
 fn encode_principal_name(name_type: i64, principal: &str) -> Vec<u8> {
     let mut seq_of_strings = Vec::new();
     for part in principal.split('/') {
-        let part_str = if part.is_empty() { principal } else { part };
-        seq_of_strings.extend_from_slice(&encode_general_string(part_str));
+        seq_of_strings.extend_from_slice(&encode_general_string(part));
     }
     let name_type_field = encode_explicit_ctx(0, &encode_der_int(name_type));
     let name_string_seq = encode_der_tlv(0x30, &seq_of_strings);

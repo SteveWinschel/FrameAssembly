@@ -7,16 +7,17 @@ use alloc::vec::Vec;
 use crate::ast::RspSpec;
 use crate::builders::WireContext;
 
-/// Default zero-modifier `rsp` wire payload verified against `sharkd 4.6.10`.
-pub(crate) const DEFAULT_BODY: &[u8] = &[
-    0x06, 0x00, 0xFF, 0x07, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00,
-];
+/// Default 4-byte RMCP/RSP protected payload placeholder.
+pub(crate) const DEFAULT_DATA: [u8; 4] = [0x00; 4];
 
 /// Builds a `rsp` wire payload from `spec` and `payload_bytes`.
 pub fn build_rsp_payload(_ctx: &WireContext<'_>, spec: &RspSpec, payload_bytes: &[u8]) -> Vec<u8> {
-    let _ = spec;
-    let mut body = Vec::with_capacity(DEFAULT_BODY.len() + payload_bytes.len());
-    body.extend_from_slice(DEFAULT_BODY);
+    let data = spec.data.as_deref().unwrap_or(&DEFAULT_DATA);
+    let mut body = Vec::with_capacity(12 + data.len() + payload_bytes.len());
+    body.extend_from_slice(&[0x06, 0x00, 0xFF, 0x07]);
+    body.extend_from_slice(&spec.sessionid.unwrap_or(0).to_be_bytes());
+    body.extend_from_slice(&spec.sequence.unwrap_or(0).to_be_bytes());
+    body.extend_from_slice(data);
     if !payload_bytes.is_empty() {
         body.extend_from_slice(payload_bytes);
     }

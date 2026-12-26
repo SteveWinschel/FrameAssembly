@@ -2,15 +2,11 @@
 //!
 //! Standard: ENEA LINX Open-Source IPC Protocol over TCP (BSD/GPL).
 
+use alloc::string::String;
 use alloc::vec::Vec;
 
 use crate::ast::LinxtcpSpec;
 use crate::builders::WireContext;
-
-/// Default zero-modifier `linxtcp` wire payload verified against `sharkd 4.6.10`.
-pub(crate) const DEFAULT_BODY: &[u8] = &[
-    0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x01, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00,
-];
 
 /// Builds a `linxtcp` wire payload from `spec` and `payload_bytes`.
 pub fn build_linxtcp_payload(
@@ -18,11 +14,29 @@ pub fn build_linxtcp_payload(
     spec: &LinxtcpSpec<'_>,
     payload_bytes: &[u8],
 ) -> Vec<u8> {
-    let _ = spec;
-    let mut body = Vec::with_capacity(DEFAULT_BODY.len() + payload_bytes.len());
-    body.extend_from_slice(DEFAULT_BODY);
-    if !payload_bytes.is_empty() {
-        body.extend_from_slice(payload_bytes);
+    let oob = u8::try_from(spec.oob.unwrap_or(0).min(1)).unwrap_or(0);
+    let msgtype = u8::try_from(spec.msgtype.unwrap_or(0)).unwrap_or(0);
+    let version = spec.version.unwrap_or(1);
+    let srcaddr = spec.srcaddr.unwrap_or(0);
+    let dstaddr = spec.dstaddr.unwrap_or(0);
+
+    let mut out = Vec::with_capacity(32 + payload_bytes.len());
+    out.push(oob);
+    out.push(msgtype);
+    out.extend_from_slice(&[0u8; 2]);
+    out.extend_from_slice(&version.to_be_bytes());
+    out.extend_from_slice(&srcaddr.to_be_bytes());
+    out.extend_from_slice(&dstaddr.to_be_bytes());
+    if let Some(raw_name) = spec.rlnhname {
+        let dec =
+            crate::parser::unescape_string(raw_name).unwrap_or_else(|_| String::from(raw_name));
+        let bytes = dec.as_bytes();
+        let len = bytes.len().min(255);
+        out.push(u8::try_from(len).unwrap_or(255));
+        out.extend_from_slice(&bytes[..len]);
     }
-    body
+    if !payload_bytes.is_empty() {
+        out.extend_from_slice(payload_bytes);
+    }
+    out
 }

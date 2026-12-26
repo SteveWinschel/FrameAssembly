@@ -3,9 +3,11 @@
 //! Standard: Banyan VINES Echo (EtherType 0x0BAF).
 
 use alloc::string::String;
+use alloc::vec::Vec;
+use core::fmt::Write as _;
 
 use crate::ast::Protocol;
-use crate::reverse::ProtocolDissection;
+use crate::reverse::{ProtocolDissection, bytes_to_hex_lower};
 
 /// Attempts to dissect a `vinesecho` wire payload back into canonical `.frasm` tokens.
 pub(crate) fn dissect_vinesecho(payload: &[u8]) -> Option<ProtocolDissection> {
@@ -18,5 +20,12 @@ pub(crate) fn dissect_vinesecho(payload: &[u8]) -> Option<ProtocolDissection> {
             explicit_transport: None,
         });
     }
-    None
+    let mut tokens = String::from("vinesecho");
+    let _ = write!(tokens, " echodata \"{}\"", bytes_to_hex_lower(payload));
+    Some(ProtocolDissection {
+        protocol: Protocol::Vinesecho,
+        tokens,
+        residual_payload: Vec::new(),
+        explicit_transport: None,
+    })
 }

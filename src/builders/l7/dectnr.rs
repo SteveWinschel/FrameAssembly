@@ -7,11 +7,8 @@ use alloc::vec::Vec;
 use crate::ast::DectnrSpec;
 use crate::builders::WireContext;
 
-/// Default zero-modifier `dectnr` wire payload verified against `sharkd 4.6.10`.
-pub(crate) const DEFAULT_BODY: &[u8] = &[
-    0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00,
-    0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00,
-];
+/// Default 28-byte zero MAC PDU preserving the 32-byte default body.
+pub(crate) const DEFAULT_MACPDU: &[u8] = &[0x00; 28];
 
 /// Builds a `dectnr` wire payload from `spec` and `payload_bytes`.
 pub fn build_dectnr_payload(
@@ -19,11 +16,17 @@ pub fn build_dectnr_payload(
     spec: &DectnrSpec,
     payload_bytes: &[u8],
 ) -> Vec<u8> {
-    let _ = spec;
-    let mut body = Vec::with_capacity(DEFAULT_BODY.len() + payload_bytes.len());
-    body.extend_from_slice(DEFAULT_BODY);
+    let hdrfmt = spec.hdrfmt.unwrap_or(0) & 0x07;
+    let lentype = spec.lentype.unwrap_or(0) & 0x01;
+    let pktlen = spec.pktlen.unwrap_or(0) & 0x0F;
+    let macpdu = spec.macpdu.as_deref().unwrap_or(DEFAULT_MACPDU);
+    let mut out = Vec::with_capacity(4 + macpdu.len() + payload_bytes.len());
+    out.push((hdrfmt << 5) | (lentype << 4) | pktlen);
+    out.push(spec.shortnwid.unwrap_or(0));
+    out.extend_from_slice(&spec.txid.unwrap_or(0).to_be_bytes());
+    out.extend_from_slice(macpdu);
     if !payload_bytes.is_empty() {
-        body.extend_from_slice(payload_bytes);
+        out.extend_from_slice(payload_bytes);
     }
-    body
+    out
 }

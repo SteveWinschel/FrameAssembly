@@ -2,6 +2,12 @@
 
 All notable changes to the `frameassembly-vscode` extension are documented in this file.
 
+## [3.9.0] - 2026-12-26
+- Removed `rust-version = "1.89"` MSRV pins across workspace manifests and dropped the MSRV CI job; all crates now target Rust 2024 edition directly.
+- Streamlined the CLI to file-based workflows only (`frameassembly <INPUT.frasm> [OUTPUT.pcap] [-o|--output <FILE>]`, `show <INPUT>`, `reverse [-c|--confidential] <INPUT.pcap> [OUTPUT.frasm] [-o|--output <FILE>]`, `update`, and built-in `-h`/`--help` and `-V`/`--version`), removing stdin/stdout `-` streaming, `/dev/tty`/`CONIN$` fallbacks, and `help`/`version` subcommands.
+- Fixed 28 Code Scanning alerts across flow recursion and compiled output memory bounds, RFC 7541 HPACK dynamic-table accounting, Kerberos principal encoding, SNMP/confidential redaction hygiene, CSPRNG temp-directory and installer safety, and GitHub Actions workflow permissions and checkout refs.
+- Expanded wire builders and reverse dissectors across all `1,175` native L2–L7 protocols to achieve 1:1 roundtrip parity while preserving zero-modifier default frames.
+
 ## [3.8.0] - 2026-12-24
 - Expanded syntax highlighting (`syntaxes/frameassembly.tmLanguage.json`), formal grammars (`grammar.ebnf`, `frameassembly.gbnf`, `frameassembly.lark`), and bundled `frameassembly-wasm` (`3.8.0`) validation/completions/hover from `206` to **1,175 native Layer 2 through Layer 7 protocols** (`221` L2, `138` L3, `8` L4, `808` L7; `+969` added over `3.7.0`) with zero new Cargo dependencies:
   - Covers **Tier 1** (`sharkd` out-of-the-box), **Tier 2** (`sharkd` `setconf` / `Decode As`), and **Tier 3** (open-spec IANA/RFC/IEEE/OT/Cloud/P2P protocols absent from stock Wireshark), including carrier-encapsulated suites (PPPoE/PPP, ONC-RPC v2, DCE/RPC CL v4, ZEP/802.15.4/6LoWPAN/Zigbee/Thread, TZSP/802.11 `wlan`, IEEE 1722 ACF, GSMTAP, MPLS G-ACh/OAM/PW, ISO/OSI TPKT/COTP), standalone `eth`/`llc`/`rawip` fallbacks, and 20 additional protocols (`mctp`, `mctpc`, `pldm`, `spdm`, `nvmemi`, `ntske`, `bhttp`, `ohttp`, `masque`, `edhoc`, `oscore`, `cose`, `rdmap`, `someipsd`, `uds`, `xcp`, `sgp22`, `sgp32`, `mavlink`, `derp`).

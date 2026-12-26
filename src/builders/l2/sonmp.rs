@@ -40,8 +40,9 @@ pub fn build_sonmp_frame(
     body.push(0);
     let dst_mac = if spec.global == Some(true) {
         [0x01, 0x00, 0x81, 0x00, 0x01, 0x00]
+    } else if spec.local == Some(true) {
+        [0x01, 0x00, 0x81, 0x00, 0x01, 0x01]
     } else {
-        let _ = spec.local;
         ctx.dst_mac
     };
     if !payload_bytes.is_empty() {

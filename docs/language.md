@@ -1,6 +1,6 @@
 ---
 title: "Language Reference"
-description: "Core .frasm v3.8.0 syntax: host/flow/repeat/compile structure, lowercase built-ins, wait timing, 4-tuple L4 state, cross-layer modifiers, and common pitfalls."
+description: "Core .frasm v3.9.0 syntax: host/flow/repeat/compile structure, lowercase built-ins, modifier arity, wait timing, 4-tuple L4 state, cross-layer modifiers, and common pitfalls."
 ---
 
 Every `.frasm` (`text/vnd.frameassembly`) program describes endpoints and packets declaratively using strict-lowercase networking keywords. Every one of the `1,175` native protocols compiles with **zero mandatory modifiers** (`a -> b <proto>`), filling in RFC defaults, lengths, and checksums automatically. `ipid` accepts `0..=65535` on IPv4 and full 32-bit `u32` on IPv6 (`NH 44`), and `wait` uses full `u64` nanosecond precision.
@@ -38,9 +38,10 @@ compile {
 }
 ```
 
-## Lexical Rules
+## Lexical & Modifier Arity Rules
 
 - **Built-in keywords (`[a-z0-9]+`):** All built-in keywords, protocol names, modifiers, flags, and duration units (`ns`, `us`, `ms`, `s`, `m`) are strictly lowercase alphanumeric with zero `_` and zero `-` (`echorequest`, `innervlan`, `clienthello`, `hosthdr`, `transporthdr`, `sackperm`, `sackblock`, `tcpmd5`, `tcpao`, `mptcp`, `badipchecksum`, `badchecksum`, `nochecksum`, `badfcs`, `routeralert`).
+- **0-arg bare flags vs multi-arg modifiers:** Bare boolean flags (`get`, `post`, `clienthello`, `serverhello`, `request`, `reply`, `echorequest`, `echoreply`, `edns0`, `syn`, `ack`, `fin`, `rst`, `psh`, `sackperm`, `df`, `mf`, `fcs`, `badfcs`, `badipchecksum`, `badchecksum`, `nochecksum`) take **zero** trailing arguments (`http get uri "/api"`, never `http get "/api"` or `badchecksum 1`). Multi-argument modifiers take separate tokens (`header "<name>" "<val>"`, `varbind <oid> <type> <val>`, `sackblock <left> <right>`, `auth <alg> "<pass>"`, `priv <alg> "<pass>"`).
 - **User identifiers:** `host`, `flow`, and parameter names match `[a-zA-Z_][a-zA-Z0-9_]*(-[a-zA-Z0-9_]+)*` (uppercase, digits, underscores, and internal hyphens allowed, such as `Core_SW` or `fw-dmz-01`).
 - **Literals & comments:** Double-quoted `"..."` strings (supporting `\\`, `\"`, `\n`, `\r`, `\t`, `\0`, `\'`, `\xNN` raw octets, `\uXXXX`, and `\u{...}`), decimal or `0xHEX` integers, IPv4/IPv6 addresses, MAC addresses, dotted OIDs (`1.3.6.1.2.1.1.1.0`), and `//` single-line comments only.
 
@@ -53,7 +54,7 @@ Packet 1 starts at `0ns` (`0.000 ms`). Optional `wait <int><ns|us|ms|s|m>` sits 
 - **Port inheritance & isolation:** Per endpoint pair and transport (`tcp`, `udp`, `sctp`, `dccp`, `udplite`), the first statement defaults client `srcport` to `12345` (rotating to `12346+` after closed-TCP reuse) unless overridden by explicit `srcport` or protocol-assigned client ports (`dhcp` `68`/`546`, `mdns` `5353`), which stay isolated to their own protocol. Subsequent `->` and `<-` statements inherit and swap session ports.
 - **4-tuple TCP tracking:** Raw `tcp` and L7-over-TCP protocols share 4-tuple state (initial `seq 1000`, `SYN`/`FIN` advance by `1`, payloads advance by exact byte length, L7-over-TCP sets `psh ack` unless explicit flags override, default `win 64240`). `FIN` or `RST` closes the tuple.
 - **Universal `transport sctp|dccp|udplite`:** All `808` L7 protocols accept `transport sctp` (auto-tracking `vtag`/`tsn`; `26` native `L7Sctp` protocols default directly to SCTP, and `26` protocols carry non-zero default PPIDs — all `L7Sctp` except `sgsap`, plus `diameter` `46`), `transport dccp` (RFC 4340 IP proto `33`, 48-bit sequences), or `transport udplite` (RFC 3828 IP proto `136`, full or explicit `coverage`).
-- **Dual `transport tcp|udp` (`98`):** `dlep`, `ldp`, and `openvpn` (L3), plus `95` L7 protocols (incl. `masque`, `uds`, `xcp`) accept `transport tcp|udp`. `profinet`, `ethercat`, `ipx`, `ecpri`, `slmp` (L2), and `l2tp` v3 (L3) accept `transport udp`. See [Containers, Grammars & Dataset](/containers-and-grammars) for the complete transport matrix.
+- **Dual `transport tcp|udp` (`98`) & `transport udp` (`6`):** `dlep`, `ldp`, and `openvpn` (L3), plus `95` L7 protocols (incl. `masque`, `uds`, `xcp`) accept `transport tcp|udp`. `profinet` (`34964`), `ethercat` (`34980`), `ipx` (`213`), `ecpri` (`44798` / `0xAEFE`), `slmp` (`5007`), and `l2tp` v3 (`1701`) accept `transport udp`. See [Containers, Grammars & Dataset](/containers-and-grammars) for the complete transport matrix.
 
 ## Cross-Layer Modifiers & Fault Injection
 
@@ -69,11 +70,13 @@ Packet 1 starts at `0ns` (`0.000 ms`). Optional `wait <int><ns|us|ms|s|m>` sits 
 
 ## Common Mistakes & Diagnostics
 
-| Invalid Syntax | Valid `.frasm` v3.8.0 Syntax |
+| Invalid Syntax | Valid `.frasm` v3.9.0 Syntax |
 | :--- | :--- |
 | `HOST a (ipv4: 10.0.0.1/24)` | `host a { ip 10.0.0.1 }` |
 | `flow handshake { ... }` | `flow handshake(c, s) { ... }` |
 | `loop 5 { ... }` / `+5ms a -> b tcp` | `repeat 5 { ... }` and trailing `wait 5ms` |
+| `http get "/api"` / `tls clienthello 1` | `http get uri "/api"` / `tls clienthello` (bare flags take 0 args) |
+| `http header "X-K: 1"` / `varbind 1.3.6.1 "ok"` | `http header "X-K" "1"` / `varbind 1.3.6.1 string "ok"` |
 | `echo_request` / `inner_vlan` / `sack_perm` | `echorequest` / `innervlan` / `sackperm` |
 | `sport 1234` / `dport 80` / `ack 100` | `srcport 1234` / `dstport 80` / `acknum 100` |
 | `hop_limit 64` / `http ... host "x"` | `ttl 64` / `http ... hosthdr "x"` |
@@ -81,6 +84,6 @@ Packet 1 starts at `0ns` (`0.000 ms`). Optional `wait <int><ns|us|ms|s|m>` sits 
 | `qinq 100 200` / `# comment` / `'text'` / `;` | `qinq 100 innervlan 200` / `// comment` / `"text"` / omit `;` |
 | `frameassembly compile a.frasm -o a.pcap` | `frameassembly a.frasm -o a.pcap` |
 
-**Wave-3 validation notes:** `tls keyshare` accepts `x25519` (`0x001D`) and 5 RFC 10024 PQC named groups (`x25519mlkem768`, `secp256r1mlkem768`, `secp384r1mlkem1024`, `mlkem768`, `mlkem1024`). `gopherplus plusflag` must start with `+`, `$`, or `!`. `afp dsicmd` must be `2` (`DSICommand`) or `6` (`DSIWrite`); use `dsi` for control commands. `hsms` defaults to TCP `5001` (avoids stock Wireshark `5000` `rsl` / `5500` `vnc`), and `dnp3` uses IEEE 1815 CRC-16 `0xA6BC`. `hsrp`/`glbp` preserve explicit unicast `dst` IPs (`glbp` defaults `srcport 3222`, TTL `1`); set destination host `ip 224.0.0.2` / `224.0.0.102` for automatic Wireshark dissection.
+**Semantic validation notes:** `tls keyshare` accepts `x25519` (`0x001D`) and 5 RFC 10024 PQC named groups (`x25519mlkem768`, `secp256r1mlkem768`, `secp384r1mlkem1024`, `mlkem768`, `mlkem1024`). `snmp3` uses `user "..."` (never `community`) and requires non-empty `auth` whenever `priv` is set. `gopherplus plusflag` must start with `+`, `$`, or `!`. `afp dsicmd` must be `2` (`DSICommand`) or `6` (`DSIWrite`); use `dsi` for control commands. `hsms` defaults to TCP `5001` (avoids stock Wireshark `5000` `rsl` / `5500` `vnc`), and `dnp3` uses IEEE 1815 CRC-16 `0xA6BC`. `hsrp`/`glbp` preserve explicit unicast `dst` IPs (`glbp` defaults `srcport 3222`, TTL `1`); set destination host `ip 224.0.0.2` / `224.0.0.102` for automatic Wireshark dissection.
 
 The compiler also flags x86 Flat Assembler (`;` comments, `use32`, `mov`, `org`) and FPGA FASM (`#` comments, bitstream tile lines) with dedicated diagnostics so foreign `.fasm` files fail clearly.

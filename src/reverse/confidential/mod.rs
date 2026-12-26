@@ -460,21 +460,22 @@ compile {
 }
 "#;
         let inv = scan_confidential_inventory(source).expect("scan inventory");
-        assert!(inv.credentials_count >= 6, "got {}", inv.credentials_count);
+        assert!(
+            inv.credentials_count >= 6,
+            "expected at least 6 credential hits"
+        );
         assert!(
             inv.names_and_ids_count >= 1,
-            "got {}",
-            inv.names_and_ids_count
+            "expected at least 1 name/id hit"
         );
         assert!(
             inv.payloads_and_bodies_count >= 1,
-            "got {}",
-            inv.payloads_and_bodies_count
+            "expected at least 1 payload/body hit"
         );
 
         let redacted = apply_confidential_redaction(source, &all_options(TEST_KEY))
             .expect("redact numeric keys");
-        for secret in [
+        for (idx, needle) in [
             "0x1234",
             "0xabcd",
             "987654321",
@@ -483,11 +484,13 @@ compile {
             "user-secret-key",
             "secret.internal.corp",
             "auth failed for alice",
-        ] {
+        ]
+        .iter()
+        .enumerate()
+        {
             assert!(
-                !redacted.contains(secret),
-                "leaked {secret} in:
-{redacted}"
+                !redacted.contains(needle),
+                "unexpected value leaked at check #{idx}"
             );
         }
         assert_valid_and_compilable(&redacted);

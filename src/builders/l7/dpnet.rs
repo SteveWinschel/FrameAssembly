@@ -7,11 +7,8 @@ use alloc::vec::Vec;
 use crate::ast::DpnetSpec;
 use crate::builders::WireContext;
 
-/// Default zero-modifier `dpnet` wire payload verified against `sharkd 4.6.10`.
-pub(crate) const DEFAULT_BODY: &[u8] = &[
-    0x00, 0x02, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00,
-    0x00, 0x00, 0x00, 0x00,
-];
+/// Default 16-byte zero application GUID.
+pub(crate) const DEFAULT_APPGUID: &[u8] = &[0x00; 16];
 
 /// Builds a `dpnet` wire payload from `spec` and `payload_bytes`.
 pub fn build_dpnet_payload(
@@ -19,11 +16,31 @@ pub fn build_dpnet_payload(
     spec: &DpnetSpec,
     payload_bytes: &[u8],
 ) -> Vec<u8> {
-    let _ = spec;
-    let mut body = Vec::with_capacity(DEFAULT_BODY.len() + payload_bytes.len());
-    body.extend_from_slice(DEFAULT_BODY);
-    if !payload_bytes.is_empty() {
-        body.extend_from_slice(payload_bytes);
+    let mut guid = [0u8; 16];
+    let gsrc = spec.appguid.as_deref().unwrap_or(DEFAULT_APPGUID);
+    let glen = gsrc.len().min(16);
+    if let Some(s) = gsrc.get(..glen)
+        && let Some(d) = guid.get_mut(..glen)
+    {
+        d.copy_from_slice(s);
     }
-    body
+    let has_tail = spec.seqno.is_some() || spec.nrseq.is_some() || spec.data.is_some();
+    let data = spec.data.as_deref().unwrap_or(&[]);
+
+    let mut out =
+        Vec::with_capacity(20 + if has_tail { 2 + data.len() } else { 0 } + payload_bytes.len());
+    out.push(spec.lead.unwrap_or(0));
+    out.push(spec.cmd.unwrap_or(2));
+    out.push(spec.msgtype.unwrap_or(0));
+    out.push(spec.flags.unwrap_or(0));
+    out.extend_from_slice(&guid);
+    if has_tail {
+        out.push(spec.seqno.unwrap_or(0));
+        out.push(spec.nrseq.unwrap_or(0));
+        out.extend_from_slice(data);
+    }
+    if !payload_bytes.is_empty() {
+        out.extend_from_slice(payload_bytes);
+    }
+    out
 }

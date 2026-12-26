@@ -268,7 +268,7 @@ pub(crate) fn dissect_ldap(
             if rc_tag != 0x0A {
                 return None;
             }
-            let rc = u8::try_from(parse_ber_int(rc_bytes)?).ok()?;
+            let rc = u32::try_from(parse_ber_int(rc_bytes)?).ok()?;
             let (dn_tag, dn_bytes, _) = parse_ber_tlv(rest)?;
             if dn_tag != 0x04 {
                 return None;

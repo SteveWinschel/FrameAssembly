@@ -3,17 +3,21 @@
 
 Provides deterministic, rootless compiler-in-the-loop reward functions aligned with the
 `rlvr_verifiable_tasks` configuration (`5,000` train / `2,000` test rows) of the FrameAssembly AI
-Dataset (`v3.8.0`):
+Dataset (`v3.9.0`):
 
 - `format_reward_func`: Rewards completions containing a single well-formed fenced
   ```` ```frameassembly ... ``` ```` (or ```` ```frasm ... ``` ````) code block (`1.0` vs `0.0`).
-- `frasm_compiler_reward_func`: Invokes the `frameassembly` CLI safely over `stdin`/`stdout`
-  (`frameassembly - -`, with temporary-directory fallback), parses the emitted multi-IDB PCAPNG
-  stream in pure Python stdlib, and verifies `expected_protocols`, `required_modifiers`,
-  `expected_linktypes`, `exact_packet_count`, and `min_wire_bytes` (`1.0` vs `0.0`).
+- `frasm_compiler_reward_func`: Invokes the file-based `frameassembly` CLI using an isolated
+  temporary directory (`frameassembly <in.frasm> -o <out.pcapng>` plus
+  `frameassembly reverse <out.pcapng> -o <rev.frasm>`), parses the emitted multi-IDB PCAPNG file
+  in pure Python stdlib, and returns dense graded partial credit in `[0.0, 1.0]` (`1.0` iff all
+  compile, `expected_protocols`, `required_modifiers`, `expected_linktypes`,
+  `exact_packet_count`, `min_wire_bytes`, and `reverse` roundtrip checks pass; optional
+  `strict_binary=True` collapses partial credit `< 1.0` to `0.0` for strict `pass@1` evaluation).
 
 Run `python3 contrib/datasets/rlvr_reward.py --self-test` to validate positive and corrupted
-completions sampled from `datasets/data/rlvr_verifiable_tasks/{train,test}.jsonl`.
+completions (including partial-credit wrong-count and wrong-protocol modes) sampled from
+`datasets/data/rlvr_verifiable_tasks/{train,test}.jsonl`.
 """
 
 from __future__ import annotations
@@ -218,33 +222,20 @@ def compile_frasm_via_cli(
     frasm_code: str,
     binary_path: str,
     timeout_seconds: float = DEFAULT_CLI_TIMEOUT_SECONDS,
-    use_tempfile: bool = False,
 ) -> bytes | None:
-    """Compiles `.frasm` code using `frameassembly` via stdin/stdout or an isolated temp directory."""
+    """Compiles `.frasm` code using the file-based `frameassembly` CLI inside a temporary directory."""
     encoded = frasm_code.encode("utf-8", errors="strict")
     if len(encoded) > MAX_FRASM_CANDIDATE_BYTES or b"\x00" in encoded:
         return None
 
     try:
-        if not use_tempfile:
-            proc = subprocess.run(
-                [binary_path, "-", "-"],
-                input=encoded,
-                capture_output=True,
-                timeout=timeout_seconds,
-                check=False,
-            )
-            if proc.returncode != 0 or not proc.stdout:
-                return None
-            return proc.stdout
-
         with tempfile.TemporaryDirectory(prefix="fa_rlvr_") as tmp_dir:
             tmp_root = Path(tmp_dir)
             in_path = tmp_root / "candidate.frasm"
             out_path = tmp_root / "candidate.pcapng"
             in_path.write_bytes(encoded)
             proc = subprocess.run(
-                [binary_path, str(in_path), str(out_path)],
+                [binary_path, str(in_path), "-o", str(out_path)],
                 capture_output=True,
                 timeout=timeout_seconds,
                 check=False,
@@ -252,6 +243,52 @@ def compile_frasm_via_cli(
             if proc.returncode != 0 or not out_path.is_file():
                 return None
             return out_path.read_bytes()
+    except (OSError, subprocess.SubprocessError, UnicodeError):
+        return None
+
+
+def compile_and_reverse_frasm_via_cli(
+    frasm_code: str,
+    binary_path: str,
+    timeout_seconds: float = DEFAULT_CLI_TIMEOUT_SECONDS,
+) -> tuple[int, int, list[int], bool] | None:
+    """Compiles `.frasm`, parses PCAPNG metrics, and checks `reverse` inside one temp directory."""
+    encoded = frasm_code.encode("utf-8", errors="strict")
+    if len(encoded) > MAX_FRASM_CANDIDATE_BYTES or b"\x00" in encoded:
+        return None
+
+    try:
+        with tempfile.TemporaryDirectory(prefix="fa_rlvr_") as tmp_dir:
+            tmp_root = Path(tmp_dir)
+            in_path = tmp_root / "candidate.frasm"
+            out_path = tmp_root / "candidate.pcapng"
+            rev_path = tmp_root / "reversed.frasm"
+            in_path.write_bytes(encoded)
+            proc = subprocess.run(
+                [binary_path, str(in_path), "-o", str(out_path)],
+                capture_output=True,
+                timeout=timeout_seconds,
+                check=False,
+            )
+            if proc.returncode != 0 or not out_path.is_file():
+                return None
+            parsed = parse_pcapng_metrics(out_path.read_bytes())
+            if parsed is None:
+                return None
+            packet_count, wire_bytes, linktypes = parsed
+
+            rev_proc = subprocess.run(
+                [binary_path, "reverse", str(out_path), "-o", str(rev_path)],
+                capture_output=True,
+                timeout=timeout_seconds,
+                check=False,
+            )
+            reverse_ok = (
+                rev_proc.returncode == 0
+                and rev_path.is_file()
+                and len(rev_path.read_bytes().strip()) > 0
+            )
+            return packet_count, wire_bytes, linktypes, reverse_ok
     except (OSError, subprocess.SubprocessError, UnicodeError):
         return None
 
@@ -273,12 +310,12 @@ def frasm_compiler_reward_func(
     expected_linktypes: Sequence[Sequence[int]] | None = None,
     exact_packet_count: Sequence[int] | None = None,
     min_wire_bytes: Sequence[int] | None = None,
+    strict_binary: bool = False,
     **kwargs: Any,
 ) -> list[float]:
-    """TRL `GRPOTrainer` verifiable compiler reward (`1.0` iff compile + all RLVR checks pass)."""
+    """TRL `GRPOTrainer` dense graded compiler reward in `[0.0, 1.0]` (`1.0` iff all checks pass)."""
     binary_path = str(kwargs.get("binary_path") or resolve_frameassembly_binary(auto_build=False))
     timeout_seconds = float(kwargs.get("timeout_seconds", DEFAULT_CLI_TIMEOUT_SECONDS))
-    use_tempfile = bool(kwargs.get("use_tempfile", False))
 
     batch_size = len(completions)
     rewards: list[float] = []
@@ -291,50 +328,83 @@ def frasm_compiler_reward_func(
             continue
 
         code_tokens = extract_code_tokens(frasm_code)
-        if expected_protocols is not None:
-            if any(proto not in code_tokens for proto in expected_protocols[idx]):
-                rewards.append(0.0)
-                continue
-        if required_modifiers is not None:
-            if any(mod not in code_tokens for mod in required_modifiers[idx]):
-                rewards.append(0.0)
-                continue
+        if expected_protocols is None or len(expected_protocols[idx]) == 0:
+            proto_passed = True
+            proto_credit = 0.25
+        else:
+            exp_protos_row = expected_protocols[idx]
+            matched_protos = sum(1 for proto in exp_protos_row if proto in code_tokens)
+            proto_passed = matched_protos == len(exp_protos_row)
+            proto_credit = 0.25 * (matched_protos / len(exp_protos_row))
 
-        pcapng_bytes = compile_frasm_via_cli(
+        if required_modifiers is None or len(required_modifiers[idx]) == 0:
+            mod_passed = True
+            mod_credit = 0.20
+        else:
+            req_mods_row = required_modifiers[idx]
+            matched_mods = sum(1 for mod in req_mods_row if mod in code_tokens)
+            mod_passed = matched_mods == len(req_mods_row)
+            mod_credit = 0.20 * (matched_mods / len(req_mods_row))
+
+        if strict_binary and not (proto_passed and mod_passed):
+            rewards.append(0.0)
+            continue
+
+        compiled = compile_and_reverse_frasm_via_cli(
             frasm_code,
             binary_path=binary_path,
             timeout_seconds=timeout_seconds,
-            use_tempfile=use_tempfile,
         )
-        if pcapng_bytes is None:
+        if compiled is None:
             rewards.append(0.0)
             continue
+        packet_count, wire_bytes, linktypes, rev_passed = compiled
 
-        parsed = parse_pcapng_metrics(pcapng_bytes)
-        if parsed is None:
-            rewards.append(0.0)
-            continue
-        packet_count, wire_bytes, linktypes = parsed
+        lt_passed = (
+            True
+            if expected_linktypes is None
+            else linktypes == sorted(int(lt) for lt in set(expected_linktypes[idx]))
+        )
+        pkt_passed = (
+            True
+            if exact_packet_count is None
+            else packet_count == int(exact_packet_count[idx])
+        )
+        bytes_passed = (
+            True
+            if min_wire_bytes is None
+            else wire_bytes >= int(min_wire_bytes[idx])
+        )
 
-        if expected_linktypes is not None:
-            target_lts = sorted(int(lt) for lt in set(expected_linktypes[idx]))
-            if linktypes != target_lts:
-                rewards.append(0.0)
-                continue
-        if exact_packet_count is not None and packet_count != int(exact_packet_count[idx]):
+        all_passed = (
+            proto_passed
+            and mod_passed
+            and lt_passed
+            and pkt_passed
+            and bytes_passed
+            and rev_passed
+        )
+        if all_passed:
+            rewards.append(1.0)
+        elif strict_binary:
             rewards.append(0.0)
-            continue
-        if min_wire_bytes is not None and wire_bytes < int(min_wire_bytes[idx]):
-            rewards.append(0.0)
-            continue
-
-        rewards.append(1.0)
+        else:
+            score = (
+                0.25
+                + proto_credit
+                + mod_credit
+                + (0.075 if lt_passed else 0.0)
+                + (0.075 if pkt_passed else 0.0)
+                + (0.075 if bytes_passed else 0.0)
+                + (0.075 if rev_passed else 0.0)
+            )
+            rewards.append(round(score, 6))
 
     return rewards
 
 
 def build_corrupted_completion(record: dict[str, Any], variant: int) -> list[dict[str, str]]:
-    """Constructs a deterministic negative completion testing format, syntax, and constraint gates."""
+    """Constructs deterministic negative completions testing format, syntax, and partial-credit gates."""
     ref_frasm: str = record["reference_frasm"]
     mode = variant % 5
     if mode == 0:
@@ -345,25 +415,34 @@ def build_corrupted_completion(record: dict[str, Any], variant: int) -> list[dic
         bad = ref_frasm.replace("compile", "COMPILE", 1)
         return [{"role": "assistant", "content": f"```frameassembly\n{bad}\n```"}]
     if mode == 2:
-        # Drop required modifier keyword from the program
-        target_mod = record["required_modifiers"][0]
+        # Invalid modifier syntax violation
+        req_mods = record.get("required_modifiers") or record["expected_protocols"]
+        target_mod = req_mods[0]
         bad = re.sub(rf"\b{re.escape(target_mod)}\b", "INVALIDMOD", ref_frasm, count=1)
         return [{"role": "assistant", "content": f"```frameassembly\n{bad}\n```"}]
     if mode == 3:
-        # Wrong packet count (wrap compile body in extra repeat 3 { ... } so frame count triples)
-        bad = ref_frasm.replace("compile {\n", "compile {\n    repeat 3 {\n", 1)
+        # Compilable wrong packet count (wrap compile body in extra repeat 3 { ... } so count triples)
+        stripped_ref = ref_frasm.rstrip()
+        bad = stripped_ref.replace("compile {\n", "compile {\n    repeat 3 {\n", 1)
         if bad.endswith("}"):
             bad = bad[:-1] + "    }\n}"
         return [{"role": "assistant", "content": f"```frameassembly\n{bad}\n```"}]
-    # Wrong protocol substitution (swap expected protocol with an unrelated valid protocol)
-    first_proto = record["expected_protocols"][0]
-    replacement = "whois" if first_proto != "whois" else "finger"
-    bad = re.sub(rf"\b{re.escape(first_proto)}\b", replacement, ref_frasm, count=1)
+    # Mode 4: Guaranteed-compilable wrong-protocol substitution preserving declared hosts
+    host_matches = re.findall(r"(host\s+([A-Za-z0-9_-]+)\s*\{[^}]*\})", ref_frasm)
+    host_blocks = "\n".join(match[0] for match in host_matches)
+    h1, h2 = host_matches[0][1], host_matches[1][1]
+    exp_set = set(record.get("expected_protocols", ()))
+    both_have_ip = all(re.search(r"\bip\s+", match[0]) is not None for match in host_matches[:2])
+    if not both_have_ip:
+        wrong_proto = "lldp" if "arp" in exp_set else "arp"
+    else:
+        wrong_proto = "finger" if "whois" in exp_set else "whois"
+    bad = f"{host_blocks}\ncompile {{\n    {h1} -> {h2} {wrong_proto}\n}}"
     return [{"role": "assistant", "content": f"```frameassembly\n{bad}\n```"}]
 
 
 def run_self_test(data_dir: Path, samples_per_split: int) -> int:
-    """Samples RLVR train/test rows and asserts positive=1.0 and corrupted=0.0 rewards."""
+    """Samples RLVR train/test rows and asserts positive=1.0, hard-fail=0.0, and partial-credit scores."""
     binary_path = resolve_frameassembly_binary(auto_build=True)
     total_checked = 0
 
@@ -402,25 +481,24 @@ def run_self_test(data_dir: Path, samples_per_split: int) -> int:
             min_wire_bytes=min_bytes,
             binary_path=binary_path,
         )
-        # Also verify temp-file execution mode on the first sample of each split
-        tmp_cmp = frasm_compiler_reward_func(
-            completions=pos_completions[:1],
-            expected_protocols=exp_protos[:1],
-            required_modifiers=req_mods[:1],
-            expected_linktypes=exp_lts[:1],
-            exact_packet_count=pkt_counts[:1],
-            min_wire_bytes=min_bytes[:1],
+        pos_cmp_strict = frasm_compiler_reward_func(
+            completions=pos_completions,
+            expected_protocols=exp_protos,
+            required_modifiers=req_mods,
+            expected_linktypes=exp_lts,
+            exact_packet_count=pkt_counts,
+            min_wire_bytes=min_bytes,
+            strict_binary=True,
             binary_path=binary_path,
-            use_tempfile=True,
         )
-        if tmp_cmp != [1.0]:
-            raise AssertionError(f"Tempfile compile check failed on {sampled[0]['id']}: {tmp_cmp}")
 
-        for row, fmt_score, cmp_score in zip(sampled, pos_fmt, pos_cmp):
-            if fmt_score != 1.0 or cmp_score != 1.0:
+        for row, fmt_score, cmp_score, strict_score in zip(
+            sampled, pos_fmt, pos_cmp, pos_cmp_strict
+        ):
+            if fmt_score != 1.0 or cmp_score != 1.0 or strict_score != 1.0:
                 raise AssertionError(
                     f"Positive RLVR completion failed on {row['id']}: "
-                    f"format={fmt_score}, compiler={cmp_score}"
+                    f"format={fmt_score}, compiler={cmp_score}, strict={strict_score}"
                 )
 
         neg_completions = [
@@ -436,21 +514,45 @@ def run_self_test(data_dir: Path, samples_per_split: int) -> int:
             min_wire_bytes=min_bytes,
             binary_path=binary_path,
         )
-        for idx, (row, fmt_score, cmp_score) in enumerate(zip(sampled, neg_fmt, neg_cmp)):
-            if idx % 5 == 0 and fmt_score != 0.0:
-                raise AssertionError(
-                    f"Unfenced corrupted completion scored non-zero format reward on {row['id']}"
-                )
-            if cmp_score != 0.0:
-                raise AssertionError(
-                    f"Corrupted RLVR completion (mode={idx % 5}) scored {cmp_score} on {row['id']}"
-                )
+        neg_cmp_strict = frasm_compiler_reward_func(
+            completions=neg_completions,
+            expected_protocols=exp_protos,
+            required_modifiers=req_mods,
+            expected_linktypes=exp_lts,
+            exact_packet_count=pkt_counts,
+            min_wire_bytes=min_bytes,
+            strict_binary=True,
+            binary_path=binary_path,
+        )
+        for idx, (row, fmt_score, cmp_score, strict_score) in enumerate(
+            zip(sampled, neg_fmt, neg_cmp, neg_cmp_strict)
+        ):
+            mode = idx % 5
+            if mode == 0:
+                if fmt_score != 0.0 or cmp_score != 0.0 or strict_score != 0.0:
+                    raise AssertionError(
+                        f"Mode 0 (unfenced) unexpected score on {row['id']}: "
+                        f"format={fmt_score}, compiler={cmp_score}, strict={strict_score}"
+                    )
+            elif mode in (1, 2):
+                if fmt_score != 1.0 or cmp_score != 0.0 or strict_score != 0.0:
+                    raise AssertionError(
+                        f"Mode {mode} (compile error) unexpected score on {row['id']}: "
+                        f"format={fmt_score}, compiler={cmp_score}, strict={strict_score}"
+                    )
+            else:
+                if fmt_score != 1.0 or not (0.25 <= cmp_score < 1.0) or strict_score != 0.0:
+                    raise AssertionError(
+                        f"Mode {mode} (partial credit) unexpected score on {row['id']}: "
+                        f"format={fmt_score}, compiler={cmp_score}, strict={strict_score}"
+                    )
 
         total_checked += len(sampled)
 
     print(
         f"OK: rlvr_reward.py self-test verified {total_checked} positive completions (1.0/1.0) "
-        f"and {total_checked} corrupted completions (0.0) using {binary_path}"
+        f"and {total_checked} corrupted completions (0.0 hard-fail & 0.25..<1.0 graded partial credit) "
+        f"using {binary_path}"
     )
     return 0
 

@@ -9,6 +9,7 @@ use crate::ast::Protocol;
 use crate::builders::l7::hsfz::DEFAULT_UDSDATA;
 use crate::reverse::ProtocolDissection;
 use crate::reverse::carriers::{c_be_u16, c_be_u32, push_bytes_if};
+use crate::reverse::l7::push_str_mod;
 
 /// Attempts to dissect an `hsfz` wire payload back into canonical `.frasm` tokens.
 pub(crate) fn dissect_hsfz(payload: &[u8]) -> Option<ProtocolDissection> {
@@ -41,10 +42,21 @@ pub(crate) fn dissect_hsfz(payload: &[u8]) -> Option<ProtocolDissection> {
         push_bytes_if(&mut out, "udsdata", udsdata, DEFAULT_UDSDATA);
     }
 
+    let tail = payload.get(end..).unwrap_or(&[]);
+    let residual = if !tail.is_empty()
+        && tail.iter().all(|&b| b.is_ascii_graphic() || b == b' ')
+        && let Ok(idstr) = core::str::from_utf8(tail)
+    {
+        push_str_mod(&mut out, "idstr", idstr);
+        alloc::vec::Vec::new()
+    } else {
+        tail.to_vec()
+    };
+
     Some(ProtocolDissection {
         protocol: Protocol::Hsfz,
         tokens: out,
-        residual_payload: payload.get(end..).unwrap_or(&[]).to_vec(),
+        residual_payload: residual,
         explicit_transport: None,
     })
 }

@@ -2,24 +2,12 @@
 //!
 //! Standard: OpenTelemetry OTLP Specification (<https://opentelemetry.io/docs/specs/otlp/>).
 
+use alloc::string::String;
 use alloc::vec::Vec;
+use core::fmt::Write as _;
 
 use crate::ast::OtlpSpec;
 use crate::builders::WireContext;
-
-/// Default zero-modifier `otlp` wire payload verified against `sharkd 4.6.10`.
-pub(crate) const DEFAULT_BODY: &[u8] = &[
-    0x50, 0x4F, 0x53, 0x54, 0x20, 0x2F, 0x76, 0x31, 0x2F, 0x74, 0x72, 0x61, 0x63, 0x65, 0x73, 0x20,
-    0x48, 0x54, 0x54, 0x50, 0x2F, 0x31, 0x2E, 0x31, 0x0D, 0x0A, 0x48, 0x6F, 0x73, 0x74, 0x3A, 0x20,
-    0x6F, 0x74, 0x65, 0x6C, 0x2E, 0x65, 0x78, 0x61, 0x6D, 0x70, 0x6C, 0x65, 0x2E, 0x74, 0x65, 0x73,
-    0x74, 0x3A, 0x34, 0x33, 0x31, 0x38, 0x0D, 0x0A, 0x43, 0x6F, 0x6E, 0x74, 0x65, 0x6E, 0x74, 0x2D,
-    0x54, 0x79, 0x70, 0x65, 0x3A, 0x20, 0x61, 0x70, 0x70, 0x6C, 0x69, 0x63, 0x61, 0x74, 0x69, 0x6F,
-    0x6E, 0x2F, 0x6A, 0x73, 0x6F, 0x6E, 0x0D, 0x0A, 0x43, 0x6F, 0x6E, 0x74, 0x65, 0x6E, 0x74, 0x2D,
-    0x4C, 0x65, 0x6E, 0x67, 0x74, 0x68, 0x3A, 0x20, 0x32, 0x30, 0x0D, 0x0A, 0x43, 0x6F, 0x6E, 0x6E,
-    0x65, 0x63, 0x74, 0x69, 0x6F, 0x6E, 0x3A, 0x20, 0x63, 0x6C, 0x6F, 0x73, 0x65, 0x0D, 0x0A, 0x0D,
-    0x0A, 0x7B, 0x22, 0x72, 0x65, 0x73, 0x6F, 0x75, 0x72, 0x63, 0x65, 0x53, 0x70, 0x61, 0x6E, 0x73,
-    0x22, 0x3A, 0x5B, 0x5D, 0x7D,
-];
 
 /// Builds a `otlp` wire payload from `spec` and `payload_bytes`.
 pub fn build_otlp_payload(
@@ -27,11 +15,72 @@ pub fn build_otlp_payload(
     spec: &OtlpSpec<'_>,
     payload_bytes: &[u8],
 ) -> Vec<u8> {
-    let _ = spec;
-    let mut body = Vec::with_capacity(DEFAULT_BODY.len() + payload_bytes.len());
-    body.extend_from_slice(DEFAULT_BODY);
-    if !payload_bytes.is_empty() {
-        body.extend_from_slice(payload_bytes);
+    let signal = spec.signal.unwrap_or("traces");
+    let ctype = spec.contenttype.unwrap_or("application/json");
+    let body_str = if let Some(b) = spec.body {
+        String::from(b)
+    } else if spec.traceid.is_some() || spec.spanid.is_some() || spec.spanname.is_some() {
+        let mut s = String::from("{\"resourceSpans\":[{\"scopeSpans\":[{\"spans\":[{");
+        let mut first = true;
+        if let Some(tid) = spec.traceid {
+            let _ = write!(s, "\"traceId\":\"{tid}\"");
+            first = false;
+        }
+        if let Some(sid) = spec.spanid {
+            if !first {
+                s.push(',');
+            }
+            let _ = write!(s, "\"spanId\":\"{sid}\"");
+            first = false;
+        }
+        if let Some(name) = spec.spanname {
+            if !first {
+                s.push(',');
+            }
+            let _ = write!(s, "\"name\":\"{name}\"");
+        }
+        s.push_str("}]}]}]}");
+        s
+    } else {
+        match signal {
+            "metrics" => String::from("{\"resourceMetrics\":[]}"),
+            "logs" => String::from("{\"resourceLogs\":[]}"),
+            _ => String::from("{\"resourceSpans\":[]}"),
+        }
+    };
+    let mut head = String::new();
+    if let Some(status) = spec.status {
+        let reason = match status {
+            200 => "OK",
+            400 => "Bad Request",
+            500 => "Internal Server Error",
+            _ => "OK",
+        };
+        let _ = write!(
+            head,
+            "HTTP/1.1 {status} {reason}\r\nContent-Type: {ctype}\r\nContent-Length: {}\r\nConnection: close\r\n\r\n",
+            body_str.len()
+        );
+    } else {
+        let method = spec.method.unwrap_or("POST");
+        let default_uri = match signal {
+            "metrics" => "/v1/metrics",
+            "logs" => "/v1/logs",
+            _ => "/v1/traces",
+        };
+        let uri = spec.uri.unwrap_or(default_uri);
+        let hosthdr = spec.hosthdr.unwrap_or("otel.example.test:4318");
+        let _ = write!(
+            head,
+            "{method} {uri} HTTP/1.1\r\nHost: {hosthdr}\r\nContent-Type: {ctype}\r\nContent-Length: {}\r\nConnection: close\r\n\r\n",
+            body_str.len()
+        );
     }
-    body
+    let mut out = Vec::with_capacity(head.len() + body_str.len() + payload_bytes.len());
+    out.extend_from_slice(head.as_bytes());
+    out.extend_from_slice(body_str.as_bytes());
+    if !payload_bytes.is_empty() {
+        out.extend_from_slice(payload_bytes);
+    }
+    out
 }

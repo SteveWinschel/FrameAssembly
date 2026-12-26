@@ -15,7 +15,7 @@ frameassembly sanitized.frasm -o sanitized.pcap
 frameassembly show sanitized.pcap
 ```
 
-If `stderr` or `stdin` is not attached to a TTY (or no controlling terminal `/dev/tty` / `CONIN$` is available when reading from `-`), FrameAssembly fails fast before reversing. When zero sensitive items are detected, it prints a short note to `stderr` and writes the `.frasm` output without prompting.
+If `stdin` or `stderr` is not attached to a TTY, FrameAssembly fails fast before reversing (do not pipe `stdin` into `reverse -c`; headless scripts or coding agents should ask the user to run `reverse -c` in an interactive terminal). When zero sensitive items are detected, it prints a short note to `stderr` and writes the `.frasm` output without prompting.
 
 Otherwise, it generates a fresh per-run 32-byte OS CSPRNG key, prints exact counts for each detected category, and prompts `[Y/n]` one category at a time on `stderr` (pressing Enter defaults to `Y`; unrecognized replies re-prompt; EOF aborts cleanly). Prompts and warnings strip terminal control characters to block ANSI escape injection.
 
@@ -43,15 +43,15 @@ Reversing and recompiling automatically drops original capture metadata that wou
 ## Choose `.pcap` Over `.pcapng` When Sharing
 
 - **Classic `.pcap`** stores raw frames only — zero `NameResolutionBlock` host labels and zero `opt_comment` strings.
-- **`.pcapng`** skips synthetic `host1`/`host2` names, but writes custom renamed `host <id>` labels into `NameResolutionBlock` records and embeds any remaining `comment "..."` strings. If you must share `.pcapng`, keep host names generic and remove `comment` modifiers first.
+- **`.pcapng`** skips synthetic `host1`/`host2` names, but writes custom renamed `host <id>` labels into `NameResolutionBlock` records and embeds any remaining `comment "..."` strings. If you must share `.pcapng` (for example, mixed Ethernet + `LINUX_SLL2` MCTP captures), keep host names generic and remove `comment` modifiers first.
 
 ## Always Do a Manual Audit
 
 Static protocol rules cannot recognize arbitrary business logic, custom binary payloads, or vendor-specific encodings inside unmodeled extensions. After running `reverse -c`:
 
-1. Read the generated `.frasm` file in your editor (or run it through a quick grep) for customer names, internal domains, VLAN descriptions, or proprietary identifiers.
+1. Read the generated `.frasm` file in your editor (or run a quick grep) for customer names, internal domains, VLAN descriptions, or proprietary identifiers — note that editing `host` IPs or MACs does not automatically rewrite embedded L2–L7 fields (`lldp`/`cdp`, `dns`/`tls` `sni`, `http` `hosthdr`, `sip`, `gtpc`/`pfcp`/`ngap`).
 2. Check any `payload` or `hexpayload` warnings printed to `stderr`. FrameAssembly warns when cleartext markers (such as SNI, DNS, HTTP, or SNMP strings) appear inside `hexpayload` bytes.
-3. Recompile to `.pcap` and inspect the output with `frameassembly show` and `tshark -r sanitized.pcap -V` before attaching it to a ticket.
+3. Recompile to `.pcap` and inspect the output with `frameassembly show sanitized.pcap` and `tshark -r sanitized.pcap -V` before attaching it to a ticket.
 
 ## Example Redacted Output
 

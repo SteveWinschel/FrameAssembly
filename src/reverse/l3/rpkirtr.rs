@@ -148,19 +148,19 @@ pub(crate) fn dissect_rpkirtr(bytes: &[u8]) -> Option<ProtocolDissection> {
                 && txt_start <= pdu.len()
             {
                 let txt_len = be_u32(pdu, err_len_off) as usize;
-                let txt_end = txt_start.checked_add(txt_len)?;
-                if enc_len == 0 && txt_end <= pdu.len() {
-                    if let Ok(msg) = core::str::from_utf8(&pdu[txt_start..txt_end]) {
-                        push_str_if(&mut tokens, "errmsg", msg, "");
-                        residual.extend_from_slice(&pdu[txt_end..]);
-                    } else {
-                        residual.extend_from_slice(&pdu[8..]);
-                    }
+                if enc_len == 0
+                    && let Some(txt_end) = txt_start.checked_add(txt_len)
+                    && txt_end <= pdu.len()
+                    && let Some(msg_bytes) = pdu.get(txt_start..txt_end)
+                    && let Ok(msg) = core::str::from_utf8(msg_bytes)
+                {
+                    push_str_if(&mut tokens, "errmsg", msg, "");
+                    residual.extend_from_slice(pdu.get(txt_end..).unwrap_or(&[]));
                 } else {
-                    residual.extend_from_slice(&pdu[8..]);
+                    residual.extend_from_slice(pdu.get(8..).unwrap_or(&[]));
                 }
             } else {
-                residual.extend_from_slice(&pdu[8..]);
+                residual.extend_from_slice(pdu.get(8..).unwrap_or(&[]));
             }
         }
         _ => return None,

@@ -16,11 +16,24 @@ pub fn build_sscop_payload(
     spec: &SscopSpec,
     payload_bytes: &[u8],
 ) -> Vec<u8> {
-    let _ = spec;
-    let mut body = Vec::with_capacity(DEFAULT_BODY.len() + payload_bytes.len());
-    body.extend_from_slice(DEFAULT_BODY);
-    if !payload_bytes.is_empty() {
+    if *spec == SscopSpec::default() {
+        let mut body = Vec::with_capacity(DEFAULT_BODY.len() + payload_bytes.len());
+        body.extend_from_slice(DEFAULT_BODY);
         body.extend_from_slice(payload_bytes);
+        return body;
     }
-    body
+
+    let data = spec.data.as_deref().unwrap_or(&[]);
+    let mr = spec.mr.unwrap_or(0) & 0x00FF_FFFF;
+    let seqno = spec.seqno.unwrap_or(0) & 0x00FF_FFFF;
+    let padlen = spec.padlen.unwrap_or(0) & 0x03;
+    let pdutype = spec.pdutype.unwrap_or(8) & 0x0F;
+
+    let mut out = Vec::with_capacity(data.len() + 8 + payload_bytes.len());
+    out.extend_from_slice(data);
+    out.extend_from_slice(&mr.to_be_bytes());
+    out.extend_from_slice(&seqno.to_be_bytes()[1..4]);
+    out.push((padlen << 6) | pdutype);
+    out.extend_from_slice(payload_bytes);
+    out
 }

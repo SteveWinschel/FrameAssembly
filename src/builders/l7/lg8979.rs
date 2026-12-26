@@ -7,20 +7,30 @@ use alloc::vec::Vec;
 use crate::ast::Lg8979Spec;
 use crate::builders::WireContext;
 
-/// Default zero-modifier `lg8979` wire payload verified against `sharkd 4.6.10`.
-pub(crate) const DEFAULT_BODY: &[u8] = &[0xFF, 0x00, 0x01, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00];
-
-/// Builds a `lg8979` wire payload from `spec` and `payload_bytes`.
+/// Builds an `lg8979` wire payload from `spec` and `payload_bytes`.
 pub fn build_lg8979_payload(
     _ctx: &WireContext<'_>,
     spec: &Lg8979Spec,
     payload_bytes: &[u8],
 ) -> Vec<u8> {
-    let _ = spec;
-    let mut body = Vec::with_capacity(DEFAULT_BODY.len() + payload_bytes.len());
-    body.extend_from_slice(DEFAULT_BODY);
+    let header = spec.header.unwrap_or(0xFF);
+    let flags = spec.flags.unwrap_or(0);
+    let rtuaddr = spec.rtuaddr.unwrap_or(1) & 0x7F;
+    let lastblock = spec.lastblock.unwrap_or(false);
+    let funccode = spec.funccode.unwrap_or(0);
+    let startpt = spec.startpt.unwrap_or(0);
+    let stoppt = spec.stoppt.unwrap_or(0);
+
+    let mut out = Vec::with_capacity(9 + payload_bytes.len());
+    out.push(header);
+    out.push(flags);
+    out.push(rtuaddr | if lastblock { 0x80 } else { 0x00 });
+    out.push(funccode);
+    out.extend_from_slice(&startpt.to_be_bytes());
+    out.extend_from_slice(&stoppt.to_be_bytes());
+    out.push(0);
     if !payload_bytes.is_empty() {
-        body.extend_from_slice(payload_bytes);
+        out.extend_from_slice(payload_bytes);
     }
-    body
+    out
 }

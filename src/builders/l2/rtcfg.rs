@@ -21,9 +21,19 @@ pub fn build_rtcfg_frame(
     spec: &RtcfgSpec,
     payload_bytes: &[u8],
 ) -> Result<Vec<u8>, CompilerError> {
-    let _ = spec;
-    let mut body = Vec::with_capacity(DEFAULT_BODY.len() + payload_bytes.len());
-    body.extend_from_slice(DEFAULT_BODY);
+    let mut body = if let Some(rtdata) = &spec.rtdata {
+        let mut buf = Vec::with_capacity(1 + rtdata.len() + payload_bytes.len());
+        buf.push(DEFAULT_BODY[0]);
+        buf.extend_from_slice(rtdata);
+        buf
+    } else {
+        let mut buf = Vec::with_capacity(DEFAULT_BODY.len() + payload_bytes.len());
+        buf.extend_from_slice(DEFAULT_BODY);
+        buf
+    };
+    let version = spec.version.unwrap_or(0) & 0x07;
+    let msgtype = spec.msgtype.unwrap_or(1) & 0x1F;
+    body[0] = (version << 5) | msgtype;
     if !payload_bytes.is_empty() {
         body.extend_from_slice(payload_bytes);
     }

@@ -18,11 +18,26 @@ pub fn build_slurm_payload(
     spec: &SlurmSpec,
     payload_bytes: &[u8],
 ) -> Vec<u8> {
-    let _ = spec;
-    let mut body = Vec::with_capacity(DEFAULT_BODY.len() + payload_bytes.len());
-    body.extend_from_slice(DEFAULT_BODY);
-    if !payload_bytes.is_empty() {
+    if *spec == SlurmSpec::default() {
+        let mut body = Vec::with_capacity(DEFAULT_BODY.len() + payload_bytes.len());
+        body.extend_from_slice(DEFAULT_BODY);
         body.extend_from_slice(payload_bytes);
+        return body;
     }
-    body
+
+    let body = spec.body.as_deref().unwrap_or(&[]);
+    let frame_len = u32::try_from(10usize.saturating_add(body.len())).unwrap_or(u32::MAX);
+    let bodylen = spec
+        .bodylen
+        .unwrap_or_else(|| u32::try_from(body.len()).unwrap_or(u32::MAX));
+
+    let mut out = Vec::with_capacity(14 + body.len() + payload_bytes.len());
+    out.extend_from_slice(&frame_len.to_be_bytes());
+    out.extend_from_slice(&spec.version.unwrap_or(0x2600).to_be_bytes());
+    out.extend_from_slice(&spec.flags.unwrap_or(0).to_be_bytes());
+    out.extend_from_slice(&spec.msgtype.unwrap_or(1008).to_be_bytes());
+    out.extend_from_slice(&bodylen.to_be_bytes());
+    out.extend_from_slice(body);
+    out.extend_from_slice(payload_bytes);
+    out
 }

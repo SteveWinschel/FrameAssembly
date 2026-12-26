@@ -1478,14 +1478,22 @@ pub(super) fn try_build_l3_ip_a_m(
             )))
         }
         Protocol::Mplsinudp => {
-            let body = match &stmt.protocol_spec {
-                Some(ProtocolSpec::Mplsinudp(spec)) => {
-                    super::mplsinudp::build_mplsinudp_payload(ctx, spec, payload_bytes)
-                }
-                _ => super::mplsinudp::build_mplsinudp_payload(
-                    ctx,
-                    &Default::default(),
-                    payload_bytes,
+            let (body, eff_src_port) = match &stmt.protocol_spec {
+                Some(ProtocolSpec::Mplsinudp(spec)) => (
+                    super::mplsinudp::build_mplsinudp_payload(ctx, spec, payload_bytes),
+                    if stmt.src_port.is_none() {
+                        spec.entropyport.unwrap_or(src_port)
+                    } else {
+                        src_port
+                    },
+                ),
+                _ => (
+                    super::mplsinudp::build_mplsinudp_payload(
+                        ctx,
+                        &Default::default(),
+                        payload_bytes,
+                    ),
+                    src_port,
                 ),
             };
             let target_port = if dst_port == 0 { 6635 } else { dst_port };
@@ -1499,7 +1507,7 @@ pub(super) fn try_build_l3_ip_a_m(
                     ctx.l3,
                     &stmt.l4,
                     false,
-                    src_port,
+                    eff_src_port,
                     target_port,
                     &stmt.flags,
                     seq,

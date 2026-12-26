@@ -1,21 +1,26 @@
-//! Deterministic offline dataset generator for the FrameAssembly AI Dataset (`v3.8.0`).
+//! Deterministic offline dataset generator for the FrameAssembly AI Dataset (`v3.9.0`).
 //!
-//! Emits seven compiler-verified configurations (`13` JSONL splits, `55,000` total records) under
+//! Emits `datasets/protocols.json` (`1,175` typed protocol and modifier schemas) alongside seven
+//! compiler-verified configurations (`13` JSONL splits, `55,000` total records) under
 //! `datasets/data/` covering all `1,175` native L2–L7 protocols (`221` L2 / `138` L3 / `8` L4 /
-//! `808` L7) with `100%` stratified protocol recall in **every individual split** and strict zero
-//! cross-split train↔test/eval leakage across normalized prompts, `.frasm` outputs, and hex inputs:
+//! `808` L7) with `100%` (`1,175/1,175`) protocol-specific modifier synthesis, `100%` stratified
+//! protocol recall in **every individual split**, and strict zero cross-split train↔test/eval
+//! leakage across normalized prompts, `.frasm` outputs, and hex inputs:
 //!
-//! 1. `text_to_frasm` (`12,000` train / `2,500` test): Diverse practitioner prompts paired with
-//!    compiler-verified `.frasm` programs, packet ladders, capped first-frame hex, and ChatML `messages`.
+//! 1. `text_to_frasm` (`12,000` train / `2,500` test): Diverse practitioner and vibecoding prompts
+//!    paired with compiler-verified `.frasm` programs, packet ladders, capped first-frame hex, and
+//!    native 3-turn and 5-turn multi-turn ChatML `messages`.
 //! 2. `pcap_decompile_and_redact` (`6,500` train / `2,000` test): Multi-linktype PCAPNG captures
 //!    (Ethernet + `LINUX_SLL2` MCTP), coalesced TCP/SCTP flows, `CHECKSUM_PARTIAL` (`nochecksum`),
 //!    decompiled via `reverse_pcap_bytes`, inventoried, redacted across five categories, with ChatML `messages`.
 //! 3. `compiler_dpo_repair` (`6,500` train / `2,000` test): Valid `chosen` `.frasm` paired with
-//!    genuinely failing `rejected` `.frasm` (including bare-flag, multi-arg arity, and Wave-3 semantic
-//!    hallucinations) carrying real `miette::Diagnostic` errors and non-empty `compiler_help`.
+//!    genuinely failing `rejected` `.frasm` (protocol-specific bare-flag, snake_case underscore,
+//!    missing/multi-arg arity, out-of-range numeric/hex/enum, unsupported `transport`, and Wave-3
+//!    semantic hallucinations) carrying real `miette::Diagnostic` errors and non-empty `compiler_help`.
 //! 4. `frasm_edit_and_refactor` (`5,500` train / `2,000` test): Baseline `.frasm` + edit prompt
 //!    (VLAN/QinQ/MPLS, transport switching, IP fragmentation, IDS faults, `flow`/`repeat` refactor,
-//!    confidentiality scrub, TLS PQC / QoS upgrade) paired with verified target `.frasm`, deltas, and ChatML `messages`.
+//!    confidentiality scrub, TLS PQC / QoS upgrade) paired with verified target `.frasm`, deltas,
+//!    and native 3-turn and 5-turn multi-turn ChatML `messages`.
 //! 5. `wire_hex_to_frasm_and_summary` (`5,000` train / `2,000` test): Bounded raw wire frame hex
 //!    paired with decompiled `.frasm`, structured `FrameSummary`, and ChatML `messages`.
 //! 6. `rlvr_verifiable_tasks` (`5,000` train / `2,000` test): Conversational RLVR (`GRPOTrainer`)
@@ -24,10 +29,12 @@
 //! 7. `eval_benchmark` (`2,000` test): Held-out multi-task evaluation suite spanning all task
 //!    families and all `1,175` protocols.
 
-use std::collections::{BTreeSet, HashSet};
+use std::collections::{BTreeMap, BTreeSet, HashSet};
 use std::fmt::Write as _;
 use std::fs;
+use std::net::{Ipv4Addr, Ipv6Addr};
 use std::path::{Path, PathBuf};
+use std::str::FromStr as _;
 
 use frameassembly::ast::registry::{ALL_PROTOCOLS, OsiLayer, ProtocolMeta, TransportClass};
 use frameassembly::ast::{Protocol, TransportProto};
@@ -47,10 +54,10 @@ use miette::Diagnostic as _;
 use sha2::{Digest as _, Sha256};
 
 /// Dataset semantic version matching the FrameAssembly compiler release.
-const DATASET_VERSION: &str = "3.8.0";
+const DATASET_VERSION: &str = "3.9.0";
 
 /// Release date recorded across dataset cards and citation manifests.
-const RELEASE_DATE: &str = "2026-12-24";
+const RELEASE_DATE: &str = "2026-12-26";
 
 /// Canonical Hugging Face dataset repository identifier.
 const HF_REPO_ID: &str = "SteveWinschel/frameassembly-ai-dataset";
@@ -116,19 +123,19 @@ const RLVR_TEST_COUNT: usize = 2_000;
 const EVAL_BENCHMARK_COUNT: usize = 2_000;
 
 /// Concise canonical system prompt for `text_to_frasm` ChatML `messages`.
-const SYS_TEXT_TO_FRASM: &str = "You are a FrameAssembly (.frasm) v3.8.0 packet-capture compiler assistant. Emit valid strict-lowercase .frasm code.";
+const SYS_TEXT_TO_FRASM: &str = "You are a FrameAssembly (.frasm) v3.9.0 packet-capture compiler assistant. Emit valid strict-lowercase .frasm code.";
 
 /// Concise canonical system prompt for `pcap_decompile_and_redact` ChatML `messages`.
-const SYS_DECOMPILE_REDACT: &str = "You are a FrameAssembly (.frasm) v3.8.0 capture redaction assistant. Audit and redact confidential .frasm fields.";
+const SYS_DECOMPILE_REDACT: &str = "You are a FrameAssembly (.frasm) v3.9.0 capture redaction assistant. Audit and redact confidential .frasm fields.";
 
 /// Concise canonical system prompt for `frasm_edit_and_refactor` ChatML `messages`.
-const SYS_EDIT_REFACTOR: &str = "You are a FrameAssembly (.frasm) v3.8.0 code refactoring assistant. Apply the requested edit and emit valid .frasm.";
+const SYS_EDIT_REFACTOR: &str = "You are a FrameAssembly (.frasm) v3.9.0 code refactoring assistant. Apply the requested edit and emit valid .frasm.";
 
 /// Concise canonical system prompt for `wire_hex_to_frasm_and_summary` ChatML `messages`.
-const SYS_WIRE_HEX: &str = "You are a FrameAssembly (.frasm) v3.8.0 packet dissector assistant. Decode wire hex into valid .frasm and summary.";
+const SYS_WIRE_HEX: &str = "You are a FrameAssembly (.frasm) v3.9.0 packet dissector assistant. Decode wire hex into valid .frasm and summary.";
 
 /// Concise canonical system prompt for `rlvr_verifiable_tasks` ChatML `prompt`.
-const SYS_RLVR: &str = "You are a FrameAssembly (.frasm) v3.8.0 compiler assistant. Return valid .frasm in a ```frameassembly ... ``` block.";
+const SYS_RLVR: &str = "You are a FrameAssembly (.frasm) v3.9.0 compiler assistant. Return valid .frasm in a ```frameassembly ... ``` block.";
 
 /// Maximum retry attempts allowed when stratifying a single protocol.
 const MAX_STRATIFY_TRIES: usize = 64;
@@ -686,29 +693,29 @@ struct EvalBenchmarkRecord {
     reference_packet_ladder: String,
 }
 
-/// Cumulative count of confidential hits observed across `pcap_decompile_and_redact`.
+/// Cumulative category bucket counts observed across `pcap_decompile_and_redact`.
 #[derive(Default)]
-struct ConfidentialTotals {
-    /// Total IP findings (Category 1).
-    ip_total: usize,
-    /// Total MAC and L2 discovery findings (Category 2).
-    mac_and_l2_total: usize,
-    /// Total L7 hostname/domain/URI/ID findings (Category 3).
-    names_and_ids_total: usize,
-    /// Total credential/token/header findings (Category 4).
-    credentials_total: usize,
-    /// Total comment/body/payload findings (Category 5).
-    payloads_and_bodies_total: usize,
+struct RedactionBucketTotals {
+    /// Bucket 1 count.
+    bucket_a_total: usize,
+    /// Bucket 2 count.
+    bucket_b_total: usize,
+    /// Bucket 3 count.
+    bucket_c_total: usize,
+    /// Bucket 4 count.
+    bucket_d_total: usize,
+    /// Bucket 5 count.
+    bucket_e_total: usize,
 }
 
-impl ConfidentialTotals {
-    /// Adds one record's inventory counters into the running totals.
+impl RedactionBucketTotals {
+    /// Adds one record's inventory counters into the running bucket totals.
     fn add(&mut self, inventory: &ConfidentialInventory) {
-        self.ip_total += inventory.ip_count;
-        self.mac_and_l2_total += inventory.mac_and_l2_count;
-        self.names_and_ids_total += inventory.names_and_ids_count;
-        self.credentials_total += inventory.credentials_count;
-        self.payloads_and_bodies_total += inventory.payloads_and_bodies_count;
+        self.bucket_a_total += inventory.ip_count;
+        self.bucket_b_total += inventory.mac_and_l2_count;
+        self.bucket_c_total += inventory.names_and_ids_count;
+        self.bucket_d_total += inventory.credentials_count;
+        self.bucket_e_total += inventory.payloads_and_bodies_count;
     }
 }
 
@@ -814,10 +821,589 @@ fn build_sft_chat_messages(
     ]
 }
 
+/// Constructs a 5-turn (`system`, `user`, `assistant`, `user`, `assistant`) multi-turn ChatML message vector.
+fn build_sft_multiturn_chat_messages(
+    system_prompt: &'static str,
+    user_1: String,
+    assistant_1: String,
+    user_2: String,
+    assistant_2: String,
+) -> Vec<ChatMessage> {
+    vec![
+        ChatMessage {
+            role: "system",
+            content: system_prompt.to_string(),
+        },
+        ChatMessage {
+            role: "user",
+            content: user_1,
+        },
+        ChatMessage {
+            role: "assistant",
+            content: assistant_1,
+        },
+        ChatMessage {
+            role: "user",
+            content: user_2,
+        },
+        ChatMessage {
+            role: "assistant",
+            content: assistant_2,
+        },
+    ]
+}
+
+/// Serializes a boolean slice as a compact JSON array of `true`/`false` literals.
+fn push_json_bool_array(output: &mut String, items: &[bool]) {
+    output.push('[');
+    for (index, item) in items.iter().enumerate() {
+        if index > 0 {
+            output.push(',');
+        }
+        output.push_str(if *item { "true" } else { "false" });
+    }
+    output.push(']');
+}
+
+/// Typed syntax and placeholder metadata for a protocol-scoped modifier parsed from `llms-full.txt` Section 2.
+#[derive(Debug, Clone)]
+struct ModifierSchema {
+    /// Strict-lowercase `[a-z0-9]+` modifier keyword.
+    name: String,
+    /// Number of argument placeholders accepted by this modifier (`0` for bare flags).
+    arity: usize,
+    /// Canonical syntax snippet inside `[...]` (for example, `header <name> <val>`).
+    syntax: String,
+    /// Argument placeholder tokens stripped of outer double quotes (for example, `["<name>", "<val>"]`).
+    placeholders: Vec<String>,
+    /// Whether each corresponding placeholder in `placeholders` was enclosed in double quotes `"..."`.
+    is_quoted: Vec<bool>,
+}
+
+/// Parsed `llms-full.txt` Section 2 specification, defaults, and typed modifier schemas for a single protocol.
+#[derive(Debug, Clone)]
+struct ProtocolSchema {
+    /// Section 2 domain category title (for example, `"L2 Switching, Core & Fallbacks"`).
+    category: String,
+    /// Parenthetical wire/RFC specification summary from the Section 2 protocol heading.
+    spec_summary: String,
+    /// Documented default field values and wire behavior (`- Defaults: ...`).
+    defaults: String,
+    /// Ordered list of protocol-scoped modifier schemas parsed from `[...]` syntax groups.
+    modifiers: Vec<ModifierSchema>,
+}
+
+/// Returns the stable variant name string for a [`TransportClass`].
+const fn transport_class_name(transport: TransportClass) -> &'static str {
+    match transport {
+        TransportClass::L2MacOnly => "L2MacOnly",
+        TransportClass::L2OptionalUdp => "L2OptionalUdp",
+        TransportClass::L3Raw => "L3Raw",
+        TransportClass::L3Udp => "L3Udp",
+        TransportClass::L3UdpOptional => "L3UdpOptional",
+        TransportClass::L3Tcp => "L3Tcp",
+        TransportClass::L3DualTcpUdp => "L3DualTcpUdp",
+        TransportClass::L4Native => "L4Native",
+        TransportClass::L7Tcp => "L7Tcp",
+        TransportClass::L7Udp => "L7Udp",
+        TransportClass::L7Sctp => "L7Sctp",
+        TransportClass::L7DualTcpUdp => "L7DualTcpUdp",
+    }
+}
+
+/// Returns all `transport <proto>` override carrier names accepted by `meta`.
+fn supported_transport_names(meta: &ProtocolMeta) -> Vec<String> {
+    let mut out = Vec::new();
+    for (variant, name) in [
+        (TransportProto::Tcp, "tcp"),
+        (TransportProto::Udp, "udp"),
+        (TransportProto::Sctp, "sctp"),
+        (TransportProto::Dccp, "dccp"),
+        (TransportProto::Udplite, "udplite"),
+    ] {
+        if meta.supports_transport(variant) {
+            out.push(name.to_string());
+        }
+    }
+    out
+}
+
+/// Splits a Section 2 `[...]` bracket group on top-level `'|'` characters outside `<...>` and `"..."`.
+fn split_top_level_pipes(group: &str) -> Vec<&str> {
+    let mut parts = Vec::new();
+    let mut angle_depth = 0usize;
+    let mut in_quotes = false;
+    let mut segment_start = 0usize;
+    for (idx, ch) in group.char_indices() {
+        match ch {
+            '"' => in_quotes = !in_quotes,
+            '<' if !in_quotes => angle_depth = angle_depth.saturating_add(1),
+            '>' if !in_quotes => angle_depth = angle_depth.saturating_sub(1),
+            '|' if !in_quotes && angle_depth == 0 => {
+                parts.push(group[segment_start..idx].trim());
+                segment_start = idx + 1;
+            }
+            _ => {}
+        }
+    }
+    parts.push(group[segment_start..].trim());
+    parts
+}
+
+/// Tokenizes a single modifier branch into `[modifier_name, placeholder_1, ...]`, preserving `"<...>"` and `<...>`.
+fn tokenize_modifier_branch(branch: &str) -> Vec<String> {
+    let mut tokens = Vec::new();
+    let mut current = String::new();
+    let mut angle_depth = 0usize;
+    let mut in_quotes = false;
+    for ch in branch.chars() {
+        match ch {
+            '"' => {
+                in_quotes = !in_quotes;
+                current.push(ch);
+            }
+            '<' if !in_quotes => {
+                angle_depth = angle_depth.saturating_add(1);
+                current.push(ch);
+            }
+            '>' if !in_quotes => {
+                angle_depth = angle_depth.saturating_sub(1);
+                current.push(ch);
+            }
+            ws if ws.is_whitespace() && !in_quotes && angle_depth == 0 => {
+                if !current.is_empty() {
+                    tokens.push(std::mem::take(&mut current));
+                }
+            }
+            _ => current.push(ch),
+        }
+    }
+    if !current.is_empty() {
+        tokens.push(current);
+    }
+    tokens
+}
+
+/// Parses one Section 2 `[...]` bracket group into zero or more [`ModifierSchema`] entries.
+fn parse_modifier_group(
+    raw_group: &str,
+    seen_names: &mut BTreeSet<String>,
+    out: &mut Vec<ModifierSchema>,
+) {
+    let trimmed = raw_group.trim();
+    if trimmed.is_empty() || trimmed.starts_with("transport ") {
+        return;
+    }
+    let branches = split_top_level_pipes(trimmed);
+    let parsed_branches: Vec<Vec<String>> = branches
+        .into_iter()
+        .map(tokenize_modifier_branch)
+        .filter(|tokens| !tokens.is_empty())
+        .collect();
+    if parsed_branches.is_empty() {
+        return;
+    }
+
+    let shared_tail: Option<&[String]> = if parsed_branches.len() > 1
+        && parsed_branches
+            .iter()
+            .take(parsed_branches.len() - 1)
+            .all(|b| b.len() == 1)
+        && parsed_branches.last().is_some_and(|last| last.len() > 1)
+    {
+        parsed_branches.last().map(|last| &last[1..])
+    } else {
+        None
+    };
+
+    for branch_tokens in &parsed_branches {
+        let head = branch_tokens[0].trim_end_matches('.');
+        if head.is_empty()
+            || head.starts_with('<')
+            || head.starts_with('"')
+            || !head
+                .chars()
+                .all(|ch| ch.is_ascii_lowercase() || ch.is_ascii_digit())
+        {
+            continue;
+        }
+        if !seen_names.insert(head.to_string()) {
+            continue;
+        }
+        let raw_args: &[String] = if let Some(shared) = shared_tail {
+            shared
+        } else {
+            &branch_tokens[1..]
+        };
+        let mut placeholders = Vec::with_capacity(raw_args.len());
+        let mut is_quoted = Vec::with_capacity(raw_args.len());
+        for raw_arg in raw_args {
+            if raw_arg.starts_with('"') && raw_arg.ends_with('"') && raw_arg.len() >= 2 {
+                is_quoted.push(true);
+                placeholders.push(raw_arg[1..raw_arg.len() - 1].to_string());
+            } else {
+                is_quoted.push(false);
+                placeholders.push(raw_arg.clone());
+            }
+        }
+        let syntax = if raw_args.is_empty() {
+            head.to_string()
+        } else {
+            format!("{head} {}", raw_args.join(" "))
+        };
+        out.push(ModifierSchema {
+            name: head.to_string(),
+            arity: placeholders.len(),
+            syntax,
+            placeholders,
+            is_quoted,
+        });
+    }
+}
+
+/// Parses `llms-full.txt` Section 2 into a verified `1,175`-entry [`ProtocolSchema`] catalog.
+fn load_protocol_schemas(repo_root: &Path) -> BTreeMap<&'static str, ProtocolSchema> {
+    let llms_path = repo_root.join("llms-full.txt");
+    let raw = fs::read_to_string(&llms_path)
+        .unwrap_or_else(|error| panic!("read llms-full.txt for Section 2 schemas: {error}"));
+    let section_2 = raw
+        .split_once("\n## 2.")
+        .and_then(|(_, rest)| rest.split_once("\n## 3."))
+        .map(|(body, _)| body)
+        .unwrap_or_else(|| panic!("llms-full.txt must contain '## 2.' and '## 3.' headings"));
+
+    let meta_by_kw: BTreeMap<&'static str, &'static ProtocolMeta> = ALL_PROTOCOLS
+        .iter()
+        .map(|meta| (meta.keyword, meta))
+        .collect();
+
+    let lines: Vec<&str> = section_2.lines().collect();
+    let mut current_category = "Uncategorized".to_string();
+    let mut schemas = BTreeMap::new();
+
+    for (idx, line) in lines.iter().enumerate() {
+        let trimmed = line.trim();
+        if let Some(after_hashes) = trimmed.strip_prefix("### ") {
+            let after_num = after_hashes
+                .split_once(' ')
+                .map_or(after_hashes, |(_, title)| title)
+                .trim();
+            let clean_cat = after_num
+                .rsplit_once(" (`")
+                .map_or(after_num, |(title, _)| title)
+                .trim();
+            if !clean_cat.is_empty() {
+                current_category = clean_cat.to_string();
+            }
+            continue;
+        }
+        if !trimmed.chars().next().is_some_and(|ch| ch.is_ascii_digit()) {
+            continue;
+        }
+        let Some((_, after_num)) = trimmed.split_once(". **`") else {
+            continue;
+        };
+        let Some((raw_kw, after_bold)) = after_num.split_once("`**") else {
+            continue;
+        };
+        let Some(&meta) = meta_by_kw.get(raw_kw) else {
+            panic!("unknown protocol keyword '{raw_kw}' in llms-full.txt Section 2");
+        };
+        let marker = format!(": `{raw_kw}");
+        let Some((spec_raw, after_proto)) = after_bold.rsplit_once(&marker) else {
+            panic!(
+                "missing syntax template for '{}' in llms-full.txt Section 2",
+                meta.keyword
+            );
+        };
+        let spec_trimmed = spec_raw.trim();
+        let spec_unwrapped = spec_trimmed
+            .strip_prefix('(')
+            .and_then(|s| s.strip_suffix(')'))
+            .unwrap_or(spec_trimmed)
+            .replace("&lt;", "<")
+            .replace("&gt;", ">");
+        let spec_summary = if spec_unwrapped.trim().is_empty() {
+            format!("{} protocol", meta.layer.as_str())
+        } else {
+            spec_unwrapped.trim().to_string()
+        };
+
+        let Some((template_tail, _)) = after_proto.split_once('`') else {
+            panic!(
+                "unclosed syntax backtick for '{}' in llms-full.txt Section 2",
+                meta.keyword
+            );
+        };
+
+        let mut modifiers = Vec::new();
+        let mut seen_names = BTreeSet::new();
+        let mut scan = template_tail;
+        while let Some((_, after_open)) = scan.split_once('[') {
+            let Some((raw_group, rest)) = after_open.split_once(']') else {
+                panic!(
+                    "unclosed '[' in '{}' Section 2 syntax template",
+                    meta.keyword
+                );
+            };
+            scan = rest;
+            parse_modifier_group(raw_group, &mut seen_names, &mut modifiers);
+        }
+
+        let mut defaults = String::new();
+        let mut lookahead = idx + 1;
+        while lookahead < lines.len() {
+            let next_trimmed = lines[lookahead].trim();
+            if next_trimmed.is_empty() {
+                lookahead += 1;
+                continue;
+            }
+            if let Some(rest) = next_trimmed.strip_prefix("- Defaults:") {
+                defaults = rest.trim().to_string();
+            } else if let Some(rest) = next_trimmed.strip_prefix("- ") {
+                defaults = rest.trim().to_string();
+            }
+            break;
+        }
+        if defaults.is_empty() {
+            defaults = format!(
+                "Zero mandatory modifiers; standard {} `{}` wire defaults.",
+                meta.layer.as_str(),
+                meta.keyword
+            );
+        }
+
+        let prev = schemas.insert(
+            meta.keyword,
+            ProtocolSchema {
+                category: current_category.clone(),
+                spec_summary,
+                defaults,
+                modifiers,
+            },
+        );
+        assert!(
+            prev.is_none(),
+            "duplicate Section 2 entry for '{}'",
+            meta.keyword
+        );
+    }
+
+    assert_eq!(
+        schemas.len(),
+        ALL_PROTOCOLS.len(),
+        "llms-full.txt Section 2 schema count mismatch"
+    );
+    for meta in ALL_PROTOCOLS {
+        assert!(
+            schemas.contains_key(meta.keyword),
+            "llms-full.txt Section 2 missing protocol '{}'",
+            meta.keyword
+        );
+    }
+    schemas
+}
+
+/// Serializes the complete `1,175`-protocol catalog as `datasets/protocols.json`.
+fn build_protocols_json(schemas: &BTreeMap<&'static str, ProtocolSchema>) -> String {
+    let mut out = String::with_capacity(ALL_PROTOCOLS.len() * 1_400);
+    out.push_str("{\n  \"schema_version\": \"1.0\",\n  \"frameassembly_version\": ");
+    push_json_string(&mut out, env!("CARGO_PKG_VERSION"));
+    out.push_str(",\n  \"release_date\": ");
+    push_json_string(&mut out, RELEASE_DATE);
+    let _ = writeln!(
+        out,
+        ",\n  \"protocol_count\": {},\n  \"protocols\": [",
+        ALL_PROTOCOLS.len()
+    );
+
+    for (idx, meta) in ALL_PROTOCOLS.iter().enumerate() {
+        let schema = schemas
+            .get(meta.keyword)
+            .unwrap_or_else(|| panic!("missing ProtocolSchema for '{}'", meta.keyword));
+        if idx > 0 {
+            out.push_str(",\n");
+        }
+        out.push_str("    {\n      \"keyword\": ");
+        push_json_string(&mut out, meta.keyword);
+        out.push_str(",\n      \"osi_layer\": ");
+        push_json_string(&mut out, meta.layer.as_str());
+        out.push_str(",\n      \"category\": ");
+        push_json_string(&mut out, &schema.category);
+        out.push_str(",\n      \"spec_summary\": ");
+        push_json_string(&mut out, &schema.spec_summary);
+        out.push_str(",\n      \"transport_class\": ");
+        push_json_string(&mut out, transport_class_name(meta.transport));
+        let _ = write!(
+            out,
+            ",\n      \"default_tcp\": {},\n      \"default_port\": ",
+            meta.default_tcp
+        );
+        match meta.default_port {
+            Some(port) => {
+                let _ = write!(out, "{port}");
+            }
+            None => out.push_str("null"),
+        }
+        let _ = write!(
+            out,
+            ",\n      \"requires_ip\": {},\n      \"ipv6_only\": {},\n      \"mctp_linux_sll2\": {}",
+            meta.requires_ip(),
+            meta.is_ipv6_only(),
+            is_mctp_protocol(meta.protocol)
+        );
+        out.push_str(",\n      \"supported_transports\": ");
+        let transports = supported_transport_names(meta);
+        push_json_string_array(&mut out, &transports);
+        out.push_str(",\n      \"defaults\": ");
+        push_json_string(&mut out, &schema.defaults);
+        out.push_str(",\n      \"modifiers\": [");
+        for (m_idx, m_schema) in schema.modifiers.iter().enumerate() {
+            if m_idx > 0 {
+                out.push(',');
+            }
+            out.push_str("\n        {\"name\": ");
+            push_json_string(&mut out, &m_schema.name);
+            let _ = write!(out, ", \"arity\": {}, \"syntax\": ", m_schema.arity);
+            push_json_string(&mut out, &m_schema.syntax);
+            out.push_str(", \"placeholders\": ");
+            push_json_string_array(&mut out, &m_schema.placeholders);
+            out.push_str(", \"is_quoted\": ");
+            push_json_bool_array(&mut out, &m_schema.is_quoted);
+            out.push('}');
+        }
+        if !schema.modifiers.is_empty() {
+            out.push_str("\n      ");
+        }
+        out.push_str("]\n    }");
+    }
+    out.push_str("\n  ]\n}\n");
+    out
+}
+
+/// Returns `true` if `addr` belongs to an approved private, loopback, multicast, or RFC 5737 range.
+const fn is_allowed_ipv4(addr: Ipv4Addr) -> bool {
+    let octets = addr.octets();
+    octets[0] == 10
+        || (octets[0] == 172 && octets[1] >= 16 && octets[1] <= 31)
+        || (octets[0] == 192 && octets[1] == 168)
+        || (octets[0] == 192 && octets[1] == 0 && octets[2] == 2)
+        || (octets[0] == 198 && octets[1] == 51 && octets[2] == 100)
+        || (octets[0] == 203 && octets[1] == 0 && octets[2] == 113)
+        || octets[0] == 127
+        || octets[0] == 0
+        || (octets[0] >= 224 && octets[0] <= 239)
+        || (octets[0] == 255 && octets[1] == 255 && octets[2] == 255 && octets[3] == 255)
+}
+
+/// Returns `true` if `addr` belongs to an approved documentation (`2001:db8::/32`), ULA, link-local, or multicast range.
+const fn is_allowed_ipv6(addr: Ipv6Addr) -> bool {
+    let segs = addr.segments();
+    (segs[0] == 0x2001 && segs[1] == 0x0db8)
+        || ((segs[0] & 0xfe00) == 0xfc00)
+        || ((segs[0] & 0xffc0) == 0xfe80)
+        || addr.is_loopback()
+        || addr.is_unspecified()
+        || ((segs[0] & 0xff00) == 0xff00)
+}
+
+/// Verifies that every IPv4 and IPv6 literal following an IP-context keyword in `frasm_text` belongs to approved ranges.
+fn frasm_has_only_allowed_ips(frasm_text: &str) -> bool {
+    /// IPv4-bearing modifier and host-attribute keywords audited for allowed ranges.
+    const V4_CTX: &[&str] = &[
+        "ip",
+        "rdata",
+        "prefix",
+        "nexthop",
+        "nlri",
+        "withdraw",
+        "nasip",
+        "framedip",
+        "routerid",
+        "areaid",
+        "bgpid",
+        "vip",
+        "agentip",
+        "ciaddr",
+        "yiaddr",
+        "siaddr",
+        "router",
+        "dnsserver",
+        "gateway",
+        "group",
+        "spa",
+        "senderip",
+        "tpa",
+        "targetip",
+        "clientip",
+        "serverip",
+        "addr",
+        "rasaddr",
+    ];
+    /// IPv6-bearing modifier and host-attribute keywords audited for allowed ranges.
+    const V6_CTX: &[&str] = &[
+        "ip",
+        "rdata",
+        "prefix",
+        "nexthop",
+        "nlri",
+        "withdraw",
+        "target",
+        "multicastaddr",
+        "addr",
+        "rasaddr",
+        "gateway",
+    ];
+
+    let tokens: Vec<&str> = frasm_text.split_whitespace().collect();
+    for pair in tokens.windows(2) {
+        let kw = pair[0].trim_matches(|ch: char| !ch.is_ascii_alphanumeric());
+        let raw_val = pair[1]
+            .trim_matches(|ch: char| matches!(ch, '"' | '\'' | ',' | ';' | '}' | '{'))
+            .split('/')
+            .next()
+            .unwrap_or("");
+        if V4_CTX.contains(&kw)
+            && raw_val.bytes().filter(|&b| b == b'.').count() == 3
+            && raw_val.bytes().all(|b| b.is_ascii_digit() || b == b'.')
+            && let Ok(v4) = Ipv4Addr::from_str(raw_val)
+            && !is_allowed_ipv4(v4)
+        {
+            return false;
+        }
+        if V6_CTX.contains(&kw)
+            && raw_val.contains(':')
+            && let Ok(v6) = Ipv6Addr::from_str(raw_val)
+            && !is_allowed_ipv6(v6)
+        {
+            return false;
+        }
+    }
+    true
+}
+
+/// Compiled frames, host IP mappings, and emitted protocols produced by [`try_compile`].
+type TryCompileOutput = (
+    Vec<CompiledFrame>,
+    Vec<(String, core::net::IpAddr)>,
+    Vec<Protocol>,
+);
+
+/// Non-panicking full-pipeline check (`parse_program` + `validate_semantics` + `compile_program_with_metadata`).
+fn try_compile(frasm_source: &str) -> Option<TryCompileOutput> {
+    let program = parse_program(frasm_source).ok()?;
+    validate_semantics(&program, frasm_source).ok()?;
+    let (compiled_frames, host_mappings) = compile_program_with_metadata(&program).ok()?;
+    if compiled_frames.is_empty() {
+        return None;
+    }
+    Some((compiled_frames, host_mappings, program.emitted_protocols()))
+}
+
 /// Extracts all built-in `.frasm` keyword tokens present outside comments and string literals.
 fn extract_lexed_keywords(frasm_source: &str) -> BTreeSet<String> {
     let tokens = lex(frasm_source).unwrap_or_else(|error| {
-        panic!("generated .frasm failed lex() during keyword extraction:\n{error:?}\n---\n{frasm_source}")
+        panic!("generated .frasm failed lex() during keyword extraction: {error:?}")
     });
     let mut out = BTreeSet::new();
     for (token, span) in tokens {
@@ -891,21 +1477,17 @@ fn compile_checked(
     Vec<(String, core::net::IpAddr)>,
     Vec<Protocol>,
 ) {
-    let program = parse_program(frasm_source).unwrap_or_else(|error| {
-        panic!("generated .frasm failed parse_program:\n{error}\n---\n{frasm_source}")
-    });
-    validate_semantics(&program, frasm_source).unwrap_or_else(|error| {
-        panic!("generated .frasm failed validate_semantics:\n{error}\n---\n{frasm_source}")
-    });
+    let program = parse_program(frasm_source)
+        .unwrap_or_else(|error| panic!("generated .frasm failed parse_program: {error}"));
+    validate_semantics(&program, frasm_source)
+        .unwrap_or_else(|error| panic!("generated .frasm failed validate_semantics: {error}"));
     let (compiled_frames, host_mappings) =
         compile_program_with_metadata(&program).unwrap_or_else(|error| {
-            panic!(
-                "generated .frasm failed compile_program_with_metadata:\n{error}\n---\n{frasm_source}"
-            )
+            panic!("generated .frasm failed compile_program_with_metadata: {error}")
         });
     assert!(
         !compiled_frames.is_empty(),
-        "generated .frasm emitted zero frames:\n{frasm_source}"
+        "generated .frasm emitted zero frames"
     );
     (compiled_frames, host_mappings, program.emitted_protocols())
 }
@@ -1048,23 +1630,485 @@ fn next_mac_pair(pool: SplitPool, sequence: usize) -> (String, String) {
     )
 }
 
-/// Formats a `host <name> { ... }` block with optional IP and optional MAC lines.
-fn format_host_block(name: &str, ip_addr: Option<&str>, mac_addr: Option<&str>) -> String {
-    match (ip_addr, mac_addr) {
-        (Some(ip), Some(mac)) => format!("host {name} {{ ip {ip} mac {mac} }}"),
+/// Formats a `host <name> { ... }` block with optional IP and optional L2 address lines.
+fn format_host_block(name: &str, ip_addr: Option<&str>, l2_addr: Option<&str>) -> String {
+    match (ip_addr, l2_addr) {
+        (Some(ip), Some(addr)) => format!("host {name} {{ ip {ip} mac {addr} }}"),
         (Some(ip), None) => format!("host {name} {{ ip {ip} }}"),
-        (None, Some(mac)) => format!("host {name} {{ mac {mac} }}"),
+        (None, Some(addr)) => format!("host {name} {{ mac {addr} }}"),
         (None, None) => panic!("host block requires at least ip or mac"),
     }
 }
 
-/// Returns a verified protocol-specific modifier suffix and description for `keyword`.
-fn protocol_modifier_variant(
-    keyword: &str,
+/// Formats a minimal standalone two-host `.frasm` program for testing candidate modifiers on `meta`.
+fn test_program_for_protocol(
+    meta: &ProtocolMeta,
+    pool: SplitPool,
+    sequence: usize,
+    mods: &str,
+) -> String {
+    let (mac_a, mac_b) = next_mac_pair(pool, sequence);
+    let hosts = if !meta.requires_ip() {
+        format!("host h1 {{ mac {mac_a} }}\nhost h2 {{ mac {mac_b} }}")
+    } else if meta.is_ipv6_only() {
+        let (ip_a, ip_b) = next_ipv6_pair(pool, sequence);
+        format!("host h1 {{ ip {ip_a} mac {mac_a} }}\nhost h2 {{ ip {ip_b} mac {mac_b} }}")
+    } else {
+        let (ip_a, ip_b) = next_ipv4_pair(pool, sequence);
+        format!("host h1 {{ ip {ip_a} mac {mac_a} }}\nhost h2 {{ ip {ip_b} mac {mac_b} }}")
+    };
+    let suffix = if mods.is_empty() {
+        String::new()
+    } else {
+        format!(" {mods}")
+    };
+    format!(
+        "{hosts}\ncompile {{\n    h1 -> h2 {}{suffix}\n}}",
+        meta.keyword
+    )
+}
+
+/// Parses an unsigned integer bound supporting decimal and `0x` hexadecimal notation.
+fn parse_u64_bound(raw: &str) -> Option<u64> {
+    let trimmed = raw.trim();
+    if let Some(hex) = trimmed
+        .strip_prefix("0x")
+        .or_else(|| trimmed.strip_prefix("0X"))
+    {
+        u64::from_str_radix(hex, 16).ok()
+    } else {
+        u64::from_str(trimmed).ok()
+    }
+}
+
+/// Synthesizes a valid RFC-5737/1918/documentation-safe `.frasm` argument token for an unwrapped placeholder type.
+fn synthesize_inner_type(
+    meta: &ProtocolMeta,
+    mod_name: &str,
+    inner: &str,
+    is_quoted: bool,
+    pool: SplitPool,
+    sequence: usize,
+) -> String {
+    if let Some((lo_raw, hi_raw)) = inner.split_once("..")
+        && let (Some(lo), Some(hi)) = (parse_u64_bound(lo_raw), parse_u64_bound(hi_raw))
+    {
+        let span = hi.saturating_sub(lo).saturating_add(1);
+        let val = lo.saturating_add(((sequence as u64).wrapping_mul(7).wrapping_add(1)) % span);
+        let rendered = if !is_quoted && val >= 16 && sequence % 4 == 3 {
+            format!("0x{val:x}")
+        } else {
+            format!("{val}")
+        };
+        return if is_quoted {
+            format!("\"{rendered}\"")
+        } else {
+            rendered
+        };
+    }
+
+    match inner {
+        "hex12b" => format!(
+            "\"0102030405060708{:08x}\"",
+            (sequence as u32).wrapping_add(1)
+        ),
+        "hex" => {
+            if mod_name.contains("oui") {
+                format!("\"0050{:02x}\"", (sequence % 200) + 1)
+            } else if mod_name == "guidprefix" {
+                format!(
+                    "\"0102030405060708{:08x}\"",
+                    (sequence as u32).wrapping_add(1)
+                )
+            } else {
+                match sequence % 3 {
+                    0 => format!(
+                        "\"{:08x}\"",
+                        0x0102_0300u32.wrapping_add((sequence % 250) as u32 + 1)
+                    ),
+                    1 => format!(
+                        "\"0102{:08x}\"",
+                        0x0304_0500u32.wrapping_add((sequence % 250) as u32 + 1)
+                    ),
+                    _ => format!(
+                        "\"01020304{:08x}\"",
+                        0x0506_0700u32.wrapping_add((sequence % 250) as u32 + 1)
+                    ),
+                }
+            }
+        }
+        "u8" => {
+            let val = if mod_name.contains("ver") || mod_name == "pvno" {
+                1 + (sequence % 2)
+            } else if mod_name == "ihl" {
+                5
+            } else {
+                1 + (sequence % 120)
+            };
+            let rendered = if !is_quoted && val >= 16 && sequence % 5 == 4 {
+                format!("0x{val:02x}")
+            } else {
+                format!("{val}")
+            };
+            if is_quoted {
+                format!("\"{rendered}\"")
+            } else {
+                rendered
+            }
+        }
+        "u16" | "port_u16" => {
+            let rendered = if mod_name.contains("ethertype") {
+                let et = [0x88b5u16, 0x88b6, 0x88cc, 0x88f7][sequence % 4];
+                format!("0x{et:04x}")
+            } else if mod_name.contains("port") {
+                format!("{}", 1024 + (sequence % 40_000))
+            } else {
+                let val = 1 + (sequence % 4_000);
+                if !is_quoted && val >= 32 && sequence % 5 == 3 {
+                    format!("0x{val:04x}")
+                } else {
+                    format!("{val}")
+                }
+            };
+            if is_quoted {
+                format!("\"{rendered}\"")
+            } else {
+                rendered
+            }
+        }
+        "left_u32" => format!("{}", 1_000 + (sequence % 900)),
+        "right_u32" => format!("{}", 2_000 + (sequence % 50_000)),
+        "u32" => {
+            let val = 1 + (sequence % 100_000);
+            let rendered = if !is_quoted && val >= 64 && sequence % 5 == 2 {
+                format!("0x{val:x}")
+            } else {
+                format!("{val}")
+            };
+            if is_quoted {
+                format!("\"{rendered}\"")
+            } else {
+                rendered
+            }
+        }
+        "u48" | "u64" => {
+            let val = 1 + ((sequence as u64).wrapping_mul(13) % 1_000_000);
+            if is_quoted {
+                format!("\"{val}\"")
+            } else {
+                format!("{val}")
+            }
+        }
+        "i8" => format!("{}", 1 + (sequence % 60)),
+        "i16" => format!("{}", 1 + (sequence % 1_000)),
+        "i32" | "i64" => format!("{}", 1 + (sequence % 50_000)),
+        "f32" => format!("{}.5", 10 + (sequence % 90)),
+        "ipv4" => {
+            let ip = if mod_name == "group" || mod_name == "groupaddr" {
+                format!(
+                    "239.1.{}.{}",
+                    (sequence / 250) % 250 + 1,
+                    (sequence % 250) + 1
+                )
+            } else {
+                format!("{}.{}", pool.doc_ipv4_prefix(), (sequence % 240) + 10)
+            };
+            if is_quoted { format!("\"{ip}\"") } else { ip }
+        }
+        "ipv6" => {
+            let ip = if mod_name == "multicastaddr" {
+                format!("ff02::{:x}", (sequence % 250) + 1)
+            } else {
+                next_ipv6_pair(pool, sequence + 7).0
+            };
+            if is_quoted { format!("\"{ip}\"") } else { ip }
+        }
+        "ip" => {
+            let ip = if meta.is_ipv6_only() {
+                next_ipv6_pair(pool, sequence + 7).0
+            } else if mod_name == "group" || mod_name == "groupaddr" {
+                format!(
+                    "239.1.{}.{}",
+                    (sequence / 250) % 250 + 1,
+                    (sequence % 250) + 1
+                )
+            } else {
+                format!("{}.{}", pool.doc_ipv4_prefix(), (sequence % 240) + 10)
+            };
+            if is_quoted { format!("\"{ip}\"") } else { ip }
+        }
+        "mac" => {
+            let mac = next_mac_pair(pool, sequence + 11).0;
+            if is_quoted { format!("\"{mac}\"") } else { mac }
+        }
+        "oid" => {
+            let oid = format!("1.3.6.1.2.1.1.{}.0", (sequence % 7) + 1);
+            if is_quoted { format!("\"{oid}\"") } else { oid }
+        }
+        _ => {
+            let domains = pool.domains();
+            let domain = domains[sequence % domains.len()];
+            let doc_v4 = pool.doc_ipv4_prefix();
+            if mod_name == "endian" {
+                "\"l\"".to_string()
+            } else if mod_name == "hexlen" {
+                "\"000c\"".to_string()
+            } else if mod_name == "ackchar" {
+                "\"+\"".to_string()
+            } else if mod_name.contains("uuid") || mod_name == "actid" || mod_name == "objid" {
+                "\"11111111-2222-3333-4444-555555555555\"".to_string()
+            } else if mod_name == "ifver" || mod_name == "vers" {
+                "\"1.0\"".to_string()
+            } else if matches!(
+                mod_name,
+                "clusterip"
+                    | "hostip"
+                    | "sourceid"
+                    | "remoteaddr"
+                    | "serveraddr"
+                    | "eid"
+                    | "rloc"
+                    | "addr"
+                    | "prefix"
+                    | "nlri"
+                    | "withdraw"
+                    | "rdata"
+            ) {
+                format!("\"{doc_v4}.{}\"", (sequence % 240) + 10)
+            } else if mod_name == "reqsys" {
+                format!("\"{}\"", next_mac_pair(pool, sequence + 5).0)
+            } else if mod_name == "targetnetid" || mod_name == "srcnetid" {
+                format!("\"{doc_v4}.1.1.1\"")
+            } else if mod_name == "obis" {
+                "\"1.0.1.8.0.255\"".to_string()
+            } else if mod_name == "oid" {
+                "\"1.3.6.1.2.1.1.1.0\"".to_string()
+            } else if matches!(
+                mod_name,
+                "uri" | "uripath" | "path" | "selector" | "resource"
+            ) {
+                format!("\"{}\"", WEB_PATHS[sequence % WEB_PATHS.len()])
+            } else if inner == "domain"
+                || matches!(
+                    mod_name,
+                    "hosthdr"
+                        | "domain"
+                        | "hostname"
+                        | "authority"
+                        | "sni"
+                        | "servername"
+                        | "smdp"
+                        | "qname"
+                        | "queryname"
+                )
+            {
+                format!("\"svc-{}.{domain}\"", sequence % 90)
+            } else if inner == "addr" || matches!(mod_name, "mailfrom" | "rcptto") {
+                format!("\"ops{}@{domain}\"", sequence % 90)
+            } else if inner == "chan" {
+                format!("\"#netops-{}\"", sequence % 40)
+            } else if inner == "cql" {
+                "\"SELECT key FROM system.local\"".to_string()
+            } else if inner == "pass" || mod_name.contains("pass") {
+                format!("\"LabPass{:04}\"", sequence % 9_999)
+            } else if inner == "name" {
+                "\"X-Lab-Trace\"".to_string()
+            } else if inner == "val" {
+                format!("\"probe-{}\"", sequence % 500)
+            } else {
+                format!("\"lab-{}-{}\"", meta.keyword, sequence % 200)
+            }
+        }
+    }
+}
+
+/// Synthesizes a valid `.frasm` argument token for a single [`ModifierSchema`] placeholder.
+fn synthesize_placeholder_arg(
+    meta: &ProtocolMeta,
+    mod_name: &str,
+    placeholder: &str,
+    is_quoted: bool,
+    pool: SplitPool,
+    sequence: usize,
+) -> String {
+    let inner = placeholder
+        .trim_start_matches('<')
+        .trim_end_matches('>')
+        .trim_end_matches('?');
+    if inner.contains('|') {
+        let raw_opts: Vec<&str> = inner
+            .split('|')
+            .map(str::trim)
+            .filter(|s| !s.is_empty())
+            .collect();
+        let filtered: Vec<&str> = if raw_opts.len() > 1 {
+            raw_opts
+                .iter()
+                .copied()
+                .filter(|&opt| opt != "null")
+                .collect()
+        } else {
+            raw_opts
+        };
+        let chosen = filtered[sequence % filtered.len()];
+        if chosen.bytes().all(|b| b.is_ascii_digit()) {
+            return if is_quoted {
+                format!("\"{chosen}\"")
+            } else {
+                chosen.to_string()
+            };
+        }
+        if chosen.contains("..")
+            || matches!(
+                chosen,
+                "u8" | "u16"
+                    | "u32"
+                    | "u48"
+                    | "u64"
+                    | "i8"
+                    | "i16"
+                    | "i32"
+                    | "i64"
+                    | "f32"
+                    | "str"
+                    | "ip"
+                    | "ipv4"
+                    | "ipv6"
+                    | "mac"
+                    | "oid"
+                    | "hex"
+                    | "hex12b"
+            )
+        {
+            return synthesize_inner_type(meta, mod_name, chosen, is_quoted, pool, sequence);
+        }
+        return if is_quoted {
+            format!("\"{chosen}\"")
+        } else {
+            chosen.to_string()
+        };
+    }
+    synthesize_inner_type(meta, mod_name, inner, is_quoted, pool, sequence)
+}
+
+/// Builds a single `<modifier>[ <arg1> ...]` clause from `mod_schema`.
+fn synthesize_single_modifier_clause(
+    meta: &ProtocolMeta,
+    mod_schema: &ModifierSchema,
+    pool: SplitPool,
+    sequence: usize,
+) -> String {
+    if mod_schema.arity == 0 {
+        return mod_schema.name.clone();
+    }
+    let mut parts = Vec::with_capacity(mod_schema.arity + 1);
+    parts.push(mod_schema.name.clone());
+    for (arg_idx, placeholder) in mod_schema.placeholders.iter().enumerate() {
+        let quoted = mod_schema.is_quoted.get(arg_idx).copied().unwrap_or(false);
+        parts.push(synthesize_placeholder_arg(
+            meta,
+            &mod_schema.name,
+            placeholder,
+            quoted,
+            pool,
+            sequence.wrapping_add(arg_idx * 19),
+        ));
+    }
+    parts.join(" ")
+}
+
+/// Schema-driven fail-closed modifier synthesizer covering all non-curated protocols in `ALL_PROTOCOLS`.
+fn synthesize_schema_modifiers(
+    meta: &ProtocolMeta,
+    schema: &ProtocolSchema,
     pool: SplitPool,
     rng: &mut DeterministicRng,
     sequence: usize,
 ) -> (String, String) {
+    let mod_count = schema.modifiers.len();
+    assert!(
+        mod_count > 0,
+        "schema.modifiers must be non-empty for non-curated protocol '{}'",
+        meta.keyword
+    );
+    let step = rng.next_usize(mod_count);
+
+    if mod_count >= 2 && !sequence.is_multiple_of(3) {
+        let idx1 = (sequence + step) % mod_count;
+        let idx2 = (idx1 + 1 + ((sequence / mod_count) % (mod_count - 1))) % mod_count;
+        let m1 = &schema.modifiers[idx1];
+        let m2 = &schema.modifiers[idx2];
+        let c1 = synthesize_single_modifier_clause(meta, m1, pool, sequence);
+        let c2 = synthesize_single_modifier_clause(meta, m2, pool, sequence.wrapping_add(37));
+        let combo = format!("{c1} {c2}");
+        let probe = test_program_for_protocol(meta, pool, sequence, &combo);
+        if frasm_has_only_allowed_ips(&probe) && try_compile(&probe).is_some() {
+            return (
+                combo,
+                format!("{} frame ({}, {})", meta.keyword, m1.name, m2.name),
+            );
+        }
+    }
+
+    for offset in 0..mod_count {
+        let m = &schema.modifiers[(sequence + step + offset) % mod_count];
+        for attempt in 0..3usize {
+            let clause = synthesize_single_modifier_clause(
+                meta,
+                m,
+                pool,
+                sequence.wrapping_add(offset * 11 + attempt * 29),
+            );
+            let probe = test_program_for_protocol(meta, pool, sequence, &clause);
+            if frasm_has_only_allowed_ips(&probe) && try_compile(&probe).is_some() {
+                return (clause, format!("{} frame ({})", meta.keyword, m.name));
+            }
+        }
+    }
+
+    panic!(
+        "failed to synthesize a compiling non-empty modifier variant for '{}'",
+        meta.keyword
+    );
+}
+
+/// Asserts at startup that all `1,175` protocols synthesize a non-empty compiling modifier clause.
+fn verify_all_protocol_modifiers(schemas: &BTreeMap<&'static str, ProtocolSchema>) {
+    let mut probe_rng = DeterministicRng::new(GENERATOR_SEED ^ 0x5A5A_A5A5_1175_3900);
+    for (idx, meta) in ALL_PROTOCOLS.iter().enumerate() {
+        let schema = schemas
+            .get(meta.keyword)
+            .unwrap_or_else(|| panic!("missing ProtocolSchema for '{}'", meta.keyword));
+        let (mods, desc) =
+            protocol_modifier_variant(meta, schema, SplitPool::Train, &mut probe_rng, idx + 1);
+        assert!(
+            !mods.trim().is_empty() && !desc.trim().is_empty(),
+            "empty synthesized modifier variant for '{}'",
+            meta.keyword
+        );
+        let candidate = test_program_for_protocol(meta, SplitPool::Train, idx + 1, &mods);
+        assert!(
+            frasm_has_only_allowed_ips(&candidate),
+            "disallowed IP literal in synthesized modifier variant for '{}'",
+            meta.keyword
+        );
+        assert!(
+            try_compile(&candidate).is_some(),
+            "synthesized modifier variant failed compilation for '{}'",
+            meta.keyword
+        );
+    }
+}
+
+/// Returns a verified non-empty protocol-specific modifier suffix and description for `meta`.
+fn protocol_modifier_variant(
+    meta: &ProtocolMeta,
+    schema: &ProtocolSchema,
+    pool: SplitPool,
+    rng: &mut DeterministicRng,
+    sequence: usize,
+) -> (String, String) {
+    let keyword = meta.keyword;
     let txid = 0x1000u16.wrapping_add((sequence * 17) as u16);
     let domain = *rng.choose(pool.domains());
     let path = *rng.choose(WEB_PATHS);
@@ -1273,6 +2317,20 @@ fn protocol_modifier_variant(
             ),
             "SMB2 CREATE file request".to_string(),
         ),
+        "socks" => match sequence % 2 {
+            0 => (
+                "greeting version 5".to_string(),
+                "SOCKS5 greeting".to_string(),
+            ),
+            _ => (
+                format!(
+                    "connect addr \"{doc_v4}.{}\" targetport {}",
+                    (sequence % 200) + 10,
+                    8000 + (sequence % 500)
+                ),
+                "SOCKS5 CONNECT request".to_string(),
+            ),
+        },
         "tcp" => match sequence % 5 {
             0 => ("syn".to_string(), "TCP SYN".to_string()),
             1 => (
@@ -1289,10 +2347,17 @@ fn protocol_modifier_variant(
             ),
             _ => ("fin ack".to_string(), "TCP FIN+ACK teardown".to_string()),
         },
-        "udp" => (
-            format!("srcport {port} dstport {}", 5000 + (sequence % 4000)),
-            format!("UDP datagram from port {port}"),
-        ),
+        "udp" => {
+            let dst_port = 49200u16.wrapping_add((sequence % 10_000) as u16);
+            let sample = SAMPLE_PAYLOADS[sequence % SAMPLE_PAYLOADS.len()];
+            (
+                format!(
+                    "srcport {port} dstport {dst_port} payload \"{sample}-{}\"",
+                    sequence % 97
+                ),
+                format!("UDP datagram ({port} -> {dst_port}) with payload"),
+            )
+        }
         "sctp" => match sequence % 3 {
             0 => ("init".to_string(), "SCTP INIT".to_string()),
             1 => (
@@ -1520,7 +2585,7 @@ fn protocol_modifier_variant(
             format!("authkey {}", 2000 + (sequence % 50000)),
             "RLDP frame with authkey".to_string(),
         ),
-        _ => (String::new(), format!("default {keyword} frame")),
+        _ => synthesize_schema_modifiers(meta, schema, pool, rng, sequence),
     }
 }
 
@@ -1552,14 +2617,16 @@ fn choose_transport_override(
     }
 }
 
-/// Generates a rich single-protocol `.frasm` program and matching practitioner instruction.
-fn build_single_protocol_example(
+/// Generates a rich single-protocol `.frasm` program, matching practitioner prompt, and optional
+/// minimal bare-skeleton `(user_1, bare_frasm)` seed for 5-turn multi-turn refinement dialogues.
+fn build_single_protocol_with_baseline(
     meta: &ProtocolMeta,
+    schema: &ProtocolSchema,
     pool: SplitPool,
     rng: &mut DeterministicRng,
     sequence: usize,
     force_style: Option<usize>,
-) -> (String, String) {
+) -> (String, String, Option<(String, String)>) {
     let style = force_style.unwrap_or_else(|| rng.next_usize(12));
     let (host_a, host_b) = *rng.choose(pool.host_pairs());
     let mctp = is_mctp_protocol(meta.protocol);
@@ -1629,7 +2696,7 @@ fn build_single_protocol_example(
     let (proto_mods, detail_desc) = if style == 0 && !mctp {
         (String::new(), format!("minimal {}", meta.keyword))
     } else {
-        protocol_modifier_variant(meta.keyword, pool, rng, sequence)
+        protocol_modifier_variant(meta, schema, pool, rng, sequence)
     };
 
     let mut modifiers = Vec::new();
@@ -1690,14 +2757,16 @@ fn build_single_protocol_example(
                 notes.push(format!("with fault injection {fault}"));
             }
             7 => {
-                if rng.next_usize(2) == 0 {
-                    let text = *rng.choose(SAMPLE_PAYLOADS);
-                    modifiers.push(format!("payload \"{text}-{}\"", sequence % 97));
-                    notes.push("with ASCII payload".to_string());
-                } else {
-                    let hex = *rng.choose(SAMPLE_HEX_PAYLOADS);
-                    modifiers.push(format!("hexpayload \"{hex}\""));
-                    notes.push("with hex payload".to_string());
+                if !proto_mods.contains("payload ") && !proto_mods.contains("hexpayload ") {
+                    if rng.next_usize(2) == 0 {
+                        let text = *rng.choose(SAMPLE_PAYLOADS);
+                        modifiers.push(format!("payload \"{text}-{}\"", sequence % 97));
+                        notes.push("with ASCII payload".to_string());
+                    } else {
+                        let hex = *rng.choose(SAMPLE_HEX_PAYLOADS);
+                        modifiers.push(format!("hexpayload \"{hex}\""));
+                        notes.push("with hex payload".to_string());
+                    }
                 }
                 let comment = *rng.choose(SAMPLE_COMMENTS);
                 modifiers.push(format!("comment \"{comment} #{}\"", sequence % 999));
@@ -1776,7 +2845,7 @@ fn build_single_protocol_example(
         format!(", {}", notes.join(", "))
     };
     let layer = meta.layer.as_str();
-    let prompt = match (sequence.wrapping_add(style * 7)) % 16 {
+    let prompt = match (sequence.wrapping_add(style * 7)) % 24 {
         0 => format!(
             "Craft a .frasm capture sending {detail_desc} ({layer}) from {host_a} to {host_b} over {topo_desc}{notes_clause}."
         ),
@@ -1822,15 +2891,43 @@ fn build_single_protocol_example(
         14 => format!(
             "Write valid strict-lowercase .frasm code sending {detail_desc} ({layer}) between {host_a} and {host_b} over {topo_desc}{notes_clause}."
         ),
+        15 => format!(
+            "Quick .frasm snippet for `frameassembly show`: {detail_desc} ({layer}) on {host_a} -> {host_b} over {topo_desc}{notes_clause}."
+        ),
+        16 => format!(
+            "Offline rootless PCAP repro (.frasm) — no sudo/libpcap: {detail_desc} ({layer}) from {host_a} to {host_b} ({topo_desc}){notes_clause}."
+        ),
+        17 => format!(
+            "Checkmk/Zabbix poller regression fixture in .frasm: {detail_desc} ({layer}) between {host_a} and {host_b} over {topo_desc}{notes_clause}."
+        ),
+        18 => format!(
+            "Drop a standalone .frasm capture for {detail_desc} ({layer}) between {host_a} and {host_b} ({topo_desc}){notes_clause}."
+        ),
+        19 => format!(
+            "Packet-ladder verification target (.frasm): emit {detail_desc} ({layer}) across {topo_desc} from {host_a} to {host_b}{notes_clause}."
+        ),
+        20 => format!(
+            "NDR/SIEM parser test case in FrameAssembly (.frasm): {detail_desc} ({layer}) on {host_a} -> {host_b} over {topo_desc}{notes_clause}."
+        ),
+        21 => format!(
+            "Spin up a deterministic .frasm fixture for {detail_desc} ({layer}) between {host_a} and {host_b} ({topo_desc}){notes_clause}."
+        ),
+        22 => format!(
+            "Vendor interop lab capture (.frasm): send {detail_desc} ({layer}) from {host_a} to {host_b} over {topo_desc}{notes_clause}."
+        ),
         _ => format!(
             "Construct an offline .frasm protocol conformance capture for {detail_desc} ({layer}) on {host_a} -> {host_b} ({topo_desc}){notes_clause}."
         ),
     };
 
-    let valid = parse_program(&frasm)
-        .and_then(|p| validate_semantics(&p, &frasm))
-        .is_ok();
-    if valid {
+    let bare_frasm = format!(
+        "{host_def_a}\n{host_def_b}\ncompile {{\n    {host_a} -> {host_b} {}\n}}",
+        meta.keyword
+    );
+
+    let (final_prompt, final_frasm) = if frasm_has_only_allowed_ips(&frasm)
+        && try_compile(&frasm).is_some()
+    {
         (prompt, frasm)
     } else {
         let fallback_mod = if !proto_mods.is_empty() {
@@ -1842,31 +2939,52 @@ fn build_single_protocol_example(
             "{host_def_a}\n{host_def_b}\ncompile {{\n    {host_a} -> {host_b} {}{fallback_mod}\n}}",
             meta.keyword
         );
-        if parse_program(&candidate)
-            .and_then(|p| validate_semantics(&p, &candidate))
-            .is_ok()
-        {
+        if frasm_has_only_allowed_ips(&candidate) && try_compile(&candidate).is_some() {
             (
                 format!(
-                    "Write a FrameAssembly (.frasm) program sending {detail_desc} ({}) between {host_a} and {host_b} over {topo_desc}.",
-                    meta.layer.as_str()
+                    "Write a FrameAssembly (.frasm) program sending {detail_desc} ({layer}) between {host_a} and {host_b} over {topo_desc}."
                 ),
                 candidate,
             )
         } else {
             (
                 format!(
-                    "Write a minimal FrameAssembly (.frasm) program sending {} ({}) between {host_a} and {host_b} over {topo_desc}.",
-                    meta.keyword,
-                    meta.layer.as_str()
-                ),
-                format!(
-                    "{host_def_a}\n{host_def_b}\ncompile {{\n    {host_a} -> {host_b} {}\n}}",
+                    "Write a minimal FrameAssembly (.frasm) program sending {} ({layer}) between {host_a} and {host_b} over {topo_desc}.",
                     meta.keyword
                 ),
+                bare_frasm.clone(),
             )
         }
-    }
+    };
+
+    let multiturn_seed = if final_frasm != bare_frasm
+        && frasm_has_only_allowed_ips(&bare_frasm)
+        && try_compile(&bare_frasm).is_some()
+    {
+        let bare_user_1 = format!(
+            "Start with a minimal zero-modifier .frasm skeleton sending {} ({layer}) between {host_a} and {host_b} over {topo_desc}.",
+            meta.keyword
+        );
+        Some((bare_user_1, bare_frasm))
+    } else {
+        None
+    };
+
+    (final_prompt, final_frasm, multiturn_seed)
+}
+
+/// Generates a rich single-protocol `.frasm` program and matching practitioner prompt.
+fn build_single_protocol_example(
+    meta: &ProtocolMeta,
+    schema: &ProtocolSchema,
+    pool: SplitPool,
+    rng: &mut DeterministicRng,
+    sequence: usize,
+    force_style: Option<usize>,
+) -> (String, String) {
+    let (prompt, frasm, _) =
+        build_single_protocol_with_baseline(meta, schema, pool, rng, sequence, force_style);
+    (prompt, frasm)
 }
 
 /// Generates a realistic multi-protocol lifecycle `.frasm` program and practitioner instruction.
@@ -1887,8 +3005,10 @@ fn build_multi_protocol_example(
     let repeat_count = 2 + (sequence % 3);
     let (dst_eid, src_eid) = pool.mctp_eids(sequence);
     let group = TLS_KEYSHARE_GROUPS[sequence % TLS_KEYSHARE_GROUPS.len()];
+    let pqc_group = TLS_KEYSHARE_GROUPS[1 + (sequence % (TLS_KEYSHARE_GROUPS.len() - 1))];
+    let doc_v4 = pool.doc_ipv4_prefix();
 
-    let (category, prompt, frasm) = match sequence % 18 {
+    let (category, prompt, frasm) = match sequence % 23 {
         0 => (
             "tcp_http_lifecycle",
             format!(
@@ -1980,9 +3100,7 @@ fn build_multi_protocol_example(
                 "Create a .frasm first-hop redundancy trace sending HSRP (224.0.0.2) and GLBP (224.0.0.102) hellos from {host_a} ({ip_a})."
             ),
             format!(
-                "host {host_a} {{ ip {ip_a} }}\nhost hsrp_mcast {{ ip 224.0.0.2 }}\nhost glbp_mcast {{ ip 224.0.0.102 }}\ncompile {{\n    {host_a} -> hsrp_mcast hsrp vip {}.1 wait {wait_ms}ms\n    {host_a} -> glbp_mcast glbp vip {}.2\n}}",
-                pool.doc_ipv4_prefix(),
-                pool.doc_ipv4_prefix()
+                "host {host_a} {{ ip {ip_a} }}\nhost hsrp_mcast {{ ip 224.0.0.2 }}\nhost glbp_mcast {{ ip 224.0.0.102 }}\ncompile {{\n    {host_a} -> hsrp_mcast hsrp vip {doc_v4}.1 wait {wait_ms}ms\n    {host_a} -> glbp_mcast glbp vip {doc_v4}.2\n}}"
             ),
         ),
         9 => (
@@ -2081,6 +3199,75 @@ fn build_multi_protocol_example(
                 200 + (sequence % 5000),
                 1000 + (sequence % 900),
                 2000 + (sequence % 900)
+            ),
+        ),
+        17 => (
+            "5g_ran_core_userplane",
+            format!(
+                "5G RAN/Core end-to-end .frasm capture: NGAP N2 signaling, PFCP N4 session control, and GTP-U N3 user-plane tunnel (QFI {}) between {host_a} ({ip_a}) and {host_b} ({ip_b}).",
+                1 + (sequence % 15)
+            ),
+            format!(
+                "host {host_a} {{ ip {ip_a} }}\nhost {host_b} {{ ip {ip_b} }}\ncompile {{\n    {host_a} -> {host_b} ngap ranname \"gnb-{}\" wait {wait_ms}ms\n    {host_a} -> {host_b} pfcp nodeid \"smf-{}.{domain}\" wait {wait_ms}ms\n    {host_a} -> {host_b} gtpu gpdu teid {} qfi {} seqnum {}\n}}",
+                100 + (sequence % 900),
+                sequence % 80,
+                0x1000 + (sequence % 50_000),
+                1 + (sequence % 15),
+                1 + (sequence % 4_000)
+            ),
+        ),
+        18 => (
+            "iec61850_substation_suite",
+            format!(
+                "IEC 61850 digital substation .frasm fixture: GOOSE trip event, Sampled Values (SV) stream, and MMS read between {host_a} ({ip_a}, {mac_a}) and {host_b} ({ip_b}, {mac_b})."
+            ),
+            format!(
+                "host {host_a} {{ ip {ip_a} mac {mac_a} }}\nhost {host_b} {{ ip {ip_b} mac {mac_b} }}\ncompile {{\n    {host_a} -> {host_b} goose appid 0x1001 gocbref \"IED{}/LLN0$GO$gcb01\" stnum {} sqnum {} wait {wait_ms}ms\n    {host_a} -> {host_b} sv appid 0x4001 svid \"IED{}MU01\" smpcnt {} smpsynch 2 wait {wait_ms}ms\n    {host_a} -> {host_b} mms read invokeid {} domain \"IED{}\" item \"XCBR1$ST$Pos\"\n}}",
+                1 + (sequence % 32),
+                1 + (sequence % 50),
+                sequence % 100,
+                1 + (sequence % 32),
+                sequence % 4_000,
+                1 + (sequence % 500),
+                1 + (sequence % 32)
+            ),
+        ),
+        19 => (
+            "datacenter_evpn_vxlan_bgp",
+            format!(
+                "EVPN/VXLAN leaf-spine fabric .frasm trace: BGP OPEN + route update, VLAN {vlan_id} VXLAN overlay, and BFD session between {host_a} ({ip_a}) and {host_b} ({ip_b})."
+            ),
+            format!(
+                "host {host_a} {{ ip {ip_a} mac {mac_a} }}\nhost {host_b} {{ ip {ip_b} mac {mac_b} }}\ncompile {{\n    {host_a} -> {host_b} bgp open asn {} holdtime 90 bgpid {doc_v4}.1 wait {wait_ms}ms\n    {host_a} -> {host_b} bgp update prefix \"{doc_v4}.0/24\" community \"65001:{}\" wait {wait_ms}ms\n    {host_a} -> {host_b} vlan {vlan_id} vxlan vni {} wait {wait_ms}ms\n    {host_a} -> {host_b} bfd state 3 mydisc {} yourdisc {}\n}}",
+                65100 + (sequence % 400),
+                100 + (sequence % 900),
+                10_000 + (sequence % 40_000),
+                300 + (sequence % 700),
+                1300 + (sequence % 700)
+            ),
+        ),
+        20 => (
+            "pqc_tls13_snmpv3_secops",
+            format!(
+                "SecOps PQC + encrypted NMS .frasm capture: TLS 1.3 handshake (`keyshare \"{pqc_group}\"`) plus SNMPv3 `auth sha256` `priv aes` poll between {host_a} ({ip_a}) and {host_b} ({ip_b})."
+            ),
+            format!(
+                "host {host_a} {{ ip {ip_a} mac {mac_a} }}\nhost {host_b} {{ ip {ip_b} mac {mac_b} }}\ncompile {{\n    {host_a} -> {host_b} tls clienthello sni \"secops.{domain}\" ciphersuite 0x1302 alpn \"h2\" keyshare \"{pqc_group}\" wait {wait_ms}ms\n    {host_a} <- {host_b} tls serverhello ciphersuite 0x1302 alpn \"h2\" keyshare \"{pqc_group}\" wait {wait_ms}ms\n    {host_a} -> {host_b} snmp3 get reqid {} user \"secmon{}\" engineid \"80001f8880{:06x}\" auth sha256 \"AuthKey12345\" priv aes \"PrivKey12345\" varbind 1.3.6.1.2.1.1.5.0 string \"edge-{}.{domain}\"\n}}",
+                100 + (sequence % 9_000),
+                sequence % 99,
+                sequence & 0xFF_FFFF,
+                sequence % 200
+            ),
+        ),
+        21 => (
+            "multi_idb_mctp_spdm_ethernet",
+            format!(
+                "Multi-IDB `.pcapng` BMC attestation + Redfish .frasm trace: Ethernet LLDP + HTTP `{path}` mixed with `LINUX_SLL2` MCTP and SPDM (`{src_eid} -> {dst_eid}`) between {host_a} ({ip_a}) and {host_b} ({ip_b})."
+            ),
+            format!(
+                "host {host_a} {{ ip {ip_a} mac {mac_a} }}\nhost {host_b} {{ ip {ip_b} mac {mac_b} }}\ncompile {{\n    {host_a} -> {host_b} lldp chassisid \"bmc-{}\" portid \"eth0\" sysname \"rack-{}.{domain}\" wait {wait_ms}ms\n    {host_a} -> {host_b} mctp dsteid {dst_eid} srceid {src_eid} msgtype 126 wait {wait_ms}ms\n    {host_a} -> {host_b} spdm dsteid {dst_eid} srceid {src_eid} spdmver 0x12 reqcode 0x84 comment \"SPDM GET_VERSION\" wait {wait_ms}ms\n    {host_a} -> {host_b} http get uri \"{path}\" hosthdr \"redfish.{domain}\"\n}}",
+                sequence % 64,
+                sequence % 64
             ),
         ),
         _ => (
@@ -2231,6 +3418,7 @@ fn build_sensitive_capture_source(
 
 /// Generates Dataset 1 (`text_to_frasm`: `12,000` train / `2,500` test).
 fn generate_text_to_frasm(
+    schemas: &BTreeMap<&'static str, ProtocolSchema>,
     rng: &mut DeterministicRng,
     guard: &mut LeakageGuard,
 ) -> (Vec<TextToFrasmRecord>, Vec<TextToFrasmRecord>) {
@@ -2257,6 +3445,9 @@ fn generate_text_to_frasm(
     ] {
         let mut sequence = seq_base;
         for (index, meta) in ALL_PROTOCOLS.iter().enumerate() {
+            let schema = schemas
+                .get(meta.keyword)
+                .unwrap_or_else(|| panic!("missing ProtocolSchema for '{}'", meta.keyword));
             let mut inserted = false;
             let mut tries = 0usize;
             while !inserted {
@@ -2269,8 +3460,8 @@ fn generate_text_to_frasm(
                 );
                 let style = Some((index + tries + usize::from(!pool.is_train()) * 5) % 12);
                 let (prompt, frasm) =
-                    build_single_protocol_example(meta, pool, rng, sequence, style);
-                if seen_local.contains(&frasm) {
+                    build_single_protocol_example(meta, schema, pool, rng, sequence, style);
+                if seen_local.contains(&frasm) || !frasm_has_only_allowed_ips(&frasm) {
                     continue;
                 }
                 let artifact = verify_and_compile(&frasm);
@@ -2309,38 +3500,74 @@ fn generate_text_to_frasm(
         let mut cursor = 0usize;
         while dest.len() < target_count {
             sequence += 1;
-            let (prompt, frasm) = if dest.len() % 4 == 0 {
+            let (prompt, frasm, multiturn_seed) = if dest.len() % 4 == 0 {
                 let (_, mp, mf) = build_multi_protocol_example(pool, rng, sequence);
-                (mp, mf)
+                (mp, mf, None)
             } else {
                 let meta = &ALL_PROTOCOLS[cursor % ALL_PROTOCOLS.len()];
                 cursor += 1;
-                build_single_protocol_example(meta, pool, rng, sequence, None)
+                let schema = schemas
+                    .get(meta.keyword)
+                    .unwrap_or_else(|| panic!("missing ProtocolSchema for '{}'", meta.keyword));
+                build_single_protocol_with_baseline(meta, schema, pool, rng, sequence, None)
             };
-            if seen_local.contains(&frasm) {
+            if seen_local.contains(&frasm) || !frasm_has_only_allowed_ips(&frasm) {
                 continue;
             }
             let artifact = verify_and_compile(&frasm);
-            if guard.conflicts(
-                pool.is_train(),
-                &[&prompt],
-                &[&frasm],
-                &[&artifact.first_frame_hex],
-            ) {
-                continue;
-            }
-            let messages = build_sft_chat_messages(
-                SYS_TEXT_TO_FRASM,
-                prompt.clone(),
-                format!("```frameassembly\n{frasm}\n```"),
-            );
+            let use_multiturn = dest.len() % 6 == 1
+                && multiturn_seed
+                    .as_ref()
+                    .is_some_and(|(_, bare)| !seen_local.contains(bare));
+            let messages = if use_multiturn {
+                let Some((user_1, bare_frasm)) = multiturn_seed else {
+                    unreachable!("checked is_some_and above");
+                };
+                let user_2 =
+                    format!("Refine that capture to satisfy the full specification: {prompt}");
+                if guard.conflicts(
+                    pool.is_train(),
+                    &[&prompt, &user_1, &user_2],
+                    &[&frasm, &bare_frasm],
+                    &[&artifact.first_frame_hex],
+                ) {
+                    continue;
+                }
+                guard.record(
+                    pool.is_train(),
+                    &[&prompt, &user_1, &user_2],
+                    &[&frasm, &bare_frasm],
+                    &[&artifact.first_frame_hex],
+                );
+                build_sft_multiturn_chat_messages(
+                    SYS_TEXT_TO_FRASM,
+                    user_1,
+                    format!("```frameassembly\n{bare_frasm}\n```"),
+                    user_2,
+                    format!("```frameassembly\n{frasm}\n```"),
+                )
+            } else {
+                if guard.conflicts(
+                    pool.is_train(),
+                    &[&prompt],
+                    &[&frasm],
+                    &[&artifact.first_frame_hex],
+                ) {
+                    continue;
+                }
+                guard.record(
+                    pool.is_train(),
+                    &[&prompt],
+                    &[&frasm],
+                    &[&artifact.first_frame_hex],
+                );
+                build_sft_chat_messages(
+                    SYS_TEXT_TO_FRASM,
+                    prompt.clone(),
+                    format!("```frameassembly\n{frasm}\n```"),
+                )
+            };
             seen_local.insert(frasm.clone());
-            guard.record(
-                pool.is_train(),
-                &[&prompt],
-                &[&frasm],
-                &[&artifact.first_frame_hex],
-            );
             dest.push(TextToFrasmRecord {
                 id: format!("{prefix}_{:05}", dest.len() + 1),
                 split: pool.split_name().to_string(),
@@ -2361,12 +3588,13 @@ fn generate_text_to_frasm(
 
 /// Generates Dataset 2 (`pcap_decompile_and_redact`: `6,500` train / `2,000` test).
 fn generate_decompile_and_redact(
+    schemas: &BTreeMap<&'static str, ProtocolSchema>,
     rng: &mut DeterministicRng,
     guard: &mut LeakageGuard,
 ) -> (
     Vec<DecompileRecord>,
     Vec<DecompileRecord>,
-    ConfidentialTotals,
+    RedactionBucketTotals,
 ) {
     let options = ConfidentialOptions {
         key: DETERMINISTIC_REDACTION_KEY,
@@ -2380,7 +3608,7 @@ fn generate_decompile_and_redact(
     let mut train_records = Vec::with_capacity(DECOMPILE_TRAIN_COUNT);
     let mut test_records = Vec::with_capacity(DECOMPILE_TEST_COUNT);
     let mut seen_reversed = HashSet::with_capacity(DECOMPILE_TRAIN_COUNT + DECOMPILE_TEST_COUNT);
-    let mut totals = ConfidentialTotals::default();
+    let mut totals = RedactionBucketTotals::default();
 
     for (pool, target_count, dest, prefix, seq_base) in [
         (
@@ -2405,11 +3633,18 @@ fn generate_decompile_and_redact(
                             allow_local_dup: bool,
                             guard: &mut LeakageGuard|
          -> bool {
-            let (compiled_frames, host_mappings, emitted_protocols) =
-                compile_checked(&source_frasm);
+            let Some((compiled_frames, host_mappings, emitted_protocols)) =
+                try_compile(&source_frasm)
+            else {
+                return false;
+            };
             let pcapng_bytes = serialize_compiled_pcapng(&compiled_frames, &host_mappings);
-            let reverse_output = reverse_pcap_bytes(&pcapng_bytes)
-                .unwrap_or_else(|error| panic!("reverse_pcap_bytes failed: {error}"));
+            let Ok(reverse_output) = reverse_pcap_bytes(&pcapng_bytes) else {
+                return false;
+            };
+            if !frasm_has_only_allowed_ips(&reverse_output.frasm) {
+                return false;
+            }
             let (first_frame_hex, _) =
                 encode_hex_capped(&compiled_frames[0].data, MAX_FIRST_FRAME_HEX_CHARS);
 
@@ -2436,9 +3671,11 @@ fn generate_decompile_and_redact(
             if guard.conflicts(pool.is_train(), &[&user_turn], &[&redacted_frasm], &[]) {
                 return false;
             }
-            let _ = parse_program(&redacted_frasm).unwrap_or_else(|error| {
-                panic!("redacted .frasm failed parse_program:\n{error}\n---\n{redacted_frasm}")
-            });
+            let _ = parse_program(&redacted_frasm)
+                .unwrap_or_else(|error| panic!("redacted .frasm failed parse_program: {error}"));
+            if try_compile(&redacted_frasm).is_none() {
+                return false;
+            }
             let assistant_turn = format!(
                 "Confidential counts: ip={}, mac_and_l2={}, names_and_ids={}, credentials={}, payloads_and_bodies={}\n```frameassembly\n{redacted_frasm}\n```",
                 inventory.ip_count,
@@ -2486,6 +3723,9 @@ fn generate_decompile_and_redact(
         };
 
         for (index, meta) in ALL_PROTOCOLS.iter().enumerate() {
+            let schema = schemas
+                .get(meta.keyword)
+                .unwrap_or_else(|| panic!("missing ProtocolSchema for '{}'", meta.keyword));
             let mut inserted = false;
             let mut tries = 0usize;
             while !inserted {
@@ -2496,32 +3736,40 @@ fn generate_decompile_and_redact(
                     "{prefix} stratification stuck on `{}`",
                     meta.keyword
                 );
-                let (prompt, src) = build_single_protocol_example(
-                    meta,
-                    pool,
-                    rng,
-                    sequence,
-                    Some((index + tries) % 12),
-                );
-                let instr = match (index + tries) % 4 {
+                let forced_style = if tries >= 4 {
+                    Some(0)
+                } else {
+                    Some((index + tries) % 12)
+                };
+                let (sample_prompt, sample_frasm) =
+                    build_single_protocol_example(meta, schema, pool, rng, sequence, forced_style);
+                let instr = match (index + tries) % 6 {
                     0 => format!(
-                        "Decompile this {} capture into canonical .frasm and apply five-category confidentiality redaction. Context: {prompt}",
+                        "Decompile this {} capture into canonical .frasm and apply five-category confidentiality redaction. Context: {sample_prompt}",
                         meta.keyword
                     ),
                     1 => format!(
-                        "TAC ticket sanitization: reverse this {} PCAPNG trace to .frasm and scrub all IPs, MACs, IDs, secrets, and payloads. Context: {prompt}",
+                        "TAC ticket sanitization: reverse this {} PCAPNG trace to .frasm and scrub all IPs, MACs, IDs, secrets, and payloads. Context: {sample_prompt}",
                         meta.keyword
                     ),
                     2 => format!(
-                        "SOC external sharing audit (`reverse -c`): inventory and redact all five confidential categories on this {} capture. Context: {prompt}",
+                        "SOC external sharing audit (`reverse -c`): inventory and redact all five confidential categories on this {} capture. Context: {sample_prompt}",
+                        meta.keyword
+                    ),
+                    3 => format!(
+                        "Vendor bug-report capture scrub: decompile this {} trace and emit sanitized .frasm. Context: {sample_prompt}",
+                        meta.keyword
+                    ),
+                    4 => format!(
+                        "Incident-response PCAP anonymization: count and redact all 5 confidential field buckets in this reversed {} trace. Context: {sample_prompt}",
                         meta.keyword
                     ),
                     _ => format!(
-                        "Vendor bug-report capture scrub: decompile this {} trace and emit sanitized .frasm. Context: {prompt}",
+                        "Pre-upload PCAPNG privacy scrub (`frameassembly reverse -c`): audit and redact this {} capture. Context: {sample_prompt}",
                         meta.keyword
                     ),
                 };
-                inserted = try_push(instr, src, dest, tries >= 8, guard);
+                inserted = try_push(instr, sample_frasm, dest, tries >= 8, guard);
             }
         }
 
@@ -2542,9 +3790,38 @@ fn generate_decompile_and_redact(
 /// Builds a verified `(error_category, chosen, rejected, prompt)` tuple for `compiler_dpo_repair`.
 fn build_dpo_pair(
     pool: SplitPool,
+    schemas: &BTreeMap<&'static str, ProtocolSchema>,
     rng: &mut DeterministicRng,
     sequence: usize,
 ) -> (String, String, String, String) {
+    if !sequence.is_multiple_of(2) {
+        let meta = &ALL_PROTOCOLS[(sequence / 2) % ALL_PROTOCOLS.len()];
+        let schema = schemas
+            .get(meta.keyword)
+            .unwrap_or_else(|| panic!("missing ProtocolSchema for '{}'", meta.keyword));
+        let (_, sample_frasm) = build_single_protocol_example(
+            meta,
+            schema,
+            pool,
+            rng,
+            sequence,
+            Some(((sequence / 3) % 11) + 1),
+        );
+        for offset in 0..10usize {
+            let variant = ((sequence / 2) % 5) + offset;
+            let (cat, rejected, task_prompt) = mutate_for_dpo(meta, schema, &sample_frasm, variant);
+            if frasm_has_only_allowed_ips(&rejected)
+                && let Err(err) = parse_program(&rejected)
+                    .and_then(|program| validate_semantics(&program, &rejected))
+                && err
+                    .help()
+                    .is_some_and(|help| !help.to_string().trim().is_empty())
+            {
+                return (cat, sample_frasm, rejected, task_prompt);
+            }
+        }
+    }
+
     let (host_a, host_b) = *rng.choose(pool.host_pairs());
     let (ip_a, ip_b) = next_ipv4_pair(pool, sequence);
     let (ip6_a, ip6_b) = next_ipv6_pair(pool, sequence);
@@ -2557,7 +3834,7 @@ fn build_dpo_pair(
     let txid = 0x3000u16.wrapping_add((sequence * 7) as u16);
     let wait_ms = 1 + (sequence % 30);
 
-    match sequence % 21 {
+    match (sequence / 2) % 21 {
         0 => (
             "uppercase_keywords".to_string(),
             format!(
@@ -2913,10 +4190,304 @@ fn build_dpo_pair(
     }
 }
 
-/// Builds a protocol-specific failing `.frasm` snippet from a valid `chosen` program.
-fn mutate_for_dpo(meta: &ProtocolMeta, chosen: &str, variant: usize) -> (String, String, String) {
-    match variant % 5 {
-        0 => (
+/// Inserts an underscore into a multi-character `.frasm` modifier keyword to simulate a snake_case LLM hallucination.
+fn snake_case_hallucination(name: &str) -> String {
+    /// Common trailing English tokens where LLMs hallucinate an underscore separator.
+    const SUFFIXES: &[&str] = &[
+        "request", "response", "reply", "query", "header", "hdr", "flags", "flag", "type", "code",
+        "port", "addr", "len", "num", "seq", "ver", "time", "count", "size", "data", "hex", "str",
+        "val", "key", "mac", "ip", "id", "no",
+    ];
+    for suffix in SUFFIXES {
+        if name.len() > suffix.len() + 1 && name.ends_with(suffix) {
+            let split_at = name.len() - suffix.len();
+            return format!("{}_{}", &name[..split_at], &name[split_at..]);
+        }
+    }
+    let mid = (name.len() / 2).max(1);
+    format!("{}_{}", &name[..mid], &name[mid..])
+}
+
+/// Applies `transform` to the first directional frame statement line in `chosen` targeting `proto_kw`.
+fn mutate_statement_line(
+    chosen: &str,
+    proto_kw: &str,
+    transform: impl FnOnce(&str) -> String,
+) -> Option<String> {
+    let needle = format!(" {proto_kw}");
+    let mut lines: Vec<String> = chosen.lines().map(str::to_string).collect();
+    let idx = lines.iter().position(|line| {
+        (line.contains(" -> ") || line.contains(" <- ")) && line.contains(&needle)
+    })?;
+    lines[idx] = transform(&lines[idx]);
+    Some(lines.join("\n"))
+}
+
+/// Replaces a standalone token `target_tok` inside a single packet statement `line` if present.
+fn replace_statement_token(line: &str, target_tok: &str, replacement: &str) -> Option<String> {
+    let lead = line
+        .bytes()
+        .take_while(|&b| b == b' ' || b == b'\t')
+        .count();
+    let indent = &line[..lead];
+    let mut parts: Vec<String> = line[lead..]
+        .split_whitespace()
+        .map(str::to_string)
+        .collect();
+    let pos = parts.iter().skip(3).position(|tok| tok == target_tok)?;
+    parts[pos + 3] = replacement.to_string();
+    Some(format!("{indent}{}", parts.join(" ")))
+}
+
+/// Builds a protocol-specific failing `.frasm` snippet from a valid `chosen` program across 10 defect categories.
+fn mutate_for_dpo(
+    meta: &ProtocolMeta,
+    schema: &ProtocolSchema,
+    chosen: &str,
+    variant: usize,
+) -> (String, String, String) {
+    match variant % 10 {
+        0 => {
+            let zero_arg_mods: Vec<&ModifierSchema> =
+                schema.modifiers.iter().filter(|m| m.arity == 0).collect();
+            let (rejected, flag_label) = if !zero_arg_mods.is_empty() {
+                let m = zero_arg_mods[variant % zero_arg_mods.len()];
+                let try_with_num = |num_lit: &str| {
+                    mutate_statement_line(chosen, meta.keyword, |line| {
+                        let repl = format!("{} {num_lit}", m.name);
+                        replace_statement_token(line, &m.name, &repl)
+                            .unwrap_or_else(|| format!("{line} {repl}"))
+                    })
+                    .unwrap_or_else(|| format!("{chosen}\nbadfcs 1"))
+                };
+                let cand_one = try_with_num("1");
+                let final_cand = if parse_program(&cand_one)
+                    .and_then(|p| validate_semantics(&p, &cand_one))
+                    .is_err()
+                {
+                    cand_one
+                } else {
+                    try_with_num("2")
+                };
+                (final_cand, m.name.clone())
+            } else {
+                let fallback_flag = if matches!(meta.layer, OsiLayer::L4 | OsiLayer::L7) {
+                    "badchecksum"
+                } else if meta.requires_ip() && !meta.is_ipv6_only() && !chosen.contains("::") {
+                    "df"
+                } else {
+                    "badfcs"
+                };
+                let cand = mutate_statement_line(chosen, meta.keyword, |line| {
+                    let repl = format!("{fallback_flag} 1");
+                    replace_statement_token(line, fallback_flag, &repl)
+                        .unwrap_or_else(|| format!("{line} {repl}"))
+                })
+                .unwrap_or_else(|| chosen.replacen("host ", "HOST ", 1));
+                (cand, fallback_flag.to_string())
+            };
+            (
+                "bare_flag_unexpected_arg".to_string(),
+                rejected,
+                format!(
+                    "Remove the unexpected argument passed after bare 0-argument flag `{flag_label}` in this `{}` .frasm program.",
+                    meta.keyword
+                ),
+            )
+        }
+        1 => {
+            let multi_char: Vec<&ModifierSchema> = schema
+                .modifiers
+                .iter()
+                .filter(|m| m.name.len() >= 4)
+                .collect();
+            let (rejected, bad_kw) = if !multi_char.is_empty() {
+                let m = multi_char[variant % multi_char.len()];
+                let snake = snake_case_hallucination(&m.name);
+                let cand = mutate_statement_line(chosen, meta.keyword, |line| {
+                    if let Some(replaced) = replace_statement_token(line, &m.name, &snake) {
+                        replaced
+                    } else if m.arity == 0 {
+                        format!("{line} {snake}")
+                    } else {
+                        format!("{line} {snake} 1")
+                    }
+                })
+                .unwrap_or_else(|| chosen.replacen("host ", "HOST ", 1));
+                (cand, snake)
+            } else {
+                let fallback_snake = if meta.requires_ip() {
+                    "src_port 5000"
+                } else {
+                    "hex_payload \"deadbeef\""
+                };
+                let label = fallback_snake
+                    .split_whitespace()
+                    .next()
+                    .unwrap_or("src_port")
+                    .to_string();
+                let cand = mutate_statement_line(chosen, meta.keyword, |line| {
+                    format!("{line} {fallback_snake}")
+                })
+                .unwrap_or_else(|| chosen.replacen("host ", "HOST ", 1));
+                (cand, label)
+            };
+            (
+                "underscore_modifier".to_string(),
+                rejected,
+                format!(
+                    "Fix the snake_case modifier hallucination `{bad_kw}` in this `{}` .frasm program (built-in keywords use strict lowercase `[a-z0-9]+`).",
+                    meta.keyword
+                ),
+            )
+        }
+        2 => {
+            let two_req_mods: Vec<&ModifierSchema> = schema
+                .modifiers
+                .iter()
+                .filter(|m| {
+                    m.arity >= 2
+                        && !m.placeholders[0].contains('?')
+                        && !m.placeholders[1].contains('?')
+                })
+                .collect();
+            let one_req_mods: Vec<&ModifierSchema> = schema
+                .modifiers
+                .iter()
+                .filter(|m| m.arity >= 1 && !m.placeholders[0].contains('?'))
+                .collect();
+            let (rejected, mod_label) = if !two_req_mods.is_empty() {
+                let m = two_req_mods[variant % two_req_mods.len()];
+                let partial = match m.name.as_str() {
+                    "sackblock" => "sackblock 1000".to_string(),
+                    "varbind" => "varbind 1.3.6.1.2.1.1.1.0".to_string(),
+                    "auth" | "priv" => format!("{} \"Pass1234\"", m.name),
+                    _ => format!("{} \"X-Incomplete\"", m.name),
+                };
+                let cand =
+                    mutate_statement_line(chosen, meta.keyword, |line| format!("{line} {partial}"))
+                        .unwrap_or_else(|| chosen.replacen("host ", "HOST ", 1));
+                (cand, m.name.clone())
+            } else if !one_req_mods.is_empty() {
+                let m = one_req_mods[variant % one_req_mods.len()];
+                let cand = mutate_statement_line(chosen, meta.keyword, |line| {
+                    format!("{line} {}", m.name)
+                })
+                .unwrap_or_else(|| chosen.replacen("host ", "HOST ", 1));
+                (cand, m.name.clone())
+            } else {
+                let fallback_mod = if meta.requires_ip() {
+                    "dstport"
+                } else {
+                    "payload"
+                };
+                let cand = mutate_statement_line(chosen, meta.keyword, |line| {
+                    format!("{line} {fallback_mod}")
+                })
+                .unwrap_or_else(|| chosen.replacen("host ", "HOST ", 1));
+                (cand, fallback_mod.to_string())
+            };
+            (
+                "multi_arg_modifier_arity".to_string(),
+                rejected,
+                format!(
+                    "Repair the incomplete modifier `{mod_label}` (missing required argument tokens) in this `{}` .frasm statement.",
+                    meta.keyword
+                ),
+            )
+        }
+        3 => {
+            let arg_mods: Vec<&ModifierSchema> =
+                schema.modifiers.iter().filter(|m| m.arity >= 1).collect();
+            let (rejected, mod_label) = if !arg_mods.is_empty() {
+                let m = arg_mods[variant % arg_mods.len()];
+                let ph = &m.placeholders[0];
+                let primary_bad = if ph.contains("hex") {
+                    format!("{} \"zzzz\"", m.name)
+                } else if ph.contains("mac") {
+                    format!("{} \"zz:zz:zz:zz:zz:zz\"", m.name)
+                } else if ph.contains("ip") {
+                    format!("{} \"invalid_ip_literal\"", m.name)
+                } else if ph.contains("oid") {
+                    format!("{} \"99.99999\"", m.name)
+                } else if ph.contains('|') && !ph.contains("str") {
+                    format!("{} invalidenum99", m.name)
+                } else {
+                    format!("{} 99999999999999999999999", m.name)
+                };
+                let cand_primary = mutate_statement_line(chosen, meta.keyword, |line| {
+                    format!("{line} {primary_bad}")
+                })
+                .unwrap_or_else(|| chosen.replacen("host ", "HOST ", 1));
+                let final_cand = if parse_program(&cand_primary)
+                    .and_then(|p| validate_semantics(&p, &cand_primary))
+                    .is_err()
+                {
+                    cand_primary
+                } else {
+                    mutate_statement_line(chosen, meta.keyword, |line| {
+                        format!("{line} {} \"\\xZZ\"", m.name)
+                    })
+                    .unwrap_or_else(|| chosen.replacen("host ", "HOST ", 1))
+                };
+                (final_cand, m.name.clone())
+            } else {
+                let fallback_bad = if meta.requires_ip() {
+                    ("dstport 99999999999999999999999", "dstport")
+                } else {
+                    ("vlan 99999999999999999999999", "vlan")
+                };
+                let cand = mutate_statement_line(chosen, meta.keyword, |line| {
+                    format!("{line} {}", fallback_bad.0)
+                })
+                .unwrap_or_else(|| chosen.replacen("host ", "HOST ", 1));
+                (cand, fallback_bad.1.to_string())
+            };
+            (
+                "out_of_range_numeric_or_enum".to_string(),
+                rejected,
+                format!(
+                    "Fix the out-of-range numeric, hex, or enum argument on `{mod_label}` in this `{}` .frasm program.",
+                    meta.keyword
+                ),
+            )
+        }
+        4 => {
+            let bad_tp = if meta.is_l7() {
+                "quic"
+            } else if matches!(meta.transport, TransportClass::L2MacOnly) {
+                if variant.is_multiple_of(2) {
+                    "tcp"
+                } else {
+                    "udp"
+                }
+            } else if !meta.supports_transport(TransportProto::Tcp) {
+                "tcp"
+            } else {
+                "sctp"
+            };
+            let rejected = mutate_statement_line(chosen, meta.keyword, |line| {
+                let mut replaced = None;
+                for existing in ["tcp", "udp", "sctp", "dccp", "udplite"] {
+                    let needle = format!(" transport {existing}");
+                    if line.contains(&needle) {
+                        replaced = Some(line.replacen(&needle, &format!(" transport {bad_tp}"), 1));
+                        break;
+                    }
+                }
+                replaced.unwrap_or_else(|| format!("{line} transport {bad_tp}"))
+            })
+            .unwrap_or_else(|| chosen.replacen("host ", "HOST ", 1));
+            (
+                "invalid_transport_override".to_string(),
+                rejected,
+                format!(
+                    "Remove or replace the unsupported `transport {bad_tp}` override on `{}` in this .frasm program.",
+                    meta.keyword
+                ),
+            )
+        }
+        5 => (
             "uppercase_keyword".to_string(),
             chosen.replacen("host ", "HOST ", 1),
             format!(
@@ -2924,7 +4495,7 @@ fn mutate_for_dpo(meta: &ProtocolMeta, chosen: &str, variant: usize) -> (String,
                 meta.keyword
             ),
         ),
-        1 => (
+        6 => (
             "hash_comment".to_string(),
             format!("# comment style error\n{chosen}"),
             format!(
@@ -2932,7 +4503,7 @@ fn mutate_for_dpo(meta: &ProtocolMeta, chosen: &str, variant: usize) -> (String,
                 meta.keyword
             ),
         ),
-        2 => {
+        7 => {
             let mutated = chosen.replacen(
                 &format!(" {}", meta.keyword),
                 &format!(" {}", meta.keyword.to_ascii_uppercase()),
@@ -2952,7 +4523,7 @@ fn mutate_for_dpo(meta: &ProtocolMeta, chosen: &str, variant: usize) -> (String,
                 ),
             )
         }
-        3 => (
+        8 => (
             "assignment_punctuation".to_string(),
             if chosen.contains("ip ") {
                 chosen.replacen("ip ", "ip = ", 1)
@@ -2981,6 +4552,7 @@ fn mutate_for_dpo(meta: &ProtocolMeta, chosen: &str, variant: usize) -> (String,
 
 /// Generates Dataset 3 (`compiler_dpo_repair`: `6,500` train / `2,000` test).
 fn generate_dpo_repair(
+    schemas: &BTreeMap<&'static str, ProtocolSchema>,
     rng: &mut DeterministicRng,
     guard: &mut LeakageGuard,
 ) -> (Vec<DpoRepairRecord>, Vec<DpoRepairRecord>) {
@@ -3013,6 +4585,9 @@ fn generate_dpo_repair(
                              guard: &mut LeakageGuard|
          -> bool {
             if seen_pairs.contains(&(chosen.clone(), rejected.clone())) {
+                return false;
+            }
+            if !frasm_has_only_allowed_ips(&chosen) || !frasm_has_only_allowed_ips(&rejected) {
                 return false;
             }
             let Ok(err) = parse_program(&rejected)
@@ -3051,6 +4626,9 @@ fn generate_dpo_repair(
         };
 
         for (index, meta) in ALL_PROTOCOLS.iter().enumerate() {
+            let schema = schemas
+                .get(meta.keyword)
+                .unwrap_or_else(|| panic!("missing ProtocolSchema for '{}'", meta.keyword));
             let mut inserted = false;
             let mut tries = 0usize;
             while !inserted {
@@ -3061,26 +4639,37 @@ fn generate_dpo_repair(
                     "{prefix} stratification stuck on `{}`",
                     meta.keyword
                 );
-                let (_, chosen) = build_single_protocol_example(
+                let (_, sample_frasm) = build_single_protocol_example(
                     meta,
+                    schema,
                     pool,
                     rng,
                     sequence,
                     Some((index + sequence) % 12),
                 );
-                let (cat, rejected, task_prompt) = mutate_for_dpo(
-                    meta,
-                    &chosen,
-                    index + usize::from(!pool.is_train()) + tries - 1,
-                );
-                inserted = push_pair(cat, chosen, rejected, task_prompt, dest, guard);
+                let base_variant = index + usize::from(!pool.is_train()) * 3 + tries - 1;
+                for offset in 0..10usize {
+                    let (cat, rejected, task_prompt) =
+                        mutate_for_dpo(meta, schema, &sample_frasm, base_variant + offset);
+                    if push_pair(
+                        cat,
+                        sample_frasm.clone(),
+                        rejected,
+                        task_prompt,
+                        dest,
+                        guard,
+                    ) {
+                        inserted = true;
+                        break;
+                    }
+                }
             }
         }
 
         while dest.len() < target_count {
             sequence += 1;
             let (error_category, chosen, rejected, task_prompt) =
-                build_dpo_pair(pool, rng, sequence);
+                build_dpo_pair(pool, schemas, rng, sequence);
             let _ = push_pair(error_category, chosen, rejected, task_prompt, dest, guard);
             if dest.len() % 2_000 == 0 {
                 eprintln!("  [{prefix}] {}/{}", dest.len(), target_count);
@@ -3092,14 +4681,27 @@ fn generate_dpo_repair(
     (train_records, test_records)
 }
 
+/// Baseline and edited target `.frasm` pair for `frasm_edit_and_refactor`.
+struct EditPairSample {
+    /// Edit category label (for example, `vlan_encap` or `flow_repeat_refactor`).
+    edit_type: String,
+    /// Edit instruction describing the transformation from `baseline_frasm` to `target_frasm`.
+    instruction: String,
+    /// Compiler-verified baseline `.frasm` program.
+    baseline_frasm: String,
+    /// Compiler-verified edited target `.frasm` program.
+    target_frasm: String,
+}
+
 /// Builds a baseline `.frasm` + edited target `.frasm` pair for `frasm_edit_and_refactor`.
 fn build_edit_pair(
     meta: &ProtocolMeta,
+    schema: &ProtocolSchema,
     pool: SplitPool,
     rng: &mut DeterministicRng,
     sequence: usize,
     edit_choice: usize,
-) -> (String, String, String, String) {
+) -> EditPairSample {
     let (host_a, host_b) = *rng.choose(pool.host_pairs());
     let mctp = is_mctp_protocol(meta.protocol);
     let needs_ip = meta.requires_ip();
@@ -3124,21 +4726,20 @@ fn build_edit_pair(
             format_host_block(host_b, None, Some(&mac_b))
         )
     };
-    let (mods, _) = protocol_modifier_variant(meta.keyword, pool, rng, sequence);
+    let (mods, _) = protocol_modifier_variant(meta, schema, pool, rng, sequence);
     let mod_suffix = if mods.is_empty() {
         String::new()
     } else {
         format!(" {mods}")
     };
-    let baseline = format!(
+    let baseline_candidate = format!(
         "{hosts}\ncompile {{\n    {host_a} -> {host_b} {}{mod_suffix}\n}}",
         meta.keyword
     );
-    let (baseline, baseline_mods) = if parse_program(&baseline)
-        .and_then(|p| validate_semantics(&p, &baseline))
-        .is_ok()
+    let (baseline, baseline_mods) = if frasm_has_only_allowed_ips(&baseline_candidate)
+        && try_compile(&baseline_candidate).is_some()
     {
-        (baseline, mod_suffix)
+        (baseline_candidate, mod_suffix)
     } else {
         (
             format!(
@@ -3273,21 +4874,21 @@ fn build_edit_pair(
                 "{hosts}\ncompile {{\n    {host_a} -> {host_b} {}{baseline_mods} comment \"internal-{domain}-{sequence}\"\n}}",
                 meta.keyword
             );
-            if parse_program(&sensitive_base)
-                .and_then(|p| validate_semantics(&p, &sensitive_base))
-                .is_ok()
+            if frasm_has_only_allowed_ips(&sensitive_base)
+                && try_compile(&sensitive_base).is_some()
                 && let Ok(redacted) = apply_confidential_redaction(&sensitive_base, &options)
                 && redacted != sensitive_base
+                && try_compile(&redacted).is_some()
             {
-                return (
-                    "confidentiality_scrub".to_string(),
-                    format!(
+                return EditPairSample {
+                    edit_type: "confidentiality_scrub".to_string(),
+                    instruction: format!(
                         "Scrub all confidential addresses, MACs, identifiers, credentials, and comments from this {} .frasm snippet ({host_a} -> {host_b}).",
                         meta.keyword
                     ),
-                    sensitive_base,
-                    redacted,
-                );
+                    baseline_frasm: sensitive_base,
+                    target_frasm: redacted,
+                };
             }
             None
         }
@@ -3311,33 +4912,37 @@ fn build_edit_pair(
 
     if let Some((edit_type, instruction, target)) = candidate
         && target != baseline
-        && parse_program(&target)
-            .and_then(|p| validate_semantics(&p, &target))
-            .is_ok()
+        && frasm_has_only_allowed_ips(&target)
+        && try_compile(&target).is_some()
     {
-        return (edit_type, instruction, baseline, target);
+        return EditPairSample {
+            edit_type,
+            instruction,
+            baseline_frasm: baseline,
+            target_frasm: target,
+        };
     }
 
-    // Universal fallback guaranteed valid for all 1,175 protocols: parameterized flow + repeat refactor.
     let repeats = 2 + (sequence % 4);
     let flow_name = format!("{}_batch_{}", meta.keyword, sequence % 97);
     let target = format!(
         "{hosts}\nflow {flow_name}(a, b) {{\n    a -> b {}{baseline_mods} wait 5ms\n}}\ncompile {{\n    repeat {repeats} {{\n        {flow_name}({host_a}, {host_b})\n    }}\n}}",
         meta.keyword
     );
-    (
-        "flow_repeat_refactor".to_string(),
-        format!(
+    EditPairSample {
+        edit_type: "flow_repeat_refactor".to_string(),
+        instruction: format!(
             "Refactor this inline {} .frasm statement ({host_a} -> {host_b}) into a parameterized flow `{flow_name}(a, b)` invoked `repeat {repeats}` times with 5ms spacing.",
             meta.keyword
         ),
-        baseline,
-        target,
-    )
+        baseline_frasm: baseline,
+        target_frasm: target,
+    }
 }
 
 /// Generates Dataset 4 (`frasm_edit_and_refactor`: `5,500` train / `2,000` test).
 fn generate_edit_and_refactor(
+    schemas: &BTreeMap<&'static str, ProtocolSchema>,
     rng: &mut DeterministicRng,
     guard: &mut LeakageGuard,
 ) -> (Vec<EditRefactorRecord>, Vec<EditRefactorRecord>) {
@@ -3363,27 +4968,68 @@ fn generate_edit_and_refactor(
     ] {
         let mut sequence = seq_base;
         let mut push_edit = |meta: &ProtocolMeta,
+                             schema: &ProtocolSchema,
                              seq: usize,
                              edit_choice: usize,
                              target_vec: &mut Vec<EditRefactorRecord>,
                              guard: &mut LeakageGuard|
          -> bool {
-            let (edit_type, instruction, baseline_frasm, target_frasm) =
-                build_edit_pair(meta, pool, rng, seq, edit_choice);
+            let EditPairSample {
+                edit_type,
+                instruction,
+                baseline_frasm,
+                target_frasm,
+            } = build_edit_pair(meta, schema, pool, rng, seq, edit_choice);
             if seen_targets.contains(&target_frasm) {
                 return false;
             }
-            let user_turn = format!(
+            if !frasm_has_only_allowed_ips(&baseline_frasm)
+                || (edit_type != "confidentiality_scrub"
+                    && !frasm_has_only_allowed_ips(&target_frasm))
+            {
+                return false;
+            }
+
+            let single_user_turn = format!(
                 "{instruction}\n\nBaseline .frasm:\n```frameassembly\n{baseline_frasm}\n```"
             );
-            if guard.conflicts(
+            let multiturn_user_1 = if seq.is_multiple_of(5) {
+                let host_header: String = baseline_frasm
+                    .lines()
+                    .take_while(|line| line.starts_with("host "))
+                    .collect::<Vec<_>>()
+                    .join("\n");
+                if host_header.is_empty() {
+                    None
+                } else {
+                    Some(format!(
+                        "Draft a baseline FrameAssembly (.frasm) capture for {} ({}) using these endpoints:\n{host_header}",
+                        meta.keyword,
+                        meta.layer.as_str()
+                    ))
+                }
+            } else {
+                None
+            };
+
+            if let Some(ref user_1) = multiturn_user_1 {
+                if guard.conflicts(
+                    pool.is_train(),
+                    &[&instruction, &single_user_turn, user_1],
+                    &[&baseline_frasm, &target_frasm],
+                    &[],
+                ) {
+                    return false;
+                }
+            } else if guard.conflicts(
                 pool.is_train(),
-                &[&instruction, &user_turn],
+                &[&instruction, &single_user_turn],
                 &[&baseline_frasm, &target_frasm],
                 &[],
             ) {
                 return false;
             }
+
             let (base_frames, _, _) = compile_checked(&baseline_frasm);
             let (tgt_frames, _, tgt_protos) = compile_checked(&target_frasm);
             let base_bytes: usize = base_frames.iter().map(|f| f.data.len()).sum();
@@ -3392,19 +5038,36 @@ fn generate_edit_and_refactor(
                 .iter()
                 .map(|p| protocol_meta(*p).keyword.to_string())
                 .collect();
-            let messages = build_sft_chat_messages(
-                SYS_EDIT_REFACTOR,
-                user_turn.clone(),
-                format!("```frameassembly\n{target_frasm}\n```"),
-            );
+
+            let messages = if let Some(user_1) = multiturn_user_1 {
+                guard.record(
+                    pool.is_train(),
+                    &[&instruction, &single_user_turn, &user_1],
+                    &[&baseline_frasm, &target_frasm],
+                    &[],
+                );
+                build_sft_multiturn_chat_messages(
+                    SYS_EDIT_REFACTOR,
+                    user_1,
+                    format!("```frameassembly\n{baseline_frasm}\n```"),
+                    instruction.clone(),
+                    format!("```frameassembly\n{target_frasm}\n```"),
+                )
+            } else {
+                guard.record(
+                    pool.is_train(),
+                    &[&instruction, &single_user_turn],
+                    &[&baseline_frasm, &target_frasm],
+                    &[],
+                );
+                build_sft_chat_messages(
+                    SYS_EDIT_REFACTOR,
+                    single_user_turn,
+                    format!("```frameassembly\n{target_frasm}\n```"),
+                )
+            };
 
             seen_targets.insert(target_frasm.clone());
-            guard.record(
-                pool.is_train(),
-                &[&instruction, &user_turn],
-                &[&baseline_frasm, &target_frasm],
-                &[],
-            );
             target_vec.push(EditRefactorRecord {
                 id: format!("{prefix}_{:05}", target_vec.len() + 1),
                 split: pool.split_name().to_string(),
@@ -3425,6 +5088,9 @@ fn generate_edit_and_refactor(
         };
 
         for (index, meta) in ALL_PROTOCOLS.iter().enumerate() {
+            let schema = schemas
+                .get(meta.keyword)
+                .unwrap_or_else(|| panic!("missing ProtocolSchema for '{}'", meta.keyword));
             let mut inserted = false;
             let mut tries = 0usize;
             while !inserted {
@@ -3435,7 +5101,7 @@ fn generate_edit_and_refactor(
                     "{prefix} stratification stuck on `{}`",
                     meta.keyword
                 );
-                inserted = push_edit(meta, sequence, index + tries, dest, guard);
+                inserted = push_edit(meta, schema, sequence, index + tries, dest, guard);
             }
         }
 
@@ -3444,7 +5110,10 @@ fn generate_edit_and_refactor(
             sequence += 1;
             let meta = &ALL_PROTOCOLS[cursor % ALL_PROTOCOLS.len()];
             cursor += 1;
-            let _ = push_edit(meta, sequence, sequence, dest, guard);
+            let schema = schemas
+                .get(meta.keyword)
+                .unwrap_or_else(|| panic!("missing ProtocolSchema for '{}'", meta.keyword));
+            let _ = push_edit(meta, schema, sequence, sequence, dest, guard);
             if dest.len() % 1_500 == 0 {
                 eprintln!("  [{prefix}] {}/{}", dest.len(), target_count);
             }
@@ -3457,6 +5126,7 @@ fn generate_edit_and_refactor(
 
 /// Generates Dataset 5 (`wire_hex_to_frasm_and_summary`: `5,000` train / `2,000` test).
 fn generate_wire_hex(
+    schemas: &BTreeMap<&'static str, ProtocolSchema>,
     rng: &mut DeterministicRng,
     guard: &mut LeakageGuard,
 ) -> (Vec<WireHexRecord>, Vec<WireHexRecord>) {
@@ -3482,20 +5152,20 @@ fn generate_wire_hex(
     ] {
         let mut sequence = seq_base;
         let mut push_hex = |meta: &ProtocolMeta,
+                            schema: &ProtocolSchema,
                             seq: usize,
                             style_hint: usize,
                             target_vec: &mut Vec<WireHexRecord>,
                             allow_dup: bool,
                             guard: &mut LeakageGuard|
          -> bool {
-            let (_, src) = build_single_protocol_example(
-                meta,
-                pool,
-                rng,
-                seq,
-                Some(style_hint % 6), // single-frame styles (0..=5 avoid repeat bursts)
-            );
-            let (compiled_frames, host_mappings, emitted_protocols) = compile_checked(&src);
+            let (_, sample_frasm) =
+                build_single_protocol_example(meta, schema, pool, rng, seq, Some(style_hint % 6));
+            let Some((compiled_frames, host_mappings, emitted_protocols)) =
+                try_compile(&sample_frasm)
+            else {
+                return false;
+            };
             let frame = &compiled_frames[0];
             let wire_bytes = frame.data.len();
             let (frame_hex, frame_hex_truncated) =
@@ -3510,7 +5180,7 @@ fn generate_wire_hex(
             };
             let prefix_len = frame_hex.len().min(32);
             let hex_head = &frame_hex[..prefix_len];
-            let instruction = match seq % 6 {
+            let instruction = match seq % 10 {
                 0 => format!(
                     "Decode this {wire_bytes}-byte {linktype_name} frame (starting {hex_head}) into canonical FrameAssembly (.frasm) and a structured summary."
                 ),
@@ -3526,14 +5196,32 @@ fn generate_wire_hex(
                 4 => format!(
                     "Rootless hex dissector request: parse {wire_bytes} bytes of {linktype_name} frame hex ({hex_head}...) into .frasm code and summary."
                 ),
-                _ => format!(
+                5 => format!(
                     "Capture frame audit: translate this {wire_bytes}-byte {linktype_name} hex payload ({hex_head}...) into .frasm and one-line protocol summary."
+                ),
+                6 => format!(
+                    "NDR raw-frame triage: dissect this {wire_bytes}-byte {linktype_name} wire capture ({hex_head}...) into compilable .frasm and summary lines."
+                ),
+                7 => format!(
+                    "TAC hex dump repro: turn {wire_bytes} bytes of {linktype_name} hex ({hex_head}...) into canonical `reverse` .frasm and FrameSummary."
+                ),
+                8 => format!(
+                    "Offline packet-bytes decode: reconstruct valid .frasm and protocol summary from this {wire_bytes}-byte {linktype_name} hex dump ({hex_head}...)."
+                ),
+                _ => format!(
+                    "Firewall log hex payload decode: map this {wire_bytes}-byte {linktype_name} packet ({hex_head}...) to .frasm code and endpoint summary."
                 ),
             };
             let single_slice = &compiled_frames[..1];
             let pcapng_bytes = serialize_compiled_pcapng(single_slice, &host_mappings);
-            let reverse_output = reverse_pcap_bytes(&pcapng_bytes)
-                .unwrap_or_else(|error| panic!("wire_hex reverse_pcap_bytes failed: {error}"));
+            let Ok(reverse_output) = reverse_pcap_bytes(&pcapng_bytes) else {
+                return false;
+            };
+            if !frasm_has_only_allowed_ips(&reverse_output.frasm)
+                || try_compile(&reverse_output.frasm).is_none()
+            {
+                return false;
+            }
             let user_turn = format!(
                 "{instruction}\nLinktype: {} ({wire_bytes} wire bytes, truncated={frame_hex_truncated})\nFrame hex:\n{frame_hex}",
                 frame.linktype
@@ -3596,6 +5284,9 @@ fn generate_wire_hex(
         };
 
         for (index, meta) in ALL_PROTOCOLS.iter().enumerate() {
+            let schema = schemas
+                .get(meta.keyword)
+                .unwrap_or_else(|| panic!("missing ProtocolSchema for '{}'", meta.keyword));
             let mut inserted = false;
             let mut tries = 0usize;
             while !inserted {
@@ -3606,7 +5297,8 @@ fn generate_wire_hex(
                     "{prefix} stratification stuck on `{}`",
                     meta.keyword
                 );
-                inserted = push_hex(meta, sequence, index + tries, dest, tries >= 12, guard);
+                let style_hint = if tries >= 5 { 0 } else { index + tries };
+                inserted = push_hex(meta, schema, sequence, style_hint, dest, tries >= 12, guard);
             }
         }
 
@@ -3615,7 +5307,10 @@ fn generate_wire_hex(
             sequence += 1;
             let meta = &ALL_PROTOCOLS[cursor % ALL_PROTOCOLS.len()];
             cursor += 1;
-            let _ = push_hex(meta, sequence, sequence, dest, false, guard);
+            let schema = schemas
+                .get(meta.keyword)
+                .unwrap_or_else(|| panic!("missing ProtocolSchema for '{}'", meta.keyword));
+            let _ = push_hex(meta, schema, sequence, sequence, dest, false, guard);
             if dest.len() % 1_500 == 0 {
                 eprintln!("  [{prefix}] {}/{}", dest.len(), target_count);
             }
@@ -3628,6 +5323,7 @@ fn generate_wire_hex(
 
 /// Generates Dataset 6 (`eval_benchmark`: `2,000` held-out multi-task records).
 fn generate_eval_benchmark(
+    schemas: &BTreeMap<&'static str, ProtocolSchema>,
     rng: &mut DeterministicRng,
     guard: &mut LeakageGuard,
 ) -> Vec<EvalBenchmarkRecord> {
@@ -3668,8 +5364,12 @@ fn generate_eval_benchmark(
             0 => {
                 let (cat, prompt, frasm) = match meta {
                     Some(m) => {
-                        let (p, f) = build_single_protocol_example(
+                        let schema = schemas.get(m.keyword).unwrap_or_else(|| {
+                            panic!("missing ProtocolSchema for '{}'", m.keyword)
+                        });
+                        let (sample_prompt, sample_frasm) = build_single_protocol_example(
                             m,
+                            schema,
                             SplitPool::Eval,
                             rng,
                             seq,
@@ -3677,8 +5377,8 @@ fn generate_eval_benchmark(
                         );
                         (
                             format!("single_protocol_{}", m.layer.as_str().to_ascii_lowercase()),
-                            p,
-                            f,
+                            sample_prompt,
+                            sample_frasm,
                         )
                     }
                     None => build_multi_protocol_example(SplitPool::Eval, rng, seq),
@@ -3694,7 +5394,18 @@ fn generate_eval_benchmark(
             1 => {
                 let (base_p, src) = match meta {
                     Some(m) => {
-                        build_single_protocol_example(m, SplitPool::Eval, rng, seq, Some(seq % 6))
+                        let schema = schemas.get(m.keyword).unwrap_or_else(|| {
+                            panic!("missing ProtocolSchema for '{}'", m.keyword)
+                        });
+                        let (sample_prompt, sample_frasm) = build_single_protocol_example(
+                            m,
+                            schema,
+                            SplitPool::Eval,
+                            rng,
+                            seq,
+                            Some(seq % 6),
+                        );
+                        (sample_prompt, sample_frasm)
                     }
                     None => build_sensitive_capture_source(SplitPool::Eval, rng, seq),
                 };
@@ -3723,17 +5434,36 @@ fn generate_eval_benchmark(
             2 => {
                 let (cat, chosen, rejected, task_prompt) = match meta {
                     Some(m) => {
-                        let (_, c) = build_single_protocol_example(
+                        let schema = schemas.get(m.keyword).unwrap_or_else(|| {
+                            panic!("missing ProtocolSchema for '{}'", m.keyword)
+                        });
+                        let (_, sample_frasm) = build_single_protocol_example(
                             m,
+                            schema,
                             SplitPool::Eval,
                             rng,
                             seq,
                             Some(seq % 12),
                         );
-                        let (ec, r, tp) = mutate_for_dpo(m, &c, seq);
-                        (ec, c, r, tp)
+                        let mut found = None;
+                        for offset in 0..10usize {
+                            let (ec, r, tp) =
+                                mutate_for_dpo(m, schema, &sample_frasm, seq + offset);
+                            if frasm_has_only_allowed_ips(&r)
+                                && parse_program(&r)
+                                    .and_then(|p| validate_semantics(&p, &r))
+                                    .is_err()
+                            {
+                                found = Some((ec, sample_frasm.clone(), r, tp));
+                                break;
+                            }
+                        }
+                        found.unwrap_or_else(|| {
+                            let (ec, r, tp) = mutate_for_dpo(m, schema, &sample_frasm, 5);
+                            (ec, sample_frasm, r, tp)
+                        })
                     }
-                    None => build_dpo_pair(SplitPool::Eval, rng, seq),
+                    None => build_dpo_pair(SplitPool::Eval, schemas, rng, seq),
                 };
                 let err_text = parse_program(&rejected)
                     .and_then(|p| validate_semantics(&p, &rejected))
@@ -3753,8 +5483,15 @@ fn generate_eval_benchmark(
             }
             3 => {
                 let target_meta = meta.unwrap_or(&ALL_PROTOCOLS[seq % ALL_PROTOCOLS.len()]);
-                let (edit_type, edit_instr, baseline, target) =
-                    build_edit_pair(target_meta, SplitPool::Eval, rng, seq, seq);
+                let schema = schemas.get(target_meta.keyword).unwrap_or_else(|| {
+                    panic!("missing ProtocolSchema for '{}'", target_meta.keyword)
+                });
+                let EditPairSample {
+                    edit_type,
+                    instruction: edit_instr,
+                    baseline_frasm: baseline,
+                    target_frasm: target,
+                } = build_edit_pair(target_meta, schema, SplitPool::Eval, rng, seq, seq);
                 let prompt = format!("{edit_instr}\n\nBaseline .frasm:\n{baseline}");
                 (
                     "frasm_edit_and_refactor".to_string(),
@@ -3766,14 +5503,18 @@ fn generate_eval_benchmark(
             }
             _ => {
                 let target_meta = meta.unwrap_or(&ALL_PROTOCOLS[seq % ALL_PROTOCOLS.len()]);
-                let (_, src) = build_single_protocol_example(
+                let schema = schemas.get(target_meta.keyword).unwrap_or_else(|| {
+                    panic!("missing ProtocolSchema for '{}'", target_meta.keyword)
+                });
+                let (_, sample_frasm) = build_single_protocol_example(
                     target_meta,
+                    schema,
                     SplitPool::Eval,
                     rng,
                     seq,
                     Some(seq % 6),
                 );
-                let (frames, hosts, _) = compile_checked(&src);
+                let (frames, hosts, _) = compile_checked(&sample_frasm);
                 let frame = &frames[0];
                 let (hex, _) = encode_hex_capped(&frame.data, MAX_WIRE_FRAME_HEX_CHARS);
                 let pcapng = serialize_compiled_pcapng(&frames[..1], &hosts);
@@ -3820,7 +5561,16 @@ fn generate_eval_benchmark(
             if seen_ref.contains(&reference_frasm) && tries < 10 {
                 continue;
             }
-            let artifact = verify_and_compile(&reference_frasm);
+            if family != "pcap_decompile_and_redact"
+                && category != "eval_edit_confidentiality_scrub"
+                && !frasm_has_only_allowed_ips(&reference_frasm)
+            {
+                continue;
+            }
+            let Some((frames, _, protos)) = try_compile(&reference_frasm) else {
+                continue;
+            };
+            let artifact = artifact_from_frames(&frames, &protos);
             if guard.conflicts(
                 false,
                 &[&prompt],
@@ -3861,7 +5611,16 @@ fn generate_eval_benchmark(
         if seen_ref.contains(&reference_frasm) {
             continue;
         }
-        let artifact = verify_and_compile(&reference_frasm);
+        if family != "pcap_decompile_and_redact"
+            && category != "eval_edit_confidentiality_scrub"
+            && !frasm_has_only_allowed_ips(&reference_frasm)
+        {
+            continue;
+        }
+        let Some((frames, _, protos)) = try_compile(&reference_frasm) else {
+            continue;
+        };
+        let artifact = artifact_from_frames(&frames, &protos);
         if guard.conflicts(
             false,
             &[&prompt],
@@ -3920,6 +5679,7 @@ struct RlvrCandidate {
 /// Builds a single compiler-verified [`RlvrCandidate`] for `rlvr_verifiable_tasks`.
 fn build_rlvr_candidate(
     meta: Option<&ProtocolMeta>,
+    schemas: &BTreeMap<&'static str, ProtocolSchema>,
     pool: SplitPool,
     rng: &mut DeterministicRng,
     sequence: usize,
@@ -3927,6 +5687,9 @@ fn build_rlvr_candidate(
 ) -> Option<RlvrCandidate> {
     let wait_ms = 2 + (sequence % 24);
     let (task_family, base_desc, candidate_frasm) = if let Some(m) = meta {
+        let schema = schemas
+            .get(m.keyword)
+            .unwrap_or_else(|| panic!("missing ProtocolSchema for '{}'", m.keyword));
         let (host_a, host_b) = *rng.choose(pool.host_pairs());
         let mctp = is_mctp_protocol(m.protocol);
         let transport_override = if !mctp && mode_hint % 5 == 2 {
@@ -3964,7 +5727,7 @@ fn build_rlvr_candidate(
                 format!("{host_a} (ip {ip_a}, mac {mac_a}) and {host_b} (ip {ip_b}, mac {mac_b})"),
             )
         };
-        let (proto_mods, detail_desc) = protocol_modifier_variant(m.keyword, pool, rng, sequence);
+        let (proto_mods, detail_desc) = protocol_modifier_variant(m, schema, pool, rng, sequence);
         let mut mod_parts = Vec::new();
         if !proto_mods.is_empty() {
             mod_parts.push(proto_mods.clone());
@@ -4076,19 +5839,21 @@ fn build_rlvr_candidate(
     } else {
         let (cat, mp_prompt, mp_frasm) = build_multi_protocol_example(pool, rng, sequence);
         let fam = match cat.as_str() {
-            "mctp_mixed_ethernet" | "mctp_full_bmc_management" => "mctp_multi_linktype",
-            "qos_qinq_mpls_tunnels" | "routing_control_plane" | "l2_campus_discovery" => {
-                "multi_layer_wrapper_flow"
+            "mctp_mixed_ethernet" | "mctp_full_bmc_management" | "multi_idb_mctp_spdm_ethernet" => {
+                "mctp_multi_linktype"
             }
+            "qos_qinq_mpls_tunnels"
+            | "routing_control_plane"
+            | "l2_campus_discovery"
+            | "datacenter_evpn_vxlan_bgp" => "multi_layer_wrapper_flow",
             "tcp_http_lifecycle" | "voip_sip_rtp" => "stateful_transport_override",
             _ => "security_and_ot_scenario",
         };
         (fam.to_string(), mp_prompt, mp_frasm)
     };
 
-    let final_frasm = if parse_program(&candidate_frasm)
-        .and_then(|p| validate_semantics(&p, &candidate_frasm))
-        .is_ok()
+    let final_frasm = if frasm_has_only_allowed_ips(&candidate_frasm)
+        && try_compile(&candidate_frasm).is_some()
     {
         candidate_frasm
     } else {
@@ -4117,10 +5882,7 @@ fn build_rlvr_candidate(
             "{hosts}\ncompile {{\n    {host_a} -> {host_b} {} wait {wait_ms}ms\n}}",
             m.keyword
         );
-        if parse_program(&fallback)
-            .and_then(|p| validate_semantics(&p, &fallback))
-            .is_err()
-        {
+        if !frasm_has_only_allowed_ips(&fallback) || try_compile(&fallback).is_none() {
             return None;
         }
         fallback
@@ -4192,7 +5954,7 @@ fn build_rlvr_candidate(
         .collect::<Vec<_>>()
         .join(" + ");
 
-    let user_prompt = match sequence % 8 {
+    let user_prompt = match sequence % 10 {
         0 => format!(
             "RLVR synthesis task: write a valid strict-lowercase FrameAssembly (.frasm) program for {base_desc}.\nVerifiable constraints:\n- Protocols: [{protos_csv}]\n- Required modifiers/keywords: [{mods_csv}]\n- Expected linktypes: [{lts_csv}]\n- Exact packet count: {exact_packet_count} frame(s) (>= {min_wire_bytes} total wire bytes)\nReturn your solution inside a ```frameassembly ... ``` block."
         ),
@@ -4209,10 +5971,16 @@ fn build_rlvr_candidate(
             "Offline CI packet test (.frasm): generate {base_desc}.\nRequired protocols: {protos_csv} | Required modifiers: {mods_csv} | Linktype(s): {lts_csv} | Frames: {exact_packet_count} | Min wire bytes: {min_wire_bytes}.\nProvide the complete program inside a ```frameassembly ... ``` block."
         ),
         5 => format!(
-            "FrameAssembly v3.8.0 verifiable prompt — target scenario: {base_desc}.\nInclude protocol(s) [{protos_csv}] and modifier/wrapper keyword(s) [{mods_csv}] so `frameassembly` compiles exactly {exact_packet_count} packet(s) (>= {min_wire_bytes} B) with linktype [{lts_csv}]. Return a single ```frameassembly ... ``` block."
+            "FrameAssembly v3.9.0 verifiable prompt — target scenario: {base_desc}.\nInclude protocol(s) [{protos_csv}] and modifier/wrapper keyword(s) [{mods_csv}] so `frameassembly` compiles exactly {exact_packet_count} packet(s) (>= {min_wire_bytes} B) with linktype [{lts_csv}]. Return a single ```frameassembly ... ``` block."
         ),
         6 => format!(
             "Protocol conformance capture request: author valid .frasm code for {base_desc}.\nConstraints checked by compiler: protocols [{protos_csv}], keywords [{mods_csv}], linktype [{lts_csv}], exact frames = {exact_packet_count}, total bytes >= {min_wire_bytes}. Emit inside ```frameassembly ... ```."
+        ),
+        7 => format!(
+            "GRPO compiler-verified task (.frasm): build {base_desc}.\nGraded reward checks: protocols=[{protos_csv}], modifiers=[{mods_csv}], linktypes=[{lts_csv}], packets={exact_packet_count}, wire_bytes>={min_wire_bytes}, plus clean `frameassembly reverse` roundtrip. Output ```frameassembly ... ```."
+        ),
+        8 => format!(
+            "Rootless tcpreplay/NDR fixture (.frasm): implement {base_desc}.\nTarget exact_packet_count={exact_packet_count} (>= {min_wire_bytes} B) over [{lts_csv}] with protocol(s) [{protos_csv}] and modifier/construct keyword(s) [{mods_csv}]. Return a ```frameassembly ... ``` block."
         ),
         _ => format!(
             "SOC / network lab .frasm specification: implement {base_desc}.\nMust compile cleanly to {exact_packet_count} packet(s) (>= {min_wire_bytes} wire bytes, linktype [{lts_csv}]) using [{protos_csv}] with [{mods_csv}]. Return a ```frameassembly ... ``` fenced block."
@@ -4235,6 +6003,7 @@ fn build_rlvr_candidate(
 
 /// Generates Dataset 6 (`rlvr_verifiable_tasks`: `5,000` train / `2,000` test).
 fn generate_rlvr_verifiable_tasks(
+    schemas: &BTreeMap<&'static str, ProtocolSchema>,
     rng: &mut DeterministicRng,
     guard: &mut LeakageGuard,
 ) -> (Vec<RlvrTaskRecord>, Vec<RlvrTaskRecord>) {
@@ -4276,7 +6045,7 @@ fn generate_rlvr_verifiable_tasks(
                 exact_packet_count,
                 min_wire_bytes,
                 reference_first_frame_hex,
-            }) = build_rlvr_candidate(meta, pool, rng, seq, mode_hint)
+            }) = build_rlvr_candidate(meta, schemas, pool, rng, seq, mode_hint)
             else {
                 return false;
             };
@@ -5523,14 +7292,19 @@ dataset_info:
 
 # FrameAssembly AI Dataset (`v{DATASET_VERSION}`)
 
-[**Website & Browser Playground**](https://frameassembly-lang.dev/) • [**Learn**](https://frameassembly-lang.dev/learn) • [**1,175-Protocol Docs**](https://frameassembly-lang.dev/docs) • [**Use Cases**](https://frameassembly-lang.dev/use-cases) • [**LLM Prompt Bundle (`llms-full.txt`)**](https://frameassembly-lang.dev/llms-full.txt) • [**GitHub**](https://github.com/SteveWinschel/FrameAssembly) • [**Crates.io**](https://crates.io/crates/frameassembly)
+[**Website & Browser Playground**](https://frameassembly-lang.dev/) • [**Learn**](https://frameassembly-lang.dev/learn) • [**1,175-Protocol Docs**](https://frameassembly-lang.dev/docs) • [**Use Cases**](https://frameassembly-lang.dev/use-cases) • [**Discovery Index (`llms.txt`)**](https://frameassembly-lang.dev/llms.txt) • [**LLM Prompt Bundle (`llms-full.txt`)**](https://frameassembly-lang.dev/llms-full.txt) • [**GitHub**](https://github.com/SteveWinschel/FrameAssembly) • [**Crates.io**](https://crates.io/crates/frameassembly)
 
 Compiler-verified synthetic dataset for networking and cybersecurity practitioners training or
 evaluating LLMs on [FrameAssembly](https://frameassembly-lang.dev/) (`.frasm`,
 `text/vnd.frameassembly`) across all **1,175 native Layer 2 through Layer 7 protocols** (`221` L2 /
-`138` L3 / `8` L4 / `808` L7), with **stratified `1,175/1,175` protocol recall in every individual
-split across all 7 configs (`13` splits)** and **strict zero cross-split train/test/eval leakage**
-across normalized prompts, `.frasm` outputs, and hex inputs.
+`138` L3 / `8` L4 / `808` L7), featuring:
+
+- **`1,175 / 1,175` (`100%`) protocol-specific modifier synthesis** (schema-driven typed modifier clauses + 65 curated multi-field domain profiles, fail-closed verified through `parse_program` + `validate_semantics` + `compile_program_with_metadata`).
+- **Stratified `1,175/1,175` protocol recall in every individual split** across all `7` configs (`13` splits) with **strict zero cross-split train/test/eval leakage** across normalized prompts, `.frasm` outputs, and hex inputs.
+- **Native 3-turn & 5-turn multi-turn ChatML SFT conversations** (`system`, `user`, `assistant`, plus iterative `user`/`assistant` refinement dialogues on `text_to_frasm` and `frasm_edit_and_refactor`) ready out of the box for Hugging Face TRL `SFTTrainer` across all four SFT configurations.
+- **Protocol-specific DPO modifier-hallucination pairs** (`bare_flag_unexpected_arg`, `underscore_modifier`, `multi_arg_modifier_arity`, `out_of_range_numeric_or_enum`, `invalid_transport_override`, and `wave3_semantic_bounds`, every row carrying non-empty `miette` `compiler_help`).
+- **Dense graded RLVR partial-credit rewards (`0.0..1.0`)** in `contrib/datasets/rlvr_reward.py` (base compilation + fractional protocol/modifier recall + linktype, packet-count, wire-byte, and `frameassembly reverse` roundtrip checks, with `strict_binary=True` for pure `pass@1` evaluation).
+- **Companion `protocols.json` & `grammars/`** bundling machine-readable typed schemas, defaults, and transport rules for all `1,175` protocols alongside EBNF, GBNF, and Lark constrained-decoding grammars.
 
 ## Split Summary (`{total_records}` records, `{total_bytes}` bytes JSONL)
 
@@ -5555,16 +7329,16 @@ across normalized prompts, `.frasm` outputs, and hex inputs.
 ```python
 from datasets import load_dataset
 
-# Default configuration: text_to_frasm (includes native ChatML `messages`)
+# Default configuration: text_to_frasm (native 3-turn & 5-turn ChatML `messages`)
 text_ds = load_dataset("{HF_REPO_ID}", "text_to_frasm")
 
 # Multi-linktype PCAPNG decompilation and 5-category confidentiality redaction
 redact_ds = load_dataset("{HF_REPO_ID}", "pcap_decompile_and_redact")
 
-# DPO compiler repair pairs (chosen vs. rejected + non-empty miette help hints)
+# DPO compiler repair pairs (protocol-specific modifier hallucinations + miette help hints)
 dpo_ds = load_dataset("{HF_REPO_ID}", "compiler_dpo_repair")
 
-# Baseline-to-target .frasm editing and refactoring with frame/byte deltas
+# Baseline-to-target .frasm editing & refactoring (native 3-turn & 5-turn ChatML + frame/byte deltas)
 edit_ds = load_dataset("{HF_REPO_ID}", "frasm_edit_and_refactor")
 
 # Bounded raw wire frame hex to .frasm + structured FrameSummary
@@ -5583,7 +7357,7 @@ eval_ds = load_dataset("{HF_REPO_ID}", "eval_benchmark", split="test")
 from datasets import load_dataset
 from trl import DPOConfig, DPOTrainer, GRPOConfig, GRPOTrainer, SFTConfig, SFTTrainer
 
-# 1. Supervised Fine-Tuning (SFT) directly on native ChatML `messages`
+# 1. Supervised Fine-Tuning (SFT) directly on native 3-turn & 5-turn ChatML `messages`
 sft_ds = load_dataset("{HF_REPO_ID}", "text_to_frasm")
 sft_trainer = SFTTrainer(
     model="Qwen/Qwen2.5-Coder-7B-Instruct",
@@ -5592,7 +7366,7 @@ sft_trainer = SFTTrainer(
     eval_dataset=sft_ds["test"],
 )
 
-# 2. Direct Preference Optimization (DPO) on real compiler diagnostics
+# 2. Direct Preference Optimization (DPO) on protocol-specific compiler diagnostics
 dpo_ds = load_dataset("{HF_REPO_ID}", "compiler_dpo_repair")
 dpo_trainer = DPOTrainer(
     model="Qwen/Qwen2.5-Coder-7B-Instruct",
@@ -5601,8 +7375,8 @@ dpo_trainer = DPOTrainer(
     eval_dataset=dpo_ds["test"],
 )
 
-# 3. Reinforcement Learning with Verifiable Rewards (RLVR) via `frameassembly` CLI
-# Use `contrib/datasets/rlvr_reward.py` from the FrameAssembly GitHub repository:
+# 3. Reinforcement Learning with Verifiable Rewards (RLVR) via dense graded `rlvr_reward.py` (`0.0..1.0`)
+# Use `contrib/datasets/rlvr_reward.py` from the FrameAssembly GitHub repository (pass `strict_binary=True` for pure pass@1 eval):
 from rlvr_reward import format_reward_func, frasm_compiler_reward_func
 
 rlvr_ds = load_dataset("{HF_REPO_ID}", "rlvr_verifiable_tasks")
@@ -5627,20 +7401,21 @@ compile {{
 }}
 ```
 
-## Constrained Decoding Grammars
+## Machine-Readable Protocol Catalog & Constrained Decoding Grammars
 
-Bundled grammar files live under `grammars/` for syntax-guaranteed `.frasm` generation:
+Bundled machine-readable schemas and grammar files live alongside `data/` for RAG tool-use and syntax-guaranteed `.frasm` decoding:
 
+- `protocols.json` — Typed JSON catalog of all `1,175` protocols (`keyword`, `osi_layer`, `category`, `spec_summary`, `transport_class`, `default_tcp`, `default_port`, `requires_ip`, `ipv6_only`, `mctp_linux_sll2`, `supported_transports`, `defaults`, and typed `modifiers` with `arity`, `syntax`, `placeholders`, `is_quoted`)
 - `grammars/grammar.ebnf` — ISO EBNF specification
 - `grammars/frameassembly.gbnf` — `llama.cpp` GBNF grammar
 - `grammars/frameassembly.lark` — `llguidance` / Lark grammar
 
 ## Dataset Schemas
 
-- **`text_to_frasm`**: `id`, `split`, `instruction`, `frasm`, `osi_layer`, `protocols`, `packet_count`, `wire_bytes`, `packet_ladder`, `first_frame_hex` (capped at `512` hex chars), `messages` (ChatML `system`/`user`/`assistant`).
+- **`text_to_frasm`**: `id`, `split`, `instruction`, `frasm`, `osi_layer`, `protocols`, `packet_count`, `wire_bytes`, `packet_ladder`, `first_frame_hex` (capped at `512` hex chars), `messages` (3-turn and 5-turn multi-turn ChatML `system`/`user`/`assistant`).
 - **`pcap_decompile_and_redact`**: `id`, `split`, `instruction`, `first_frame_hex`, `packet_count`, `packet_ladder`, `reversed_frasm`, `confidential_counts` (`ip_count`, `mac_and_l2_count`, `names_and_ids_count`, `credentials_count`, `payloads_and_bodies_count`), `redacted_frasm`, `protocols`, `messages`.
-- **`compiler_dpo_repair`**: `id`, `split`, `prompt`, `chosen`, `rejected`, `error_category` (including `bare_flag_unexpected_arg`, `multi_arg_modifier_arity`, `wave3_semantic_bounds`), `compiler_error`, `compiler_help`, `protocols`.
-- **`frasm_edit_and_refactor`**: `id`, `split`, `edit_type`, `instruction`, `baseline_frasm`, `target_frasm`, `protocols`, `baseline_packet_count`, `target_packet_count`, `packet_delta`, `baseline_wire_bytes`, `target_wire_bytes`, `wire_byte_delta`, `messages`.
+- **`compiler_dpo_repair`**: `id`, `split`, `prompt`, `chosen`, `rejected`, `error_category` (including `bare_flag_unexpected_arg`, `underscore_modifier`, `multi_arg_modifier_arity`, `out_of_range_numeric_or_enum`, `invalid_transport_override`, `wave3_semantic_bounds`), `compiler_error`, `compiler_help`, `protocols`.
+- **`frasm_edit_and_refactor`**: `id`, `split`, `edit_type`, `instruction`, `baseline_frasm`, `target_frasm`, `protocols`, `baseline_packet_count`, `target_packet_count`, `packet_delta`, `baseline_wire_bytes`, `target_wire_bytes`, `wire_byte_delta`, `messages` (3-turn and 5-turn multi-turn ChatML).
 - **`wire_hex_to_frasm_and_summary`**: `id`, `split`, `instruction`, `linktype` (`1` Ethernet, `276` `LINUX_SLL2`), `wire_bytes`, `frame_hex_truncated`, `frame_hex` (capped at `768` hex chars), `decompiled_frasm`, `frame_summary` (`endpoints`, `protocol`, `summary`), `protocols`, `messages`.
 - **`rlvr_verifiable_tasks`**: `id`, `split`, `task_family`, `difficulty`, `prompt` (ChatML `system`/`user`), `completion` (ChatML `assistant`), `expected_protocols`, `required_modifiers`, `expected_linktypes`, `exact_packet_count`, `min_wire_bytes`, `reference_frasm`, `reference_first_frame_hex` (capped at `512` hex chars).
 - **`eval_benchmark`**: `id`, `task_family`, `category`, `difficulty`, `prompt`, `expected_protocols`, `min_packets`, `reference_frasm`, `reference_packet_ladder`.
@@ -5702,7 +7477,7 @@ fn resolve_repo_root() -> PathBuf {
         .to_path_buf()
 }
 
-/// Entry point generating all seven JSONL datasets (`13` splits, `55,000` records) and metadata.
+/// Entry point generating `protocols.json`, all seven JSONL datasets (`13` splits, `55,000` records), and metadata.
 fn main() {
     assert_eq!(
         ALL_PROTOCOLS.len(),
@@ -5710,6 +7485,9 @@ fn main() {
         "expected 1,175 protocols in ALL_PROTOCOLS"
     );
     let repo_root = resolve_repo_root();
+    let schemas = load_protocol_schemas(&repo_root);
+    verify_all_protocol_modifiers(&schemas);
+
     let datasets_root = repo_root.join("datasets");
     if datasets_root.exists() {
         fs::remove_dir_all(&datasets_root)
@@ -5721,32 +7499,34 @@ fn main() {
     let mut rng = DeterministicRng::new(GENERATOR_SEED);
     let mut guard = LeakageGuard::default();
 
-    let (mut t2f_train, mut t2f_test) = generate_text_to_frasm(&mut rng, &mut guard);
+    let (mut t2f_train, mut t2f_test) = generate_text_to_frasm(&schemas, &mut rng, &mut guard);
     rng.shuffle(&mut t2f_train);
     rng.shuffle(&mut t2f_test);
 
-    let (mut dec_train, mut dec_test, confidential_totals) =
-        generate_decompile_and_redact(&mut rng, &mut guard);
+    let (mut dec_train, mut dec_test, bucket_totals) =
+        generate_decompile_and_redact(&schemas, &mut rng, &mut guard);
     rng.shuffle(&mut dec_train);
     rng.shuffle(&mut dec_test);
 
-    let (mut dpo_train, mut dpo_test) = generate_dpo_repair(&mut rng, &mut guard);
+    let (mut dpo_train, mut dpo_test) = generate_dpo_repair(&schemas, &mut rng, &mut guard);
     rng.shuffle(&mut dpo_train);
     rng.shuffle(&mut dpo_test);
 
-    let (mut edit_train, mut edit_test) = generate_edit_and_refactor(&mut rng, &mut guard);
+    let (mut edit_train, mut edit_test) =
+        generate_edit_and_refactor(&schemas, &mut rng, &mut guard);
     rng.shuffle(&mut edit_train);
     rng.shuffle(&mut edit_test);
 
-    let (mut hex_train, mut hex_test) = generate_wire_hex(&mut rng, &mut guard);
+    let (mut hex_train, mut hex_test) = generate_wire_hex(&schemas, &mut rng, &mut guard);
     rng.shuffle(&mut hex_train);
     rng.shuffle(&mut hex_test);
 
-    let (mut rlvr_train, mut rlvr_test) = generate_rlvr_verifiable_tasks(&mut rng, &mut guard);
+    let (mut rlvr_train, mut rlvr_test) =
+        generate_rlvr_verifiable_tasks(&schemas, &mut rng, &mut guard);
     rng.shuffle(&mut rlvr_train);
     rng.shuffle(&mut rlvr_test);
 
-    let eval_records = generate_eval_benchmark(&mut rng, &mut guard);
+    let eval_records = generate_eval_benchmark(&schemas, &mut rng, &mut guard);
     guard.assert_disjoint();
 
     let metrics = vec![
@@ -5858,6 +7638,7 @@ fn main() {
 
     copy_static_assets(&repo_root, &datasets_root);
     for (filename, content) in [
+        ("protocols.json", build_protocols_json(&schemas)),
         ("README.md", build_dataset_card(&metrics)),
         ("croissant.json", build_croissant_json(&metrics)),
         ("dataset-metadata.json", build_kaggle_metadata()),
@@ -5884,11 +7665,11 @@ fn main() {
         );
     }
     println!(
-        "Confidential hits across pcap_decompile_and_redact: ip={}, mac_l2={}, names_ids={}, credentials={}, payloads_bodies={}",
-        confidential_totals.ip_total,
-        confidential_totals.mac_and_l2_total,
-        confidential_totals.names_and_ids_total,
-        confidential_totals.credentials_total,
-        confidential_totals.payloads_and_bodies_total
+        "Redaction bucket hits across pcap_decompile_and_redact: b1={}, b2={}, b3={}, b4={}, b5={}",
+        bucket_totals.bucket_a_total,
+        bucket_totals.bucket_b_total,
+        bucket_totals.bucket_c_total,
+        bucket_totals.bucket_d_total,
+        bucket_totals.bucket_e_total
     );
 }

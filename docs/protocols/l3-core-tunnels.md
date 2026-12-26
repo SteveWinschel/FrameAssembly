@@ -1,6 +1,6 @@
 ---
 title: "L3 Core, IPv4/IPv6 & Tunnels (101)"
-description: "FrameAssembly v3.8.0 field-by-field reference for L3 Core, IPv4/IPv6 & Tunnels protocols (#222-322)."
+description: "FrameAssembly v3.9.0 field-by-field reference for L3 Core, IPv4/IPv6 & Tunnels protocols (#222-322)."
 ---
 
 Complete syntax, wire metadata, and optional modifiers for **101 protocols** (`222–322` of `1,175`). Every protocol compiles with zero mandatory modifiers (`a -> b <proto>`).
@@ -53,155 +53,157 @@ Complete syntax, wire metadata, and optional modifiers for **101 protocols** (`2
    - Defaults: UDP `3503`, `request` (Echo Request), `replymode` `2`, `returncode` `0`, `handle` `1`, `seqnum` `1`, `fec` `10.1.1.0`.
 245. **`teredo`** (UDP `3544`, RFC 4380): `teredo [auth] [origin] [clientport <u16>] [clientip <ip>] [inneripv6 <ipv6>]`.
    - Defaults: UDP `3544`, `clientport` `12345`, inner IPv6 Echo Request packet.
-246. **`etherip`** (IP proto `97`, RFC 3378 — EtherIP (Ethernet-within-IP Encapsulation)): `etherip [version <u8>] [reserved <u16>] [innerdstmac <mac>] [innersrcmac <mac>] [innerethertype <u16>] [cvlan <u16>] [innerpcp <u8>] [innersrcip <ip>] [innerdstip <ip>] [innerproto <u8>] [innersport <u16>] [innerdport <u16>]`.
+246. **`etherip`** (IP proto `97`, RFC 3378 — EtherIP): `etherip [version <u8>] [reserved <u16>] [innerdstmac <mac>] [innersrcmac <mac>] [innerethertype <u16>] [cvlan <u16>] [innerpcp <u8>] [innersrcip <ip>] [innerdstip <ip>] [innerproto <u8>] [innersport <u16>] [innerdport <u16>]`.
    - Defaults: `version` `3`, `reserved` `0`, `innerdstmac` `02:00:00:00:00:02`, `innersrcmac` `02:00:00:00:00:01`, `innerethertype` `0x0800`, `cvlan` `0`, `innerpcp` `0`, `innersrcip` `10.0.0.1`.
 247. **`mplsinip`** (IP proto `137`, RFC 4023 — MPLS-in-IP Encapsulation): `mplsinip [label <u32>] [label2 <u32>] [tcval <u8>] [ttlval <u8>] [bosval] [innersrcip <ip>] [innerdstip <ip>] [innerproto <u8>] [innersport <u16>] [innerdport <u16>] [entropy]`.
    - Defaults: `label` `100`, `label2` `0`, `tcval` `0`, `ttlval` `64`, `bosval` `true`, `innersrcip` `10.0.0.1`, `innerdstip` `10.0.0.2`, `innerproto` `17`.
 248. **`mplsinudp`** (UDP `6635`, RFC 7510 — MPLS-in-UDP Encapsulation): `mplsinudp [label <u32>] [label2 <u32>] [tcval <u8>] [ttlval <u8>] [bosval] [entropyport <u16>] [innersrcip <ip>] [innerdstip <ip>] [innerproto <u8>] [innersport <u16>] [innerdport <u16>]`.
    - Defaults: `label` `100`, `label2` `0`, `tcval` `0`, `ttlval` `64`, `bosval` `true`, `entropyport` `12345`, `innersrcip` `10.0.0.1`, `innerdstip` `10.0.0.2`.
-249. **`ethoverip`** (IP proto `143`, RFC 8986 Section 4.10 / IANA IP Proto 143 — Ethernet-over-IP (RFC 8986 IP Proto 143)): `ethoverip [innerdstmac <mac>] [innersrcmac <mac>] [innerethertype <u16>] [cvlan <u16>] [innerpcp <u8>] [innerdei] [innersrcip <ip>] [innerdstip <ip>] [innerproto <u8>] [innersport <u16>] [innerdport <u16>]`.
+249. **`ethoverip`** (IP proto `143`, RFC 8986 Section 4.10 / IANA IP Proto 143 — Ethernet-over-IP): `ethoverip [innerdstmac <mac>] [innersrcmac <mac>] [innerethertype <u16>] [cvlan <u16>] [innerpcp <u8>] [innerdei] [innersrcip <ip>] [innerdstip <ip>] [innerproto <u8>] [innersport <u16>] [innerdport <u16>]`.
    - Defaults: `innerdstmac` `02:00:00:00:00:02`, `innersrcmac` `02:00:00:00:00:01`, `innerethertype` `0x0800`, `cvlan` `0`, `innerpcp` `0`, `innersrcip` `10.0.0.1`, `innerdstip` `10.0.0.2`, `innerproto` `17`.
-250. **`pgm`** (IP proto `113`, RFC 3208 — Pragmatic General Multicast (PGM)): `pgm [sport <u16>] [dport <u16>] [msgtype <u8>] [spm] [odata] [rdata] [nak] [ncf] [optflags <u8>] [checksum <u16>] [gsi "<hex>"] [tsdu <u16>] [seqno <u32>] [trail <u32>] [lead <u32>]`.
+250. **`pgm`** (IP proto `113`, RFC 3208 — Pragmatic General Multicast): `pgm [sport <u16>] [dport <u16>] [msgtype <u8>] [spm] [odata] [rdata] [nak] [ncf] [optflags <u8>] [checksum <u16>] [gsi "<hex>"] [tsdu <u16>] [seqno <u32>] [trail <u32>] [lead <u32>]`.
    - Defaults: `sport` `12345`, `dport` `5000`, `msgtype` `0`, `optflags` `0`, `checksum` `auto`, `gsi` `010203040506`, `tsdu` `0`, `seqno` `1`.
-251. **`hip`** (IP proto `139`, RFC 7401 / RFC 5770 (UDP 10500) — Host Identity Protocol v2 (HIP)): `hip [nexthdr <u8>] [hdrlen <u8>] [pkttype <u8>] [i1] [r1] [i2] [r2] [update] [notify] [version <u8>] [controls <u16>] [checksum <u16>] [senderhit "<hex>"] [receiverhit "<hex>"]`.
+251. **`hip`** (IP proto `139`, RFC 7401 / RFC 5770 — Host Identity Protocol v2): `hip [nexthdr <u8>] [hdrlen <u8>] [pkttype <u8>] [i1] [r1] [i2] [r2] [update] [notify] [version <u8>] [controls <u16>] [checksum <u16>] [senderhit "<hex>"] [receiverhit "<hex>"]`.
    - Defaults: `nexthdr` `59`, `hdrlen` `4`, `pkttype` `1`, `version` `2`, `controls` `0`, `checksum` `auto`, `senderhit` `20010020000000000000000000000001`, `receiverhit` `20010020000000000000000000000002`.
 252. **`shim6`** (IP proto `140`, RFC 5533 — Shim6 Level 3 Multihoming Shim Protocol): `shim6 [nexthdr <u8>] [hdrextlen <u8>] [pbit] [msgtype <u8>] [i1] [r1] [i2] [r2] [keepalive] [checksum <u16>] [ctag <u32>] [nonce <u32>]`.
    - Defaults: `nexthdr` `59`, `hdrextlen` `1`, `pbit` `true`, `msgtype` `1`, `checksum` `0`, `ctag` `1`, `nonce` `0x12345678`.
-253. **`mipv6`** (IP proto `135`, RFC 6275 / RFC 5555 (UDP 5436) — Mobile IPv6 Mobility Header (MIPv6)): `mipv6 [nexthdr <u8>] [hdrlen <u8>] [mhtype <u8>] [brr] [hoti] [coti] [bu] [ba] [be] [checksum <u16>] [seqno <u16>] [homebit] [lifetime <u16>]`.
+253. **`mipv6`** (IP proto `135`, RFC 6275 / RFC 5555 — Mobile IPv6 Mobility Header): `mipv6 [nexthdr <u8>] [hdrlen <u8>] [mhtype <u8>] [brr] [hoti] [coti] [bu] [ba] [be] [checksum <u16>] [seqno <u16>] [homebit] [lifetime <u16>]`.
    - Defaults: `nexthdr` `59`, `hdrlen` `0`, `mhtype` `0`, `checksum` `0`, `seqno` `1`, `lifetime` `60`.
-254. **`igrp`** (IP proto `9`, Cisco IGRP Specification (IANA IP Proto 9) — Cisco Interior Gateway Routing Protocol (IGRP)): `igrp [version <u8>] [opcode <u8>] [update] [request] [edition <u8>] [asn <u16>] [interior <u16>] [system <u16>] [exterior <u16>] [checksum <u16>] [routeip <ip>] [delay <u32>] [bandwidth <u32>] [reliability <u8>]`.
+254. **`igrp`** (IP proto `9`, Cisco IGRP Specification — Cisco Interior Gateway Routing Protocol): `igrp [version <u8>] [opcode <u8>] [update] [request] [edition <u8>] [asn <u16>] [interior <u16>] [system <u16>] [exterior <u16>] [checksum <u16>] [routeip <ip>] [delay <u32>] [bandwidth <u32>] [reliability <u8>]`.
    - Defaults: `version` `1`, `opcode` `1`, `edition` `0`, `asn` `100`, `interior` `0`, `system` `0`, `exterior` `0`, `checksum` `auto`.
-255. **`xtp`** (IP proto `36`, XTP Forum Specification Rev 4.0 (IANA IP Proto 36) — Xpress Transport Protocol 4.0 (XTP)): `xtp [key <u64>] [cmd <u32>] [ptype <u8>] [first] [data] [cntl] [dlen <u32>] [checksum <u32>] [sort <u32>] [sync <u32>] [seqno <u64>] [sreq] [dreq]`.
+255. **`xtp`** (IP proto `36`, XTP Forum Specification Rev 4.0 — Xpress Transport Protocol 4.0): `xtp [key <u64>] [cmd <u32>] [ptype <u8>] [first] [data] [cntl] [dlen <u32>] [checksum <u32>] [sort <u32>] [sync <u32>] [seqno <u64>] [sreq] [dreq]`.
    - Defaults: `key` `1`, `cmd` `1`, `ptype` `1`, `dlen` `0`, `checksum` `auto`, `sort` `0`, `sync` `1`, `seqno` `0`.
-256. **`dsr`** (IP proto `48`, RFC 4728 — Dynamic Source Routing (DSR)): `dsr [nexthdr <u8>] [flowstate] [paylen <u16>] [opttype <u8>] [rreq] [rrep] [rerr] [ackreq] [srcrt] [reqid <u16>] [targetip <ip>] [salvage <u8>] [segleft <u8>]`.
+256. **`dsr`** (IP proto `48`, RFC 4728 — Dynamic Source Routing): `dsr [nexthdr <u8>] [flowstate] [paylen <u16>] [opttype <u8>] [rreq] [rrep] [rerr] [ackreq] [srcrt] [reqid <u16>] [targetip <ip>] [salvage <u8>] [segleft <u8>]`.
    - Defaults: `nexthdr` `59`, `paylen` `4`, `opttype` `1`, `reqid` `1`, `salvage` `0`, `segleft` `0`.
 257. **`ax25`** (IP proto `93`, AX.25 Link Access Protocol v2.2 / RFC 1226 / IP Proto 93 — Amateur Radio AX.25 over IP): `ax25 [dstcall <str>] [dstssid <u8>] [srccall <str>] [srcssid <u8>] [digicall <str>] [digissid <u8>] [digihbit] [control <u8>] [ui] [sabm] [ua] [pid <u8>] [info <str>]`.
    - Defaults: `dstcall` `APRS`, `dstssid` `0`, `srccall` `N0CALL`, `srcssid` `0`, `digissid` `0`, `control` `0x03`, `pid` `0xF0`, `info` `TEST`.
-258. **`ipcomp`** (IP proto `108`, RFC 3173 — IP Payload Compression Protocol (IPComp)): `ipcomp [nexthdr <u8>] [flags <u8>] [cpi <u16>] [deflate] [lzs] [lzjh] [oui] [compdata "<hex>"] [datalen <u16>] [raw]`.
+258. **`ipcomp`** (IP proto `108`, RFC 3173 — IP Payload Compression Protocol): `ipcomp [nexthdr <u8>] [flags <u8>] [cpi <u16>] [deflate] [lzs] [lzjh] [oui] [compdata "<hex>"] [datalen <u16>] [raw]`.
    - Defaults: `nexthdr` `17`, `flags` `0`, `cpi` `2`, `compdata` `000102030405`, `datalen` `6`.
-259. **`dvmrp`** (IP proto `2`, RFC 1075 / draft-ietf-idmr-dvmrp-v3 — Distance Vector Multicast Routing Protocol (DVMRP)): `dvmrp [code <u8>] [probe] [report] [prune] [graft] [graftack] [checksum <u16>] [capabilities <u8>] [minorver <u8>] [majorver <u8>] [genid <u32>] [group <ip>] [source <ip>]`.
+259. **`dvmrp`** (IP proto `2`, RFC 1075 / draft-ietf-idmr-dvmrp-v3 — Distance Vector Multicast Routing Protocol): `dvmrp [code <u8>] [probe] [report] [prune] [graft] [graftack] [checksum <u16>] [capabilities <u8>] [minorver <u8>] [majorver <u8>] [genid <u32>] [group <ip>] [source <ip>]`.
    - Defaults: `code` `1`, `checksum` `auto`, `capabilities` `0`, `minorver` `255`, `majorver` `3`, `genid` `1`.
-260. **`rgmp`** (IP proto `2`, RFC 3488 — Router-port Group Management Protocol (RGMP)): `rgmp [msgtype <u8>] [hello] [bye] [join] [leave] [code <u8>] [checksum <u16>] [group <ip>] [mcastdst] [ttlone]`.
-   - Defaults: `msgtype` `0xFF`, `code` `0`, `checksum` `auto`, `group` `0.0.0.0`, `mcastdst` `true`, `ttlone` `true`.
-261. **`vinesfrp`** (IP proto `83`, Banyan VINES FRP (IANA IP Proto 83) — Banyan VINES Fragmentation Protocol (FRP)): `vinesfrp [seqno <u16>] [flags <u8>] [bom] [eom] [reserved <u8>] [vipcksum <u16>] [vipproto <u8>] [dstnet <u32>] [dstsub <u16>] [srcnet <u32>] [srcsub <u16>]`.
+260. **`rgmp`** (IP proto `2`, RFC 3488 — Router-port Group Management Protocol): `rgmp [msgtype <u8>] [hello] [bye] [join] [leave] [code <u8>] [checksum <u16>] [group <ip>] [mcastdst] [ttlone]`.
+   - Defaults: `msgtype` `0xff` (`hello`), `code` `0`, auto `checksum`, `group` `0.0.0.0`, `mcastdst` `true` (`224.0.0.25`), `ttlone` `false`.
+261. **`vinesfrp`** (IP proto `83` — Banyan VINES Fragmentation Protocol): `vinesfrp [seqno <u16>] [flags <u8>] [bom] [eom] [reserved <u8>] [vipcksum <u16>] [vipproto <u8>] [dstnet <u32>] [dstsub <u16>] [srcnet <u32>] [srcsub <u16>]`.
    - Defaults: `seqno` `1`, `flags` `3`, `bom` `true`, `eom` `true`, `reserved` `0`, `vipcksum` `0xFFFF`, `vipproto` `1`, `dstnet` `1`.
-262. **`amt`** (UDP `2268`, RFC 7450 — Automatic Multicast Tunneling (AMT)): `amt [version <u8>] [msgtype <u8>] [discovery] [adv] [request] [query] [update] [data] [teardown] [nonce <u32>] [pflag] [lflag] [relayip <ip>]`.
+262. **`amt`** (UDP `2268`, RFC 7450 — Automatic Multicast Tunneling): `amt [version <u8>] [msgtype <u8>] [discovery] [adv] [request] [query] [update] [data] [teardown] [nonce <u32>] [pflag] [lflag] [relayip <ip>]`.
    - Defaults: `version` `0`, `msgtype` `1`, `nonce` `1`.
-263. **`mip`** (UDP `434`, RFC 5944 — Mobile IPv4 Registration (RFC 5944)): `mip [msgtype <u8>] [regreq] [regrep] [simult] [bcast] [decaps] [minenc] [grebit] [revtunnel] [lifetime <u16>] [homeaddr <ip>] [homeagent <ip>] [careof <ip>] [ident <u64>] [code <u8>]`.
+263. **`mip`** (UDP `434`, RFC 5944 — Mobile IPv4 Registration): `mip [msgtype <u8>] [regreq] [regrep] [simult] [bcast] [decaps] [minenc] [grebit] [revtunnel] [lifetime <u16>] [homeaddr <ip>] [homeagent <ip>] [careof <ip>] [ident <u64>] [code <u8>]`.
    - Defaults: `msgtype` `1`, `lifetime` `60`, `homeaddr` `10.0.0.5`, `homeagent` `10.0.0.2`, `careof` `10.0.0.1`, `ident` `1`, `code` `0`.
-264. **`autorp`** (UDP `496`, Cisco Auto-RP (IANA UDP 496 pim-rp-disc) — Cisco PIM Auto-RP): `autorp [version <u8>] [msgtype <u8>] [announce] [discovery] [rpcount <u8>] [holdtime <u16>] [rpaddr <ip>] [pimver <u8>] [negative] [prefixlen <u8>] [groupaddr <ip>]`.
+264. **`autorp`** (UDP `496` — Cisco PIM Auto-RP): `autorp [version <u8>] [msgtype <u8>] [announce] [discovery] [rpcount <u8>] [holdtime <u16>] [rpaddr <ip>] [pimver <u8>] [negative] [prefixlen <u8>] [groupaddr <ip>]`.
    - Defaults: `version` `1`, `msgtype` `2`, `rpcount` `1`, `holdtime` `180`, `rpaddr` `10.0.0.2`, `pimver` `1`, `prefixlen` `4`, `groupaddr` `224.0.0.0`.
-265. **`dlep`** (TCP/UDP `854`, RFC 8175 — Dynamic Link Exchange Protocol (DLEP)): `dlep [msgtype <u16>] [discovery] [offer] [init] [heartbeat] [terminate] [destup] [metrics] [peer <str>] [macaddr <mac>] [mdr <u64>] [latency <u64>] [interval <u32>] [transport tcp|udp]`.
+265. **`dlep`** (TCP/UDP `854`, RFC 8175 — Dynamic Link Exchange Protocol): `dlep [msgtype <u16>] [discovery] [offer] [init] [heartbeat] [terminate] [destup] [metrics] [peer <str>] [macaddr <mac>] [mdr <u64>] [latency <u64>] [interval <u32>] [transport tcp|udp]`.
    - Defaults: `msgtype` `1`, `mdr` `0`, `latency` `0`, `interval` `5000`.
-266. **`ayiya`** (UDP `5072`, draft-massar-v6ops-ayiya-02 (UDP 5072) — AYIYA (Anything in Anything IPv6 Tunneling)): `ayiya [idlen <u8>] [idtype <u8>] [siglen <u8>] [hashtype <u8>] [authtype <u8>] [opcode <u8>] [nexthdr <u8>] [epoch <u32>] [identity <ip>] [forward] [echo]`.
+266. **`ayiya`** (UDP `5072`, draft-massar-v6ops-ayiya-02 — AYIYA): `ayiya [idlen <u8>] [idtype <u8>] [siglen <u8>] [hashtype <u8>] [authtype <u8>] [opcode <u8>] [nexthdr <u8>] [epoch <u32>] [identity <ip>] [forward] [echo]`.
    - Defaults: `idlen` `2`, `idtype` `1`, `siglen` `0`, `hashtype` `0`, `authtype` `0`, `opcode` `1`, `nexthdr` `59`, `epoch` `0`.
-267. **`batman`** (UDP `4305`, draft-wunderlich-openmesh-manet-routing-00 (UDP 4305) — B.A.T.M.A.N. Layer 3 Mesh Routing): `batman [version <u8>] [flags <u8>] [batttl <u8>] [gwflags <u8>] [seqno <u16>] [gwport <u16>] [orig <ip>] [oldorig <ip>] [tq <u8>] [hnacount <u8>] [hnaip <ip>] [hnamask <u8>]`.
+267. **`batman`** (UDP `4305`, draft-wunderlich-openmesh-manet-routing-00 — B.A.T.M.A.N. Layer 3 Mesh Routing): `batman [version <u8>] [flags <u8>] [batttl <u8>] [gwflags <u8>] [seqno <u16>] [gwport <u16>] [orig <ip>] [oldorig <ip>] [tq <u8>] [hnacount <u8>] [hnaip <ip>] [hnamask <u8>]`.
    - Defaults: `version` `3`, `flags` `0`, `batttl` `50`, `gwflags` `0`, `seqno` `1`, `gwport` `0`, `orig` `10.0.0.1`, `oldorig` `10.0.0.1`.
-268. **`ancp`** (TCP `6068`, RFC 6320 — Access Node Control Protocol (ANCP)): `ancp [version <u8>] [msgtype <u8>] [adjacency] [portup] [portdown] [timer <u16>] [length <u16>] [partitionid <u8>] [transid <u32>] [sendername <mac>] [receivername <mac>] [senderport <u32>]`.
+268. **`ancp`** (TCP `6068`, RFC 6320 — Access Node Control Protocol): `ancp [version <u8>] [msgtype <u8>] [adjacency] [portup] [portdown] [timer <u16>] [length <u16>] [partitionid <u8>] [transid <u32>] [sendername <mac>] [receivername <mac>] [senderport <u32>]`.
    - Defaults: `version` `50`, `msgtype` `10`, `timer` `0`, `length` `20`, `partitionid` `0`, `transid` `0`, `sendername` `00:00:00:00:00:00`, `receivername` `00:00:00:00:00:00`.
-269. **`cpha`** (UDP `8116`, Check Point ClusterXL CPHA (UDP 8116) — Check Point High Availability Protocol (CPHA)): `cpha [magic <u16>] [version <u8>] [opcode <u8>] [clusterid <u16>] [memberid <u16>] [state <u8>] [priority <u8>] [seqno <u32>] [seed <u32>] [ifnum <u16>]`.
+269. **`cpha`** (UDP `8116`, Check Point ClusterXL CPHA — Check Point High Availability Protocol): `cpha [magic <u16>] [version <u8>] [opcode <u8>] [clusterid <u16>] [memberid <u16>] [state <u8>] [priority <u8>] [seqno <u32>] [seed <u32>] [ifnum <u16>]`.
    - Defaults: `magic` `0x1A90`, `version` `6`, `opcode` `1`, `clusterid` `0`, `memberid` `0`, `state` `0`, `priority` `0`, `seqno` `0`.
-270. **`asap`** (UDP `3863`, RFC 5352 — Aggregate Server Access Protocol (RSerPool ASAP)): `asap [msgtype <u8>] [reg] [dereg] [regresp] [hres] [keepalive] [flags <u8>] [length <u16>] [poolhandle <str>] [peid <u32>] [peip <ip>] [peport <u16>]`.
+270. **`asap`** (UDP `3863`, RFC 5352 — Aggregate Server Access Protocol): `asap [msgtype <u8>] [reg] [dereg] [regresp] [hres] [keepalive] [flags <u8>] [length <u16>] [poolhandle <str>] [peid <u32>] [peip <ip>] [peport <u16>]`.
    - Defaults: `msgtype` `1`, `flags` `0`, `length` `4`, `peid` `0`, `peport` `0`.
-271. **`wccp`** (UDP `2048`, draft-wilson-wrec-wccp-v2-01 (UDP 2048) — Cisco Web Cache Communication Protocol v2 (WCCP)): `wccp [msgtype <u32>] [hereiam] [iseeyou] [version <u16>] [secopt <u32>] [svctype <u8>] [svcid <u8>] [priority <u8>] [svcproto <u8>] [svcflags <u32>] [wcip <ip>] [hashrev <u16>] [weight <u16>] [changenum <u32>]`.
+271. **`wccp`** (UDP `2048`, draft-wilson-wrec-wccp-v2-01 — Cisco Web Cache Communication Protocol v2): `wccp [msgtype <u32>] [hereiam] [iseeyou] [version <u16>] [secopt <u32>] [svctype <u8>] [svcid <u8>] [priority <u8>] [svcproto <u8>] [svcflags <u32>] [wcip <ip>] [hashrev <u16>] [weight <u16>] [changenum <u32>]`.
    - Defaults: `msgtype` `10`, `version` `0x0200`, `secopt` `0`, `svctype` `0`, `svcid` `0`, `priority` `0`, `svcproto` `0`, `svcflags` `0`.
-272. **`wlccp`** (UDP `2887`, Cisco WLCCP (UDP 2887) — Cisco Wireless LAN Context Control Protocol (WLCCP)): `wlccp [version <u8>] [msgtype <u8>] [flags <u8>] [length <u16>] [seqno <u16>] [srcaddr <mac>] [dstaddr <mac>] [hopcount <u8>] [priority <u8>] [age <u16>]`.
+272. **`wlccp`** (UDP `2887`, Cisco WLCCP — Cisco Wireless LAN Context Control Protocol): `wlccp [version <u8>] [msgtype <u8>] [flags <u8>] [length <u16>] [seqno <u16>] [srcaddr <mac>] [dstaddr <mac>] [hopcount <u8>] [priority <u8>] [age <u16>]`.
    - Defaults: `version` `0xC1`, `msgtype` `1`, `flags` `0`, `length` `16`, `seqno` `0`, `srcaddr` `00:00:00:00:00:00`, `dstaddr` `00:00:00:00:00:00`, `hopcount` `0`.
-273. **`jmirror`** (UDP `30030`, Juniper JUNOS Dynamic Flow Capture / JMIRROR (UDP 30030) — Juniper Packet Mirror (JMIRROR)): `jmirror [interceptid <u32>] [sessionid <u32>] [innersrcip <ip>] [innerdstip <ip>] [innerproto <u8>] [innersport <u16>] [innerdport <u16>] [innerdscp <u8>] [innerttl <u8>] [innerip6]`.
+273. **`jmirror`** (UDP `30030`, Juniper JUNOS Dynamic Flow Capture / JMIRROR — Juniper Packet Mirror): `jmirror [interceptid <u32>] [sessionid <u32>] [innersrcip <ip>] [innerdstip <ip>] [innerproto <u8>] [innersport <u16>] [innerdport <u16>] [innerdscp <u8>] [innerttl <u8>] [innerip6]`.
    - Defaults: `interceptid` `1`, `sessionid` `1`, `innersrcip` `10.0.0.1`, `innerdstip` `10.0.0.2`, `innerproto` `17`, `innersport` `1234`, `innerdport` `5678`, `innerdscp` `0`.
-274. **`mactelnet`** (UDP `20561`, MikroTik RouterOS MAC-Telnet (UDP 20561) — MikroTik MAC-Telnet): `mactelnet [version <u8>] [pkttype <u8>] [start] [data] [ackpkt] [endpkt] [srcmacval <mac>] [dstmacval <mac>] [sessionid <u16>] [clienttype <u16>] [counter <u32>]`.
+274. **`mactelnet`** (UDP `20561` — MikroTik MAC-Telnet): `mactelnet [version <u8>] [pkttype <u8>] [start] [data] [ackpkt] [endpkt] [srcmacval <mac>] [dstmacval <mac>] [sessionid <u16>] [clienttype <u16>] [counter <u32>]`.
    - Defaults: `version` `1`, `pkttype` `0`, `srcmacval` `66:77:88:99:aa:bb`, `dstmacval` `00:11:22:33:44:55`, `sessionid` `1`, `clienttype` `0x0015`, `counter` `0`.
-275. **`mndp`** (UDP `5678`, MikroTik MNDP Specification (UDP 5678) — MikroTik Neighbor Discovery Protocol (MNDP)): `mndp [ttlval <u16>] [seqno <u16>] [macaddr <mac>] [identity <str>] [versionstr <str>] [platform <str>] [uptime <u32>] [softid <str>] [board <str>] [iface <str>] [ipv6addr <ip>]`.
+275. **`mndp`** (UDP `5678`, MikroTik MNDP Specification — MikroTik Neighbor Discovery Protocol): `mndp [ttlval <u16>] [seqno <u16>] [macaddr <mac>] [identity <str>] [versionstr <str>] [platform <str>] [uptime <u32>] [softid <str>] [board <str>] [iface <str>] [ipv6addr <ip>]`.
    - Defaults: `ttlval` `0`, `seqno` `1`, `macaddr` `00:11:22:33:44:55`, `uptime` `0`.
-276. **`arubaadp`** (UDP `8200`, Aruba ADP (UDP 8200) — Aruba Discovery Protocol (ADP)): `arubaadp [version <u8>] [opcode <u8>] [request] [reply] [length <u16>] [flags <u16>] [seqno <u16>] [apmac <mac>] [switchip <ip>] [domain <str>]`.
+276. **`arubaadp`** (UDP `8200`, Aruba ADP — Aruba Discovery Protocol): `arubaadp [version <u8>] [opcode <u8>] [request] [reply] [length <u16>] [flags <u16>] [seqno <u16>] [apmac <mac>] [switchip <ip>] [domain <str>]`.
    - Defaults: `version` `2`, `opcode` `1`, `length` `0`, `flags` `0`, `seqno` `0`, `apmac` `00:00:00:00:00:00`.
-277. **`papi`** (UDP `8211`, Aruba PAPI (UDP 8211) — Aruba Process Application Programming Interface (PAPI)): `papi [magic <u16>] [version <u16>] [seqno <u32>] [srcipval <ip>] [dstipval <ip>] [srcportval <u16>] [dstportval <u16>] [flags <u16>] [paylen <u16>] [body "<hex>"]`.
+277. **`papi`** (UDP `8211`, Aruba PAPI — Aruba Process Application Programming Interface): `papi [magic <u16>] [version <u16>] [seqno <u32>] [srcipval <ip>] [dstipval <ip>] [srcportval <u16>] [dstportval <u16>] [flags <u16>] [paylen <u16>] [body "<hex>"]`.
    - Defaults: `magic` `0x4972`, `version` `0`, `seqno` `0`, `srcipval` `10.0.0.1`, `dstipval` `10.0.0.2`, `srcportval` `0`, `dstportval` `0`, `flags` `0`.
-278. **`dhcpfo`** (TCP `647`, draft-ietf-dhc-failover-12 (IANA TCP 647) — DHCP Failover Protocol): `dhcpfo [length <u16>] [msgtype <u8>] [poolreq] [bndupd] [bndack] [connect] [state] [moff <u8>] [timeval <u32>] [xid <u32>] [mclt <u32>] [maxunacked <u32>]`.
+278. **`dhcpfo`** (TCP `647`, draft-ietf-dhc-failover-12 — DHCP Failover Protocol): `dhcpfo [length <u16>] [msgtype <u8>] [poolreq] [bndupd] [bndack] [connect] [state] [moff <u8>] [timeval <u32>] [xid <u32>] [mclt <u32>] [maxunacked <u32>]`.
    - Defaults: `length` `12`, `msgtype` `1`, `moff` `12`, `timeval` `1`, `xid` `1`, `mclt` `3600`, `maxunacked` `10`.
-279. **`portcontrol`** (UDP `5351`, RFC 6887 (PCP v2) / RFC 6886 (NAT-PMP v0) — Port Control Protocol & NAT-PMP (PCP / NAT-PMP)): `portcontrol [version <u8>] [response] [opcode <u8>] [announce] [map] [peer] [resultcode <u8>] [lifetime <u32>] [clientip <ip>] [nonce "<hex>"] [proto <u8>] [intport <u16>] [extport <u16>] [extip <ip>]`.
+279. **`portcontrol`** (UDP `5351`, RFC 6887 / RFC 6886 — Port Control Protocol & NAT-PMP): `portcontrol [version <u8>] [response] [opcode <u8>] [announce] [map] [peer] [resultcode <u8>] [lifetime <u32>] [clientip <ip>] [nonce "<hex>"] [proto <u8>] [intport <u16>] [extport <u16>] [extip <ip>]`.
    - Defaults: `version` `2`, `opcode` `0`, `resultcode` `0`, `lifetime` `0`, `clientip` `10.0.0.1`, `proto` `6`, `intport` `0`, `extport` `0`.
-280. **`aggfrag`** (IP proto `144`, RFC 9347 (IANA 144) — AGGFRAG / IP-TFS Payload Header (RFC 9347)): `aggfrag [subtype <u8>] [flags <u8>] [blkoffset <u16>] [datablock "<hex>"]`.
+280. **`aggfrag`** (IP proto `144`, RFC 9347 — AGGFRAG / IP-TFS Payload Header): `aggfrag [subtype <u8>] [flags <u8>] [blkoffset <u16>] [datablock "<hex>"]`.
    - Defaults: `datablock` `00000000000000000000000000000000`.
-281. **`ax4000ip`** (IP proto `173`, Spirent AX/4000 Test Block (Wireshark epan/dissectors/packet-ax4000.c, IP 173 / UDP+TCP 3357) — AX/4000 Test Block): `ax4000ip [chass <u8>] [portnum <u8>] [index <u16>] [seqnum <u32>] [tstmp <u32>]`.
-282. **`batgw`** (UDP `4306`, draft-wunderlich-openmesh-manet-routing-00 GW Tunnel (UDP 4306) — B.A.T.M.A.N. Layer 3 Gateway Tunnel): `batgw [gwtype <u8>] [innerip "<hex>"]`.
+281. **`ax4000ip`** (IP proto `173` — AX/4000 Test Block): `ax4000ip [chass <u8>] [portnum <u8>] [index <u16>] [seqnum <u32>] [tstmp <u32>]`.
+   - Defaults: IP proto `173`, `chass` `0`, `portnum` `0`, `index` `0`, `seqnum` `0`, `tstmp` `0` (20-byte test block).
+282. **`batgw`** (UDP `4306`, draft-wunderlich-openmesh-manet-routing-00 — B.A.T.M.A.N. Layer 3 Gateway Tunnel): `batgw [gwtype <u8>] [innerip "<hex>"]`.
    - Defaults: `gwtype` `1`.
-283. **`batvis`** (UDP `4307`, draft-wunderlich-openmesh-manet-routing-00 VIS (UDP 4307) — B.A.T.M.A.N. Layer 3 Visualization): `batvis [senderip <ip>] [visver <u8>] [gwflags <u8>] [tqmax <u8>] [datatype <u8>] [tqval <u8>] [netmask <u8>] [dataip <ip>]`.
+283. **`batvis`** (UDP `4307`, draft-wunderlich-openmesh-manet-routing-00 VIS — B.A.T.M.A.N. Layer 3 Visualization): `batvis [senderip <ip>] [visver <u8>] [gwflags <u8>] [tqmax <u8>] [datatype <u8>] [tqval <u8>] [netmask <u8>] [dataip <ip>]`.
    - Defaults: `senderip` `10.0.0.1`, `visver` `23`, `tqmax` `255`, `tqval` `255`, `netmask` `24`, `dataip` `10.0.0.2`.
-284. **`chaos`** (IP proto `16`, MIT AI Memo 628 / Moon 1981 (IANA 16 / EtherType 0x0804) — Chaosnet (CHAOS)): `chaos [opcode <u8>] [fwdcnt <u8>] [bytecnt <u16>] [dstaddr <u16>] [dstidx <u16>] [srcaddr <u16>] [srcidx <u16>] [pktnum <u16>] [ackpkt <u16>]`.
+284. **`chaos`** (IP proto `16`, MIT AI Memo 628 / Moon 1981 — Chaosnet): `chaos [opcode <u8>] [fwdcnt <u8>] [bytecnt <u16>] [dstaddr <u16>] [dstidx <u16>] [srcaddr <u16>] [srcidx <u16>] [pktnum <u16>] [ackpkt <u16>]`.
    - Defaults: `opcode` `1`, `dstaddr` `258`, `srcaddr` `257`, `pktnum` `1`.
-285. **`fcipproto`** (IP proto `133`, RFC 6172 / IANA 133 (pre-standard raw IP FC encapsulation) — Fibre Channel over IP (IANA 133)): `fcipproto [rctl <u8>] [did <u32>] [csctl <u8>] [sid <u32>] [fctype <u8>] [fctl <u32>] [seqid <u8>] [seqcnt <u16>] [oxid <u16>] [rxid <u16>]`.
+285. **`fcipproto`** (IP proto `133`, RFC 6172 / IANA 133 — Fibre Channel over IP): `fcipproto [rctl <u8>] [did <u32>] [csctl <u8>] [sid <u32>] [fctype <u8>] [fctl <u32>] [seqid <u8>] [seqcnt <u16>] [oxid <u16>] [rxid <u16>]`.
    - Defaults: `rctl` `6`, `did` `1`, `sid` `2`, `fctype` `8`, `fctl` `2686976`, `oxid` `1`, `rxid` `65535`.
-286. **`gue`** (UDP `6080`, draft-ietf-intarea-gue-09 (IANA UDP 6080) — Generic UDP Encapsulation (GUE)): `gue [version <u8>] [ctrl] [hlen <u8>] [protoctype <u8>] [gueflags <u16>] [extdata "<hex>"]`.
+286. **`gue`** (UDP `6080`, draft-ietf-intarea-gue-09 — Generic UDP Encapsulation): `gue [version <u8>] [ctrl] [hlen <u8>] [protoctype <u8>] [gueflags <u16>] [extdata "<hex>"]`.
    - Defaults: `protoctype` `4`.
-287. **`homa`** (IP proto `146`, draft-ousterhout-tsvwg-homa / Ousterhout HomaModule (IANA 146) — Homa Low-Latency Datacenter Transport): `homa [hsport <u16>] [hdport <u16>] [hseq <u32>] [htype <u8>] [doff <u8>] [hflags <u8>] [hwindow <u16>] [checksum <u16>] [senderid <u64>]`.
+287. **`homa`** (IP proto `146`, draft-ousterhout-tsvwg-homa / Ousterhout HomaModule — Homa Low-Latency Datacenter Transport): `homa [hsport <u16>] [hdport <u16>] [hseq <u32>] [htype <u8>] [doff <u8>] [hflags <u8>] [hwindow <u16>] [checksum <u16>] [senderid <u64>]`.
    - Defaults: `hsport` `40000`, `hdport` `4000`, `htype` `16`, `doff` `96`, `senderid` `1`.
 288. **`hopopt`** (IP proto `0`, RFC 8200 §4.3 / RFC 2711 — IPv6 Hop-by-Hop Options Header): `hopopt [nxthdr <u8>] [hdrextlen <u8>] [opttype <u8>] [optlen <u8>] [ralert <u16>] [optdata "<hex>"]`.
    - Defaults: `nxthdr` `59`, `opttype` `5`, `optlen` `2`.
-289. **`il`** (IP proto `40`, Presotto & Winterbottom, Plan 9 IL (IANA 40) — Plan 9 IL Transport Protocol): `il [checksum <u16>] [iltype <u8>] [special <u8>] [ilsrc <u16>] [ildst <u16>] [ilid <u32>] [ilack <u32>]`.
+289. **`il`** (IP proto `40` — Plan 9 IL Transport Protocol): `il [checksum <u16>] [iltype <u8>] [special <u8>] [ilsrc <u16>] [ildst <u16>] [ilid <u32>] [ilack <u32>]`.
    - Defaults: `ilsrc` `1000`, `ildst` `17008`, `ilid` `1`.
 290. **`ipv6frag`** (IP proto `44`, RFC 8200 §4.5 — IPv6 Fragment Header): `ipv6frag [nxthdr <u8>] [reserved <u8>] [offset <u16>] [resbits <u8>] [morefrags] [fragid <u32>] [fragdata "<hex>"]`.
    - Defaults: `nxthdr` `59`, `fragid` `305419896`.
 291. **`ipv6nonxt`** (IP proto `59`, RFC 8200 §4.7 — IPv6 No Next Header): `ipv6nonxt [data "<hex>"]`.
+   - Defaults: IPv6 Next Header `59`, empty `data` (`0` bytes; IPv6-only).
 292. **`ipv6opts`** (IP proto `60`, RFC 8200 §4.6 — IPv6 Destination Options Header): `ipv6opts [nxthdr <u8>] [hdrextlen <u8>] [opttype <u8>] [optlen <u8>] [optdata "<hex>"]`.
    - Defaults: `nxthdr` `59`, `opttype` `1`, `optlen` `4`, `optdata` `00000000`.
-293. **`ipv6route`** (IP proto `43`, RFC 8200 §4.4 / RFC 6275 / RFC 6554 — IPv6 Routing Header (Non-SRv6 Types 0/2/3)): `ipv6route [nxthdr <u8>] [hdrextlen <u8>] [rtype <u8>] [segleft <u8>] [reserved <u32>] [addr <ip>]`.
+293. **`ipv6route`** (IP proto `43`, RFC 8200 §4.4 / RFC 6275 / RFC 6554 — IPv6 Routing Header, Non-SRv6 Types 0/2/3): `ipv6route [nxthdr <u8>] [hdrextlen <u8>] [rtype <u8>] [segleft <u8>] [reserved <u32>] [addr <ip>]`.
    - Defaults: `nxthdr` `59`, `hdrextlen` `2`, `segleft` `1`, `addr` `2001:db8::3`.
 294. **`ipxinip`** (IP proto `111`, RFC 1234 / IANA 111 — IPX-in-IP Encapsulation): `ipxinip [checksum <u16>] [ipxlen <u16>] [hops <u8>] [pkttype <u8>] [dstnet <u32>] [dstnode "<hex>"] [dstsock <u16>] [srcnet <u32>] [srcnode "<hex>"] [srcsock <u16>]`.
    - Defaults: `checksum` `65535`, `ipxlen` `30`, `dstnode` `000000000000`, `srcnode` `000000000000`.
-295. **`irtp`** (IP proto `28`, RFC 938 (IANA 28) — Internet Reliable Transaction Protocol (IRTP)): `irtp [pkttype <u8>] [flags <u8>] [irtpport <u16>] [seqnum <u16>] [irtplen <u16>] [checksum <u16>]`.
+295. **`irtp`** (IP proto `28`, RFC 938 — Internet Reliable Transaction Protocol): `irtp [pkttype <u8>] [flags <u8>] [irtpport <u16>] [seqnum <u16>] [irtplen <u16>] [checksum <u16>]`.
    - Defaults: `irtpport` `1`, `seqnum` `1`, `irtplen` `16`.
-296. **`isakmp`** (UDP `500`, RFC 2408 (ISAKMP) / RFC 2409 (IKEv1) — ISAKMP / IKEv1): `isakmp [ispi "<hex>"] [rspi "<hex>"] [nextpayload <u8>] [majorver <u8>] [minorver <u8>] [exchangetype <u8>] [flags <u8>] [msgid <u32>] [doi <u32>] [situation <u32>] [vendorid "<hex>"]`.
+296. **`isakmp`** (UDP `500`, RFC 2408 / RFC 2409 — ISAKMP / IKEv1): `isakmp [ispi "<hex>"] [rspi "<hex>"] [nextpayload <u8>] [majorver <u8>] [minorver <u8>] [exchangetype <u8>] [flags <u8>] [msgid <u32>] [doi <u32>] [situation <u32>] [vendorid "<hex>"]`.
    - Defaults: `ispi` `0102030405060708`, `rspi` `0000000000000000`, `majorver` `1`, `exchangetype` `2`, `doi` `1`, `situation` `1`.
-297. **`isotp4`** (IP proto `29`, RFC 905 / ISO/IEC 8073 (IANA 29) — ISO Transport Protocol Class 4 (ISO-TP4)): `isotp4 [li <u8>] [tpducode <u8>] [dstref <u16>] [srcref <u16>] [tpdunr <u8>] [checksum <u16>]`.
+297. **`isotp4`** (IP proto `29`, RFC 905 / ISO/IEC 8073 — ISO Transport Protocol Class 4): `isotp4 [li <u8>] [tpducode <u8>] [dstref <u16>] [srcref <u16>] [tpdunr <u8>] [checksum <u16>]`.
    - Defaults: `li` `6`, `tpducode` `240`, `dstref` `1`, `tpdunr` `128`.
-298. **`mux`** (IP proto `18`, IEN 90 (IANA 18) — Multiplexing Protocol (IEN 90 MUX)): `mux [proto <u8>] [flags <u8>] [datalen <u16>]`.
+298. **`mux`** (IP proto `18`, IEN 90 — Multiplexing Protocol): `mux [proto <u8>] [flags <u8>] [datalen <u16>]`.
    - Defaults: `proto` `17`, `datalen` `4`.
-299. **`ncs`** (IP proto `224`, Novell Cluster Services Heartbeat (Wireshark packet-ncs.c, IP 224) — Novell Cluster Services): `ncs [rawbody "<hex>"]`.
+299. **`ncs`** (IP proto `224` — Novell Cluster Services): `ncs [rawbody "<hex>"]`.
    - Defaults: `rawbody` `0000000000000000000000000000000000000000`.
-300. **`netblt`** (IP proto `30`, RFC 998 (IANA 30) — Bulk Data Transfer Protocol (NETBLT)): `netblt [version <u8>] [pkttype <u8>] [connid <u16>] [seqnum <u32>] [nbaltack <u32>] [nbdport <u16>] [nbsport <u16>]`.
+300. **`netblt`** (IP proto `30`, RFC 998 — Bulk Data Transfer Protocol): `netblt [version <u8>] [pkttype <u8>] [connid <u16>] [seqnum <u32>] [nbaltack <u32>] [nbdport <u16>] [nbsport <u16>]`.
    - Defaults: `version` `1`, `connid` `1`, `seqnum` `1`, `nbdport` `2`, `nbsport` `1`.
-301. **`nvgre`** (IP proto `47`, RFC 7637 (IP proto 47, GRE K=1, Protocol=0x6558) — Network Virtualization Using GRE (NVGRE)): `nvgre [vsid <u32>] [flowid <u8>] [innerframe "<hex>"]`.
+301. **`nvgre`** (IP proto `47`, RFC 7637, IP proto 47, GRE K=1, Protocol=0x6558 — Network Virtualization Using GRE): `nvgre [vsid <u32>] [flowid <u8>] [innerframe "<hex>"]`.
    - Defaults: `vsid` `100`.
-302. **`nvp2`** (IP proto `11`, RFC 741 (IANA 11) — Network Voice Protocol II (NVP-II)): `nvp2 [cmd <u8>] [subcmd <u8>] [pktlen <u16>] [samples "<hex>"]`.
+302. **`nvp2`** (IP proto `11`, RFC 741 — Network Voice Protocol II): `nvp2 [cmd <u8>] [subcmd <u8>] [pktlen <u16>] [samples "<hex>"]`.
    - Defaults: `cmd` `16`, `pktlen` `4`.
-303. **`ple`** (IP proto `147`, RFC 9801 (IANA 147 BIT-EMU) — Private Line Emulation / BIT-EMU): `ple [pfn <u8>] [lbit] [rbit] [rsv <u8>] [frg <u8>] [cwlen <u8>] [cwseq <u16>] [bitstream "<hex>"]`.
+303. **`ple`** (IP proto `147`, RFC 9801 — Private Line Emulation / BIT-EMU): `ple [pfn <u8>] [lbit] [rbit] [rsv <u8>] [frg <u8>] [cwlen <u8>] [cwseq <u16>] [bitstream "<hex>"]`.
    - Defaults: `cwseq` `1`, `bitstream` `1111111111111111111111111111111111111111111111111111111111111111`.
-304. **`pup`** (IP proto `12`, Boggs et al., IEEE Trans. Comm. 1980 (IANA 12) — Xerox PARC Universal Packet (PUP)): `pup [puplen <u16>] [tctrl <u8>] [ptype <u8>] [pupid <u32>] [dstnet <u8>] [dsthost <u8>] [dstsock <u32>] [srcnet <u8>] [srchost <u8>] [srcsock <u32>] [checksum <u16>]`.
+304. **`pup`** (IP proto `12`, Boggs et al., IEEE Trans. Comm. 1980 — Xerox PARC Universal Packet): `pup [puplen <u16>] [tctrl <u8>] [ptype <u8>] [pupid <u32>] [dstnet <u8>] [dsthost <u8>] [dstsock <u32>] [srcnet <u8>] [srchost <u8>] [srcsock <u32>] [checksum <u16>]`.
    - Defaults: `puplen` `22`, `ptype` `1`, `dsthost` `2`, `dstsock` `1`, `srchost` `1`, `srcsock` `1`.
-305. **`rawip`** (IP proto `253`, RFC 3692 (IP protocol 253 Experimental/Testing) — Raw IPv4/IPv6 Experimental Payload Fallback): `rawip [proto <u8>]`.
+305. **`rawip`** (IP proto `253`, RFC 3692 — Raw IPv4/IPv6 Experimental Payload Fallback): `rawip [proto <u8>]`.
    - Defaults: `proto` `253`.
-306. **`rfc1241encap`** (IP proto `98`, RFC 1241 (IANA 98) — IP Encapsulation Header (RFC 1241)): `rfc1241encap [version <u8>] [hdrlen <u8>] [mtype <u8>] [reason <u8>] [checksum <u16>] [flowid <u32>]`.
+306. **`rfc1241encap`** (IP proto `98`, RFC 1241 — IP Encapsulation Header): `rfc1241encap [version <u8>] [hdrlen <u8>] [mtype <u8>] [reason <u8>] [checksum <u16>] [flowid <u32>]`.
    - Defaults: `version` `1`, `hdrlen` `8`, `mtype` `1`, `flowid` `1`.
-307. **`rfc908rdp`** (IP proto `27`, RFC 908 / RFC 1151 (IANA 27) — Reliable Data Protocol (RFC 908/1151 RDP)): `rfc908rdp [flags <u8>] [version <u8>] [hdrlen <u8>] [rdpsport <u8>] [rdpdport <u8>] [dlen <u16>] [seqnum <u32>] [rdpack <u32>] [checksum <u16>]`.
+307. **`rfc908rdp`** (IP proto `27`, RFC 908 / RFC 1151 — Reliable Data Protocol): `rfc908rdp [flags <u8>] [version <u8>] [hdrlen <u8>] [rdpsport <u8>] [rdpdport <u8>] [dlen <u16>] [seqnum <u32>] [rdpack <u32>] [checksum <u16>]`.
    - Defaults: `flags` `128`, `version` `2`, `hdrlen` `9`, `rdpsport` `1`, `rdpdport` `2`, `seqnum` `1`.
-308. **`rohcinip`** (IP proto `142`, RFC 5856 / RFC 5858 (IANA 142) — ROHC over IP/IPsec (RFC 5856/5858)): `rohcinip [rohcpkt "<hex>"]`.
+308. **`rohcinip`** (IP proto `142`, RFC 5856 / RFC 5858 — ROHC over IP/IPsec): `rohcinip [rohcpkt "<hex>"]`.
    - Defaults: `rohcpkt` `f9000001`.
-309. **`scps`** (IP proto `105`, CCSDS 713.0-B-1 / ISO 15891 (IANA 105) — Space Communications Protocol Standards NP (SCPS-NP)): `scps [vpi <u8>] [plen <u16>] [tpid <u8>] [control <u8>] [bqos <u8>]`.
+309. **`scps`** (IP proto `105`, CCSDS 713.0-B-1 / ISO 15891 — Space Communications Protocol Standards NP): `scps [vpi <u8>] [plen <u16>] [tpid <u8>] [control <u8>] [bqos <u8>]`.
    - Defaults: `vpi` `6`, `plen` `5`, `tpid` `6`.
-310. **`sixlowpaneth`** (EtherType `0xa0ed`, RFC 4944 / EtherType 0xA0ED — 6LoWPAN over Ethernet (0xA0ED)): `sixlowpaneth [dispatch <u8>] [lpdata "<hex>"]`.
+310. **`sixlowpaneth`** (EtherType `0xa0ed`, RFC 4944 — 6LoWPAN over Ethernet): `sixlowpaneth [dispatch <u8>] [lpdata "<hex>"]`.
    - Defaults: `dispatch` `65`, `lpdata` `000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000`.
-311. **`skipproto`** (IP proto `57`, RFC 2356 (IANA 57) — Simple Key-Management for IP (SKIP)): `skipproto [version <u8>] [kijalg <u8>] [kpalg <u8>] [miralg <u8>] [nsid <u8>] [ndid <u8>] [nxthdr <u8>] [mkid "<hex>"]`.
+311. **`skipproto`** (IP proto `57`, RFC 2356 — Simple Key-Management for IP): `skipproto [version <u8>] [kijalg <u8>] [kpalg <u8>] [miralg <u8>] [nsid <u8>] [ndid <u8>] [nxthdr <u8>] [mkid "<hex>"]`.
    - Defaults: `version` `1`, `kpalg` `1`, `miralg` `1`, `nsid` `1`, `ndid` `1`, `nxthdr` `59`.
-312. **`sscopmce`** (IP proto `128`, ITU-T Q.2111 (IANA 128) — SSCOPMCE (ITU-T Q.2111)): `sscopmce [pdutype <u8>] [padlen <u8>] [sendseq <u32>]`.
+312. **`sscopmce`** (IP proto `128`, ITU-T Q.2111 — SSCOPMCE): `sscopmce [pdutype <u8>] [padlen <u8>] [sendseq <u32>]`.
    - Defaults: `pdutype` `8`.
-313. **`st2`** (IP proto `5`, RFC 1819 (IANA 5) — Internet Stream Protocol Version 2 (ST2)): `st2 [version <u8>] [stype <u8>] [priority <u8>] [totlen <u16>] [sid <u32>] [hdrcksum <u32>]`.
+313. **`st2`** (IP proto `5`, RFC 1819 — Internet Stream Protocol Version 2): `st2 [version <u8>] [stype <u8>] [priority <u8>] [totlen <u16>] [sid <u32>] [hdrcksum <u32>]`.
    - Defaults: `version` `2`, `totlen` `12`, `sid` `1`.
-314. **`stt`** (TCP `7471`, draft-davie-stt-08 (IANA TCP 7471) — Stateless Transport Tunneling (STT)): `stt [version <u8>] [sttflags <u8>] [l4offset <u16>] [sttmss <u16>] [sttvlan <u16>] [sttpcp <u8>] [contextid <u64>]`.
+314. **`stt`** (TCP `7471`, draft-davie-stt-08 — Stateless Transport Tunneling): `stt [version <u8>] [sttflags <u8>] [l4offset <u16>] [sttmss <u16>] [sttvlan <u16>] [sttpcp <u8>] [contextid <u64>]`.
    - Defaults: `sttmss` `1460`, `contextid` `1`.
-315. **`swipe`** (IP proto `53`, Ioannidis & Blaze (swIPe, Columbia 1993) / IANA 53 — swIPe IP Security Protocol): `swipe [ptype <u8>] [hdrlen <u8>] [policyid <u32>] [pktseq <u32>] [auth "<hex>"]`.
-   - Defaults: `ptype` `17`, `hdrlen` `12`, `policyid` `1`, `pktseq` `1`, `auth` `00000000`.
-316. **`tcpencap`** (TCP `4500`, RFC 8229 (TCP port 4500) — TCP Encapsulation of IPsec Packets): `tcpencap [spi <u32>] [seq <u32>]`.
+315. **`swipe`** (IP proto `53`, Ioannidis & Blaze / IANA 53 — swIPe IP Security Protocol): `swipe [ptype <u8>] [hdrlen <u8>] [policyid <u32>] [pktseq <u32>] [auth "<hex>"]`.
+   - Defaults: `ptype` `0`, `hdrlen` `2`, `policyid` `0`, `pktseq` `0` (42-byte packet with inner IPv6 stub).
+316. **`tcpencap`** (TCP `4500`, RFC 8229 — TCP Encapsulation of IPsec Packets): `tcpencap [spi <u32>] [seq <u32>]`.
    - Defaults: `spi` `287454020`, `seq` `1`.
-317. **`udpencap`** (UDP `4500`, RFC 3948 (UDP port 4500, non-zero SPI) — UDP Encapsulation of IPsec Packets (NAT-T)): `udpencap [spi <u32>] [seq <u32>]`.
+317. **`udpencap`** (UDP `4500`, RFC 3948 — UDP Encapsulation of IPsec Packets): `udpencap [spi <u32>] [seq <u32>]`.
    - Defaults: `spi` `287454020`, `seq` `1`.
-318. **`vmtp`** (IP proto `81`, RFC 1045 (IANA 81) — Versatile Message Transaction Protocol (VMTP)): `vmtp [clientid <u64>] [transid <u32>] [dlvrmask <u32>] [control <u32>] [code <u32>]`.
+318. **`vmtp`** (IP proto `81`, RFC 1045 — Versatile Message Transaction Protocol): `vmtp [clientid <u64>] [transid <u32>] [dlvrmask <u32>] [control <u32>] [code <u32>]`.
    - Defaults: `clientid` `1`, `transid` `1`.
-319. **`vxlangpe`** (UDP `4790`, draft-ietf-nvo3-vxlan-gpe-13 (IANA UDP 4790) — VXLAN Generic Protocol Extension (VXLAN-GPE)): `vxlangpe [ver <u8>] [ibit] [pbit] [bbit] [obit] [nxtproto <u8>] [vni <u32>]`.
-   - Defaults: `ibit` `True`, `pbit` `True`, `nxtproto` `1`, `vni` `1`.
-320. **`wesp`** (IP proto `141`, RFC 5840 (IANA 141) — Wrapped Encapsulating Security Payload (WESP)): `wesp [nxthdr <u8>] [hdrlen <u8>] [wespflags <u8>] [reserved <u8>] [spi <u32>] [seqnum <u32>]`.
+319. **`vxlangpe`** (UDP `4790`, draft-ietf-nvo3-vxlan-gpe-13 — VXLAN Generic Protocol Extension): `vxlangpe [ver <u8>] [ibit] [pbit] [bbit] [obit] [nxtproto <u8>] [vni <u32>]`.
+   - Defaults: `ibit` `true`, `pbit` `true`, `nxtproto` `1`, `vni` `1`.
+320. **`wesp`** (IP proto `141`, RFC 5840 — Wrapped Encapsulating Security Payload): `wesp [nxthdr <u8>] [hdrlen <u8>] [wespflags <u8>] [reserved <u8>] [spi <u32>] [seqnum <u32>]`.
    - Defaults: `nxthdr` `50`, `hdrlen` `12`, `spi` `256`, `seqnum` `1`.
-321. **`xip`** (EtherType `0xc0de`, CMU XIA / XIP (EtherType 0xC0DE) — eXpressive Internet Protocol (XIP, 0xC0DE)): `xip [version <u8>] [nxthdr <u8>] [paylen <u16>] [hlim <u8>] [xipdata "<hex>"]`.
+321. **`xip`** (EtherType `0xc0de`, CMU XIA / XIP — eXpressive Internet Protocol): `xip [version <u8>] [nxthdr <u8>] [paylen <u16>] [hlim <u8>] [xipdata "<hex>"]`.
    - Defaults: `version` `1`.
-322. **`xnet`** (IP proto `15`, IEN 158 (IANA 15) — Cross Net Debugger (XNET)): `xnet [opcode <u8>] [flags <u8>] [sessionid <u16>] [seqnum <u16>]`.
+322. **`xnet`** (IP proto `15`, IEN 158 — Cross Net Debugger): `xnet [opcode <u8>] [flags <u8>] [sessionid <u16>] [seqnum <u16>]`.
    - Defaults: `opcode` `1`.

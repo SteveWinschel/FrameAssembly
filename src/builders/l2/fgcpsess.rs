@@ -22,9 +22,22 @@ pub fn build_fgcpsess_frame(
     spec: &FgcpsessSpec,
     payload_bytes: &[u8],
 ) -> Result<Vec<u8>, CompilerError> {
-    let _ = spec;
     let mut body = Vec::with_capacity(DEFAULT_BODY.len() + payload_bytes.len());
-    body.extend_from_slice(DEFAULT_BODY);
+    if let Some(inner) = &spec.innerip {
+        body.extend_from_slice(&DEFAULT_BODY[..4]);
+        body.extend_from_slice(&inner[..inner.len().min(1460)]);
+        while body.len() < 52 {
+            body.push(0);
+        }
+    } else {
+        body.extend_from_slice(DEFAULT_BODY);
+    }
+    if let Some(v) = spec.magic {
+        body[0..2].copy_from_slice(&v.to_be_bytes());
+    }
+    if let Some(v) = spec.sesstype {
+        body[2..4].copy_from_slice(&v.to_be_bytes());
+    }
     if !payload_bytes.is_empty() {
         body.extend_from_slice(payload_bytes);
     }

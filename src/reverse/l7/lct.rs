@@ -5,18 +5,33 @@
 use alloc::string::String;
 
 use crate::ast::Protocol;
-use crate::reverse::ProtocolDissection;
+use crate::reverse::carriers::{c_be_u16, c_be_u32};
+use crate::reverse::{ProtocolDissection, push_hex, push_if, sd};
 
-/// Attempts to dissect a `lct` wire payload back into canonical `.frasm` tokens.
+/// Attempts to dissect an `lct` wire payload back into canonical `.frasm` tokens.
 pub(crate) fn dissect_lct(payload: &[u8]) -> Option<ProtocolDissection> {
-    let def = crate::builders::l7::lct::DEFAULT_BODY;
-    if payload.starts_with(def) {
-        return Some(ProtocolDissection {
-            protocol: Protocol::Lct,
-            tokens: String::from("lct"),
-            residual_payload: payload.get(def.len()..).unwrap_or(&[]).to_vec(),
-            explicit_transport: None,
-        });
+    if payload.len() < 16 || payload.get(12..16) != Some(&[0u8; 4]) {
+        return None;
     }
-    None
+    let ver_res = *payload.first()?;
+    if (ver_res & 0x0F) != 0 {
+        return None;
+    }
+    let version = ver_res >> 4;
+    let hdrlen = *payload.get(1)?;
+    let flags = c_be_u16(payload, 2)?;
+    let ts = c_be_u32(payload, 4)?;
+    let seqnum = c_be_u32(payload, 8)?;
+
+    let mut out = String::from("lct");
+    push_if(&mut out, "version", version, 1);
+    push_if(&mut out, "hdrlen", hdrlen, 0);
+    push_hex(&mut out, "flags", u64::from(flags), 0, 4);
+    push_if(&mut out, "ts", ts, 0);
+    push_if(&mut out, "seqnum", seqnum, 0);
+    Some(sd(
+        Protocol::Lct,
+        out,
+        payload.get(16..).unwrap_or(&[]).to_vec(),
+    ))
 }

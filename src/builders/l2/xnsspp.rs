@@ -22,9 +22,17 @@ pub fn build_xnsspp_frame(
     spec: &XnssppSpec,
     payload_bytes: &[u8],
 ) -> Result<Vec<u8>, CompilerError> {
-    let _ = spec;
     let mut body = Vec::with_capacity(DEFAULT_BODY.len() + payload_bytes.len());
     body.extend_from_slice(DEFAULT_BODY);
+    if let Some(v) = spec.connctrl {
+        body[30] = v;
+    }
+    if let Some(v) = spec.srcconn {
+        body[32..34].copy_from_slice(&v.to_be_bytes());
+    }
+    if let Some(v) = spec.dstconn {
+        body[34..36].copy_from_slice(&v.to_be_bytes());
+    }
     if !payload_bytes.is_empty() {
         body.extend_from_slice(payload_bytes);
     }

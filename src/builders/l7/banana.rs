@@ -7,8 +7,8 @@ use alloc::vec::Vec;
 use crate::ast::BananaSpec;
 use crate::builders::WireContext;
 
-/// Default zero-modifier `banana` wire payload verified against `sharkd 4.6.10`.
-pub(crate) const DEFAULT_BODY: &[u8] = &[0x01, 0x81];
+/// Default base-128 value byte slice.
+pub(crate) const DEFAULT_BVAL: &[u8] = &[0x01];
 
 /// Builds a `banana` wire payload from `spec` and `payload_bytes`.
 pub fn build_banana_payload(
@@ -16,9 +16,11 @@ pub fn build_banana_payload(
     spec: &BananaSpec,
     payload_bytes: &[u8],
 ) -> Vec<u8> {
-    let _ = spec;
-    let mut body = Vec::with_capacity(DEFAULT_BODY.len() + payload_bytes.len());
-    body.extend_from_slice(DEFAULT_BODY);
+    let bval = spec.bval.as_deref().unwrap_or(DEFAULT_BVAL);
+    let btype = spec.btype.unwrap_or(0x81);
+    let mut body = Vec::with_capacity(bval.len() + 1 + payload_bytes.len());
+    body.extend_from_slice(bval);
+    body.push(btype);
     if !payload_bytes.is_empty() {
         body.extend_from_slice(payload_bytes);
     }

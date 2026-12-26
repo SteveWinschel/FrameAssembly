@@ -16,15 +16,23 @@ pub(crate) const DEFAULT_BODY: &[u8] = &[
     0x00, 0x00, 0x00, 0x00, 0x00, 0x01,
 ];
 
-/// Builds a `ipxspx` Ethernet frame from `spec` and `payload_bytes`.
+/// Builds an `ipxspx` Ethernet frame from `spec` and `payload_bytes`.
 pub fn build_ipxspx_frame(
     ctx: &WireContext<'_>,
     spec: &IpxspxSpec,
     payload_bytes: &[u8],
 ) -> Result<Vec<u8>, CompilerError> {
-    let _ = spec;
     let mut body = Vec::with_capacity(DEFAULT_BODY.len() + payload_bytes.len());
     body.extend_from_slice(DEFAULT_BODY);
+    if let Some(v) = spec.connctrl {
+        body[30] = v;
+    }
+    if let Some(v) = spec.srcconn {
+        body[32..34].copy_from_slice(&v.to_be_bytes());
+    }
+    if let Some(v) = spec.dstconn {
+        body[34..36].copy_from_slice(&v.to_be_bytes());
+    }
     if !payload_bytes.is_empty() {
         body.extend_from_slice(payload_bytes);
     }

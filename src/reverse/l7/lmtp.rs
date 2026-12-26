@@ -14,10 +14,17 @@ pub(crate) fn dissect_lmtp(payload: &[u8]) -> Option<ProtocolDissection> {
     let line = core::str::from_utf8(payload.get(..crlf)?).ok()?;
     let mut end = crlf + 2;
     let mut t = String::from("lmtp");
-    if line.len() >= 3 && line.as_bytes()[..3].iter().all(u8::is_ascii_digit) {
-        let code = line.get(..3)?.parse::<u16>().ok()?;
+    let sp_or_end = line.find(' ').unwrap_or(line.len());
+    let first = line.get(..sp_or_end)?;
+    if !first.is_empty() && first.len() <= 3 && first.bytes().all(|b| b.is_ascii_digit()) {
+        let code = first.parse::<u16>().ok()?;
         push_if(&mut t, "status", code, 0);
-        push_str_if(&mut t, "message", line.get(4..).unwrap_or(""), "OK");
+        let msg = if sp_or_end < line.len() {
+            line.get(sp_or_end + 1..).unwrap_or("")
+        } else {
+            ""
+        };
+        push_str_if(&mut t, "message", msg, "OK");
     } else if let Some(dom) = line.strip_prefix("LHLO ") {
         push_str_if(&mut t, "domain", dom, "mail.example.test");
     } else if let Some(addr) = line
@@ -39,7 +46,7 @@ pub(crate) fn dissect_lmtp(payload: &[u8]) -> Option<ProtocolDissection> {
             push_str_if(&mut t, "data", d, "");
             end += dot_rel + 5;
         }
-    } else if matches!(line, "RSET" | "NOOP" | "QUIT") {
+    } else if !line.is_empty() && line.bytes().all(|b| b.is_ascii_alphanumeric() || b == b'-') {
         push_str_if(&mut t, "command", line, "LHLO");
     } else {
         return None;

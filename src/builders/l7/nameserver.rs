@@ -7,20 +7,40 @@ use alloc::vec::Vec;
 use crate::ast::NameserverSpec;
 use crate::builders::WireContext;
 
-/// Default zero-modifier `nameserver` wire payload verified against `sharkd 4.6.10`.
-pub(crate) const DEFAULT_BODY: &[u8] = &[
-    0x01, 0x0C, 0x21, 0x68, 0x6F, 0x73, 0x74, 0x2E, 0x6C, 0x6F, 0x63, 0x61, 0x6C, 0x0A,
-];
-
 /// Builds a `nameserver` wire payload from `spec` and `payload_bytes`.
 pub fn build_nameserver_payload(
     _ctx: &WireContext<'_>,
     spec: &NameserverSpec<'_>,
     payload_bytes: &[u8],
 ) -> Vec<u8> {
-    let _ = spec;
-    let mut body = Vec::with_capacity(DEFAULT_BODY.len() + payload_bytes.len());
-    body.extend_from_slice(DEFAULT_BODY);
+    let opcode = spec.opcode.unwrap_or(1);
+    let default_entry = match opcode {
+        2 => "@",
+        3 => ";",
+        _ => "!",
+    };
+    let entry = spec
+        .entrytype
+        .and_then(|s| s.as_bytes().first().copied())
+        .unwrap_or_else(|| default_entry.as_bytes()[0]);
+    let mut data = Vec::with_capacity(32);
+    data.push(entry);
+    if opcode == 2
+        && let Some(ip) = spec.hostaddr
+        && spec.hostname.is_none()
+    {
+        data.extend_from_slice(&ip.octets());
+    } else {
+        data.extend_from_slice(spec.hostname.unwrap_or("host.local").as_bytes());
+        data.push(0x0A);
+    }
+    let bytecount = spec
+        .bytecount
+        .unwrap_or_else(|| data.len().min(u8::MAX as usize) as u8);
+    let mut body = Vec::with_capacity(2 + data.len() + payload_bytes.len());
+    body.push(opcode);
+    body.push(bytecount);
+    body.extend_from_slice(&data);
     if !payload_bytes.is_empty() {
         body.extend_from_slice(payload_bytes);
     }

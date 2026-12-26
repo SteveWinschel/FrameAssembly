@@ -21,7 +21,11 @@ pub(crate) fn dissect_ipcomp(payload: &[u8]) -> Option<ProtocolDissection> {
     push_if(&mut tokens, "nexthdr", nexthdr, 17);
     push_if(&mut tokens, "flags", flags, 0);
     push_if(&mut tokens, "cpi", cpi, 2);
-    push_bytes_if(&mut tokens, "compdata", data, &[0, 1, 2, 3, 4, 5]);
+    if data.is_empty() {
+        tokens.push_str(" raw 1");
+    } else {
+        push_bytes_if(&mut tokens, "compdata", data, &[0, 1, 2, 3, 4, 5]);
+    }
     Some(ProtocolDissection {
         protocol: Protocol::Ipcomp,
         tokens,

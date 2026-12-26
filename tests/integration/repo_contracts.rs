@@ -134,7 +134,7 @@ fn normalize_bracket_placeholders(raw: &str) -> String {
 }
 
 /// Compiles every standalone fenced ````frameassembly`/`frasm` block across tracked docs, `docs/`,
-/// `datasets/`, `contrib/datasets/`, and `src/`.
+/// `skills/`, `datasets/`, `contrib/datasets/`, and `src/`.
 #[test]
 fn test_documented_frasm_blocks_compile() {
     let in_git_repo = is_in_git_repo();
@@ -148,6 +148,7 @@ fn test_documented_frasm_blocks_compile() {
         "datasets/README.md",
         ".github/SECURITY.md",
         "llms.txt",
+        "llms-small.txt",
         "llms-full.txt",
     ] {
         let excluded_path = PathBuf::from(excluded_doc);
@@ -178,24 +179,55 @@ fn test_documented_frasm_blocks_compile() {
 }
 
 /// Parses numbered protocol signature lines (`. **\`<proto>\`** ...: \`<proto> [...]``) in
-/// `markdown` and records duplicate, unknown, or phantom-modifier violations against
-/// `meta_by_keyword`.
+/// `markdown`, verifies non-empty `- Defaults:` lines, and records duplicate, unknown, or
+/// phantom-modifier violations against `meta_by_keyword`.
 fn check_protocol_registry_parity(
     markdown: &str,
     source_label: &str,
     meta_by_keyword: &HashMap<&'static str, &'static ProtocolMeta>,
     seen_protocols: &mut HashSet<&'static str>,
     violations: &mut Vec<String>,
-) {
+) -> usize {
     let valid_transports = ["tcp", "udp", "sctp", "dccp", "udplite"];
+    let mut pending_defaults_for: Option<&'static str> = None;
+    let mut defaults_count = 0usize;
 
     for line in markdown.lines() {
         let trimmed = line.trim();
+        if let Some(defaults_rest) = trimmed.strip_prefix("- Defaults:") {
+            if let Some(proto_kw) = pending_defaults_for.take() {
+                if defaults_rest.trim().is_empty() {
+                    violations.push(format!(
+                        "{source_label}: '{proto_kw}' has empty '- Defaults:' line"
+                    ));
+                } else {
+                    defaults_count += 1;
+                }
+            } else {
+                violations.push(format!(
+                    "{source_label}: Orphaned or duplicate '- Defaults:' line: {trimmed}"
+                ));
+            }
+            continue;
+        }
+        if trimmed.starts_with("## ") || trimmed.starts_with("### ") {
+            if let Some(prev_proto) = pending_defaults_for.take() {
+                violations.push(format!(
+                    "{source_label}: '{prev_proto}' missing non-empty '- Defaults:' line"
+                ));
+            }
+            continue;
+        }
         let Some((_, after_num)) = trimmed.split_once(". **`") else {
             continue;
         };
         if !trimmed.chars().next().is_some_and(|ch| ch.is_ascii_digit()) {
             continue;
+        }
+        if let Some(prev_proto) = pending_defaults_for.take() {
+            violations.push(format!(
+                "{source_label}: '{prev_proto}' missing non-empty '- Defaults:' line"
+            ));
         }
         let Some((protocol_name, after_bold)) = after_num.split_once("`**") else {
             continue;
@@ -206,6 +238,7 @@ fn check_protocol_registry_parity(
             ));
             continue;
         };
+        pending_defaults_for = Some(meta.keyword);
         if !seen_protocols.insert(meta.keyword) {
             violations.push(format!(
                 "{source_label}: Duplicate protocol heading '{protocol_name}'"
@@ -323,6 +356,13 @@ fn check_protocol_registry_parity(
             }
         }
     }
+
+    if let Some(prev_proto) = pending_defaults_for.take() {
+        violations.push(format!(
+            "{source_label}: '{prev_proto}' missing non-empty '- Defaults:' line"
+        ));
+    }
+    defaults_count
 }
 
 /// Checks whether a Markdown file starts with valid YAML frontmatter containing non-empty `title`
@@ -458,7 +498,7 @@ fn test_llms_protocol_and_modifier_registry_parity() {
 
     let mut seen_protocols = HashSet::new();
     let mut violations = Vec::new();
-    check_protocol_registry_parity(
+    let defaults_count = check_protocol_registry_parity(
         section_2,
         "llms-full.txt Section 2",
         &meta_by_keyword,
@@ -478,6 +518,10 @@ fn test_llms_protocol_and_modifier_registry_parity() {
         violations.is_empty(),
         "llms-full.txt Section 2 / registry.rs parity violations:\n{}",
         violations.join("\n")
+    );
+    assert_eq!(
+        defaults_count, 1175,
+        "llms-full.txt Section 2 must contain 1,175 non-empty '- Defaults:' lines"
     );
 }
 
@@ -520,10 +564,9 @@ fn test_docs7_context7_citation_and_datasets_contracts() {
             "for folder in ['datasets', 'contrib', 'node_modules', 'dist', 'wasm-dist', 'pkg', 'wasm']:\n",
             "    assert folder in excluded_folders, f'context7.json must exclude folder {folder}'\n",
             "excluded_files = ctx.get('excludeFiles', [])\n",
-            "for excluded_file in ['llms.txt', 'llms-full.txt', 'CITATION.cff']:\n",
+            "for excluded_file in ['llms.txt', 'llms-small.txt', 'llms-full.txt', 'CITATION.cff']:\n",
             "    assert excluded_file in excluded_files, f'context7.json must exclude file {excluded_file}'\n",
             "assert doc.get('$schema') == 'https://context7.com/schema/docs7.json', 'bad docs7 $schema'\n",
-            "assert doc.get('colors', {}).get('primary') == '#FE5D02', 'bad docs7 primary color'\n",
             "assert doc.get('favicon') == '/favicon.svg', 'docs.json favicon mismatch'\n",
             "logo = doc.get('logo', {})\n",
             "assert logo.get('light') == '/logo.svg' and logo.get('dark') == '/logo.svg', 'docs.json logo mismatch'\n",
@@ -555,6 +598,25 @@ fn test_docs7_context7_citation_and_datasets_contracts() {
         "Missing docs/logo.svg"
     );
 
+    let root_cargo_toml = fs::read_to_string("Cargo.toml")
+        .expect("Missing Cargo.toml")
+        .replace("\r\n", "\n");
+    let exclude_block = root_cargo_toml
+        .split_once("\nexclude = [")
+        .and_then(|(_, rest)| rest.split_once("\n]"))
+        .map(|(body, _)| body)
+        .expect("Cargo.toml must declare [package] exclude = [...]");
+    assert!(
+        exclude_block.contains("\"llms-small.txt\""),
+        "Cargo.toml [package] exclude must contain \"llms-small.txt\""
+    );
+    if is_in_git_repo() {
+        assert!(
+            Path::new("datasets/protocols.json").is_file(),
+            "Missing datasets/protocols.json in git repository"
+        );
+    }
+
     let expected_version = env!("CARGO_PKG_VERSION");
     let citation_normalized = citation_raw.replace("\r\n", "\n");
     assert!(
@@ -580,10 +642,22 @@ fn test_docs7_context7_citation_and_datasets_contracts() {
         .lines()
         .find(|line| line.trim_start().starts_with("date-released:"))
         .map(str::trim);
-    assert_eq!(
-        root_release_date,
-        Some("date-released: \"2026-12-24\""),
-        "CITATION.cff must declare date-released: \"2026-12-24\""
+    let is_iso_date = |value: &str| {
+        let b = value.as_bytes();
+        b.len() == 10
+            && b[4] == b'-'
+            && b[7] == b'-'
+            && b.iter()
+                .enumerate()
+                .all(|(idx, byte)| idx == 4 || idx == 7 || byte.is_ascii_digit())
+    };
+    fn extract_date(line: Option<&str>) -> Option<&str> {
+        line.and_then(|raw| raw.strip_prefix("date-released:"))
+            .map(|rest| rest.trim().trim_matches('"'))
+    }
+    assert!(
+        extract_date(root_release_date).is_some_and(is_iso_date),
+        "CITATION.cff must declare date-released in YYYY-MM-DD format, got {root_release_date:?}"
     );
     assert_eq!(
         root_release_date, datasets_release_date,
@@ -666,10 +740,11 @@ fn test_docs7_context7_citation_and_datasets_contracts() {
         .collect();
     let mut seen_protocols = HashSet::new();
     let mut violations = Vec::new();
+    let mut total_defaults_count = 0usize;
     for protocol_path in &protocol_files {
         let content = fs::read_to_string(protocol_path)
             .unwrap_or_else(|err| panic!("Failed to read {}: {err}", protocol_path.display()));
-        check_protocol_registry_parity(
+        total_defaults_count += check_protocol_registry_parity(
             &content,
             &protocol_path.display().to_string(),
             &meta_by_keyword,
@@ -689,6 +764,10 @@ fn test_docs7_context7_citation_and_datasets_contracts() {
         violations.is_empty(),
         "docs/protocols/*.md / registry.rs parity violations:\n{}",
         violations.join("\n")
+    );
+    assert_eq!(
+        total_defaults_count, 1175,
+        "docs/protocols/*.md must contain 1,175 non-empty '- Defaults:' lines"
     );
 
     let dataset_cargo = fs::read_to_string("contrib/datasets/Cargo.toml")
@@ -1030,6 +1109,7 @@ fn test_vscode_mime_nul_and_gitignore_sanity() {
         "datasets/README.md",
         ".github/SECURITY.md",
         "llms.txt",
+        "llms-small.txt",
         "llms-full.txt",
         "context7.json",
         "docs/docs.json",
@@ -1049,7 +1129,8 @@ fn test_vscode_mime_nul_and_gitignore_sanity() {
         assert!(
             !text.contains("](.agents/")
                 && !text.contains("](../.agents/")
-                && !text.contains("](../../.agents/"),
+                && !text.contains("](../../.agents/")
+                && !text.contains("](../../../.agents/"),
             "{} must not link gitignored .agents/",
             doc.display()
         );

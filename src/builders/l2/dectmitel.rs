@@ -21,9 +21,16 @@ pub fn build_dectmitel_frame(
     spec: &DectmitelSpec,
     payload_bytes: &[u8],
 ) -> Result<Vec<u8>, CompilerError> {
-    let _ = spec;
     let mut body = Vec::with_capacity(DEFAULT_BODY.len() + payload_bytes.len());
-    body.extend_from_slice(DEFAULT_BODY);
+    if let Some(data) = &spec.dectdata {
+        let len = data.len().min(46);
+        body.extend_from_slice(&data[..len]);
+        while body.len() < 46 {
+            body.push(0);
+        }
+    } else {
+        body.extend_from_slice(DEFAULT_BODY);
+    }
     if !payload_bytes.is_empty() {
         body.extend_from_slice(payload_bytes);
     }

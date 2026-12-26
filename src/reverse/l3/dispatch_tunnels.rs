@@ -24,8 +24,9 @@ pub(crate) fn dissect_ext_l4_tunnels(
                 return Some(d);
             }
             if (src_port == 854 || dst_port == 854)
-                && let Some(d) = super::dlep::dissect_dlep(payload)
+                && let Some(mut d) = super::dlep::dissect_dlep(payload)
             {
+                d.explicit_transport = Some(TransportProto::Tcp);
                 return Some(d);
             }
             if (src_port == 6068 || dst_port == 6068)
@@ -42,8 +43,9 @@ pub(crate) fn dissect_ext_l4_tunnels(
         }
         TransportProto::Udp => {
             if (src_port == 213 || dst_port == 213)
-                && let Some(d) = crate::reverse::l2::ipx::dissect_ipx(payload)
+                && let Some(mut d) = crate::reverse::l2::ipx::dissect_ipx(payload)
             {
+                d.explicit_transport = Some(TransportProto::Udp);
                 return Some(d);
             }
             if (src_port == 6635 || dst_port == 6635)
@@ -179,6 +181,12 @@ fn dissect_overlay_tunnels(
         TransportProto::Udp => {
             if (src_port == 5007 || dst_port == 5007)
                 && let Some(mut d) = crate::reverse::l2::slmp::dissect_slmp(payload)
+            {
+                d.explicit_transport = Some(TransportProto::Udp);
+                return Some(d);
+            }
+            if (src_port == 44798 || dst_port == 44798)
+                && let Some(mut d) = crate::reverse::l2::ecpri::dissect_ecpri(payload)
             {
                 d.explicit_transport = Some(TransportProto::Udp);
                 return Some(d);

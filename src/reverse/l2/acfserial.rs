@@ -3,6 +3,7 @@
 //! Standard: IEEE 1722-2016 §9.4.7.
 
 use alloc::string::String;
+use core::fmt::Write as _;
 
 use crate::ast::Protocol;
 use crate::builders::l2::acfserial::DEF_BUSDATA;
@@ -36,15 +37,26 @@ pub(crate) fn dissect_acfserial(payload: &[u8]) -> Option<ProtocolDissection> {
     }
     let pad = usize::from((*payload.get(14)? >> 6) & 0x03);
     let acf_end = msg_end.checked_sub(pad)?;
-    if acf_end < 16 {
-        return None;
-    }
+    let has_ts = (*payload.get(14)? & 0x20) != 0;
     let busid = *payload.get(15)? & 0x1F;
-    let busdata = payload.get(16..acf_end)?;
+    let (msgts, busdata) = if has_ts {
+        if acf_end < 24 {
+            return None;
+        }
+        (Some(c_be_u64(payload, 16)?), payload.get(24..acf_end)?)
+    } else {
+        if acf_end < 16 {
+            return None;
+        }
+        (None, payload.get(16..acf_end)?)
+    };
     let mut tokens = String::from("acfserial");
     push_if(&mut tokens, "streamid", streamid, 1);
     push_if(&mut tokens, "seqnum", seqnum, 1);
     push_if(&mut tokens, "busid", busid, 1);
+    if let Some(ts) = msgts {
+        let _ = write!(tokens, " msgts {ts}");
+    }
     push_bytes_if(&mut tokens, "busdata", busdata, DEF_BUSDATA);
     let residual_start = if msg_end < 46
         && payload

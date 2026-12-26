@@ -2,16 +2,12 @@
 //!
 //! Standard: RFC 2645 (<https://datatracker.ietf.org/doc/html/rfc2645>).
 
+use alloc::string::String;
 use alloc::vec::Vec;
+use core::fmt::Write as _;
 
 use crate::ast::OdmrSpec;
 use crate::builders::WireContext;
-
-/// Default zero-modifier `odmr` wire payload verified against `sharkd 4.6.10`.
-pub(crate) const DEFAULT_BODY: &[u8] = &[
-    0x41, 0x54, 0x52, 0x4E, 0x20, 0x65, 0x78, 0x61, 0x6D, 0x70, 0x6C, 0x65, 0x2E, 0x74, 0x65, 0x73,
-    0x74, 0x0D, 0x0A,
-];
 
 /// Builds a `odmr` wire payload from `spec` and `payload_bytes`.
 pub fn build_odmr_payload(
@@ -19,11 +15,30 @@ pub fn build_odmr_payload(
     spec: &OdmrSpec<'_>,
     payload_bytes: &[u8],
 ) -> Vec<u8> {
-    let _ = spec;
-    let mut body = Vec::with_capacity(DEFAULT_BODY.len() + payload_bytes.len());
-    body.extend_from_slice(DEFAULT_BODY);
-    if !payload_bytes.is_empty() {
-        body.extend_from_slice(payload_bytes);
+    let mut line = String::new();
+    if let Some(status) = spec.status {
+        let msg = spec.message.unwrap_or("OK");
+        let _ = write!(line, "{status:03} {msg}\r\n");
+    } else {
+        let cmd = spec.command.unwrap_or("ATRN");
+        if cmd.eq_ignore_ascii_case("QUIT") {
+            line.push_str("QUIT\r\n");
+        } else if cmd.eq_ignore_ascii_case("AUTH") {
+            let mech = spec.mechanism.unwrap_or("CRAM-MD5");
+            if let Some(ad) = spec.authdata {
+                let _ = write!(line, "AUTH {mech} {ad}\r\n");
+            } else {
+                let _ = write!(line, "AUTH {mech}\r\n");
+            }
+        } else {
+            let domain = spec.domain.unwrap_or("example.test");
+            let _ = write!(line, "{cmd} {domain}\r\n");
+        }
     }
-    body
+    let mut out = Vec::with_capacity(line.len() + payload_bytes.len());
+    out.extend_from_slice(line.as_bytes());
+    if !payload_bytes.is_empty() {
+        out.extend_from_slice(payload_bytes);
+    }
+    out
 }

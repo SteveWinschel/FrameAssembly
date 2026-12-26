@@ -37,16 +37,44 @@ pub fn build_uucp_payload(
         .map(dec)
         .unwrap_or_else(|| String::from("node1"));
     let login = spec.login.map(dec).unwrap_or_default();
+    let password = spec.password.map(dec);
+    let protocol = spec.protocol.map(dec);
+    let command = spec.command.map(dec);
+    let use_shere = spec
+        .shere
+        .unwrap_or(spec.login.is_none() && spec.password.is_none());
+
     let mut out = Vec::with_capacity(32 + payload_bytes.len());
-    if spec.shere.unwrap_or(true) {
+    if use_shere {
         let mut s = String::with_capacity(8 + system.len());
         let _ = write!(s, "Shere={system}");
         out.extend_from_slice(s.as_bytes());
         out.push(0);
-    } else if !login.is_empty() {
-        let mut s = String::with_capacity(16 + login.len());
-        let _ = write!(s, "login: {login}\r\n");
-        out.extend_from_slice(s.as_bytes());
+        if let Some(proto) = protocol.filter(|p| !p.is_empty()) {
+            out.push(b'P');
+            out.extend_from_slice(proto.as_bytes());
+            out.push(0);
+        }
+        if let Some(cmd) = command.filter(|c| !c.is_empty()) {
+            out.extend_from_slice(cmd.as_bytes());
+            out.push(0);
+        }
+    } else if !login.is_empty() || password.is_some() {
+        if !login.is_empty() {
+            let mut s = String::with_capacity(10 + login.len());
+            let _ = write!(s, "login: {login}\r\n");
+            out.extend_from_slice(s.as_bytes());
+        } else {
+            out.extend_from_slice(b"login:\r\n");
+        }
+        if let Some(pw) = password.filter(|p| !p.is_empty()) {
+            let mut s = String::with_capacity(12 + pw.len());
+            let _ = write!(s, "Password: {pw}\r\n");
+            out.extend_from_slice(s.as_bytes());
+        }
+    } else if let Some(cmd) = command.filter(|c| !c.is_empty()) {
+        out.extend_from_slice(cmd.as_bytes());
+        out.push(0);
     } else {
         out.extend_from_slice(b"login:\r\n");
     }

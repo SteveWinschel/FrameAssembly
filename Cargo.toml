@@ -1,8 +1,7 @@
 [package]
 name = "frameassembly"
-version = "3.8.0"
+version = "3.9.0"
 edition = "2024"
-rust-version = "1.89"
 description = "A language to create, edit and sanitize .pcap and .pcapng captures across 1,175 native L2-L7 protocols"
 authors = ["Steve Winschel"]
 license = "MIT"
@@ -30,6 +29,7 @@ exclude = [
     "dist/",
     "wasm-dist/",
     "llms.txt",
+    "llms-small.txt",
     "llms-full.txt",
     "grammar.ebnf",
     "frameassembly.gbnf",

@@ -21,9 +21,22 @@ pub fn build_cl3_frame(
     spec: &Cl3Spec,
     payload_bytes: &[u8],
 ) -> Result<Vec<u8>, CompilerError> {
-    let _ = spec;
     let mut body = Vec::with_capacity(DEFAULT_BODY.len() + payload_bytes.len());
-    body.extend_from_slice(DEFAULT_BODY);
+    if let Some(data) = &spec.cl3data {
+        body.extend_from_slice(&DEFAULT_BODY[..2]);
+        body.extend_from_slice(data);
+        while body.len() < 46 {
+            body.push(0);
+        }
+    } else {
+        body.extend_from_slice(DEFAULT_BODY);
+    }
+    if let Some(v) = spec.version {
+        body[0] = ((v & 0x0F) << 4) | (body[0] & 0x0F);
+    }
+    if let Some(v) = spec.cmd {
+        body[1] = v;
+    }
     if !payload_bytes.is_empty() {
         body.extend_from_slice(payload_bytes);
     }

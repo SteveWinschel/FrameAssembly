@@ -18,7 +18,8 @@ pub(crate) fn dissect_lapbether(payload: &[u8]) -> Option<ProtocolDissection> {
     let lapblen = c_le_u16(payload, 0)?;
     let addr = *payload.get(2)?;
     let ctrl = *payload.get(3)?;
-    let data_end = (usize::from(lapblen)).saturating_add(2).min(payload.len());
+    let data_end = usize::from(lapblen).saturating_add(2).min(payload.len());
+    let resid_start = data_end.max(4);
     let data = if data_end > 4 {
         payload.get(4..data_end).unwrap_or(&[])
     } else {
@@ -30,7 +31,7 @@ pub(crate) fn dissect_lapbether(payload: &[u8]) -> Option<ProtocolDissection> {
     push_if(&mut tokens, "ctrl", ctrl, 1);
     push_bytes_if(&mut tokens, "lapbdata", data, &[0u8; 2]);
     let resid = if payload.len() >= def.len()
-        && payload.get(data_end..def.len()) == def.get(data_end..def.len())
+        && payload.get(resid_start..def.len()) == def.get(resid_start..def.len())
     {
         payload.get(def.len()..).unwrap_or(&[]).to_vec()
     } else {

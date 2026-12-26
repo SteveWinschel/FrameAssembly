@@ -63,7 +63,21 @@ pub(crate) fn dissect_sctp(
             };
             t.push_str(kw);
             params.chunk = Some(String::from(ch));
-            res.extend_from_slice(cb.get(4..).unwrap_or(&[]));
+            let body = cb.get(4..).unwrap_or(&[]);
+            if ct == 4
+                && body.len() >= 4
+                && be_u16(body, 0) == 1
+                && usize::from(be_u16(body, 2)) >= 4
+                && usize::from(be_u16(body, 2)) <= body.len()
+            {
+                let info_end = usize::from(be_u16(body, 2));
+                let info = body.get(4..info_end).unwrap_or(&[]);
+                if info != [0, 0, 0, 0] {
+                    res.extend_from_slice(info);
+                }
+            } else {
+                res.extend_from_slice(body);
+            }
         }
         6 | 8 | 11 | 14 => {
             let (kw, ch) = match ct {
@@ -80,6 +94,16 @@ pub(crate) fn dissect_sctp(
             params.chunk = Some(String::from("shutdown"));
         }
         _ => res.extend_from_slice(cb.get(4..).unwrap_or(&[])),
+    }
+    let tsn_opt = match ct {
+        0 | 3 | 7 if cb.len() >= 8 => Some(be_u32(cb, 4)),
+        1 | 2 if cb.len() >= 20 => Some(be_u32(cb, 16)),
+        _ => None,
+    };
+    if let Some(tsn) = tsn_opt
+        && tsn != 1000
+    {
+        let _ = write!(t, " tsn {tsn}");
     }
     if vtag != 0 {
         let _ = write!(t, " vtag 0x{vtag:08x}");

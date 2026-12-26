@@ -16,9 +16,9 @@ pub fn build_rohcinip_payload(
     spec: &RohcinipSpec,
     payload_bytes: &[u8],
 ) -> Vec<u8> {
-    let _ = spec;
-    let mut body = Vec::with_capacity(DEFAULT_BODY.len() + payload_bytes.len());
-    body.extend_from_slice(DEFAULT_BODY);
+    let base = spec.rohcpkt.as_deref().unwrap_or(DEFAULT_BODY);
+    let mut body = Vec::with_capacity(base.len() + payload_bytes.len());
+    body.extend_from_slice(base);
     if !payload_bytes.is_empty() {
         body.extend_from_slice(payload_bytes);
     }

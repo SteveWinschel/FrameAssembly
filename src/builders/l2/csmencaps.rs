@@ -21,9 +21,39 @@ pub fn build_csmencaps_frame(
     spec: &CsmencapsSpec,
     payload_bytes: &[u8],
 ) -> Result<Vec<u8>, CompilerError> {
-    let _ = spec;
     let mut body = Vec::with_capacity(DEFAULT_BODY.len() + payload_bytes.len());
     body.extend_from_slice(DEFAULT_BODY);
+    if let Some(v) = spec.opcode {
+        body[0..2].copy_from_slice(&v.to_be_bytes());
+    }
+    if let Some(v) = spec.seqnum {
+        body[2] = v;
+    }
+    if let Some(v) = spec.ctrl {
+        body[3] = v;
+    }
+    if let Some(v) = spec.channel {
+        body[4..6].copy_from_slice(&v.to_be_bytes());
+    }
+    if let Some(v) = spec.index {
+        body[6..8].copy_from_slice(&v.to_be_bytes());
+    }
+    if let Some(v) = spec.length {
+        body[8] = v;
+    }
+    if let Some(v) = spec.classid {
+        body[9] = v;
+    }
+    if let Some(v) = spec.typeid {
+        body[10] = v;
+    }
+    if let Some(data) = &spec.data {
+        let len = data.len().min(34);
+        body[12..12 + len].copy_from_slice(&data[..len]);
+        if data.len() > 34 {
+            body.extend_from_slice(&data[34..data.len().min(1400)]);
+        }
+    }
     if !payload_bytes.is_empty() {
         body.extend_from_slice(payload_bytes);
     }

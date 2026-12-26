@@ -11,6 +11,7 @@ import re
 import shutil
 import subprocess
 import sys
+import tempfile
 from pathlib import Path
 from typing import Any
 
@@ -73,9 +74,15 @@ REQUIRED_CHATML_SUBFIELDS = {
 
 REQUIRED_NEW_DPO_CATEGORIES = {
     "bare_flag_unexpected_arg",
+    "underscore_modifier",
     "multi_arg_modifier_arity",
+    "out_of_range_numeric_or_enum",
+    "invalid_transport_override",
     "wave3_semantic_bounds",
 }
+
+SFT_3TURN_ROLES = ("system", "user", "assistant")
+SFT_5TURN_ROLES = ("system", "user", "assistant", "user", "assistant")
 
 EXPECTED_RLVR_FAMILIES = {
     "single_protocol_constraints",
@@ -85,7 +92,7 @@ EXPECTED_RLVR_FAMILIES = {
     "mctp_multi_linktype",
 }
 
-EXPECTED_RELEASE_DATE = "2026-12-24"
+EXPECTED_RELEASE_DATE = "2026-12-26"
 EXPECTED_PROTOCOL_COUNT = 1175
 EXPECTED_CONFIG_COUNT = 7
 EXPECTED_SPLIT_COUNT = 13
@@ -395,19 +402,61 @@ def validate_chatml_list(
     return contents
 
 
-def extract_assistant_frasm(assistant_text: str, expected_frasm: str, context: str) -> str:
-    """Extracts the single fenced `.frasm` block from an assistant message and verifies parity."""
+def extract_any_assistant_frasm(assistant_text: str, context: str) -> str:
+    """Extracts the single non-empty fenced `.frasm` block from an assistant turn."""
     matches = FENCED_FRASM_PATTERN.findall(assistant_text)
     if len(matches) != 1:
         raise AssertionError(
             f"Expected exactly 1 fenced ```frameassembly block in {context}, found {len(matches)}"
         )
     extracted = matches[0].strip()
-    if extracted != expected_frasm.strip():
-        raise AssertionError(f"Assistant fenced .frasm block mismatch in {context}")
+    if not extracted:
+        raise AssertionError(f"Empty fenced .frasm block in {context}")
     if "host " not in extracted or "compile" not in extracted:
         raise AssertionError(f"Assistant .frasm block missing host/compile structure in {context}")
     return extracted
+
+
+def extract_assistant_frasm(assistant_text: str, expected_frasm: str, context: str) -> str:
+    """Extracts the single fenced `.frasm` block from an assistant message and verifies parity."""
+    extracted = extract_any_assistant_frasm(assistant_text, context)
+    if extracted != expected_frasm.strip():
+        raise AssertionError(f"Assistant fenced .frasm block mismatch in {context}")
+    return extracted
+
+
+def validate_sft_chatml_messages(
+    messages: Any,
+    expected_final_frasm: str,
+    context: str,
+    allow_5turn: bool = False,
+) -> tuple[list[str], list[str], bool]:
+    """Validates 3-turn or (when allowed) 5-turn SFT ChatML messages.
+
+    Returns `(user_turns, assistant_frasm_blocks, is_5turn)`.
+    """
+    if not isinstance(messages, list):
+        raise AssertionError(f"Expected ChatML message list in {context}, got {type(messages)}")
+    if len(messages) == 3:
+        contents = validate_chatml_list(messages, SFT_3TURN_ROLES, context)
+        if len(contents[0].encode("utf-8")) > 160:
+            raise AssertionError(f"Oversized system prompt in {context}")
+        final_frasm = extract_assistant_frasm(contents[2], expected_final_frasm, context)
+        return [contents[1]], [final_frasm], False
+    if allow_5turn and len(messages) == 5:
+        contents = validate_chatml_list(messages, SFT_5TURN_ROLES, context)
+        if len(contents[0].encode("utf-8")) > 160:
+            raise AssertionError(f"Oversized system prompt in {context}")
+        asst_1_frasm = extract_any_assistant_frasm(contents[2], f"{context} (assistant_1)")
+        validate_frasm_ips(asst_1_frasm, f"{context} (assistant_1)")
+        final_frasm = extract_assistant_frasm(
+            contents[4], expected_final_frasm, f"{context} (assistant_2)"
+        )
+        return [contents[1], contents[3]], [asst_1_frasm, final_frasm], True
+    expected_desc = "3-turn or 5-turn" if allow_5turn else "3-turn"
+    raise AssertionError(
+        f"Expected {expected_desc} ChatML messages in {context}, got length {len(messages)}"
+    )
 
 
 def find_optional_cli_binary() -> str | None:
@@ -467,6 +516,8 @@ def validate_splits() -> tuple[dict[str, tuple[int, int, str]], int]:
     split_protocols: dict[str, set[str]] = {}
     dpo_categories_by_split: dict[str, set[str]] = {}
     rlvr_families_by_split: dict[str, set[str]] = {}
+    turn_counts_3: dict[str, int] = {}
+    turn_counts_5: dict[str, int] = {}
     assistant_compile_samples: list[tuple[str, str]] = []
     file_stats: dict[str, tuple[int, int, str]] = {}
     total_records = 0
@@ -511,21 +562,32 @@ def validate_splits() -> tuple[dict[str, tuple[int, int, str]], int]:
                     frasm = record["frasm"]
                     if len(record["first_frame_hex"]) > 512:
                         raise AssertionError(f"first_frame_hex > 512 chars in {record_id}")
-                    sys_msg, usr_msg, asst_msg = validate_chatml_list(
+                    usr_turns, asst_blocks, is_5turn = validate_sft_chatml_messages(
                         record["messages"],
-                        ("system", "user", "assistant"),
+                        frasm,
                         f"{rel_path}:{record_id}",
+                        allow_5turn=True,
                     )
-                    if len(sys_msg.encode("utf-8")) > 160:
-                        raise AssertionError(f"Oversized system prompt in {record_id}")
-                    extracted = extract_assistant_frasm(asst_msg, frasm, f"{rel_path}:{record_id}")
+                    if is_5turn:
+                        turn_counts_5[rel_path] = turn_counts_5.get(rel_path, 0) + 1
+                        if turn_counts_5[rel_path] <= 8:
+                            assistant_compile_samples.append(
+                                (f"{rel_path}:{record_id} (assistant_1)", asst_blocks[0])
+                            )
+                    else:
+                        turn_counts_3[rel_path] = turn_counts_3.get(rel_path, 0) + 1
                     if count < 8:
-                        assistant_compile_samples.append((f"{rel_path}:{record_id}", extracted))
+                        assistant_compile_samples.append(
+                            (f"{rel_path}:{record_id}", asst_blocks[-1])
+                        )
                     validate_frasm_ips(frasm, f"{rel_path}:{record_id}")
                     split_protocols[rel_path].update(record["protocols"])
                     dst_prompts.add(normalized_hash(record["instruction"]))
-                    dst_prompts.add(normalized_hash(usr_msg))
+                    for u_turn in usr_turns:
+                        dst_prompts.add(normalized_hash(u_turn))
                     dst_frasms.add(normalized_hash(frasm))
+                    for a_blk in asst_blocks:
+                        dst_frasms.add(normalized_hash(a_blk))
                     dst_hexes.add(normalized_hash(record["first_frame_hex"]))
                 elif cfg == "pcap_decompile_and_redact":
                     counts = record["confidential_counts"]
@@ -534,22 +596,20 @@ def validate_splits() -> tuple[dict[str, tuple[int, int, str]], int]:
                             raise AssertionError(f"Invalid confidential_counts.{key} in {record_id}")
                     if len(record["first_frame_hex"]) > 512:
                         raise AssertionError(f"first_frame_hex > 512 chars in {record_id}")
-                    sys_msg, usr_msg, asst_msg = validate_chatml_list(
+                    usr_turns, asst_blocks, _ = validate_sft_chatml_messages(
                         record["messages"],
-                        ("system", "user", "assistant"),
+                        record["redacted_frasm"],
                         f"{rel_path}:{record_id}",
                     )
-                    if len(sys_msg.encode("utf-8")) > 160:
-                        raise AssertionError(f"Oversized system prompt in {record_id}")
-                    extracted = extract_assistant_frasm(
-                        asst_msg, record["redacted_frasm"], f"{rel_path}:{record_id}"
-                    )
                     if count < 8:
-                        assistant_compile_samples.append((f"{rel_path}:{record_id}", extracted))
+                        assistant_compile_samples.append(
+                            (f"{rel_path}:{record_id}", asst_blocks[-1])
+                        )
                     validate_frasm_ips(record["reversed_frasm"], f"{rel_path}:{record_id} (reversed)")
                     split_protocols[rel_path].update(record["protocols"])
                     dst_prompts.add(normalized_hash(record["instruction"]))
-                    dst_prompts.add(normalized_hash(usr_msg))
+                    for u_turn in usr_turns:
+                        dst_prompts.add(normalized_hash(u_turn))
                     dst_frasms.add(normalized_hash(record["reversed_frasm"]))
                     dst_frasms.add(normalized_hash(record["redacted_frasm"]))
                     dst_hexes.add(normalized_hash(record["first_frame_hex"]))
@@ -570,26 +630,35 @@ def validate_splits() -> tuple[dict[str, tuple[int, int, str]], int]:
                         raise AssertionError(f"Bad packet_delta in {record_id}")
                     if record["wire_byte_delta"] != record["target_wire_bytes"] - record["baseline_wire_bytes"]:
                         raise AssertionError(f"Bad wire_byte_delta in {record_id}")
-                    sys_msg, usr_msg, asst_msg = validate_chatml_list(
+                    usr_turns, asst_blocks, is_5turn = validate_sft_chatml_messages(
                         record["messages"],
-                        ("system", "user", "assistant"),
+                        record["target_frasm"],
                         f"{rel_path}:{record_id}",
+                        allow_5turn=True,
                     )
-                    if len(sys_msg.encode("utf-8")) > 160:
-                        raise AssertionError(f"Oversized system prompt in {record_id}")
-                    extracted = extract_assistant_frasm(
-                        asst_msg, record["target_frasm"], f"{rel_path}:{record_id}"
-                    )
+                    if is_5turn:
+                        turn_counts_5[rel_path] = turn_counts_5.get(rel_path, 0) + 1
+                        if turn_counts_5[rel_path] <= 8:
+                            assistant_compile_samples.append(
+                                (f"{rel_path}:{record_id} (assistant_1)", asst_blocks[0])
+                            )
+                    else:
+                        turn_counts_3[rel_path] = turn_counts_3.get(rel_path, 0) + 1
                     if count < 8:
-                        assistant_compile_samples.append((f"{rel_path}:{record_id}", extracted))
+                        assistant_compile_samples.append(
+                            (f"{rel_path}:{record_id}", asst_blocks[-1])
+                        )
                     validate_frasm_ips(record["baseline_frasm"], f"{rel_path}:{record_id} (baseline)")
                     if record["edit_type"] != "confidentiality_scrub":
                         validate_frasm_ips(record["target_frasm"], f"{rel_path}:{record_id} (target)")
                     split_protocols[rel_path].update(record["protocols"])
                     dst_prompts.add(normalized_hash(record["instruction"]))
-                    dst_prompts.add(normalized_hash(usr_msg))
+                    for u_turn in usr_turns:
+                        dst_prompts.add(normalized_hash(u_turn))
                     dst_frasms.add(normalized_hash(record["baseline_frasm"]))
                     dst_frasms.add(normalized_hash(record["target_frasm"]))
+                    for a_blk in asst_blocks:
+                        dst_frasms.add(normalized_hash(a_blk))
                 elif cfg == "wire_hex_to_frasm_and_summary":
                     if record["linktype"] not in (1, 276):
                         raise AssertionError(f"Unexpected linktype {record['linktype']} in {record_id}")
@@ -599,22 +668,20 @@ def validate_splits() -> tuple[dict[str, tuple[int, int, str]], int]:
                     for key in REQUIRED_FRAME_SUMMARY_SUBFIELDS:
                         if key not in summary or not isinstance(summary[key], str) or not summary[key]:
                             raise AssertionError(f"Invalid frame_summary.{key} in {record_id}")
-                    sys_msg, usr_msg, asst_msg = validate_chatml_list(
+                    usr_turns, asst_blocks, _ = validate_sft_chatml_messages(
                         record["messages"],
-                        ("system", "user", "assistant"),
+                        record["decompiled_frasm"],
                         f"{rel_path}:{record_id}",
                     )
-                    if len(sys_msg.encode("utf-8")) > 160:
-                        raise AssertionError(f"Oversized system prompt in {record_id}")
-                    extracted = extract_assistant_frasm(
-                        asst_msg, record["decompiled_frasm"], f"{rel_path}:{record_id}"
-                    )
                     if count < 8:
-                        assistant_compile_samples.append((f"{rel_path}:{record_id}", extracted))
+                        assistant_compile_samples.append(
+                            (f"{rel_path}:{record_id}", asst_blocks[-1])
+                        )
                     validate_frasm_ips(record["decompiled_frasm"], f"{rel_path}:{record_id}")
                     split_protocols[rel_path].update(record["protocols"])
                     dst_prompts.add(normalized_hash(record["instruction"]))
-                    dst_prompts.add(normalized_hash(usr_msg))
+                    for u_turn in usr_turns:
+                        dst_prompts.add(normalized_hash(u_turn))
                     dst_frasms.add(normalized_hash(record["decompiled_frasm"]))
                     dst_hexes.add(normalized_hash(record["frame_hex"]))
                 elif cfg == "rlvr_verifiable_tasks":
@@ -684,6 +751,19 @@ def validate_splits() -> tuple[dict[str, tuple[int, int, str]], int]:
             f"Expected {EXPECTED_TOTAL_RECORDS} total records, found {total_records}"
         )
 
+    for multiturn_split in (
+        "data/text_to_frasm/train.jsonl",
+        "data/text_to_frasm/test.jsonl",
+        "data/frasm_edit_and_refactor/train.jsonl",
+        "data/frasm_edit_and_refactor/test.jsonl",
+    ):
+        c3 = turn_counts_3.get(multiturn_split, 0)
+        c5 = turn_counts_5.get(multiturn_split, 0)
+        if c3 <= 0 or c5 < 100:
+            raise AssertionError(
+                f"{multiturn_split} ChatML turn mix invalid: 3-turn={c3}, 5-turn={c5}"
+            )
+
     for dpo_split in (
         "data/compiler_dpo_repair/train.jsonl",
         "data/compiler_dpo_repair/test.jsonl",
@@ -720,17 +800,25 @@ def validate_splits() -> tuple[dict[str, tuple[int, int, str]], int]:
 
     cli_bin = find_optional_cli_binary()
     if cli_bin is not None:
-        for label, snippet in assistant_compile_samples:
-            proc = subprocess.run(
-                [cli_bin, "-", "-"],
-                input=snippet.encode("utf-8"),
-                capture_output=True,
-                timeout=5.0,
-                check=False,
-            )
-            if proc.returncode != 0 or not proc.stdout:
-                err_msg = proc.stderr.decode("utf-8", errors="replace")
-                raise AssertionError(f"Assistant .frasm compile check failed for {label}:\n{err_msg}")
+        with tempfile.TemporaryDirectory(prefix="fa_verify_") as tmp_dir:
+            tmp_root = Path(tmp_dir)
+            in_path = tmp_root / "sample.frasm"
+            out_path = tmp_root / "sample.pcapng"
+            for label, snippet in assistant_compile_samples:
+                if out_path.exists():
+                    out_path.unlink()
+                in_path.write_bytes(snippet.encode("utf-8"))
+                proc = subprocess.run(
+                    [cli_bin, str(in_path), "-o", str(out_path)],
+                    capture_output=True,
+                    timeout=5.0,
+                    check=False,
+                )
+                if proc.returncode != 0 or not out_path.is_file() or out_path.stat().st_size == 0:
+                    err_msg = proc.stderr.decode("utf-8", errors="replace")
+                    raise AssertionError(
+                        f"Assistant .frasm compile check failed for {label}:\n{err_msg}"
+                    )
 
     return file_stats, total_records
 
@@ -752,8 +840,9 @@ def assert_structured_chatml_field(record_set: dict[str, Any], field_name: str, 
 
 
 def validate_metadata(file_stats: dict[str, tuple[int, int, str]]) -> None:
-    """Validates croissant.json (incl. RAI), dataset-metadata.json, .zenodo.json, CITATION.cff, README.md."""
+    """Validates protocols.json, croissant.json, dataset-metadata.json, .zenodo.json, CITATION.cff, README.md."""
     for meta_file in (
+        "protocols.json",
         "croissant.json",
         "dataset-metadata.json",
         ".zenodo.json",
@@ -768,6 +857,50 @@ def validate_metadata(file_stats: dict[str, tuple[int, int, str]]) -> None:
         if not path.is_file():
             raise AssertionError(f"Missing datasets/{meta_file}")
         check_no_nul_or_cr(path)
+
+    protocols_catalog = json.loads((DATASETS_ROOT / "protocols.json").read_text(encoding="utf-8"))
+    if not isinstance(protocols_catalog, dict):
+        raise AssertionError("datasets/protocols.json root must be a JSON object")
+    if protocols_catalog.get("frameassembly_version") != "3.9.0":
+        raise AssertionError(
+            f"datasets/protocols.json frameassembly_version != '3.9.0': "
+            f"{protocols_catalog.get('frameassembly_version')!r}"
+        )
+    if protocols_catalog.get("protocol_count") != EXPECTED_PROTOCOL_COUNT:
+        raise AssertionError(
+            f"datasets/protocols.json protocol_count != {EXPECTED_PROTOCOL_COUNT}: "
+            f"{protocols_catalog.get('protocol_count')!r}"
+        )
+    catalog_entries = protocols_catalog.get("protocols")
+    if not isinstance(catalog_entries, list) or len(catalog_entries) != EXPECTED_PROTOCOL_COUNT:
+        raise AssertionError(
+            f"datasets/protocols.json expected {EXPECTED_PROTOCOL_COUNT} protocol entries, "
+            f"found {len(catalog_entries) if isinstance(catalog_entries, list) else type(catalog_entries)}"
+        )
+    seen_catalog_keywords: set[str] = set()
+    for idx, entry in enumerate(catalog_entries):
+        if not isinstance(entry, dict):
+            raise AssertionError(f"datasets/protocols.json protocols[{idx}] is not a JSON object")
+        kw = entry.get("keyword")
+        if not isinstance(kw, str) or not kw:
+            raise AssertionError(f"datasets/protocols.json protocols[{idx}] missing keyword")
+        if kw in seen_catalog_keywords:
+            raise AssertionError(f"datasets/protocols.json duplicate protocol keyword {kw!r}")
+        seen_catalog_keywords.add(kw)
+        spec_summary = entry.get("spec_summary")
+        if not isinstance(spec_summary, str) or not spec_summary.strip():
+            raise AssertionError(f"datasets/protocols.json {kw!r} has empty spec_summary")
+        defaults = entry.get("defaults")
+        if not isinstance(defaults, str) or not defaults.strip():
+            raise AssertionError(f"datasets/protocols.json {kw!r} has empty defaults")
+    expected_registry_keywords = load_registry_protocols()
+    if seen_catalog_keywords != expected_registry_keywords:
+        missing_kw = sorted(expected_registry_keywords - seen_catalog_keywords)
+        extra_kw = sorted(seen_catalog_keywords - expected_registry_keywords)
+        raise AssertionError(
+            f"datasets/protocols.json registry parity mismatch: "
+            f"missing={missing_kw[:15]}, extra={extra_kw[:15]}"
+        )
 
     croissant = json.loads((DATASETS_ROOT / "croissant.json").read_text(encoding="utf-8"))
     if croissant.get("conformsTo") != "http://mlcommons.org/croissant/1.0":
@@ -885,7 +1018,7 @@ def validate_metadata(file_stats: dict[str, tuple[int, int, str]]) -> None:
         raise AssertionError("Invalid .zenodo.json upload_type or license")
     if zenodo.get("access_right") != "open":
         raise AssertionError("Invalid .zenodo.json access_right (expected 'open')")
-    if zenodo.get("version") != "3.8.0":
+    if zenodo.get("version") != "3.9.0":
         raise AssertionError("Invalid .zenodo.json version")
     if zenodo.get("publication_date") != EXPECTED_RELEASE_DATE:
         raise AssertionError(
@@ -898,7 +1031,7 @@ def validate_metadata(file_stats: dict[str, tuple[int, int, str]]) -> None:
     for needle in (
         "cff-version: 1.2.0",
         "type: dataset",
-        'version: "3.8.0"',
+        'version: "3.9.0"',
         f'date-released: "{EXPECTED_RELEASE_DATE}"',
         "license: MIT",
     ):
@@ -961,10 +1094,13 @@ def main() -> int:
         f"OK: {EXPECTED_PROTOCOL_COUNT}/{EXPECTED_PROTOCOL_COUNT} stratified protocol recall in all "
         f"{EXPECTED_SPLIT_COUNT} individual splits"
     )
-    print("OK: valid ChatML messages/prompt/completion roles & compilable assistant .frasm blocks")
+    print(
+        "OK: valid 3-turn & 5-turn ChatML messages/prompt/completion roles & compilable assistant .frasm blocks"
+    )
     print("OK: zero cross-split train/test/eval leakage (prompts, .frasm, hex)")
     print(
-        f"OK: zero 0x00/0x0D bytes; Croissant 1.0 + RAI, Kaggle, Zenodo, CITATION.cff ({EXPECTED_RELEASE_DATE}), README.md"
+        f"OK: zero 0x00/0x0D bytes; protocols.json ({EXPECTED_PROTOCOL_COUNT}), Croissant 1.0 + RAI, "
+        f"Kaggle, Zenodo, CITATION.cff ({EXPECTED_RELEASE_DATE}), README.md"
     )
     return 0
 

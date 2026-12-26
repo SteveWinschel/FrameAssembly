@@ -318,6 +318,12 @@ pub(crate) fn dispatch_schema_field<'i, 'a>(
         crate::ast::registry::OsiLayer::L7 => {
             super::l7::dispatch::dispatch_l7_schema_field(proto, input)
         }
-        crate::ast::registry::OsiLayer::L4 => Err(ErrMode::Backtrack(ContextError::new())),
+        crate::ast::registry::OsiLayer::L4 => match proto {
+            Protocol::Cltp => super::l3::dispatch::dispatch_l3_schema_field(proto, input),
+            Protocol::Ipxspx | Protocol::Xnsspp => {
+                super::l2::dispatch::dispatch_l2_schema_field(proto, input)
+            }
+            _ => Err(ErrMode::Backtrack(ContextError::new())),
+        },
     }
 }

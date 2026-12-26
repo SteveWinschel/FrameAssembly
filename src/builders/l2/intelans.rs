@@ -15,15 +15,29 @@ pub(crate) const DEFAULT_BODY: &[u8] = &[
     0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00,
 ];
 
-/// Builds a `intelans` Ethernet frame from `spec` and `payload_bytes`.
+/// Builds an `intelans` Ethernet frame from `spec` and `payload_bytes`.
 pub fn build_intelans_frame(
     ctx: &WireContext<'_>,
     spec: &IntelansSpec,
     payload_bytes: &[u8],
 ) -> Result<Vec<u8>, CompilerError> {
-    let _ = spec;
     let mut body = Vec::with_capacity(DEFAULT_BODY.len() + payload_bytes.len());
     body.extend_from_slice(DEFAULT_BODY);
+    if let Some(v) = spec.appid {
+        body[0..2].copy_from_slice(&v.to_be_bytes());
+    }
+    if let Some(v) = spec.revid {
+        body[2..4].copy_from_slice(&v.to_be_bytes());
+    }
+    if let Some(v) = spec.seqnum {
+        body[4..8].copy_from_slice(&v.to_be_bytes());
+    }
+    if let Some(v) = spec.senderid {
+        body[8..12].copy_from_slice(&v.to_be_bytes());
+    }
+    if let Some(v) = spec.teamid {
+        body[12..16].copy_from_slice(&v.to_be_bytes());
+    }
     if !payload_bytes.is_empty() {
         body.extend_from_slice(payload_bytes);
     }

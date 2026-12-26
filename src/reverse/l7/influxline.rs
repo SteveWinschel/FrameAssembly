@@ -11,13 +11,24 @@ use crate::reverse::{ProtocolDissection, push_if, push_str_if, sd};
 
 /// Attempts to dissect an `influxline` wire payload back into canonical `.frasm` tokens.
 pub(crate) fn dissect_influxline(payload: &[u8]) -> Option<ProtocolDissection> {
-    let is_http = payload.starts_with(b"POST ") || payload.starts_with(b"HTTP/1.");
-    if !is_http || find_subslice(payload, b"/api/v2/write").is_none() {
-        return None;
-    }
+    find_subslice(payload, b"/api/v2/write")?;
     let (hdrs, body) = split_crlf_headers(payload)?;
     let mut lines = hdrs.split("\r\n");
     let start_line = lines.next()?;
+    if !start_line.starts_with("HTTP/1.") {
+        let mut parts = start_line.split(' ');
+        let method = parts.next()?;
+        let _uri = parts.next()?;
+        let ver = parts.next()?;
+        if method.is_empty()
+            || !method
+                .bytes()
+                .all(|b| b.is_ascii_alphanumeric() || b == b'-' || b == b'_')
+            || !ver.starts_with("HTTP/1.")
+        {
+            return None;
+        }
+    }
     let mut hosthdr = "";
     let mut content_len: Option<usize> = None;
     for line in lines {

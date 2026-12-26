@@ -19,6 +19,7 @@ pub(crate) fn dissect_moprc(payload: &[u8]) -> Option<ProtocolDissection> {
     let mopfunc = *payload.get(2)?;
     let mopres = *payload.get(3)?;
     let data_end = usize::from(moplen).saturating_add(2).min(payload.len());
+    let resid_start = data_end.max(4);
     let mopdata = if data_end > 4 {
         payload.get(4..data_end).unwrap_or(&[])
     } else {
@@ -30,7 +31,7 @@ pub(crate) fn dissect_moprc(payload: &[u8]) -> Option<ProtocolDissection> {
     push_if(&mut tokens, "mopres", mopres, 0);
     push_bytes_if(&mut tokens, "mopdata", mopdata, &[]);
     let resid = if payload.len() >= def.len()
-        && payload.get(data_end..def.len()) == def.get(data_end..def.len())
+        && payload.get(resid_start..def.len()) == def.get(resid_start..def.len())
     {
         payload.get(def.len()..).unwrap_or(&[]).to_vec()
     } else {

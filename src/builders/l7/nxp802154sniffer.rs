@@ -7,10 +7,8 @@ use alloc::vec::Vec;
 use crate::ast::Nxp802154snifferSpec;
 use crate::builders::WireContext;
 
-/// Default zero-modifier `nxp802154sniffer` wire payload verified against `sharkd 4.6.10`.
-pub(crate) const DEFAULT_BODY: &[u8] = &[
-    0x00, 0x00, 0x00, 0x01, 0x53, 0x4E, 0x46, 0x00, 0x0B, 0x64, 0x05, 0x00, 0x00, 0x00, 0x00, 0x00,
-];
+/// Default 5-byte IEEE 802.15.4 frame placeholder.
+pub(crate) const DEFAULT_WPAN: [u8; 5] = [0x00; 5];
 
 /// Builds a `nxp802154sniffer` wire payload from `spec` and `payload_bytes`.
 pub fn build_nxp802154sniffer_payload(
@@ -18,9 +16,18 @@ pub fn build_nxp802154sniffer_payload(
     spec: &Nxp802154snifferSpec<'_>,
     payload_bytes: &[u8],
 ) -> Vec<u8> {
-    let _ = spec;
-    let mut body = Vec::with_capacity(DEFAULT_BODY.len() + payload_bytes.len());
-    body.extend_from_slice(DEFAULT_BODY);
+    let snifferid = spec.snifferid.unwrap_or("SNF").as_bytes();
+    let id_len = snifferid.len().min(32);
+    let wpan = spec.wpanbytes.as_deref().unwrap_or(&DEFAULT_WPAN);
+    let wpan_len = wpan.len().min(127);
+    let mut body = Vec::with_capacity(8 + id_len + wpan_len + payload_bytes.len());
+    body.extend_from_slice(&spec.timestamp.unwrap_or(1).to_be_bytes());
+    body.extend_from_slice(&snifferid[..id_len]);
+    body.push(0x00);
+    body.push(spec.channel.unwrap_or(11));
+    body.push(spec.lqi.unwrap_or(100));
+    body.push(wpan_len as u8);
+    body.extend_from_slice(&wpan[..wpan_len]);
     if !payload_bytes.is_empty() {
         body.extend_from_slice(payload_bytes);
     }

@@ -2,30 +2,12 @@
 //!
 //! Standard: OpenADR 2.0b Profile Spec (<https://www.openadr.org/specification>).
 
+use alloc::string::String;
 use alloc::vec::Vec;
+use core::fmt::Write as _;
 
 use crate::ast::OpenadrSpec;
 use crate::builders::WireContext;
-
-/// Default zero-modifier `openadr` wire payload verified against `sharkd 4.6.10`.
-pub(crate) const DEFAULT_BODY: &[u8] = &[
-    0x50, 0x4F, 0x53, 0x54, 0x20, 0x2F, 0x4F, 0x70, 0x65, 0x6E, 0x41, 0x44, 0x52, 0x32, 0x2F, 0x53,
-    0x69, 0x6D, 0x70, 0x6C, 0x65, 0x2F, 0x32, 0x2E, 0x30, 0x62, 0x2F, 0x45, 0x69, 0x45, 0x76, 0x65,
-    0x6E, 0x74, 0x20, 0x48, 0x54, 0x54, 0x50, 0x2F, 0x31, 0x2E, 0x31, 0x0D, 0x0A, 0x48, 0x6F, 0x73,
-    0x74, 0x3A, 0x20, 0x76, 0x74, 0x6E, 0x2E, 0x65, 0x78, 0x61, 0x6D, 0x70, 0x6C, 0x65, 0x2E, 0x74,
-    0x65, 0x73, 0x74, 0x0D, 0x0A, 0x43, 0x6F, 0x6E, 0x74, 0x65, 0x6E, 0x74, 0x2D, 0x54, 0x79, 0x70,
-    0x65, 0x3A, 0x20, 0x61, 0x70, 0x70, 0x6C, 0x69, 0x63, 0x61, 0x74, 0x69, 0x6F, 0x6E, 0x2F, 0x78,
-    0x6D, 0x6C, 0x0D, 0x0A, 0x43, 0x6F, 0x6E, 0x74, 0x65, 0x6E, 0x74, 0x2D, 0x4C, 0x65, 0x6E, 0x67,
-    0x74, 0x68, 0x3A, 0x20, 0x31, 0x30, 0x38, 0x0D, 0x0A, 0x43, 0x6F, 0x6E, 0x6E, 0x65, 0x63, 0x74,
-    0x69, 0x6F, 0x6E, 0x3A, 0x20, 0x63, 0x6C, 0x6F, 0x73, 0x65, 0x0D, 0x0A, 0x0D, 0x0A, 0x3C, 0x6F,
-    0x61, 0x64, 0x72, 0x50, 0x61, 0x79, 0x6C, 0x6F, 0x61, 0x64, 0x3E, 0x3C, 0x6F, 0x61, 0x64, 0x72,
-    0x52, 0x65, 0x71, 0x75, 0x65, 0x73, 0x74, 0x45, 0x76, 0x65, 0x6E, 0x74, 0x3E, 0x3C, 0x72, 0x65,
-    0x71, 0x75, 0x65, 0x73, 0x74, 0x49, 0x44, 0x3E, 0x31, 0x3C, 0x2F, 0x72, 0x65, 0x71, 0x75, 0x65,
-    0x73, 0x74, 0x49, 0x44, 0x3E, 0x3C, 0x76, 0x65, 0x6E, 0x49, 0x44, 0x3E, 0x76, 0x65, 0x6E, 0x30,
-    0x31, 0x3C, 0x2F, 0x76, 0x65, 0x6E, 0x49, 0x44, 0x3E, 0x3C, 0x2F, 0x6F, 0x61, 0x64, 0x72, 0x52,
-    0x65, 0x71, 0x75, 0x65, 0x73, 0x74, 0x45, 0x76, 0x65, 0x6E, 0x74, 0x3E, 0x3C, 0x2F, 0x6F, 0x61,
-    0x64, 0x72, 0x50, 0x61, 0x79, 0x6C, 0x6F, 0x61, 0x64, 0x3E,
-];
 
 /// Builds a `openadr` wire payload from `spec` and `payload_bytes`.
 pub fn build_openadr_payload(
@@ -33,11 +15,81 @@ pub fn build_openadr_payload(
     spec: &OpenadrSpec<'_>,
     payload_bytes: &[u8],
 ) -> Vec<u8> {
-    let _ = spec;
-    let mut body = Vec::with_capacity(DEFAULT_BODY.len() + payload_bytes.len());
-    body.extend_from_slice(DEFAULT_BODY);
-    if !payload_bytes.is_empty() {
-        body.extend_from_slice(payload_bytes);
+    let ver = spec.version.unwrap_or("2.0b");
+    let is_v3 = ver == "3.0";
+    let oadrmsg = spec.oadrmsg.unwrap_or("oadrRequestEvent");
+    let reqid = spec.reqid.unwrap_or("1");
+    let venid = spec.venid.unwrap_or("ven01");
+    let built_body = if let Some(b) = spec.body {
+        String::from(b)
+    } else if is_v3 {
+        let mut j = String::new();
+        let _ = write!(
+            j,
+            "{{\"oadrMsg\":\"{oadrmsg}\",\"requestID\":\"{reqid}\",\"venID\":\"{venid}\""
+        );
+        if let Some(vtn) = spec.vtnid {
+            let _ = write!(j, ",\"vtnID\":\"{vtn}\"");
+        }
+        if let Some(ev) = spec.eventid {
+            let _ = write!(j, ",\"eventID\":\"{ev}\"");
+        }
+        j.push('}');
+        j
+    } else {
+        let mut x = String::new();
+        let _ = write!(
+            x,
+            "<oadrPayload><{oadrmsg}><requestID>{reqid}</requestID><venID>{venid}</venID>"
+        );
+        if let Some(vtn) = spec.vtnid {
+            let _ = write!(x, "<vtnID>{vtn}</vtnID>");
+        }
+        if let Some(ev) = spec.eventid {
+            let _ = write!(x, "<eventID>{ev}</eventID>");
+        }
+        let _ = write!(x, "</{oadrmsg}></oadrPayload>");
+        x
+    };
+    let ctype = if is_v3 {
+        "application/json"
+    } else {
+        "application/xml"
+    };
+    let mut head = String::new();
+    if let Some(status) = spec.status {
+        let reason = match status {
+            200 => "OK",
+            201 => "Created",
+            400 => "Bad Request",
+            404 => "Not Found",
+            _ => "OK",
+        };
+        let _ = write!(
+            head,
+            "HTTP/1.1 {status} {reason}\r\nContent-Type: {ctype}\r\nContent-Length: {}\r\nConnection: close\r\n\r\n",
+            built_body.len()
+        );
+    } else {
+        let method = spec.method.unwrap_or("POST");
+        let default_uri = if is_v3 {
+            "/openadr3/events"
+        } else {
+            "/OpenADR2/Simple/2.0b/EiEvent"
+        };
+        let uri = spec.uri.unwrap_or(default_uri);
+        let hosthdr = spec.hosthdr.unwrap_or("vtn.example.test");
+        let _ = write!(
+            head,
+            "{method} {uri} HTTP/1.1\r\nHost: {hosthdr}\r\nContent-Type: {ctype}\r\nContent-Length: {}\r\nConnection: close\r\n\r\n",
+            built_body.len()
+        );
     }
-    body
+    let mut out = Vec::with_capacity(head.len() + built_body.len() + payload_bytes.len());
+    out.extend_from_slice(head.as_bytes());
+    out.extend_from_slice(built_body.as_bytes());
+    if !payload_bytes.is_empty() {
+        out.extend_from_slice(payload_bytes);
+    }
+    out
 }

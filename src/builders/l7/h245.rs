@@ -7,20 +7,27 @@ use alloc::vec::Vec;
 use crate::ast::H245Spec;
 use crate::builders::WireContext;
 
-/// Default zero-modifier `h245` wire payload verified against `sharkd 4.6.10`.
-pub(crate) const DEFAULT_BODY: &[u8] = &[0x03, 0x00, 0x00, 0x06, 0x21, 0x00];
-
-/// Builds a `h245` wire payload from `spec` and `payload_bytes`.
+/// Builds an `h245` wire payload from `spec` and `payload_bytes`.
 pub fn build_h245_payload(
     _ctx: &WireContext<'_>,
     spec: &H245Spec,
     payload_bytes: &[u8],
 ) -> Vec<u8> {
-    let _ = spec;
-    let mut body = Vec::with_capacity(DEFAULT_BODY.len() + payload_bytes.len());
-    body.extend_from_slice(DEFAULT_BODY);
-    if !payload_bytes.is_empty() {
-        body.extend_from_slice(payload_bytes);
+    let per_default = [
+        ((spec.pdutype.unwrap_or(1) & 0x03) << 5) | (spec.msgchoice.unwrap_or(1) & 0x1F),
+        spec.decision.unwrap_or(0) & 0x01,
+    ];
+    let per = spec.perbytes.as_deref().unwrap_or(&per_default);
+    let tpkt = spec.tpkt.unwrap_or(true);
+    let mut out = Vec::with_capacity(if tpkt { 4 } else { 0 } + per.len() + payload_bytes.len());
+    if tpkt {
+        let total = u16::try_from(4usize.saturating_add(per.len())).unwrap_or(u16::MAX);
+        out.extend_from_slice(&[0x03, 0x00]);
+        out.extend_from_slice(&total.to_be_bytes());
     }
-    body
+    out.extend_from_slice(per);
+    if !payload_bytes.is_empty() {
+        out.extend_from_slice(payload_bytes);
+    }
+    out
 }

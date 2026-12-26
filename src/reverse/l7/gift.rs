@@ -21,7 +21,7 @@ pub(crate) fn dissect_gift(payload: &[u8]) -> Option<ProtocolDissection> {
     let line = core::str::from_utf8(payload.get(..end_rel)?).ok()?;
     let sp = line.find(' ')?;
     let cmd = line.get(..sp)?;
-    if cmd.is_empty() || !cmd.bytes().all(|b| b.is_ascii_uppercase()) {
+    if cmd.is_empty() || !cmd.bytes().all(|b| b.is_ascii_alphanumeric()) {
         return None;
     }
     let client = extract_paren(line, "client(")?;

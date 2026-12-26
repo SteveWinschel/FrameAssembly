@@ -7,22 +7,27 @@ use alloc::vec::Vec;
 use crate::ast::BeegfsSpec;
 use crate::builders::WireContext;
 
-/// Default zero-modifier `beegfs` wire payload verified against `sharkd 4.6.10`.
-pub(crate) const DEFAULT_BODY: &[u8] = &[
-    0x10, 0x00, 0x00, 0x00, 0x01, 0x00, 0x00, 0x00, 0x01, 0x00, 0x00, 0x00, 0x01, 0x00, 0x00, 0x00,
-];
-
 /// Builds a `beegfs` wire payload from `spec` and `payload_bytes`.
 pub fn build_beegfs_payload(
     _ctx: &WireContext<'_>,
     spec: &BeegfsSpec,
     payload_bytes: &[u8],
 ) -> Vec<u8> {
-    let _ = spec;
-    let mut body = Vec::with_capacity(DEFAULT_BODY.len() + payload_bytes.len());
-    body.extend_from_slice(DEFAULT_BODY);
+    let body_bytes = spec.body.as_deref().unwrap_or(&[]);
+    let msglen = spec
+        .msglen
+        .unwrap_or_else(|| u32::try_from(16usize.saturating_add(body_bytes.len())).unwrap_or(16));
+    let mut out = Vec::with_capacity(16 + body_bytes.len() + payload_bytes.len());
+    out.extend_from_slice(&msglen.to_le_bytes());
+    out.extend_from_slice(&spec.msgtype.unwrap_or(1).to_le_bytes());
+    out.extend_from_slice(&spec.targetid.unwrap_or(0).to_le_bytes());
+    out.push(spec.protomaj.unwrap_or(1));
+    out.push(spec.flags.unwrap_or(0));
+    out.extend_from_slice(&[0x00, 0x00]);
+    out.extend_from_slice(&spec.sequence.unwrap_or(1).to_le_bytes());
+    out.extend_from_slice(body_bytes);
     if !payload_bytes.is_empty() {
-        body.extend_from_slice(payload_bytes);
+        out.extend_from_slice(payload_bytes);
     }
-    body
+    out
 }

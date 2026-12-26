@@ -20,12 +20,14 @@ pub(crate) fn dissect_wpaneth(payload: &[u8]) -> Option<ProtocolDissection> {
     let panid = c_le_u16(payload, 3)?;
     let dstshort = c_le_u16(payload, 5)?;
     let srcshort = c_le_u16(payload, 7)?;
-    // Trim trailing zero padding after FCS if it matches default 46B Ethernet padding.
-    let frame_slice =
-        if payload.len() == def.len() && payload.get(13..def.len()) == Some(&[0u8; 33]) {
-            payload.get(..13)?
+    let (frame_slice, residual_payload) =
+        if payload.len() >= def.len() && payload.get(13..def.len()) == Some(&[0u8; 33]) {
+            (
+                payload.get(..13)?,
+                payload.get(def.len()..).unwrap_or(&[]).to_vec(),
+            )
         } else {
-            payload
+            (payload, Vec::new())
         };
     let (body_no_fcs, has_fcs) = if frame_slice.len() >= 11 {
         let cand_end = frame_slice.len() - 2;
@@ -53,7 +55,7 @@ pub(crate) fn dissect_wpaneth(payload: &[u8]) -> Option<ProtocolDissection> {
     Some(ProtocolDissection {
         protocol: Protocol::Wpaneth,
         tokens,
-        residual_payload: Vec::new(),
+        residual_payload,
         explicit_transport: None,
     })
 }

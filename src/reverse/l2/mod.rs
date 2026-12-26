@@ -80,7 +80,7 @@ pub(crate) fn dissect_packet(frame: NormalizedFrame) -> DissectedPacket {
         && be_u16(bytes, 0) == 0x00FA
         && be_u16(bytes, 8) == 290
     {
-        let mctp_payload = &bytes[20..];
+        let mctp_payload = bytes.get(20..).unwrap_or(&[]);
         let mctp_owned = mctp_payload.to_vec();
         let dissection = mctpc::dissect_mctpc(mctp_payload)
             .or_else(|| pldm::dissect_pldm(mctp_payload))
@@ -147,7 +147,7 @@ pub(crate) fn dissect_packet(frame: NormalizedFrame) -> DissectedPacket {
     let pre_mpls_offset = offset;
     let had_mpls_et = matches!(ethertype, 0x8847 | 0x8848);
     mpls::peel_mpls(bytes, dst_mac, &mut ethertype, &mut offset, &mut l2);
-    let mpls_raw = had_mpls_et.then(|| &bytes[pre_mpls_offset..]);
+    let mpls_raw = had_mpls_et.then(|| bytes.get(pre_mpls_offset..).unwrap_or(&[]));
 
     // 3. Handle IEEE 802.3 length framing and RFC 1042 802.2 LLC/SNAP headers.
     let mut l2_end = bytes.len();
@@ -160,15 +160,23 @@ pub(crate) fn dissect_packet(frame: NormalizedFrame) -> DissectedPacket {
             .saturating_add(usize::from(ethertype))
             .min(bytes.len());
         l2_end = end;
-        if end >= offset + 8 && bytes[offset..offset + 6] == [0xAA, 0xAA, 0x03, 0x00, 0x00, 0x0C] {
+        if end >= offset + 8
+            && bytes.get(offset..offset + 6) == Some(&[0xAA, 0xAA, 0x03, 0x00, 0x00, 0x0C])
+        {
             cisco_pid = Some(be_u16(bytes, offset + 6));
             offset += 8;
-        } else if end >= offset + 3 && bytes[offset..offset + 3] == [0xFE, 0xFE, 0x03] {
+        } else if end >= offset + 3 && bytes.get(offset..offset + 3) == Some(&[0xFE, 0xFE, 0x03]) {
             is_isis = true;
             offset += 3;
         } else if end >= offset + 8
-            && bytes[offset..offset + 6] == [0xAA, 0xAA, 0x03, 0x00, 0x00, 0x00]
-            && !bytes[offset..].starts_with(&crate::builders::l2::snap::DEFAULT_BODY[..28])
+            && bytes.get(offset..offset + 6) == Some(&[0xAA, 0xAA, 0x03, 0x00, 0x00, 0x00])
+            && bytes.get(offset..).is_some_and(|s| {
+                !s.starts_with(
+                    crate::builders::l2::snap::DEFAULT_BODY
+                        .get(..28)
+                        .unwrap_or(&[]),
+                )
+            })
         {
             ethertype = be_u16(bytes, offset + 6);
             offset += 8;
@@ -190,7 +198,7 @@ pub(crate) fn dissect_packet(frame: NormalizedFrame) -> DissectedPacket {
     }
 
     let inner_ethertype = ethertype;
-    let l2_slice = &bytes[offset.min(l2_end)..l2_end];
+    let l2_slice = bytes.get(offset.min(l2_end)..l2_end).unwrap_or(&[]);
     let l2_payload = l2_slice.to_vec();
     let (mut src_ip, mut dst_ip, mut has_ip_header, mut ip_proto) = (None, None, false, None);
     let (mut l3, mut l4) = (L3Modifiers::default(), L4Modifiers::default());
@@ -439,7 +447,7 @@ pub(crate) fn dissect_packet(frame: NormalizedFrame) -> DissectedPacket {
         isis::dissect_isis(&l2_payload, src_mac)
     } else if ethertype == 0x88E5 {
         macsec::dissect_macsec(&l2_payload, src_mac)
-    } else if ethertype == 0x8808 && l2_payload.len() >= 2 && l2_payload[0..2] == [0x01, 0x01] {
+    } else if ethertype == 0x8808 && l2_payload.get(0..2) == Some(&[0x01, 0x01]) {
         pfc::dissect_pfc(&l2_payload)
     } else if matches!(ethertype, 0x8863 | 0x8864) {
         pppoe::dissect_pppoe(&l2_payload, ethertype)
@@ -511,18 +519,24 @@ pub(crate) fn dissect_packet(frame: NormalizedFrame) -> DissectedPacket {
         arp::dissect_arp(&l2_payload, src_mac, dst_mac, &mut src_ip, &mut dst_ip)
     } else if ethertype == 0x88CC {
         lldp::dissect_lldp(&l2_payload, src_mac)
-    } else if ethertype <= 1500 && l2_payload.len() >= 7 && l2_payload[0..3] == [0x42, 0x42, 0x03] {
-        stp::dissect_stp(&l2_payload[3..], src_mac)
+    } else if ethertype <= 1500
+        && l2_payload.len() >= 7
+        && l2_payload.get(0..3) == Some(&[0x42, 0x42, 0x03])
+    {
+        stp::dissect_stp(l2_payload.get(3..).unwrap_or(&[]), src_mac)
     } else if ethertype == 0x8809
         && l2_payload.first() == Some(&0x03)
         && let Some(dissection) = efmoam::dissect_efmoam(&l2_payload)
     {
         dissection
-    } else if ethertype == 0x8809 && l2_payload.len() >= 110 && l2_payload[0..2] == [0x01, 0x01] {
+    } else if ethertype == 0x8809
+        && l2_payload.len() >= 110
+        && l2_payload.get(0..2) == Some(&[0x01, 0x01])
+    {
         lacp::dissect_lacp(&l2_payload, src_mac, dst_mac)
     } else if ethertype == 0x888E
+        && l2_payload.get(1) == Some(&5)
         && l2_payload.len() >= 4
-        && l2_payload[1] == 5
         && let Some(dissection) = mka::dissect_mka(&l2_payload)
     {
         dissection

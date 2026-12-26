@@ -15,14 +15,17 @@ use crate::reverse::{ProtocolDissection, be_u16, be_u32, be_u64, push_hex, push_
 
 /// Decompiles an `openflow` SDN message over TCP port `6653` / `6633` into a [`ProtocolDissection`].
 pub(crate) fn dissect_openflow(b: &[u8]) -> Option<ProtocolDissection> {
-    if b.len() < 8 || !matches!(b[0], 1..=6) {
+    let ver = *b.first()?;
+    let msg_type = *b.get(1)?;
+    if b.len() < 8 || !matches!(ver, 1..=6) {
         return None;
     }
-    let (body, mut t, mut res) = (&b[8..], String::from("openflow"), Vec::new());
-    push_if(&mut t, "version", b[0], 4);
-    match b[1] {
+    let body = b.get(8..)?;
+    let (mut t, mut res) = (String::from("openflow"), Vec::new());
+    push_if(&mut t, "version", ver, 4);
+    match msg_type {
         0 | 2 | 3 | 5 | 13 => {
-            t.push_str(match b[1] {
+            t.push_str(match msg_type {
                 0 => " hello",
                 2 => " echoreq",
                 3 => " echoreply",
@@ -34,14 +37,14 @@ pub(crate) fn dissect_openflow(b: &[u8]) -> Option<ProtocolDissection> {
         6 if body.len() >= 24 => {
             t.push_str(" featuresreply");
             push_hex(&mut t, "dpid", be_u64(body, 0), 1, 1);
-            push_if(&mut t, "tableid", body[12], 254);
+            push_if(&mut t, "tableid", body.get(12).copied().unwrap_or(0), 254);
             push_if(&mut t, "priority", be_u32(body, 20) as u16, 0);
-            res.extend_from_slice(&body[24..]);
+            res.extend_from_slice(body.get(24..).unwrap_or(&[]));
         }
         10 => {
             t.push_str(" packetin");
-            if body.len() == 1 {
-                let _ = write!(t, " tableid {}", body[0]);
+            if let [single] = body {
+                let _ = write!(t, " tableid {single}");
             } else {
                 res.extend_from_slice(body);
             }
@@ -49,9 +52,9 @@ pub(crate) fn dissect_openflow(b: &[u8]) -> Option<ProtocolDissection> {
         14 if body.len() >= 48 => {
             t.push_str(" flowmod");
             push_hex(&mut t, "dpid", be_u64(body, 0), 0, 1);
-            push_if(&mut t, "tableid", body[16], 0);
+            push_if(&mut t, "tableid", body.get(16).copied().unwrap_or(0), 0);
             push_if(&mut t, "priority", be_u16(body, 22), 100);
-            res.extend_from_slice(&body[48..]);
+            res.extend_from_slice(body.get(48..).unwrap_or(&[]));
         }
         _ => return None,
     }

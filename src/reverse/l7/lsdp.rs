@@ -49,10 +49,13 @@ pub(crate) fn dissect_lsdp(payload: &[u8]) -> Option<ProtocolDissection> {
         if let Some(&nlen_u8) = payload.get(10) {
             let nlen = usize::from(nlen_u8);
             let nend = 11usize.checked_add(nlen)?;
-            if payload.len() >= nend + 5 {
-                if let Ok(nid) = core::str::from_utf8(payload.get(11..nend)?) {
-                    push_str_if(&mut t, "nodeid", nid, "");
-                }
+            let nbytes = payload.get(11..nend);
+            if payload.len() >= nend + 5
+                && let Some(nb) = nbytes
+                && let Ok(nid) = core::str::from_utf8(nb)
+                && nid.bytes().all(|b| b.is_ascii_graphic() || b == b' ')
+            {
+                push_str_if(&mut t, "nodeid", nid, "");
                 let ip_b: [u8; 4] = payload.get(nend..nend + 4)?.try_into().ok()?;
                 let ip = Ipv4Addr::from(ip_b);
                 if ip != Ipv4Addr::UNSPECIFIED {
@@ -69,11 +72,12 @@ pub(crate) fn dissect_lsdp(payload: &[u8]) -> Option<ProtocolDissection> {
                         let v_end = k_end + 1 + usize::from(vl);
                         if let (Ok(ks), Some(vb)) =
                             (core::str::from_utf8(kb), payload.get(k_end + 1..v_end))
+                            && ks.bytes().all(|b| b.is_ascii_graphic() || b == b' ')
+                            && let Ok(vs) = core::str::from_utf8(vb)
+                            && vs.bytes().all(|b| b.is_ascii_graphic() || b == b' ')
                         {
                             push_str_if(&mut t, "txtkey", ks, "");
-                            if let Ok(vs) = core::str::from_utf8(vb) {
-                                push_str_if(&mut t, "txtval", vs, "");
-                            }
+                            push_str_if(&mut t, "txtval", vs, "");
                             end = v_end;
                         }
                     }

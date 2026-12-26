@@ -21,9 +21,51 @@ pub fn build_bier_frame(
     spec: &BierSpec,
     payload_bytes: &[u8],
 ) -> Result<Vec<u8>, CompilerError> {
-    let _ = spec;
     let mut body = Vec::with_capacity(DEFAULT_BODY.len() + payload_bytes.len());
     body.extend_from_slice(DEFAULT_BODY);
+    let mut bift_word = u32::from_be_bytes([body[0], body[1], body[2], body[3]]);
+    if let Some(v) = spec.biftid {
+        bift_word = (bift_word & 0x0000_0FFF) | ((v & 0x000F_FFFF) << 12);
+    }
+    if let Some(v) = spec.tcval {
+        bift_word = (bift_word & 0xFFFF_F1FF) | (u32::from(v & 0x07) << 9);
+    }
+    if let Some(v) = spec.sbit {
+        bift_word = (bift_word & 0xFFFF_FEFF) | (u32::from(u8::from(v)) << 8);
+    }
+    if let Some(v) = spec.bierttl {
+        bift_word = (bift_word & 0xFFFF_FF00) | u32::from(v);
+    }
+    body[0..4].copy_from_slice(&bift_word.to_be_bytes());
+
+    let mut hdr_word = u32::from_be_bytes([body[4], body[5], body[6], body[7]]);
+    if let Some(v) = spec.nibble {
+        hdr_word = (hdr_word & 0x0FFF_FFFF) | (u32::from(v & 0x0F) << 28);
+    }
+    if let Some(v) = spec.ver {
+        hdr_word = (hdr_word & 0xF0FF_FFFF) | (u32::from(v & 0x0F) << 24);
+    }
+    if let Some(v) = spec.bsl {
+        hdr_word = (hdr_word & 0xFF0F_FFFF) | (u32::from(v & 0x0F) << 20);
+    }
+    if let Some(v) = spec.entropy {
+        hdr_word = (hdr_word & 0xFFF0_0000) | (v & 0x000F_FFFF);
+    }
+    body[4..8].copy_from_slice(&hdr_word.to_be_bytes());
+
+    if let Some(v) = spec.oam {
+        body[8] = ((v & 0x03) << 6) | (body[8] & 0x3F);
+    }
+    if let Some(v) = spec.proto {
+        body[9] = v;
+    }
+    if let Some(v) = spec.bfirid {
+        body[10..12].copy_from_slice(&v.to_be_bytes());
+    }
+    if let Some(bs) = &spec.bitstring {
+        let len = bs.len().min(8);
+        body[12..12 + len].copy_from_slice(&bs[..len]);
+    }
     if !payload_bytes.is_empty() {
         body.extend_from_slice(payload_bytes);
     }

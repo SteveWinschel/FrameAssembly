@@ -20,7 +20,7 @@ const FIELDS: &[FieldSpec] = &[
     },
     FieldSpec {
         name: "rq",
-        kind: FieldKind::Flag,
+        kind: FieldKind::Bool,
     },
     FieldSpec {
         name: "dgram",

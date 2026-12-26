@@ -339,7 +339,12 @@ fn build_l2_l3_or_sctp_inner(
                 crate::builders::l3::build_ndp_payload(ctx, &spec, payload_bytes)
                     .map_err(err_msg)?;
             let effective_dst_mac = derive_mac(None, stmt.l2.dst_mac, Some(target_ip), false);
-            let ip_pkt = build_ip_packet(src_ip, target_ip, proto, effective_l3, &ndp_body)
+            let eff_body = if effective_l3.frag_offset.unwrap_or(0) > 0 {
+                payload_bytes
+            } else {
+                &ndp_body
+            };
+            let ip_pkt = build_ip_packet(src_ip, target_ip, proto, effective_l3, eff_body)
                 .map_err(err_msg)?;
             build_ethernet_and_l2(src_mac, effective_dst_mac, &stmt.l2, 0x86DD, &ip_pkt)
         }
@@ -352,7 +357,12 @@ fn build_l2_l3_or_sctp_inner(
                 crate::builders::l3::build_igmp_payload(ctx, &spec, payload_bytes)
                     .map_err(err_msg)?;
             let effective_dst_mac = derive_mac(None, stmt.l2.dst_mac, Some(target_ip), false);
-            let ip_pkt = build_ip_packet(src_ip, target_ip, proto, effective_l3, &igmp_body)
+            let eff_body = if effective_l3.frag_offset.unwrap_or(0) > 0 {
+                payload_bytes
+            } else {
+                &igmp_body
+            };
+            let ip_pkt = build_ip_packet(src_ip, target_ip, proto, effective_l3, eff_body)
                 .map_err(err_msg)?;
             build_ethernet_and_l2(src_mac, effective_dst_mac, &stmt.l2, 0x0800, &ip_pkt)
         }
@@ -365,7 +375,12 @@ fn build_l2_l3_or_sctp_inner(
                 crate::builders::l3::build_mld_payload(ctx, &spec, payload_bytes)
                     .map_err(err_msg)?;
             let effective_dst_mac = derive_mac(None, stmt.l2.dst_mac, Some(target_ip), false);
-            let ip_pkt = build_ip_packet(src_ip, target_ip, proto, effective_l3, &mld_body)
+            let eff_body = if effective_l3.frag_offset.unwrap_or(0) > 0 {
+                payload_bytes
+            } else {
+                &mld_body
+            };
+            let ip_pkt = build_ip_packet(src_ip, target_ip, proto, effective_l3, eff_body)
                 .map_err(err_msg)?;
             build_ethernet_and_l2(src_mac, effective_dst_mac, &stmt.l2, 0x86DD, &ip_pkt)
         }
@@ -441,7 +456,12 @@ fn build_l2_l3_or_sctp_inner(
             } else {
                 derive_mac(None, stmt.l2.dst_mac, Some(effective_dst_ip), false)
             };
-            let ip_pkt = build_ip_packet(src_ip, effective_dst_ip, proto, effective_l3, &ospf_body)
+            let eff_body = if effective_l3.frag_offset.unwrap_or(0) > 0 {
+                payload_bytes
+            } else {
+                &ospf_body
+            };
+            let ip_pkt = build_ip_packet(src_ip, effective_dst_ip, proto, effective_l3, eff_body)
                 .map_err(err_msg)?;
             build_ethernet_and_l2(
                 src_mac,
@@ -501,7 +521,12 @@ fn build_l2_l3_or_sctp_inner(
             let (vrrp_body, target_ip, proto) =
                 crate::builders::l3::build_vrrp_payload(ctx, &spec, payload_bytes);
             let effective_dst_mac = derive_mac(None, stmt.l2.dst_mac, Some(target_ip), false);
-            let ip_pkt = build_ip_packet(src_ip, target_ip, proto, effective_l3, &vrrp_body)
+            let eff_body = if effective_l3.frag_offset.unwrap_or(0) > 0 {
+                payload_bytes
+            } else {
+                &vrrp_body
+            };
+            let ip_pkt = build_ip_packet(src_ip, target_ip, proto, effective_l3, eff_body)
                 .map_err(err_msg)?;
             build_ethernet_and_l2(
                 src_mac,
@@ -569,7 +594,12 @@ fn build_l2_l3_or_sctp_inner(
             } else {
                 dst_mac
             };
-            let ip_pkt = build_ip_packet(src_ip, target_ip, proto, effective_l3, &pim_body)
+            let eff_body = if effective_l3.frag_offset.unwrap_or(0) > 0 {
+                payload_bytes
+            } else {
+                &pim_body
+            };
+            let ip_pkt = build_ip_packet(src_ip, target_ip, proto, effective_l3, eff_body)
                 .map_err(err_msg)?;
             build_ethernet_and_l2(
                 src_mac,
@@ -736,9 +766,13 @@ fn build_l2_l3_or_sctp_inner(
             } else {
                 derive_mac(None, stmt.l2.dst_mac, Some(effective_dst_ip), false)
             };
-            let ip_pkt =
-                build_ip_packet(src_ip, effective_dst_ip, proto, effective_l3, &eigrp_body)
-                    .map_err(err_msg)?;
+            let eff_body = if effective_l3.frag_offset.unwrap_or(0) > 0 {
+                payload_bytes
+            } else {
+                &eigrp_body
+            };
+            let ip_pkt = build_ip_packet(src_ip, effective_dst_ip, proto, effective_l3, eff_body)
+                .map_err(err_msg)?;
             build_ethernet_and_l2(
                 src_mac,
                 effective_dst_mac,

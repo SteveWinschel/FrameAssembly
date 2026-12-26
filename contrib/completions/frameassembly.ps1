@@ -5,11 +5,9 @@ Register-ArgumentCompleter -Native -CommandName frameassembly -ScriptBlock {
     param($wordToComplete, $commandAst, $cursorPosition)
 
     $subcommands = @(
-        @{ Name = 'show';    Description = 'Inspect a .frasm file or .pcap/.pcapng capture (or - for stdin) as a packet ladder' }
-        @{ Name = 'reverse'; Description = 'Reverse a .pcap or .pcapng capture (or - for stdin) into .frasm code' }
+        @{ Name = 'show';    Description = 'Inspect a .frasm file or .pcap/.pcapng capture as a packet ladder' }
+        @{ Name = 'reverse'; Description = 'Reverse a .pcap or .pcapng capture into .frasm code' }
         @{ Name = 'update';  Description = 'Update frameassembly to the newest release' }
-        @{ Name = 'version'; Description = 'Print the FrameAssembly version' }
-        @{ Name = 'help';    Description = 'Print help for FrameAssembly or a subcommand' }
     )
 
     $globalFlags = @(
@@ -66,12 +64,6 @@ Register-ArgumentCompleter -Native -CommandName frameassembly -ScriptBlock {
         }
     }
 
-    function Complete-StdioDash([string]$Prefix, [string]$Description, [string]$ResultPrefix = '') {
-        if ($Prefix -eq '-') {
-            [System.Management.Automation.CompletionResult]::new("${ResultPrefix}-", '-', 'ParameterValue', $Description)
-        }
-    }
-
     function Complete-Items([hashtable[]]$Items, [string]$Prefix) {
         foreach ($item in $Items) {
             if ($item.Name -like "${Prefix}*") {
@@ -106,7 +98,7 @@ Register-ArgumentCompleter -Native -CommandName frameassembly -ScriptBlock {
             $hasOutputFlag = $true
             continue
         }
-        if ($token -ne '-' -and $token.StartsWith('-')) {
+        if ($token.StartsWith('-')) {
             continue
         }
         if ($null -eq $sub) {
@@ -117,10 +109,8 @@ Register-ArgumentCompleter -Native -CommandName frameassembly -ScriptBlock {
 
     if ($prevToken -eq '-o' -or $prevToken -eq '--output') {
         if ($sub -eq 'reverse') {
-            Complete-StdioDash $wordToComplete 'Write .frasm code to stdout'
             Complete-FilteredPaths $wordToComplete @('.frasm')
         } else {
-            Complete-StdioDash $wordToComplete 'Write PCAPNG capture to stdout'
             Complete-FilteredPaths $wordToComplete @('.pcap', '.pcapng')
         }
         return
@@ -129,10 +119,8 @@ Register-ArgumentCompleter -Native -CommandName frameassembly -ScriptBlock {
     if ($wordToComplete.StartsWith('--output=')) {
         $valuePrefix = $wordToComplete.Substring('--output='.Length)
         if ($sub -eq 'reverse') {
-            Complete-StdioDash $valuePrefix 'Write .frasm code to stdout' '--output='
             Complete-FilteredPaths $valuePrefix @('.frasm') '--output='
-        } elseif ($null -eq $sub -or @('show', 'update', 'version', 'help') -notcontains $sub) {
-            Complete-StdioDash $valuePrefix 'Write PCAPNG capture to stdout' '--output='
+        } elseif ($null -eq $sub -or @('show', 'update') -notcontains $sub) {
             Complete-FilteredPaths $valuePrefix @('.pcap', '.pcapng') '--output='
         }
         return
@@ -143,11 +131,10 @@ Register-ArgumentCompleter -Native -CommandName frameassembly -ScriptBlock {
         if (-not $hasOutputFlag) {
             Complete-Items $outputFlags $wordToComplete
         }
-        if (-not ($wordToComplete.Length -gt 1 -and $wordToComplete.StartsWith('-'))) {
+        if (-not $wordToComplete.StartsWith('-')) {
             if (-not $hasOutputFlag) {
                 Complete-Items $subcommands $wordToComplete
             }
-            Complete-StdioDash $wordToComplete 'Read .frasm code from stdin'
             Complete-FilteredPaths $wordToComplete @('.frasm')
         }
         return
@@ -156,8 +143,7 @@ Register-ArgumentCompleter -Native -CommandName frameassembly -ScriptBlock {
     switch ($sub) {
         'show' {
             Complete-Items $globalFlags $wordToComplete
-            if ($posCount -eq 1 -and -not ($wordToComplete.Length -gt 1 -and $wordToComplete.StartsWith('-'))) {
-                Complete-StdioDash $wordToComplete 'Read .frasm or capture from stdin'
+            if ($posCount -eq 1 -and -not $wordToComplete.StartsWith('-')) {
                 Complete-FilteredPaths $wordToComplete @('.frasm', '.pcap', '.pcapng')
             }
         }
@@ -167,26 +153,15 @@ Register-ArgumentCompleter -Native -CommandName frameassembly -ScriptBlock {
             if (-not $hasOutputFlag) {
                 Complete-Items $outputFlags $wordToComplete
             }
-            if (-not ($wordToComplete.Length -gt 1 -and $wordToComplete.StartsWith('-'))) {
+            if (-not $wordToComplete.StartsWith('-')) {
                 if ($posCount -eq 1) {
-                    Complete-StdioDash $wordToComplete 'Read capture from stdin'
                     Complete-FilteredPaths $wordToComplete @('.pcap', '.pcapng')
                 } elseif ($posCount -eq 2 -and -not $hasOutputFlag) {
-                    Complete-StdioDash $wordToComplete 'Write .frasm code to stdout'
                     Complete-FilteredPaths $wordToComplete @('.frasm')
                 }
             }
         }
-        'help' {
-            Complete-Items $globalFlags $wordToComplete
-            if ($posCount -eq 1 -and -not ($wordToComplete.Length -gt 1 -and $wordToComplete.StartsWith('-'))) {
-                Complete-Items $subcommands $wordToComplete
-            }
-        }
         'update' {
-            Complete-Items $globalFlags $wordToComplete
-        }
-        'version' {
             Complete-Items $globalFlags $wordToComplete
         }
         default {
@@ -194,8 +169,7 @@ Register-ArgumentCompleter -Native -CommandName frameassembly -ScriptBlock {
             if (-not $hasOutputFlag) {
                 Complete-Items $outputFlags $wordToComplete
             }
-            if ($posCount -eq 1 -and -not $hasOutputFlag -and -not ($wordToComplete.Length -gt 1 -and $wordToComplete.StartsWith('-'))) {
-                Complete-StdioDash $wordToComplete 'Write PCAPNG capture to stdout'
+            if ($posCount -eq 1 -and -not $hasOutputFlag -and -not $wordToComplete.StartsWith('-')) {
                 Complete-FilteredPaths $wordToComplete @('.pcap', '.pcapng')
             }
         }

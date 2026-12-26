@@ -1,0 +1,352 @@
+# FrameAssembly v3.9.0 — Compact Vibecoding Prompt Reference (`llms-small.txt`)
+
+> **FrameAssembly** (`frameassembly` v3.9.0, MIT License, [`https://frameassembly-lang.dev/`](https://frameassembly-lang.dev/))
+> is an offline, rootless `.frasm` (`text/vnd.frameassembly`) compiler and `.pcap`/`.pcapng` reverse
+> decompiler across **1,175 native Layer 2–7 protocols** (`221` L2 / `138` L3 / `8` L4 / `808` L7) and
+> **22 normalized capture linktypes (`23` DLT codes)**.
+>
+> **3-Tier AI Context Architecture**:
+> - [`llms.txt`](https://frameassembly-lang.dev/llms.txt): Lightweight discovery index, tool comparison, CLI quickstart, and 7 practitioner Q&As.
+> - **`llms-small.txt` (this file, `~12K–15K` tokens)**: Self-contained mid-tier vibecoding prompt covering the zero-disk verification loop, complete `.frasm` grammar, CLI & semantic validation guardrails, verbatim modifier signatures + defaults for **48 flagship L2–L7 protocols**, all **1,175 valid protocol keywords**, multi-protocol recipes, `reverse -c` redaction rules, and embedding APIs.
+> - [`llms-full.txt`](https://frameassembly-lang.dev/llms-full.txt) & [`datasets/protocols.json`](https://github.com/SteveWinschel/FrameAssembly/blob/main/datasets/protocols.json): Complete field-by-field modifier signatures, bounds, and wire defaults for all `1,175` protocols (load when setting protocol-specific modifiers on uncommon protocols outside Section 2.1; every protocol also compiles bare as `a -> b <proto>`).
+
+---
+
+## 0. Fast Verification Loop, Golden Skeletons & Error Recovery
+
+### 0.1 Zero-Disk Verification Loop
+
+1. **Write `.frasm` to a file**: Declare `>= 1` `host <id> { ... }` blocks and `1` `compile { ... }` block (`[a-z0-9]+` strict-lowercase built-ins; zero mandatory modifiers on all `1,175` protocols).
+2. **Verify without disk clutter**: Run `frameassembly show <file.frasm>` to validate lexical tokens, modifier arities, cross-field semantics, checksums, and 4-tuple TCP/SCTP state with zero output capture files.
+3. **Compile capture**: Run `frameassembly <file.frasm> -o <out.pcap|out.pcapng>`. Choose **`.pcapng`** whenever mixing Ethernet frames with `LINUX_SLL2` (`276`) DMTF MCTP protocols (`mctp`, `mctpc`, `pldm`, `spdm`, `nvmemi`) or preserving `comment "..."` / custom `host` NRB labels; choose **`.pcap`** to strip all container metadata.
+
+### 0.2 Copy-Paste Golden Skeletons
+
+**Skeleton 1 — Stateful 4-Tuple TCP + PQC TLS 1.3 (`keyshare "x25519mlkem768"`) + HTTP/1.1 (`get`, 2-arg `header`)**:
+
+```frameassembly
+host client { ip 10.10.0.10 mac 02:00:00:00:00:10 }
+host api    { ip 10.10.0.20 mac 02:00:00:00:00:20 }
+
+compile {
+    client -> api tcp syn srcport 51400 dstport 443 win 64240 mss 1460 sackperm wait 1ms
+    client <- api tcp syn ack win 64240 mss 1460 sackperm wait 1ms
+    client -> api tcp ack wait 1ms
+    client -> api tls clienthello sni "api.example.net" ciphersuite 0x1301 alpn "h2" keyshare "x25519mlkem768" wait 2ms
+    client <- api tls serverhello ciphersuite 0x1301 alpn "h2" keyshare "x25519mlkem768" wait 2ms
+    client -> api srcport 51401 dstport 80 http get uri "/v1/health" hosthdr "api.example.net" header "Authorization" "Bearer token" wait 2ms
+    client <- api http status 200 reason "OK" contenttype "application/json" body "{\"ok\":true}"
+}
+```
+
+**Skeleton 2 — 802.1Q VLAN + Encrypted SNMPv3 USM (`auth sha256` + `priv aes` + 3-arg `varbind`) + Multi-IDB `.pcapng` DMTF `spdm`/`pldm`**:
+
+```frameassembly
+// Mixed Ethernet + LINUX_SLL2 MCTP: compile with `frameassembly bmc.frasm -o bmc.pcapng`
+host nms { ip 192.0.2.10 mac 02:00:00:00:01:10 }
+host bmc { ip 192.0.2.20 mac 02:00:00:00:01:20 }
+
+compile {
+    nms -> bmc vlan 100 snmp3 set reqid 101 user "opsadmin" engineid "80001f888001020304" engineboots 1 enginetime 120 auth sha256 "AuthPassphrase123" priv aes "PrivPassphrase123" varbind 1.3.6.1.2.1.1.4.0 string "noc@example.net" wait 2ms
+    nms <- bmc vlan 100 snmp3 response reqid 101 user "opsadmin" engineid "80001f888001020304" engineboots 1 enginetime 120 auth sha256 "AuthPassphrase123" priv aes "PrivPassphrase123" varbind 1.3.6.1.2.1.1.4.0 string "noc@example.net" wait 2ms
+    nms -> bmc spdm srceid 8 dsteid 9 spdmver 0x12 reqcode 0x84 comment "SPDM GET_VERSION" wait 1ms
+    nms -> bmc pldm srceid 8 dsteid 9 rq pldmtype 0 cmd 0x02 comment "PLDM GetTID"
+}
+```
+
+### 0.3 Compiler Error -> Exact Fix Table
+
+| Compiler Diagnostic Trigger | Broken Snippet (Do NOT Emit) | Exact Valid `.frasm` / CLI Fix |
+| :--- | :--- | :--- |
+| **Bare 0-arg flag given a value** | `http get "/api"`, `tls clienthello 1`, `arp request 1`, `dns edns0 1`, `badchecksum 1` | Bare flags take **0** args: `http get uri "/api"`, `tls clienthello`, `arp request`, `dns query edns0`, `badchecksum` |
+| **Multi-arg modifier collapsed or truncated** | `http header "X-K: 1"`, `snmp2 varbind 1.3.6.1.2.1.1.1.0 "sw1"`, `tcp syn sackblock 2000` | Separate tokens: `http header "X-K" "1"`, `snmp2 varbind 1.3.6.1.2.1.1.1.0 string "sw1"`, `tcp syn sackblock 2000 3000` |
+| **Uppercase, snake_case, or `loop` keywords** | `HOST a { ip = 10.0.0.1/24 }`, `icmp echo_request`, `loop 3 { ... }` | Strict `[a-z0-9]+` lowercase, no `=`/CIDR: `host a { ip 10.0.0.1 }`, `icmp echorequest`, `repeat 3 { ... }` |
+| **Parameterless `flow` or wrong L4 aliases** | `flow open { ... }`, `sport 1234 dport 80 ack 100`, `http host "x"` | `flow open(c, s) { ... }`, `srcport 1234 dstport 80 acknum 100`, `http hosthdr "x"` (`rtsp transporthdr "x"`) |
+| **CLI stdin/stdout `-` pipe or dual outputs** | `cat a.frasm \| frameassembly -`, `frameassembly compile a.frasm`, `frameassembly a.frasm b.pcap -o b.pcap` | File paths only; no `compile` subcommand; positional `[OUTPUT]` & `-o` conflict: `frameassembly a.frasm -o b.pcap` |
+| **Mixed Ethernet + MCTP on `.pcap`** | `frameassembly mixed.frasm -o out.pcap` (with `mctp`/`mctpc`/`pldm`/`spdm`/`nvmemi`) | Output to multi-IDB `.pcapng`: `frameassembly mixed.frasm -o out.pcapng` |
+| **`snmp3` `priv` without `auth` or `community` on `snmp3`** | `snmp3 get community "public"` or `snmp3 get user "u" priv aes "PrivPass123"` | `snmp3` uses `user "..."` (never `community`) and requires non-empty `auth <alg> "<pass>"` whenever `priv` is set |
+| **Invalid `tls keyshare` named group** | `tls clienthello keyshare "kyber768"` or `keyshare "p256"` | Use `"x25519"` or RFC 10024 `"x25519mlkem768"`, `"secp256r1mlkem768"`, `"secp384r1mlkem1024"`, `"mlkem768"`, `"mlkem1024"` |
+
+---
+
+## 1. Complete `.frasm` Grammar, CLI & Semantic Validation Rules
+
+### 1.1 Structural Blocks (`host` + optional `flow` + `repeat` + `compile`)
+
+1. **`host <id> { [ip <ipv4_or_ipv6>] [mac <mac>] }` (One or more)**:
+   - Requires `ip`, `mac`, or both. Never write `=`, `:`, `,`, CIDR `/24`, `ipv4`, `ipv6`, or `mask` inside `host { ... }`.
+   - `mac` accepts `00:11:22:33:44:55`, `00-11-22-33-44-55`, or `0011.2233.4455` (auto-assigned from `00:00:00:00:00:01` when omitted; multicast `224.0.0.0/4` -> `01:00:5e:xx:xx:xx`, `ff00::/8` -> `33:33:xx:xx:xx:xx`).
+   - **MAC-only hosts** are valid by default on **`221` protocols**: `217` L2 protocols (all except IP-encapsulated `hperm`, `llcudp`, `pwcesopsn`, `pwsatopcw`) plus `sixlowpaneth`, `xip`, `ipxspx`, and `xnsspp` (`profinet`, `ethercat`, `ipx`, `ecpri`, and `slmp` require `ip` with `transport udp`).
+2. **`flow <id>(<p1>, <p2>, ...) { ... }` (Optional, zero or more)**:
+   - Parentheses and `>= 1` parameter are mandatory. Supports acyclic nested `flow` calls (depth `<= 64`), `repeat`, and global `host` identifiers.
+3. **`repeat <u64> { ... }` (Optional loop inside `flow` or `compile`)**:
+   - Nesting depth `<= 64`; program budget `<= 100,000` emitted frames and `<= 300 MiB` cumulative bytes. Never use `loop`.
+4. **`compile { ... }` (Exactly one required)**:
+   - Contains `flow` calls, `repeat` blocks, and inline frame statements `<h1> -> <h2> <proto> ...` or `<h1> <- <h2> <proto> ...` (`<-` reverses IPs, MACs, and inherited L4 ports). Every protocol compiles bare (`a -> b <proto>`).
+
+### 1.2 Lexical Rules & `u64` Nanosecond `wait` Timing
+
+- **Strict-Lowercase Built-Ins (`[a-z0-9]+`)**: Every structural keyword, protocol keyword, modifier, flag, and duration unit (`ns`, `us`, `ms`, `s`, `m`) is strict lowercase alphanumeric with **zero `_` and zero `-`** (`echorequest`, `innervlan`, `clienthello`, `hosthdr`, `transporthdr`, `sackperm`, `sackblock`, `badipchecksum`, `badchecksum`, `nochecksum`, `badfcs`, `routeralert`, `readholdingregisters`).
+- **User Identifiers**: `host`, `flow`, and parameter names match `[a-zA-Z_][a-zA-Z0-9_]*(-[a-zA-Z0-9_]+)*` (`Core_SW`, `fw-dmz-01`).
+- **Literals & Comments**: Double-quoted `"..."` strings (`\\`, `\"`, `\n`, `\r`, `\t`, `\0`, `\'`, `\xNN`, `\uXXXX`, `\u{...}`), decimal/`0xHEX` integers, IPv4/IPv6, MACs, dotted OIDs (`1.3.6.1.2.1.1.1.0`), and `//` line comments only (never `#`, `;`, `/* */`, or `'...'`).
+- **Post-Packet `wait`**: Packet 1 is at `0ns` (`0.000 ms`). Trailing `wait <u64><ns|us|ms|s|m>` sets the delay **after** that frame before the next frame (`10ms` default when omitted). Never emit standalone `wait` lines or `+5ms` prefixes.
+
+### 1.3 Stateful 4-Tuple L4 State & Universal Carriers
+
+- **Port Inheritance & Isolation**: Per endpoint pair and transport (`tcp`, `udp`, `sctp`, `dccp`, `udplite`), client `srcport` defaults to `12345` (rotating `12346+` on closed-TCP reuse) and `dstport` uses the protocol default. Subsequent `->` / `<-` statements inherit and swap ports; protocol-assigned client ports (`dhcp` `68`/`546`, `mdns` `5353`) do not leak into other protocols.
+- **4-Tuple TCP State**: Shared across raw `tcp` and TCP L7 frames (`seq 1000` initial, `SYN`/`FIN` `+1`, payload `+len`, TCP L7 defaults to `psh ack`, `win 64240`).
+- **Transport Overrides (`transport <tcp|udp|sctp|dccp|udplite>`)**:
+  - All **`808` L7 protocols** accept `transport sctp|dccp|udplite` (`26` native-SCTP L7 protocols default to SCTP; `26` protocols carry non-zero default PPIDs).
+  - **`98` dual `tcp|udp` protocols** (`dlep`, `ldp`, `openvpn` + `95` L7; Section 3.3) accept `transport tcp|udp`.
+  - **`6` L2/L3 protocols** accept `transport udp`: `profinet` (`34964`), `ethercat` (`34980`), `ipx` (`213`), `ecpri` (`44798`), `slmp` (`5007`), and `l2tp` (`1701`).
+
+### 1.4 Cross-Layer Fault & Encapsulation Modifiers
+
+| Layer | Modifiers | Behavior & Constraints |
+| :--- | :--- | :--- |
+| **Meta / FCS** | `comment "<str>"`, `fcs`, `badfcs` | `.pcapng` EPB `opt_comment`; `fcs` appends IEEE 802.3 CRC-32; `badfcs` XOR-corrupts it. |
+| **L2 MAC / Tags** | `srcmac <mac>`, `dstmac <mac>`, `ethertype <u16>`, `vlan <0..4095> [pcp <0..7>] [dei <0\|1>]`, `qinq <0..4095> [innervlan <0..4095>]`, repeatable `mpls <0..1048575> [exp\|tc <0..7>] [bos <0\|1>] [mplsttl <0..255>]` | `ethertype` is standalone-L2 only; `vlan` and `qinq` conflict; `pcp`/`dei` require `vlan`/`qinq`; `innervlan` requires `qinq`; `exp`/`tc`/`bos`/`mplsttl` require `mpls`. |
+| **L3 IPv4 / IPv6** | `ttl <0..255>`, `dscp <0..63>`, `ecn <0..3>`, `flowlabel <0..0xfffff>`, `ipid <u32>`, `df`, `mf`, `fragoffset <0..8191>`, `routeralert`, `badipchecksum`, `nextheader <u8>` | Unified IPv4 TTL & IPv6 Hop Limit (`255` `ndp`/`vrrp`/`bfd`/IPv6 `arp`/IPv6 `rip`; `2` `eigrp`; `1` `igmp`/`mld`/`ospf`/`pim`/`hsrp`/`glbp`/`llmnr`/`babel`/IPv4 `rip`; `64` default; protocol-scoped `ttl` on `lldp` `0..65535`, `nsh` `0..63`, `cdp` `u8`). `df`/`badipchecksum` IPv4-only; `flowlabel` IPv6-only. |
+| **L4 & Options** | `srcport <u16>`, `dstport <u16>`, `transport <tcp\|udp\|sctp\|dccp\|udplite>`, `seq <u32\|u48>`, `acknum <u32\|u48>`, `win\|window <u16>`, `urgent <u16>`, `mss <u16>`, `wscale <u8>`, `sackperm`, repeatable `sackblock <u32> <u32>`, `tsval <u32>`, `tsecr <u32>`, `tcpmd5 "<hex>"`, `tfo "<hex>"`, `tcpao "<hex>"`, `mptcp "<hex>"`, `vtag <u32>`, `stream <u16>`, `ssn <u16>`, `ppid <u32>`, `tsn <u32>`, `coverage <0\|8..65535>`, `ccval <0..15>`, `cscov <0..15>`, `badchecksum`, `nochecksum`, bare `syn ack fin rst psh urg ece cwr` | TCP flags/options/`win` require TCP; SCTP fields require SCTP; `udplite` rejects `coverage` `1..7` and `nochecksum`; `nochecksum` is UDP-only; `badchecksum` corrupts L4/ICMP checksum. |
+| **Payloads** | `payload "<str>"`, `hexpayload "<hex>"` | Mutually exclusive raw string (`\xNN` valid) or even-length hex octets. |
+
+### 1.5 Lean File-Based CLI Rules (`v3.9.0`)
+
+- `frameassembly <INPUT.frasm> [OUTPUT.pcap] [-o|--output <FILE>]` — Compile `.frasm` (`<stem>.pcap` default, or `.pcapng`). Positional `[OUTPUT]` and `-o`/`--output` conflict.
+- `frameassembly show <INPUT>` — Print packet ladder for `.frasm`, `.pcap`, or `.pcapng` with zero disk writes.
+- `frameassembly reverse [-c|--confidential] <INPUT.pcap> [OUTPUT.frasm] [-o|--output <FILE>]` — Decompile capture into `host1`/`host2` + flat `compile { ... }` (`-c` requires interactive `stdin` + `stderr` TTY).
+- `frameassembly update`, `frameassembly -h|--help`, `frameassembly -V|--version`.
+- **Non-Existent CLI Surface**: Zero stdin/stdout `-` streaming pipes (`|` / `-o -`), zero `compile`/`confidential`/`help`/`version` subcommands, zero `-q`/`-v`/`--color`/`--json` flags.
+
+### 1.6 Semantic Validation & Wire Guardrails
+
+- **Repeatable Modifiers**: `mpls`, `sackblock`, distinct TCP flags, `srv6 sid`, `bgp community`, `dns`/`mdns`/`llmnr`/`doh` `rdata`, `http`/`sip` `header`, `snmp1..3` `varbind`.
+- **Address Families & Multi-IDB MCTP**: Never mix IPv4 and IPv6 endpoints on one statement (`28` IPv4-only and `11` IPv6-only protocols in Section 3.3). `mctp`, `mctpc`, `pldm`, `spdm`, and `nvmemi` emit `LINUX_SLL2` (`276`, `ARPHRD_MCTP = 290`, `ETH_P_MCTP = 0x00FA`) and require `.pcapng` when mixed with Ethernet.
+- **Protocol-Specific Rules**:
+  - **TLS 1.3 PQC `keyshare`**: `"x25519"` (`0x001D`) and RFC 10024 `"x25519mlkem768"` (`0x11EC`), `"secp256r1mlkem768"` (`0x11EB`), `"secp384r1mlkem1024"` (`0x11ED`), `"mlkem768"` (`0x0201`), `"mlkem1024"` (`0x0202`).
+  - **SNMP**: `snmp3` requires `user` (rejects `community`), non-empty passwords, and `auth` whenever `priv` is set; `snmp1` rejects `counter64`, `getbulk`, `inform`, `report`. OIDs require `>= 2` arcs (`0.0..39`, `1.0..39`, `2.*`).
+  - **Wire Defaults & Bounds**: `ecpri` (`0xAEFE`) with `transport udp` defaults `dstport` to `44798` (`0xAEFE`). `hsms` defaults to TCP `5001` (override `dstport 5000` if needed). `dnp3` uses reflected IEEE 1815 CRC-16 `0xA6BC` and default Read object `3c 02 06`. `gopherplus plusflag` starts with `+`, `$`, or `!`. `afp dsicmd` must be `2` (`DSICommand`) or `6` (`DSIWrite`; use `dsi` for control frames). `rtps guidprefix` exact `12` B (`24` hex chars); `quic dcid`/`scid` `<= 20` B; `lldp` string TLVs `<= 511` B; `radius` string AVPs `<= 253` B; `ngap`/`s1ap`/`f1ap`/`e1ap` names & `naspdu` `<= 16,383` B.
+
+---
+
+## 2. Flagship Protocol Signatures (48) & Complete 1,175-Keyword Catalog
+
+### 2.1 Verbatim Signatures & Defaults for 48 Everyday L2–L7 Protocols
+
+Every protocol compiles bare (`a -> b <proto>`). Bare `[flag]` modifiers take **0** arguments; multi-arg modifiers (`[header <name> <val>]`, `[varbind <oid> <type> <val>]`) take separate tokens.
+
+1. **`arp`** (EtherType `0x0806`): `arp [request] [reply] [gratuitous] [garp] [sha <mac>] [sendermac <mac>] [spa <ipv4>] [senderip <ipv4>] [tha <mac>] [targetmac <mac>] [tpa <ipv4>] [targetip <ipv4>]`.
+   - Defaults: `request` (`OPER=1`; broadcast dst `ff:ff:ff:ff:ff:ff` and `tha` `00:00:00:00:00:00`, or unicast `dst` MAC on `reply`), `sha`/`spa` from source host, `tpa` from destination host (`gratuitous`/`garp` sets `tpa = spa`).
+2. **`vlan`** (EtherType `0x8100`): `vlan [<0..4095>] [pcp <0..7>] [dei <0|1>]`.
+   - Defaults: VID `1`, `pcp` `0`, `dei` `0`, standalone inner `ethertype` `0x88b5` (usable standalone or as an outer L2 wrapper before another protocol; mutually exclusive with `qinq`).
+3. **`qinq`** (EtherType `0x88a8` outer + `0x8100` inner): `qinq [<0..4095>] [innervlan <0..4095>]`.
+   - Defaults: outer S-VID `1` (`0x88a8`), `innervlan` C-VID `1` (`0x8100`), `pcp` `0`, `dei` `0`, standalone inner `ethertype` `0x88b5` (usable standalone or as an outer L2 wrapper; mutually exclusive with `vlan`).
+4. **`mpls`** (EtherType `0x8847`): `mpls [<0..1048575>] [label <0..1048575>] [exp <0..7>] [tc <0..7>] [bos <0|1>] [mplsttl <u8>]`.
+   - Defaults: `label` `0` (or `16` when wrapping L3), `exp`/`tc` `0`, `bos` `1` on bottom entry, `mplsttl` `64` (repeatable for label stacks; usable standalone or as an outer L2.5 wrapper).
+5. **`lldp`** (EtherType `0x88cc`, default dst `01:80:c2:00:00:0e`): `lldp [chassisid <str>] [sysname <str>] [sysdesc <str>] [portid <u16|str>] [addr <ip>]`.
+   - Defaults: dst MAC `01:80:c2:00:00:0e`, `chassisid` from source MAC, `portid` `"eth0"`, `ttl` `120` (`0..65535`); string TLVs `<= 510`/`511` B.
+6. **`stp`** (802.3 LLC `0x424203`, default dst `01:80:c2:00:00:00`): `stp [rootid <str>] [bridgeid <str>] [portid <u16|str>] [cost <u32>] [maxage <u16>] [hellotime <u16>] [forwarddelay <u16>] [rstp] [flags <u8>]`.
+   - Defaults: 802.1D Configuration BPDU (`rstp` selects 802.1w RSTP v2) to `01:80:c2:00:00:00`, priority `32768` + source MAC for `rootid`/`bridgeid`, `portid` `0x8001`, `cost` `0`, `maxage` `20`, `hellotime` `2`, `forwarddelay` `15`, `flags` `0`.
+7. **`gptp`** (EtherType `0x88f7`, default dst `01:80:c2:00:00:0e`): `gptp [sync] [followup] [pdelayreq] [pdelayresp] [announce] [domain <u8>] [seqid <u16>] [clockid <u64>]`.
+   - Defaults: `sync` (`majorSdoId=1`) to `01:80:c2:00:00:0e`, `domain` `0`, `seqid` `1`, `clockid` `0x000000fffe000001`.
+8. **`goose`** (EtherType `0x88b8`, default dst `01:0c:cd:01:00:01`): `goose [appid <u16>] [gocbref <str>] [timetolive <u32>] [datset <str>] [goid <str>] [stnum <u32>] [sqnum <u32>] [simulation] [confrev <u32>] [ndscom] [numdatsetentries <u32>]`.
+   - Defaults: dst MAC `01:0c:cd:01:00:01`, `appid` `0x1000`, `gocbref` `"IED1/LLN0$GO$gcb01"`, `datset` `"IED1/LLN0$ds01"`, `goid` `"gcb01"`, `timetolive` `2000`, `stnum` `1`, `sqnum` `0`, `confrev` `1`.
+9. **`ecpri`** (EtherType `0xAEFE` / UDP `44798`, eCPRI v2.0 — evolved Common Public Radio Interface): `ecpri [owdelay] [remotereset] [eventind] [iqdata] [bitseq] [rtctrl] [genxfer] [rmemaccess] [revision <u8>] [concat] [msgtype <u8>] [measid <u8>] [actiontype <u8>] [compvalue <u64>] [resetid <u16>] [transport udp]`.
+   - Defaults: EtherType `0xaefe` (or UDP `44798` with `transport udp`), `owdelay` `true` (`msgtype` `5`), `revision` `1`, `concat` `false`, `measid` `17`, `actiontype` `0`, `compvalue` `0` (`resetid` `1` on `remotereset`).
+10. **`pldm`** (LINUX_SLL2 `276`, MCTP `msgtype 0x01`, DMTF DSP0240 — Platform Level Data Model): `pldm [dsteid <u8>] [srceid <u8>] [rq] [dgram] [instid <u8>] [pldmtype <u8>] [cmd <u8>] [compcode <u8>]`.
+   - Defaults: `dsteid` `10`, `srceid` `11`, `rq` `true`, `dgram` `false`, `instid` `0`, `pldmtype` `0`, `cmd` `0x02` (GetTID). Requires `.pcapng` when mixed with Ethernet frames.
+11. **`spdm`** (LINUX_SLL2 `276`, MCTP `msgtype 0x05`, DMTF DSP0274 — Security Protocol and Data Model): `spdm [dsteid <u8>] [srceid <u8>] [spdmver <u8>] [reqcode <u8>] [param1 <u8>] [param2 <u8>]`.
+   - Defaults: `dsteid` `10`, `srceid` `11`, `spdmver` `0x10` (1.0), `reqcode` `0x84` (GET_VERSION), `param1` `0`, `param2` `0`. Requires `.pcapng` when mixed with Ethernet frames.
+12. **`icmp`** (IP proto `1` v4 / NextHdr `58` v6): `icmp [echorequest] [echoreply] [destunreach] [timeexceeded] [redirect] [gateway <ip>] [type <u8>] [code <u8>] [id <u16>] [seq <u16>]`.
+   - Defaults: `echorequest` (IPv4 Type `8` / IPv6 ICMPv6 Type `128`), `code` `0`, `id` `0x1234`, `seq` `1` (auto-adapts to ICMPv4 proto `1` on IPv4 hosts or ICMPv6 Next Header `58` on IPv6 hosts).
+13. **`ndp`** (IPv6-only, ICMPv6 `133..137`, default `ttl 255`): `ndp [routersolicit] [routeradvert] [neighborsolicit] [neighboradvert] [redirect] [target <ipv6>] [slla <mac>] [tlla <mac>] [routerlifetime <u16>]`.
+   - Defaults: IPv6-only; `neighborsolicit` (Type `135`, hop limit `255`), `target` destination IPv6, `slla`/`tlla` source MAC, `routerlifetime` `1800`.
+14. **`gre`** (IP proto `47`): `gre [grekey <u32>] [key <u32>] [greseq <u32>] [greproto <u16>] [checksum]`.
+   - Defaults: IP proto `47`, `greproto` `0x0800` (IPv4); `K`/`S`/`C` flag bits set automatically when `grekey`/`key`, `greseq`, or `checksum` are present.
+15. **`vxlan`** (UDP `4789`): `vxlan [vni <0..16777215>] [vnid <0..16777215>]`.
+   - Defaults: UDP `4789`, `I`-flag `0x08`, `vni`/`vnid` `4096`.
+16. **`ipsec`** (IP proto `50`, ESP alias): `ipsec [spi <u32>] [seq <u32>] [iv "<hex>"] [icv "<hex>"] [nextheader <u8>]`.
+   - Defaults: ESP (IP proto `50`), `spi` `0x1000`, `seq` `1`, `nextheader` `59` (No Next Header).
+17. **`wireguard`** (UDP `51820`): `wireguard [type <initiation|response|cookie|data>] [initiation] [response] [cookie] [data] [sender <u32>] [receiver <u32>] [counter <u64>]`.
+   - Defaults: UDP `51820`, `initiation` (Handshake Initiation, 148 B), `sender` `1`, `receiver` `2` (or `1`), `counter` `0`.
+18. **`ospf`** (IP proto `89`, default `ttl 1`, dst `224.0.0.5`/`ff02::5`): `ospf [hello] [dbd] [lsr] [lsu] [lsack] [routerid <ipv4>] [areaid <u32|ipv4>] [hellointerval <u16>] [deadinterval <u32>] [priority <u8>]`.
+   - Defaults: IP proto `89` (OSPFv2 on IPv4 / OSPFv3 on IPv6), `hello`, `areaid` `0`, `priority` `1`, `hellointerval` `10`, `deadinterval` `40`, `routerid` from source IP.
+19. **`bgp`** (TCP `179`): `bgp [open] [update] [notification] [keepalive] [asn <u32>] [holdtime <u16>] [bgpid <ipv4>] [prefix <str>] [nlri <str>] [nexthop <ip>] [withdraw <str>] [community <str>]`.
+   - Defaults: TCP `179`, `open` (or `update` when `prefix`/`nlri`/`withdraw`/`community` is set), `asn` `65001`, `holdtime` `180`, `nexthop` source IP; `community` is repeatable.
+20. **`srv6`** (IPv6-only, NextHdr `43` Routing Header Type `4`): `srv6 [nextheader <u8>] [segleft <u8>] [flags <u8>] [tag <u16>] [sid <ipv6>]`.
+   - Defaults: IPv6-only (Next Header `43` Routing Type `4`), `nextheader` `59`, `flags` `0`, `tag` `0`, `segleft` `N-1`; `sid` is repeatable.
+21. **`tcp`** (IP proto `6`, default `dstport 80`): `tcp [win <u16>] [window <u16>] [urgent <u16>] [mss <u16>] [wscale <u8>] [sackperm] [sackblock <left_u32> <right_u32>] [tsval <u32>] [tsecr <u32>] [tcpmd5 "<hex>"] [tfo "<hex>"] [tcpao "<hex>"] [mptcp "<hex>"] [syn] [ack] [fin] [rst] [psh] [urg] [ece] [cwr]`.
+   - Defaults: IP proto `6`, `dstport` `80`, `win`/`window` `65535`, `syn` when empty (or `psh` + `ack` when `payload`/`hexpayload` is present); `sackblock` and distinct TCP flags are repeatable, and `tcpmd5`/`tfo`/`tcpao`/`mptcp` take quoted even-length hex.
+22. **`udp`** (IP proto `17`, default `dstport 80`): `udp`.
+   - Defaults: IP proto `17`, `srcport` `12345`, `dstport` `80`, empty payload, valid RFC 768 UDP checksum (override via `srcport`, `dstport`, `payload`/`hexpayload`, `nochecksum`, or `badchecksum`).
+23. **`sctp`** (IP proto `132`, CRC-32c): `sctp [vtag <u32>] [stream <u16>] [ssn <u16>] [ppid <u32>] [tsn <u32>] [chunk <data|init|initack|sack|heartbeat|heartbeatack|abort|shutdown|shutdownack|shutdowncomplete|cookieecho|cookieack>] [data] [init] [initack] [sack] [heartbeat] [heartbeatack] [abort] [shutdown] [shutdownack] [shutdowncomplete] [cookieecho] [cookieack]`.
+   - Defaults: IP proto `132`, `dstport` `80`, `init` chunk (or `data` when payload is set), `vtag` `0` (auto-tracked per association), `tsn` `1000`, `stream` `0`, `ssn` `0`, `ppid` `0`, Castagnoli CRC-32c.
+24. **`http`** (TCP `80`): `http [get] [post] [put] [delete] [head] [options] [patch] [method <str>] [uri <str>] [version <str>] [hosthdr <str>] [useragent <str>] [contenttype <str>] [status <u16>] [reason <str>] [body <str>] [header <name> <val>] [transport sctp|dccp|udplite]`.
+   - Defaults: TCP `80`, `GET / HTTP/1.1` (`Host` from `hosthdr` or destination IP; setting `status` emits `HTTP/1.1 <status> <reason>`, default `reason` `"OK"`); `header <name> <val>` is repeatable.
+25. **`tls`** (TCP `443`): `tls [clienthello] [serverhello] [certificate] [finished] [appdata] [alert] [recordversion <u16>] [handshakeversion <u16>] [sni <str>] [ciphersuite <u16>] [alpn <str>] [keyshare <x25519|x25519mlkem768|secp256r1mlkem768|secp384r1mlkem1024|mlkem768|mlkem1024>] [transport sctp|dccp|udplite]`.
+   - Defaults: TCP `443`, TLS 1.3 `clienthello`, `recordversion` `0x0303`, `handshakeversion` `0x0303`, `ciphersuite` `0x1301` (`TLS_AES_128_GCM_SHA256`). `keyshare` accepts `x25519` (`0x001D`) and 5 RFC 10024 PQC named groups: `x25519mlkem768` (`0x11EC`), `secp256r1mlkem768` (`0x11EB`), `secp384r1mlkem1024` (`0x11ED`), `mlkem768` (`0x0201`), and `mlkem1024` (`0x0202`).
+26. **`quic`** (UDP `443`): `quic [initial] [zerortt] [handshake] [retry] [short] [version <u32>] [dcid <u64|hex>] [scid <u64|hex>] [token <str>] [pktnum <u32>] [sni <str>] [alpn <str>] [transport sctp|dccp|udplite]`.
+   - Defaults: UDP `443`, QUIC v1 (`version` `0x00000001`) `initial` Long Header carrying `CRYPTO` `ClientHello`, `pktnum` `1`, `alpn` `"h3"`; `dcid`/`scid` accept `<u64>` or even-length hex `<= 20` B (`40` hex chars).
+27. **`dns`** (UDP/TCP `53`, default UDP): `dns [txid <u16>] [qname <str>] [qtype <str>] [rdata <str>] [rcode <u8>] [ansttl <u32>] [query] [response] [edns0] [udpsize <u16>] [dobit] [flags <u16>] [transport tcp|udp|sctp|dccp|udplite]`.
+   - Defaults: UDP `53` (or TCP `53` with `transport tcp`), `query`, `txid` `0x1234`, `flags` `0x0100` (`RD=1`), `qname` `"example.com"`, `qtype` `"A"`, `ansttl` `300`, `udpsize` `4096`; `rdata` is repeatable.
+28. **`dhcp`** (UDP `68->67` v4 / `546->547` v6): `dhcp [discover] [solicit] [offer] [advertise] [request] [ack] [reply] [release] [xid <u32>] [ciaddr <ip>] [yiaddr <ip>] [siaddr <ip>] [chaddr <mac>] [hostname <str>] [dnsserver <ip>] [router <ip>] [subnetmask <ip>] [leasetime <u32>] [transport sctp|dccp|udplite]`.
+   - Defaults: DHCPv4 over UDP `68 -> 67` (`discover`, `xid` `0x12345678`, `chaddr` source MAC, `leasetime` `3600`) on IPv4 hosts; DHCPv6 over UDP `546 -> 547` (`solicit`, 24-bit `xid` `0x123456`) on IPv6 hosts.
+29. **`ntp`** (UDP `123`, `transport tcp|udp|sctp|dccp|udplite` supported): `ntp [li <u8>] [vn <u8>] [mode <u8>] [stratum <u8>] [poll <u8>] [precision <i8>] [refid <str>] [txtimestamp <u64>] [transport tcp|udp|sctp|dccp|udplite]`.
+   - Defaults: UDP `123`, `li` `0`, `vn` `4` (NTPv4), `mode` `3` (Client), `stratum` `0`, `poll` `4`, `precision` `-6`, `txtimestamp` `0xe500000040000001`.
+30. **`snmp3`** (TCP/UDP `161`): `snmp3 [user <str>] [sysuptime <u32>] [engineid "<hex>"] [engineboots <u32>] [enginetime <u32>] [contextname "<str>"] [nonrepeaters <u32>] [maxrepetitions <u32>] [reqid <u32>] [trap] [get] [set] [response] [inform] [getnext] [getbulk] [report] [oid <oid>] [varbind <oid> <null|string|int|timeticks|ipval|oidval|counter32|gauge32|counter64> <val>] [auth <md5|sha|sha256|sha384|sha512> "<pass>"] [priv <des|aes> "<pass>"] [transport tcp|udp|sctp|dccp|udplite]`.
+   - Defaults: UDP `162` on default `trap`/`inform` (UDP `161` on requests), USM `noAuthNoPriv` unless `auth`/`priv` are set, `user` `"admin"`, `engineid` `"8000000001"` (quoted even-length hex), `contextname` `""`, `reqid` `1`; `priv` requires `auth` (`noAuthPriv` is invalid), `community` is rejected, and `varbind` is repeatable.
+31. **`syslog`** (UDP/TCP `514`, default UDP): `syslog [facility <0..23>] [severity <0..7>] [pri <u8>] [hostname <str>] [app <str>] [procid <str>] [msgid <str>] [msg <str>] [transport tcp|udp|sctp|dccp|udplite]`.
+   - Defaults: UDP `514` (or RFC 6587 octet-counted TCP `514` with `transport tcp`), RFC 5424 `facility` `1` (user), `severity` `6` (info, `pri` `14`), `hostname` source IP, `app` `"app"`, `msg` `"System notification"`.
+32. **`ssh`** (TCP `22`): `ssh [banner <str>] [kexinit] [newkeys] [msgcode <u8>] [cookie <str>] [transport sctp|dccp|udplite]`.
+   - Defaults: TCP `22`, `SSH-2.0-OpenSSH_9.6` banner (or binary SSHv2 packet `20` `SSH_MSG_KEXINIT` / `21` `SSH_MSG_NEWKEYS`).
+33. **`smb`** (TCP `445`, SMB2/3): `smb [negotiate] [sessionsetup] [treeconnect] [create] [treedisconnect] [command <str>] [status <u32>] [treeid <u32>] [sessionid <u64>] [msgid <u64>] [share <str>] [filename <str>] [transport sctp|dccp|udplite]`.
+   - Defaults: TCP `445`, SMB2/3 `negotiate`, `status` `0`, `msgid` `0`, `treeid` `0`, `sessionid` `0`, `share` `"\\\\localhost\\IPC$"`, `filename` `"file.txt"`.
+34. **`ldap`** (TCP `389`, `transport tcp|udp|sctp|dccp|udplite` supported): `ldap [msgid <i32>] [bindreq] [bindres] [searchreq] [searchentry] [searchdone] [unbindreq] [basedn <str>] [filter <str>] [resultcode <u32>] [transport tcp|udp|sctp|dccp|udplite]`.
+   - Defaults: TCP `389` (or UDP `389`), `searchreq`, `msgid` `1`, `basedn` `"dc=corp,dc=local"`, `filter` `"objectClass"`, `resultcode` `0`.
+35. **`kerberos`** (UDP/TCP `88`, default UDP): `kerberos [asreq] [asrep] [tgsreq] [tgsrep] [krberror] [realm <str>] [cname <str>] [sname <str>] [etype <i32>] [transport tcp|udp|sctp|dccp|udplite]`.
+   - Defaults: UDP `88` (or 4-byte record-marked TCP `88` with `transport tcp`), `asreq`, `realm` `"CORP.LOCAL"`, `cname` `"user"`, `sname` `"krbtgt"`, `etype` `18` (`aes256-cts-hmac-sha1-96`).
+36. **`radius`** (UDP `1812` Auth / `1813` Acct / `3799` CoA-Disconnect, `transport tcp|udp|sctp|dccp|udplite` supported): `radius [accessrequest] [accessaccept] [accessreject] [accesschallenge] [accountingrequest] [accountingresponse] [disconnectrequest] [disconnectack] [disconnectnak] [coarequest] [coaack] [coanak] [code <str>] [id <u8>] [user <str>] [nasip <ip>] [servicetype <u32>] [framedip <ip>] [callingid <str>] [calledid <str>] [hostname <str>] [transport tcp|udp|sctp|dccp|udplite]`.
+   - Defaults: UDP `1812` (`1813` on accounting, `3799` on CoA/Disconnect), `accessrequest`, `id` `1`, `user` `"user"`; string AVPs `<= 253` B.
+37. **`diameter`** (TCP/SCTP `3868`, default TCP, SCTP PPID `46`): `diameter [cer] [cea] [dwr] [dwa] [ccr] [cca] [request] [response] [cmd <u32|str>] [command <u32|str>] [flags <u8>] [appid <u32>] [hopid <u32>] [endid <u32>] [originhost <str>] [realm <str>] [dsthost <str>] [dstrealm <str>] [sessionid <str>] [resultcode <u32>] [user <str>] [transport sctp|dccp|udplite]`.
+   - Defaults: TCP `3868` (or SCTP PPID `46` with `transport sctp`), `cer` (`cmd=257`, `flags=0x80`), `appid` `0` (`4` on `ccr`/`cca`), `hopid` `1`, `endid` `1`, `realm` `"example.com"`.
+38. **`sip`** (UDP/TCP `5060`, default UDP): `sip [invite] [ack] [bye] [cancel] [register] [options] [method <str>] [uri <str>] [from <str>] [to <str>] [callid <str>] [cseq <u32>] [via <str>] [contact <str>] [contenttype <str>] [status <u16>] [reason <str>] [body <str>] [header <name> <val>] [transport tcp|udp|sctp|dccp|udplite]`.
+   - Defaults: UDP `5060` (or TCP `5060`), `INVITE sip:service@pbx.local SIP/2.0`, `cseq` `1`, `callid` `"call123@pbx"` (setting `status` emits `SIP/2.0 <status> <reason>`); `header <name> <val>` is repeatable.
+39. **`mqtt`** (TCP `1883`, `transport tcp|udp|sctp|dccp|udplite` supported): `mqtt [connect] [connack] [publish] [puback] [subscribe] [suback] [pingreq] [pingresp] [disconnect] [pkttype <str>] [clientid <str>] [topic <str>] [qos <u8>] [retain] [pktid <u16>] [keepalive <u16>] [returncode <u8>] [transport tcp|udp|sctp|dccp|udplite]`.
+   - Defaults: TCP `1883`, MQTT `connect`, `clientid` `"client-01"`, `keepalive` `60`, `topic` `"test/topic"`, `qos` `0` (`1` when `pktid` is set), `returncode` `0` (`retain` works bare or `retain <0|1>`).
+40. **`modbus`** (TCP/UDP `502`, default TCP): `modbus [readcoils] [readdiscreteinputs] [readholdingregisters] [readinputregisters] [writesinglecoil] [writesingleregister] [writemultipleregisters] [txid <u16>] [protoid <u16>] [unitid <u8>] [func <str>] [addr <u16>] [count <u16>] [value <u16>] [errcode <u8>] [isresponse] [transport tcp|udp|sctp|dccp|udplite]`.
+   - Defaults: TCP `502` (or UDP `502`), `readholdingregisters` (`0x03`), `txid` `1`, `protoid` `0`, `unitid` `1`, `addr` `0`, `count` `1`, `value` `0`.
+41. **`dnp3`** (TCP/UDP `20000`, default TCP, IEEE 1815 CRC-16 `0xA6BC`): `dnp3 [confirm] [read] [write] [select] [operate] [directoperate] [unsolicitedresponse] [response] [func <str>] [src <u16>] [dst <u16>] [group <u8>] [variation <u8>] [crc <u16>] [transport tcp|udp|sctp|dccp|udplite]`.
+   - Defaults: TCP `20000` (or UDP `20000`), `read`, `src` `1`, `dst` `10`, `group` `60`, `variation` `1`. Default `read` emits IEEE 1815 object header `3c 02 06` (Class 1/2/3/0 scan) with reflected CRC-16 `0xA6BC`.
+42. **`s7comm`** (TCP `102`): `s7comm [setupcomm] [readvar] [writevar] [plccontrol] [szl] [rosctr <str>] [pduref <u16>] [func <str>] [area <u8|db|mk|pe|pa|ct|tm>] [dbnum <u16>] [offset <u32>] [count <u16>] [transport sctp|dccp|udplite]`.
+   - Defaults: TCP `102` (ISO-on-TCP TPKT + COTP), `rosctr` `"job"`, `readvar`, `pduref` `1`, `area` `db` (`0x84`), `dbnum` `1`, `offset` `0`, `count` `1`.
+43. **`opcua`** (TCP `4840`): `opcua [msgtype <str>] [chunktype <str>] [securechannelid <u32>] [tokenid <u32>] [seqnum <u32>] [reqid <u32>] [endpointurl <str>] [nodeid <str>] [transport sctp|dccp|udplite]`.
+   - Defaults: TCP `4840`, UACP `HEL` (`chunktype` `"F"`), `securechannelid` `1`, `tokenid` `1`, `seqnum` `1`, `reqid` `1`.
+44. **`ngap`** (SCTP-only `38412`, PPID `60`): `ngap [ngsetuprequest] [ngsetupresponse] [ngsetupfailure] [initialuemessage] [downlinknastransport] [uplinknastransport] [uecontextreleasecommand] [uecontextreleasecomplete] [errorindication] [msgtype <str>] [proccode <u8>] [criticality <str>] [amfueid <u64>] [ranueid <u32>] [plmn <str>] [gnbid <u32>] [tac <0..16777215>] [ranname <str>] [naspdu "<hex>"] [transport sctp|dccp|udplite]`.
+   - Defaults: SCTP `38412` (PPID `60`), APER `ngsetuprequest` (`proccode` `21`), `plmn` `"00101"`, `gnbid` `1`, `tac` `1`, `amfueid` `1`, `ranueid` `1` (`ranname`/`naspdu` `<= 16,383` B).
+45. **`pfcp`** (UDP `8805`): `pfcp [heartbeatrequest] [heartbeatresponse] [associationsetuprequest] [associationsetupresponse] [sessionestablishmentrequest] [sessionestablishmentresponse] [sessionmodificationrequest] [sessionmodificationresponse] [sessiondeletionrequest] [sessiondeletionresponse] [msgtype <str>] [seid <u64>] [seqnum <u32>] [cause <u8>] [nodeid <str>] [recovery <u32>] [transport sctp|dccp|udplite]`.
+   - Defaults: UDP `8805`, PFCP v1 `heartbeatrequest` (`S=0`; `S=1` with 64-bit `seid` on session messages), `seqnum` `1`.
+46. **`gtpc`** (UDP `2123`): `gtpc [echorequest] [echoreply] [echoresponse] [createsessionrequest] [createsessionresponse] [modifybearerrequest] [modifybearerresponse] [deletesessionrequest] [deletesessionresponse] [msgtype <str>] [teid <u32>] [seqnum <u32>] [cause <u8>] [imsi <str>] [apn <str>] [rat <u8>] [recovery <u8>] [addr <ip>] [transport sctp|dccp|udplite]`.
+   - Defaults: UDP `2123`, GTPv2-C `echorequest` (or `createsessionrequest` when session IEs are set), `seqnum` `1`.
+47. **`someip`** (UDP/TCP `30490`, default UDP): `someip [findservice] [offerservice] [subscribe] [subscribeack] [request] [requestnoreply] [notification] [response] [error] [msgtype <str>] [serviceid <u16>] [methodid <u16>] [clientid <u16>] [sessionid <u16>] [protover <u8>] [ifacever <u8>] [returncode <u8>] [flags <u8>] [sdservice <u16>] [instanceid <u16>] [majorver <u8>] [sdttl <u32>] [minorver <u32>] [endpointip <ip>] [endpointport <u16>] [transport tcp|udp|sctp|dccp|udplite]`.
+   - Defaults: UDP `30490` (or TCP `30490`), `request` (`serviceid` `1`, `methodid` `1`; SOME/IP-SD uses `0xffff`/`0x8100`), `sessionid` `1`, `protover` `1`, `ifacever` `1`, `returncode` `0`.
+48. **`uds`** (TCP/UDP `13400`, default TCP, ISO 14229-1 / ISO 13400-2 — Unified Diagnostic Services over DoIP): `uds [sid <u8>] [subfunc <u8>] [sa <u16>] [ta <u16>] [data <hex>] [transport tcp|udp|sctp|dccp|udplite]`.
+   - Defaults: `sid` `0x10` (DiagnosticSessionControl), `subfunc` `0x01`, `sa` `0x0E80`, `ta` `0x0001`.
+
+### 2.2 Compact Layer-Grouped Catalog of All 1,175 Valid Protocol Keywords
+
+Every keyword below compiles bare (`a -> b <proto>`) with universal cross-layer modifiers (Section 1.4). For protocol-specific modifier schemas on protocols outside Section 2.1, consult [`llms-full.txt`](https://frameassembly-lang.dev/llms-full.txt) or [`datasets/protocols.json`](https://github.com/SteveWinschel/FrameAssembly/blob/main/datasets/protocols.json).
+
+- **Layer 2 (`221`)**: `arp, vlan, qinq, lldp, stp, lacp, eapol, mpls, cdp, isis, macsec, pfc, pppoe, nsh, profinet, goose, sv, ethercat, cfm, hsr, prp, mrp, epl, sercosiii, gptp, rtag, avtp, mka, efmoam, fcoe, fip, udld, vtp, dtp, pbb, etag, trill, mvrp, mmrp, mrpmsrp, gvrp, gmrp, aoe, homeplugav, homeplug, lltd, batadv, aarp, ddp, ipx, decdna, declat, decstp, vinesip, xnsidp, ncsi, rrcp, rldp, wol, ectp, cfp, ciscometadata, vntag, ecp, gnw, llt, ieee1905, wsmp, cesoeth, cgmp, pagp, edp, fdp, sonmp, clnp, esis, rohc, brdwlk, mdshdr, elmi, mih, ismp, ibmrpl, ieee802a, brcmtag, hyperscsi, dlr, rtmac, ecpri, asamcmp, tecmp, tte, lacpmarker, ossp, macc, msnlb, acfcan, acfcanbrief, acfflexray, acflin, acfmost, acfparallel, acfsensor, acfsensorbrief, acfserial, atcp, avdeccacmp, avdeccadp, avdeccaecp, avsp, bacp, bap, bcpbpdu, bcpncp, bier, bluecom, bncp, bofl, bpq, cbcp, ccp, cdpcp, chap, cl3, crf, csmencaps, dectmitel, dncp, ecpppp, eero, eoe, eth, fgcphb, fgcpsess, foe, hperm, hpextllc, intelans, ipv6cp, ipxcp, ipxllc, l2isis, lapbether, lcp, linx, llap, llc, llcudp, lqr, mopdl, moprc, mplscp, mplsmac, mplsmcc, mplspmdlm, mplspmdlmdm, mplspmdm, mplspmilm, mplspmilmdm, mplspsc, mplstpfm, mplstplock, mplsy1711, mpoa, nbfcp, netbiosllc, nsrp, ntscf, nwp, oampdu, oranfhcus, osinlcp, pap, pnmrrt, pnptcp, pppcomp, pppeap, pppeth, pppipcp, pppmp, pppmux, pppmuxcp, pwcesopsn, pwethcw, pwethnocw, pwoam, pwsatopcw, qnet, rarp, rawfr, realtek, realtekrep, roce, roofnet, rplllc, rtcfg, siii, slccp, slmp, snaeth, snallc, snap, spap, tdmoe, teb, telkonet, vinesecho, vinesllc, vjc, vjuc, vlacp, vsncp, vsnp, wimaxm2m, wpaneth, x25llc, mctp, mctpc, pldm, spdm, nvmemi`
+- **Layer 3 (`138`)**: `icmp, ndp, igmp, mld, gre, vxlan, geneve, ipsec, esp, ah, ikev2, wireguard, ospf, bgp, rip, vrrp, hsrp, pim, bfd, openflow, ipip, srv6, erspan, rsvp, ldp, bmp, rpkirtr, l2tp, lisp, glbp, gtpu, eigrp, pcep, nhrp, babel, capwap, openvpn, lspping, teredo, etherip, mplsinip, mplsinudp, ethoverip, pgm, hip, shim6, mipv6, igrp, xtp, dsr, ax25, ipcomp, dvmrp, rgmp, vinesfrp, amt, mip, msdp, autorp, aodv, olsr, dlep, ayiya, batman, ancp, cpha, asap, wccp, wlccp, jmirror, mactelnet, mndp, arubaadp, papi, dhcpfo, portcontrol, aggfrag, ax4000ip, batgw, batvis, cbt, chaos, egp, fcipproto, ggp, gue, hmp, homa, hopopt, idpr, idprcmtp, idrp, ifmp, igap, il, ilnp, ipv6frag, ipv6nonxt, ipv6opts, ipv6route, ipxinip, irtp, isakmp, isisipv4, isotp4, lisptcp, manet, mobile, msnip, mtp, mux, ncs, netblt, norm, nvgre, nvp2, ple, pup, rawip, rfc1241encap, rfc908rdp, rohcinip, rsvpe2ei, scps, sdrp, sixlowpaneth, skipproto, sscopmce, st2, stt, swipe, tcpencap, udpencap, vmtp, vxlangpe, wesp, xip, xnet`
+- **Layer 4 (`8`)**: `tcp, udp, sctp, dccp, udplite, cltp, ipxspx, xnsspp`
+- **Layer 7 (`808`)**: `snmp1, snmp2, snmp3, dns, mdns, dhcp, ntp, ptp, radius, tacacs, syslog, netflow, ipfix, sflow, tftp, ftp, ssh, telnet, http, http2, grpc, websocket, tls, quic, stun, sip, rtp, rtsp, smtp, imap, pop3, kerberos, ldap, smb, nfs, redis, memcached, mysql, postgres, mqtt, coap, amqp, ssdp, whois, modbus, bacnet, dnp3, s7comm, ethernetip, opcua, dcerpc, ntlm, rdp, llmnr, nbns, socks, vnc, doh, wsdiscovery, irc, iec104, mms, s7commplus, synchrophasor, hartip, fins, melsec, someip, doip, c1222, gesrtp, rocplus, bsap, knxnetip, rocev2, ipmi, twamp, netconf, gtpc, pfcp, diameter, ngap, s1ap, mssql, kafka, mongodb, tns, iscsi, nvmetcp, rtcp, turn, h323, sccp, mgcp, ocsp, portmap, bittorrent, zabbix, dtls, icap, ams, rtps, dlms, rgoose, pcom, lon, asterix, nbss, nbdgm, smb1, collectd, agentx, kpasswd, m3ua, smpp, xnap, f1ap, e1ap, x2ap, cql, drda, p9, isns, srt, proxyproto, slp, zep, matter, acap, ardp, beep, bjnp, cldap, cmpp, cvspserver, artemis, atmtcp, ff, egd, esio, sbus, elcom, trdp, opensafetyudp, ecmp, dof, gryphon, h1, dlsw, enrp, dlm3, gdsdb, elasticsearch, epmd, dpp, gadugadu, gnutella, m2pa, m2ua, sua, iua, v5ua, dua, bicc, hnbap, rua, sbcap, sabp, m2ap, m3ap, lcsap, nbap, e2ap, sgsap, gtpprime, gprsns, gsmipa, gsmtap, cbsp, uma, a11, a21, wimaxasncp, dectmitelrfp, ulp, ilp, sigcomp, ucp, cimd, acdr, wsp, wtp, megaco, h248, iax2, cops, msrp, mrcpv2, rtpproxy, ipdc, ipdr, lmp, iapp, lwapp, pktc, pktcmtafqdn, q931, rtcdc, realmrsip, hiqnet, icp, iperf3, ipvs, jdwp, kdp, kink, kismet, knet, krb4, kt, llrp, lls, lwres, artnet, sickcolaa, sickcolab, djiuav, dis, gvcp, hislip, s101, s5066sis, bpv6, bpv7, ltp, sap, dmp, fmtp, rtmp, enttec, ocp1, applemidi, dvbipdc, lsdp, mp2t, dsmcc, ptpip, mikey, mint, msmms, msnms, nano, nmf, njack, omapi, packetbb, pana, pmcd, pmproxy, pptp, fix, xti, sapni, sapdiag, sapigs, saprfc, saphdb, ndmp, nbd, dsi, afp, ncp, rsync, git, distcc, bzr, rx, afs, uftp4, uftp5, dblsp, opafe, dicom, hl7, ipp, cups, lpd, ndps, sane, rdpudp, rdt, reloadframing, smux, spdy, tapa, tipc, tivoconnect, tpcp, tpm, tzsp, gearman, couchbase, rmi, xmcp, zebra, thrift, ath, cmp, pkixtsp, xmpp, nntp, roughtime, sebek, idmp, winsrepl, dcc, icq, sametime, ymsg, tplinksmarthome, tfp, slimp3, z21, xdmcp, x11, rlogin, rsh, who, z3950, xot, raknet, quake, quake2, quake3, quakeworld, steamihsdiscovery, tibia, ts2, synergy, tetra, edonkey, slsk, a2s, acme, acn, acse, adb, adbcs, adwin, aeron, aerospike, aim, ajns, ajp13, alc, amp, ardrone, armagetronad, arubaerm, atnbp, atsvc, autosarnm, ax4000, banana, beanstalkd, beegfs, bfcp, bitcoin, bolt, bootparams, brp, btdht, bttracker, btutp, busmirroring, caldav, caneth, cannelloni, capnp, carddav, cast, cattp, cboeboe, ccsds, cdsclerk, cdssolicit, ceph, cfdp, chargen, cia3093, cigi, clickhouse, clusapi, cmip, compstatus, comsat, conv, corosync, cotp, cp2179, crl, csta, ctdb, cwids, dap, daytime, dblspdisc, dbus, dcomoxid, ddtp, dectnr, devp2p, dhcpv6bulk, dictp, discard, disp, dlt, dlt645, dmrd, dnp3sa, dnscrypt, dnsserverrpc, doirp, dop, doq, dot, dpnet, drb, drsuapi, dsp, dssetup, dstar, dtcpip, dtps, dtpt, dubbo, dvcs, echonetlite, echoproto, efsrpc, ehs, emsmdb, epicsca, epm, epm4, erldp, erspanmarker, escpos, est, etch, ethdiscv4, ethdiscv5, eventlog, eventlog6, fc00, fcgi, fhir, findnd, finger, fivecolegacy, fixsbe, fluentd, fmp, forces, fortinetsso, fpmux, frsapi, frsrpc, frstrans, fsrvp, ftam, gdb, ged125, gemini, gift, giop, glustercbk, glusterdump, glusterfs, glusterhnd, glustermgmt, glusterpmap, gmr1bcch, gnmi, gopher, gopherplus, gprsllc, gprssndcp, gquic, graphite, graphql, gsmrlp, gsmsim, gsmtaplapd, gsmtaplog, gsup, gvsp, h223, h245, h501, haystack, hcrt, hdfs, hdfsdata, hessian, hkp, hpfeeds, hpjpl, hsfz, hsms, hzlcst, icep, icpr, idispatch, idn, iec101, iec103, iec61162450, ieee20305, ieee802154, iexdeep, ifcp, ignite, influxline, initshutdown, interlink, iperf2, iprovclass, iremotewinspool, iremunknown, iremunknown2, iso15118, iso8583, isystemactivator, itypeinfo, iwarpmpa, iwbem, iwbemcid, iwbemcidx, iwbemservices, jgroups, jmap, jsonrpc, jxta, kdsp, kermit, klm, lapd, lapdm, laplink, lbmr, lbmsrs, lbtrm, lbtru, lct, lg8979, li5g, libp2p, lifx, linxtcp, lmtp, loki, lorapktfwd, lsarpc, lsc, lsd, ltenas, lterrc, lterrcudp, m17, manolito, mapi, mausb, mbmssync, mbrtu, mbus, mdssvc, messenger, mgmt, miop, mle, moldudp, moldudp64, monero, mq, mqttsn, msp, msproxy, mtconnect, nameserver, nasdaqsoup, nats, nbrtpmux, nebula, netdfs, netdump, netlogon, netstat, netsync, nex, nfsacl, nfsauth, nfsmount, nisplus, nispluscb, nlm, nmea0183, nng, nostr, nsm, nspi, ntalk, ntrip, nxp802154sniffer, obex, ocfs2, ocpi, ocpp, odmr, odoh, oicq, openadr, opentsdb, openwire, opsi, optommp, osc, osdp, osipres, osises, osmux, otlp, ouch, ovsdb, p772, pathport, pcli, pcnfsd, pdc, pdutransport, peekremote, pktccc, pmul, pnp, poppassd, prometheus, proxy, pulsar, qotd, radsec, rdaclif, redbackli, remact, restconf, rethinkdb, rexd, rexec, rfc1413, rfr, rftap, riemann, rje, ros, rpcap, rpcecho, rquota, rras, rsacct, rsmisc, rsp, rspgo, rsplcy, rstat, rsv, rtls, rtse, rudp, rusers, rwall, rwhois, sadmind, samr, scep, scim, scop, scvp, scylla, seedlink, selfm, serf, sgimount, sieve, simple, simulcrypt, sixlowpan, skype, slurm, sml, snpp, soap, socketcand, solr, soupbintcp, spartan, spice, spoolss, spray, sprt, srtcp, srvsvc, sscop, statnotify, statsd, stomp, stratumv1, svcctl, syncthing, syslogtls, systat, t124, t125, tacacsudp, tali, talk, tapi, tarantool, tcpcl, tcpros, timeproto, tor, tpkt, trel, trksvr, tsch, tsdisco, tsdns, tsp, turnchannel, tuxedo, uaudp, ubdp, udt, uhd, umtsrrc, unistim, usbip, userlog, uucp, vban, vicp, vmwarehb, vrt, vsip, vsomeip, vxi11async, vxi11core, vxi11intr, w1ap, wassp, webdav, wimaxmacphy, winreg, witness, wkssvc, wlan, wow, wtls, x400p1, x400p22, x400p3, x400p7, xmlrpc, xyplex, yami, ypbind, yppasswd, ypserv, ypxfr, zbeeaps, zbeebeacon, zbeegp, zbeenwk, zbeezcl, zbeezdp, zbipbeacon, zenoh, ziop, zipkin, zmtp, zookeeper, zpl, zrtp, zvt, ntske, bhttp, ohttp, masque, edhoc, oscore, cose, rdmap, someipsd, uds, xcp, sgp22, sgp32, mavlink, derp`
+
+---
+
+## 3. Practitioner Recipes, Confidentiality Redaction, Containers & API
+
+### 3.1 Four Standalone-Compilable Multi-Protocol `.frasm` Recipes
+
+**Recipe 1 — Campus/OT Layer 2, VLAN/QinQ, MPLS Stack, eCPRI over UDP & FCS Faults**:
+
+```frameassembly
+host access_sw { mac 00:1b:21:aa:00:01 }
+host core_sw   { mac 00:1b:21:bb:00:02 }
+host du_node   { ip 10.10.10.1 mac 00:1b:21:cc:00:01 }
+host ru_node   { ip 10.10.10.2 mac 00:1b:21:cc:00:02 }
+
+compile {
+    access_sw -> core_sw stp rstp rootid "32768:00:1b:21:aa:00:01" cost 20000 hellotime 2 wait 1ms
+    access_sw -> core_sw lldp chassisid "access-sw-01" portid "Gi1/0/48" ttl 120 sysname "access-sw-01" wait 1ms
+    access_sw -> core_sw goose appid 0x1000 gocbref "IED1/LLN0$GO$gcb01" stnum 1 sqnum 1 fcs wait 1ms
+    access_sw -> core_sw qinq 500 innervlan 100 pcp 6 payload "metro-svlan" badfcs wait 1ms
+    access_sw -> core_sw mpls 16000 mpls 24000 exp 5 bos 1 mplsttl 64 payload "pw-data" wait 1ms
+    du_node   -> ru_node ecpri iqdata revision 1 transport udp
+}
+```
+
+**Recipe 2 — Routing, VXLAN Overlay, WireGuard & IPv6 SRv6 (`ospf`, `bgp`, `vxlan`, `wireguard`, `ndp`, `srv6`)**:
+
+```frameassembly
+host rtr_a    { ip 172.16.0.1 mac 00:50:56:01:00:01 }
+host rtr_b    { ip 172.16.0.2 mac 00:50:56:01:00:02 }
+host leaf_v6  { ip 2001:db8:cafe::1 mac 00:1c:73:00:00:01 }
+host spine_v6 { ip 2001:db8:cafe::2 mac 00:1c:73:00:00:02 }
+
+compile {
+    rtr_a   -> rtr_b    ospf hello routerid 1.1.1.1 areaid 0 hellointerval 10 deadinterval 40 wait 1ms
+    rtr_a   -> rtr_b    bgp update asn 65001 prefix "198.51.100.0/24" nexthop 172.16.0.1 wait 1ms
+    rtr_a   -> rtr_b    vxlan vni 10100 wait 1ms
+    rtr_a   -> rtr_b    wireguard initiation sender 0x01020304 wait 1ms
+    leaf_v6 -> spine_v6 ndp neighborsolicit target 2001:db8:cafe::2 slla 00:1c:73:00:00:01 wait 1ms
+    leaf_v6 -> spine_v6 srv6 segleft 1 sid 2001:db8:1::1 sid 2001:db8:2::1 nextheader 59
+}
+```
+
+**Recipe 3 — Parameterized `flow`, `repeat`, TCP Options & Universal `sctp|dccp|udplite` Carriers**:
+
+```frameassembly
+host cli { ip 10.50.0.11 }
+host srv { ip 10.50.0.22 }
+
+flow tcp_open(c, s) {
+    c -> s tcp syn srcport 54000 dstport 8443 win 65535 mss 1460 wscale 7 sackperm tsval 100 tsecr 0 tcpao "aabbccddeeff001122334455" wait 1ms
+    c <- s tcp syn ack win 65535 mss 1460 wscale 7 sackperm tsval 500 tsecr 100 wait 1ms
+    c -> s tcp ack mptcp "0000" wait 1ms
+}
+
+compile {
+    tcp_open(cli, srv)
+    repeat 2 {
+        cli -> srv dns query txid 0x1001 qname "svc.example.com" qtype "a" transport udplite wait 1ms
+        cli -> srv ntp vn 4 mode 3 transport dccp wait 1ms
+    }
+    cli -> srv syslog severity 6 msg "carrier probe complete" transport sctp
+}
+```
+
+**Recipe 4 — 3GPP 5G Core (`ngap`, `pfcp`, `gtpc`), OT SCADA (`modbus`, `dnp3`, `opcua`) & Automotive (`someip`, `uds`)**:
+
+```frameassembly
+host node_a { ip 192.0.2.10 mac 02:1a:2b:3c:4d:01 }
+host node_b { ip 198.51.100.20 mac 02:1a:2b:3c:4d:02 }
+
+compile {
+    node_a -> node_b ngap initialuemessage amfueid 101 ranueid 202 plmn "00101" tac 1 naspdu "7e005b01" wait 1ms
+    node_a -> node_b pfcp sessionestablishmentrequest seid 0x01 seqnum 1 nodeid 192.0.2.10 wait 1ms
+    node_a -> node_b gtpc createsessionrequest teid 0x1000 seqnum 1 imsi "001010123456789" apn "ims" wait 1ms
+    node_a -> node_b modbus readholdingregisters txid 10 unitid 1 addr 40001 count 4 wait 1ms
+    node_a -> node_b dnp3 read src 1 dst 10 group 30 variation 1 wait 1ms
+    node_a -> node_b opcua msgtype "HEL" chunktype "F" endpointurl "opc.tcp://198.51.100.20:4840" wait 1ms
+    node_a -> node_b someip serviceid 0x1234 methodid 0x0001 clientid 1 sessionid 1 wait 1ms
+    node_a -> node_b uds sa 0x0e80 ta 0x1000 sid 0x22 data "f190"
+}
+```
+
+### 3.2 `frameassembly reverse -c` Confidentiality Redaction Checklist
+
+1. **Run Interactive 5-Category Redaction**: `frameassembly reverse -c customer.pcap -o sanitized.frasm` (requires interactive `stdin` + `stderr` TTY; prompts `[Y/n]` across (1) Crypto-PAn IPv4/IPv6 & subnets, (2) HMAC locally administered MACs & L2 discovery strings, (3) `.example` L7 domains/SNI/URIs + 15-digit IMSI + 17-char DoIP VIN, (4) L7 credentials/keys, and (5) free-text comments/bodies/payloads).
+2. **Audit Inner L2–L7 Modifiers**: Editing `host` `ip`/`mac` updates outer headers, checksums, TCP `seq`/`acknum`, and elided defaults, **not** explicit inner values (`lldp`/`cdp`/`vtp`/`eapol`, `bgp`/`ospf`/`vrrp`/`hsrp`/tunnel IPs, `dns`/`doh` `qname`/`rdata`, `tls`/`quic` `sni`, `http`/`sip` headers & URIs, `snmp1..3` `community`/`user`/`engineid`/`varbind`, AAA/DB/SMB creds, `gtpc`/`pfcp`/`ngap` IDs).
+3. **Inspect `payload`/`hexpayload` & Choose Container**: Remove or scrub opaque `payload`/`hexpayload` fallbacks (`reverse` warns on cleartext SNI/DNS/HTTP/SNMP markers). Recompile to classic **`.pcap`** (`frameassembly sanitized.frasm -o sanitized.pcap`) to omit all PCAPNG NRB host labels and `comment "..."` metadata, then verify with `frameassembly show sanitized.pcap`.
+
+### 3.3 Capture Containers, Linktypes & Transport Summary
+
+- **22 Linktypes (`23` DLTs; `256 MiB` file / `256 KiB` snaplen / `100,000` frames)**: `ETHERNET` (`1`), `RAW` (`101`), `IPV4` (`228`), `IPV6` (`229`), `LINUX_SLL` (`113`), `LINUX_SLL2` (`276`), `NULL` (`0`), `LOOP` (`108`), `PKTAP` (`149`/`258`), `NFLOG` (`239`), `PFLOG` (`117`), `ENC` (`109`), `IPNET` (`226`), `PPP` (`9`), `PPP_HDLC` (`50`), `PPP_ETHER` (`51`), `C_HDLC` (`104`), `IEEE802_11` (`105`), `RADIOTAP` (`127`), `PRISM` (`119`), `AVS` (`163`), `PPI` (`192`).
+- **Dual `transport tcp|udp` (`98`)**: `agentx`, `ajns`, `ams`, `ardp`, `asterix`, `ax4000`, `bfcp`, `bsap`, `c1222`, `chargen`, `coap`, `daytime`, `discard`, `dlep`, `dlms`, `dlsw`, `dlt`, `dnp3`, `dns`, `doip`, `doirp`, `dsmcc`, `echoproto`, `ecmp`, `edonkey`, `epicsca`, `ethernetip`, `ff`, `fins`, `fivecolegacy`, `graphite`, `gtpprime`, `h245`, `h248`, `h323`, `h501`, `hartip`, `hiqnet`, `hsfz`, `icep`, `influxline`, `iperf2`, `iperf3`, `isns`, `iso15118`, `kafka`, `kerberos`, `knet`, `kpasswd`, `laplink`, `ldap`, `ldp`, `li5g`, `llmnr`, `lsc`, `masque`, `matter`, `mbrtu`, `megaco`, `melsec`, `memcached`, `mgcp`, `mikey`, `modbus`, `mp2t`, `mqtt`, `msmms`, `msp`, `mssql`, `nano`, `nfs`, `ntp`, `ocp1`, `openvpn`, `portmap`, `qotd`, `radius`, `realmrsip`, `rocplus`, `rtpproxy`, `rtsp`, `sigcomp`, `sip`, `slp`, `snmp1`, `snmp2`, `snmp3`, `someip`, `synchrophasor`, `syslog`, `systat`, `timeproto`, `turn`, `twamp`, `uds`, `ulp`, `xcp`, `zenoh`.
+- **Native-SCTP L7 (`26`) & Non-Zero Default PPIDs (`26`, excl. `sgsap` `0` + incl. `diameter` `46`)**: `ngap` (`60`), `s1ap` (`18`), `diameter` (`46`), `m3ua` (`3`), `xnap` (`61`), `f1ap` (`62`), `e1ap` (`64`), `x2ap` (`27`), `m2pa` (`5`), `m2ua` (`2`), `sua` (`4`), `iua` (`1`), `v5ua` (`6`), `dua` (`10`), `bicc` (`8`), `hnbap` (`20`), `rua` (`19`), `sbcap` (`24`), `m2ap` (`43`), `m3ap` (`44`), `lcsap` (`29`), `nbap` (`25`), `e2ap` (`70`), `q931` (`13`), `rtcdc` (`50`), `w1ap` (`73`).
+- **IPv4-Only (`28`)**: `arp`, `igmp`, `dvmrp`, `rgmp`, `cbt`, `chaos`, `egp`, `ggp`, `hmp`, `idpr`, `idprcmtp`, `ifmp`, `igap`, `il`, `irtp`, `isisipv4`, `isotp4`, `mobile`, `msnip`, `mux`, `netblt`, `nvp2`, `pup`, `rfc1241encap`, `rfc908rdp`, `st2`, `vmtp`, `xnet`.
+- **IPv6-Only (`11`)**: `ndp`, `mld`, `srv6`, `mipv6`, `shim6`, `hopopt`, `ilnp`, `ipv6frag`, `ipv6nonxt`, `ipv6opts`, `ipv6route`.
+
+### 3.4 6-Point Pre-Output Self-Verification Checklist
+
+1. **Top-Level Blocks**: `>= 1` `host <id> { ... }` (`ip` and/or `mac`) and `1` `compile { ... }`.
+2. **Strict-Lowercase `[a-z0-9]+` Built-Ins**: Zero `_`, `-`, `:`, `;`, or `=` on built-ins; double-quoted `"..."` strings; `//` comments only.
+3. **Parameterized `flow` & `repeat`**: `flow <id>(<p1>, ...)` has parentheses + parameters; loops use `repeat <u64> { ... }` (`<= 100,000` frames); `wait <dur>` sits at statement end.
+4. **Exact Modifier Arities**: Bare flags take `0` args; multi-arg modifiers use separate tokens; use `hosthdr`, `transporthdr`, `acknum`, and verified protocol modifiers only.
+5. **Endpoint Address Family**: Pair IPv4-with-IPv4 or IPv6-with-IPv6 (`ndp`/`mld`/`srv6` IPv6-only; MAC-only hosts on `221` L2/non-IP protocols unless `transport udp` is set).
+6. **Lean File-Based CLI**: File paths only (`frameassembly <in.frasm> [out.pcap] [-o <FILE>]`, `show <INPUT>`, `reverse [-c] <in.pcap> [out.frasm] [-o <FILE>]`, `update`, `-h`, `-V`); zero `-` pipes; positional `[OUTPUT]` and `-o` mutually exclusive; `.pcapng` for mixed Ethernet + `LINUX_SLL2` MCTP.
+
+### 3.5 Programmatic Embedding API (`frameassembly-wasm` & Rust Crate)
+
+- **`frameassembly-wasm` (`v3.9.0`, `--target web` ES Module; `4 MiB` `.frasm` / `64 MiB` PCAP cap)**: `await init({ module_or_path: wasmUrl })`, then call `validate_frasm`/`validateFrasm` (`IdeDiagnostic[]`), `inspect_frasm`/`inspectFrasm` (`PacketPreview[]`), `compile_frasm_to_pcap`/`compileFrasmToPcap` (`Uint8Array`), `compile_frasm_to_pcapng`/`compileFrasm` (`Uint8Array`), `reverse_pcap`/`reversePcap` (`ReversePcapResult`), `analyzeFrasmSymbols`, and `getFrasmLanguageData`.
+- **Rust Crate (`frameassembly = "3.9.0"`)**: `parser::{parse_program, validate_semantics}`, `backend::{compile_program, compile_program_with_metadata}`, `pcap::{serialize_classic_pcap, serialize_pcapng, serialize_pcapng_with_metadata}`, `inspect::{format_packet_ladder, summarize_frame}`, `reverse::{reverse_pcap_bytes, ReverseOutput}`, and `reverse::confidential::{scan_confidential_inventory, apply_confidential_redaction, ConfidentialInventory, ConfidentialOptions}`.

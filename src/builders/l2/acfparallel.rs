@@ -26,14 +26,17 @@ pub fn build_acfparallel_frame(
 ) -> Result<Vec<u8>, CompilerError> {
     let streamid = spec.streamid.unwrap_or(1);
     let seqnum = spec.seqnum.unwrap_or(1);
-    // Compact ACF message layout matching the default wire body (no 8-byte msgts field).
     let busdata = spec.busdata.as_deref().unwrap_or(DEF_BUSDATA);
     let pad = (4 - (busdata.len() % 4)) % 4;
-    let flags = (pad as u8) << 6;
+    let has_ts = spec.msgts.is_some();
+    let flags = ((pad as u8) << 6) | (u8::from(has_ts) << 5);
     let busid = spec.busid.unwrap_or(1) & 0x1F;
-    let mut acf_payload = Vec::with_capacity(2 + busdata.len());
+    let mut acf_payload = Vec::with_capacity(2 + usize::from(has_ts) * 8 + busdata.len());
     acf_payload.push(flags);
     acf_payload.push(busid);
+    if let Some(msgts) = spec.msgts {
+        acf_payload.extend_from_slice(&msgts.to_be_bytes());
+    }
     acf_payload.extend_from_slice(busdata);
     let mut body = build_avtp_ntscf(streamid, ACF_MSG_TYPE, &acf_payload);
     if let Some(seq) = body.get_mut(3) {

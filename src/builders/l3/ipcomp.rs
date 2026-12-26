@@ -27,16 +27,20 @@ pub fn build_ipcomp_payload(
     if spec.lzjh == Some(true) {
         cpi = 4;
     }
-    let _ = spec.raw;
+    let raw_mode = spec.raw == Some(true);
     let data = spec.compdata.as_deref().unwrap_or(&[0, 1, 2, 3, 4, 5]);
-    let datalen = usize::from(spec.datalen.unwrap_or(data.len() as u16));
+    let datalen = if raw_mode && spec.compdata.is_none() {
+        0
+    } else {
+        usize::from(spec.datalen.unwrap_or(data.len() as u16))
+    };
     let mut body = Vec::with_capacity(4 + datalen + payload_bytes.len());
     body.push(nexthdr);
     body.push(flags);
     body.extend_from_slice(&cpi.to_be_bytes());
     if spec.compdata.is_some() {
         body.extend_from_slice(data);
-    } else {
+    } else if !raw_mode {
         for i in 0..datalen {
             body.push(data.get(i % data.len().max(1)).copied().unwrap_or(i as u8));
         }

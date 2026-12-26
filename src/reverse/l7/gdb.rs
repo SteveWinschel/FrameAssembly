@@ -11,11 +11,14 @@ use crate::reverse::{ProtocolDissection, push_str_if, sd};
 /// Attempts to dissect a `gdb` wire payload back into canonical `.frasm` tokens.
 pub(crate) fn dissect_gdb(payload: &[u8]) -> Option<ProtocolDissection> {
     // Disjoint from baseline bsap (UDP 1234).
-    let (ackchar, rest, off) = match payload.first()? {
-        b'+' => ("+", payload.get(1..)?, 1usize),
-        b'-' => ("-", payload.get(1..)?, 1usize),
-        _ => ("", payload, 0usize),
-    };
+    let dollar = payload.iter().position(|&b| b == b'$')?;
+    let ack_bytes = payload.get(..dollar)?;
+    if ack_bytes.len() > 8 || !ack_bytes.iter().all(|b| b.is_ascii_graphic()) {
+        return None;
+    }
+    let ackchar = core::str::from_utf8(ack_bytes).ok()?;
+    let rest = payload.get(dollar..)?;
+    let off = dollar;
     if rest.first() != Some(&b'$') {
         return None;
     }

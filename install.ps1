@@ -166,7 +166,7 @@ try {
         Copy-Item -LiteralPath $compSrc.FullName -Destination (Join-Path $compDir 'frameassembly.ps1') -Force
     }
     Add-Path $InstallDir
-    $verOut = (& $dst version 2>$null)
+    $verOut = (& $dst --version 2>$null)
     Ok "Installed $(if ($LASTEXITCODE -eq 0 -and $verOut) { $verOut } else { "FrameAssembly ($lbl)" }) to $dst."
     Info 'Quickstart: frameassembly show quickstart.frasm | Learn: https://frameassembly-lang.dev/learn'
 } finally { Remove-Item -LiteralPath $work -Recurse -Force -ErrorAction SilentlyContinue }

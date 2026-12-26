@@ -67,7 +67,7 @@ end
 function __fish_frameassembly_in_root
     set -l positionals (__fish_frameassembly_positionals)
     test (count $positionals) -eq 0
-    or not contains -- "$positionals[1]" show reverse update version help
+    or not contains -- "$positionals[1]" show reverse update
 end
 
 function __fish_frameassembly_default_output_arg
@@ -75,7 +75,7 @@ function __fish_frameassembly_default_output_arg
     not __fish_frameassembly_expect_output_value
     and not __fish_frameassembly_has_output_flag
     and test (count $positionals) -eq 1
-    and not contains -- "$positionals[1]" show reverse update version help
+    and not contains -- "$positionals[1]" show reverse update
 end
 
 function __fish_frameassembly_frasm_files
@@ -93,47 +93,29 @@ function __fish_frameassembly_show_inputs
     __fish_complete_suffix .pcapng
 end
 
-function __fish_frameassembly_stdio_dash
-    if test (commandline -ct) = "-"
-        printf '%s\n' -
-    end
-end
-
 # Global flags (-h/--help and -V/--version)
 complete -c frameassembly -s h -l help -d "Print help"
 complete -c frameassembly -s V -l version -d "Print version"
 
-# Root -o/--output completing .pcap/.pcapng paths (or '-' for stdout PCAPNG)
-complete -c frameassembly -n "__fish_frameassembly_in_root; and not __fish_frameassembly_has_output_flag" -s o -l output -r -d "Output .pcap/.pcapng path (or '-' for stdout PCAPNG)"
+# Root -o/--output completing .pcap/.pcapng paths
+complete -c frameassembly -n "__fish_frameassembly_in_root; and not __fish_frameassembly_has_output_flag" -s o -l output -r -d "Output .pcap/.pcapng path"
 complete -c frameassembly -n "__fish_frameassembly_expect_output_value; and __fish_frameassembly_in_root" -a "(__fish_frameassembly_pcap_files)"
-complete -c frameassembly -n "__fish_frameassembly_expect_output_value; and __fish_frameassembly_in_root" -a "(__fish_frameassembly_stdio_dash)" -d "Write PCAPNG capture to stdout"
 
-# Position 1: .frasm files/directories, '-' (stdin), + 5 subcommands
+# Position 1: .frasm files + 3 action subcommands
 complete -c frameassembly -n "__fish_frameassembly_pos1" -a "(__fish_frameassembly_frasm_files)"
-complete -c frameassembly -n "__fish_frameassembly_pos1" -a "(__fish_frameassembly_stdio_dash)" -d "Read .frasm code from stdin"
-complete -c frameassembly -n "__fish_frameassembly_pos1; and not __fish_frameassembly_has_output_flag" -a show -d "Inspect a .frasm file or .pcap/.pcapng capture (or - for stdin)"
-complete -c frameassembly -n "__fish_frameassembly_pos1; and not __fish_frameassembly_has_output_flag" -a reverse -d "Reverse a .pcap or .pcapng capture (or - for stdin) into .frasm code"
+complete -c frameassembly -n "__fish_frameassembly_pos1; and not __fish_frameassembly_has_output_flag" -a show -d "Inspect a .frasm file or .pcap/.pcapng capture as a packet ladder"
+complete -c frameassembly -n "__fish_frameassembly_pos1; and not __fish_frameassembly_has_output_flag" -a reverse -d "Reverse a .pcap or .pcapng capture into .frasm code"
 complete -c frameassembly -n "__fish_frameassembly_pos1; and not __fish_frameassembly_has_output_flag" -a update -d "Update frameassembly to the newest release"
-complete -c frameassembly -n "__fish_frameassembly_pos1; and not __fish_frameassembly_has_output_flag" -a version -d "Print the FrameAssembly version"
-complete -c frameassembly -n "__fish_frameassembly_pos1; and not __fish_frameassembly_has_output_flag" -a help -d "Print help for FrameAssembly or a subcommand"
 
-# Default root command: frameassembly <input.frasm|-> [output.pcap|-]
+# Default root command: frameassembly <input.frasm> [output.pcap]
 complete -c frameassembly -n "__fish_frameassembly_default_output_arg" -a "(__fish_frameassembly_pcap_files)"
-complete -c frameassembly -n "__fish_frameassembly_default_output_arg" -a "(__fish_frameassembly_stdio_dash)" -d "Write PCAPNG capture to stdout"
 
-# show <input.frasm|capture.pcap|capture.pcapng|->
+# show <input.frasm|capture.pcap|capture.pcapng>
 complete -c frameassembly -n "__fish_frameassembly_subcmd_arg show 1" -a "(__fish_frameassembly_show_inputs)"
-complete -c frameassembly -n "__fish_frameassembly_subcmd_arg show 1" -a "(__fish_frameassembly_stdio_dash)" -d "Read .frasm or capture from stdin"
 
-# reverse [-c|--confidential] [-o|--output <FILE>] <input.pcap|-> [output.frasm|-]
+# reverse [-c|--confidential] [-o|--output <FILE>] <input.pcap> [output.frasm]
 complete -c frameassembly -n "__fish_frameassembly_in_subcmd reverse" -s c -l confidential -d "Interactively select confidential categories to obfuscate or cut [Y/n]"
-complete -c frameassembly -n "__fish_frameassembly_in_subcmd reverse; and not __fish_frameassembly_has_output_flag" -s o -l output -r -d "Output .frasm path (or '-' for stdout)"
+complete -c frameassembly -n "__fish_frameassembly_in_subcmd reverse; and not __fish_frameassembly_has_output_flag" -s o -l output -r -d "Output .frasm path"
 complete -c frameassembly -n "__fish_frameassembly_expect_output_value; and __fish_frameassembly_in_subcmd reverse" -a "(__fish_frameassembly_frasm_files)"
-complete -c frameassembly -n "__fish_frameassembly_expect_output_value; and __fish_frameassembly_in_subcmd reverse" -a "(__fish_frameassembly_stdio_dash)" -d "Write .frasm code to stdout"
 complete -c frameassembly -n "__fish_frameassembly_subcmd_arg reverse 1" -a "(__fish_frameassembly_pcap_files)"
-complete -c frameassembly -n "__fish_frameassembly_subcmd_arg reverse 1" -a "(__fish_frameassembly_stdio_dash)" -d "Read capture from stdin"
 complete -c frameassembly -n "__fish_frameassembly_subcmd_arg reverse 2; and not __fish_frameassembly_has_output_flag" -a "(__fish_frameassembly_frasm_files)"
-complete -c frameassembly -n "__fish_frameassembly_subcmd_arg reverse 2; and not __fish_frameassembly_has_output_flag" -a "(__fish_frameassembly_stdio_dash)" -d "Write .frasm code to stdout"
-
-# help [subcommand]
-complete -c frameassembly -n "__fish_frameassembly_subcmd_arg help 1" -a "show reverse update version help"

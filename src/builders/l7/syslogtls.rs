@@ -2,7 +2,9 @@
 //!
 //! Standard: RFC 5425 (<https://datatracker.ietf.org/doc/html/rfc5425>).
 
+use alloc::string::String;
 use alloc::vec::Vec;
+use core::fmt::Write as _;
 
 use crate::ast::SyslogtlsSpec;
 use crate::builders::WireContext;
@@ -22,17 +24,93 @@ pub(crate) const DEFAULT_BODY: &[u8] = &[
     0x20,
 ];
 
+/// Unescapes a `.frasm` string modifier value.
+fn dec(raw: &str) -> String {
+    crate::parser::unescape_string(raw).unwrap_or_else(|_| String::from(raw))
+}
+
 /// Builds a `syslogtls` wire payload from `spec` and `payload_bytes`.
 pub fn build_syslogtls_payload(
     _ctx: &WireContext<'_>,
     spec: &SyslogtlsSpec<'_>,
     payload_bytes: &[u8],
 ) -> Vec<u8> {
-    let _ = spec;
-    let mut body = Vec::with_capacity(DEFAULT_BODY.len() + payload_bytes.len());
-    body.extend_from_slice(DEFAULT_BODY);
-    if !payload_bytes.is_empty() {
+    if *spec == SyslogtlsSpec::default() {
+        let mut body = Vec::with_capacity(DEFAULT_BODY.len() + payload_bytes.len());
+        body.extend_from_slice(DEFAULT_BODY);
         body.extend_from_slice(payload_bytes);
+        return body;
     }
-    body
+
+    if spec.pri.is_some() || spec.msg.is_some() {
+        let pri = spec.pri.unwrap_or(134);
+        let msg = spec.msg.map(dec).unwrap_or_default();
+        let mut line = String::with_capacity(24 + msg.len());
+        let _ = write!(line, "<{pri}>1 - - - - - {msg}");
+        let mut prefix = String::with_capacity(12);
+        let _ = write!(prefix, "{} ", line.len());
+        let mut out = Vec::with_capacity(prefix.len() + line.len() + payload_bytes.len());
+        out.extend_from_slice(prefix.as_bytes());
+        out.extend_from_slice(line.as_bytes());
+        out.extend_from_slice(payload_bytes);
+        return out;
+    }
+
+    let sni = spec
+        .sni
+        .map(dec)
+        .unwrap_or_else(|| String::from("log.example.test"));
+    let alpn = spec.alpn.map(dec).unwrap_or_else(|| String::from("syslog"));
+    let rec_ver = spec.recordversion.unwrap_or(0x0301);
+    let hs_ver = spec.handshakeversion.unwrap_or(0x0303);
+    let cipher = spec.ciphersuite.unwrap_or(0x1301);
+
+    let tail_exts = &DEFAULT_BODY[92..];
+    let mut exts = Vec::with_capacity(32 + sni.len() + alpn.len() + tail_exts.len());
+    // SNI extension (0x0000)
+    let sni_b = sni.as_bytes();
+    let sni_name_len = u16::try_from(sni_b.len()).unwrap_or(u16::MAX);
+    let sni_list_len = sni_name_len.saturating_add(3);
+    let sni_ext_len = sni_list_len.saturating_add(2);
+    exts.extend_from_slice(&0x0000u16.to_be_bytes());
+    exts.extend_from_slice(&sni_ext_len.to_be_bytes());
+    exts.extend_from_slice(&sni_list_len.to_be_bytes());
+    exts.push(0x00);
+    exts.extend_from_slice(&sni_name_len.to_be_bytes());
+    exts.extend_from_slice(sni_b);
+    // ALPN extension (0x0010)
+    let alpn_b = alpn.as_bytes();
+    let alpn_item_len = u8::try_from(alpn_b.len()).unwrap_or(u8::MAX);
+    let alpn_list_len = u16::from(alpn_item_len).saturating_add(1);
+    let alpn_ext_len = alpn_list_len.saturating_add(2);
+    exts.extend_from_slice(&0x0010u16.to_be_bytes());
+    exts.extend_from_slice(&alpn_ext_len.to_be_bytes());
+    exts.extend_from_slice(&alpn_list_len.to_be_bytes());
+    exts.push(alpn_item_len);
+    exts.extend_from_slice(&alpn_b[..usize::from(alpn_item_len)]);
+    // Remaining extensions
+    exts.extend_from_slice(tail_exts);
+
+    let mut ch = Vec::with_capacity(44 + exts.len());
+    ch.extend_from_slice(&hs_ver.to_be_bytes());
+    ch.extend_from_slice(&DEFAULT_BODY[11..43]); // deterministic client random
+    ch.push(0x00); // session id len
+    ch.extend_from_slice(&0x0004u16.to_be_bytes());
+    ch.extend_from_slice(&cipher.to_be_bytes());
+    ch.extend_from_slice(&0x1302u16.to_be_bytes());
+    ch.extend_from_slice(&[0x01, 0x00]); // compression methods
+    ch.extend_from_slice(&u16::try_from(exts.len()).unwrap_or(u16::MAX).to_be_bytes());
+    ch.extend_from_slice(&exts);
+
+    let hs_len = ch.len();
+    let rec_len = u16::try_from(4usize.saturating_add(hs_len)).unwrap_or(u16::MAX);
+    let mut out = Vec::with_capacity(9 + hs_len + payload_bytes.len());
+    out.push(0x16);
+    out.extend_from_slice(&rec_ver.to_be_bytes());
+    out.extend_from_slice(&rec_len.to_be_bytes());
+    out.push(0x01);
+    out.extend_from_slice(&(hs_len as u32).to_be_bytes()[1..4]);
+    out.extend_from_slice(&ch);
+    out.extend_from_slice(payload_bytes);
+    out
 }

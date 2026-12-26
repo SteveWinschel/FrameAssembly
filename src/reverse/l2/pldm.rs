@@ -29,5 +29,11 @@ pub(crate) fn dissect_pldm(mctp: &[u8]) -> Option<ProtocolDissection> {
     push_if(&mut t, "instid", instid, 0);
     push_if(&mut t, "pldmtype", pldmtype, 0);
     push_if(&mut t, "cmd", cmd, 0x02);
-    Some(sd(Protocol::Pldm, t, mctp[8..].to_vec()))
+    let residual = if !rq && let Some(&cc) = mctp.get(8) {
+        let _ = core::fmt::Write::write_fmt(&mut t, format_args!(" compcode {cc}"));
+        mctp.get(9..).unwrap_or(&[]).to_vec()
+    } else {
+        mctp.get(8..).unwrap_or(&[]).to_vec()
+    };
+    Some(sd(Protocol::Pldm, t, residual))
 }

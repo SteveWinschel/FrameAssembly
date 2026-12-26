@@ -1751,5 +1751,40 @@ fn dissect_tcp_primary(src_port: u16, dst_port: u16, payload: &[u8]) -> Option<P
     {
         return Some(d);
     }
+    if (src_port == 2641 || dst_port == 2641)
+        && let Some(d) = super::doirp::dissect_doirp(payload)
+    {
+        return Some(d);
+    }
+    if (src_port == 3490 || dst_port == 3490)
+        && let Some(d) = super::dlt::dissect_dlt(payload)
+    {
+        return Some(d);
+    }
+    if (src_port == 3357 || dst_port == 3357)
+        && let Some(d) = super::ax4000::dissect_ax4000(payload)
+    {
+        return Some(d);
+    }
+    if (src_port == 7447 || dst_port == 7447)
+        && let Some(d) = super::zenoh::dissect_zenoh(payload)
+    {
+        return Some(d);
+    }
+    if (src_port == 7010 || dst_port == 7010)
+        && let Some(d) = super::fivecolegacy::dissect_fivecolegacy(payload)
+    {
+        return Some(d);
+    }
+    if (src_port == 2099 || dst_port == 2099)
+        && let Some(d) = super::h501::dissect_h501(payload)
+    {
+        return Some(d);
+    }
+    if (src_port == 9956 || dst_port == 9956)
+        && let Some(d) = super::ajns::dissect_ajns(payload)
+    {
+        return Some(d);
+    }
     None
 }

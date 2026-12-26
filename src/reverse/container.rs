@@ -1219,7 +1219,10 @@ fn strip_padding_and_fcs_with_fcs(
                 && end <= eth_bytes.len()
             {
                 protocol_len_known = true;
-                if end < eth_bytes.len() {
+                if end < eth_bytes.len()
+                    && (is_zero_padding_or_fcs(&eth_bytes[end..], eth_bytes.len())
+                        || (detect_fcs && is_exact_4b_fcs(&eth_bytes, end)))
+                {
                     target_len = Some(end);
                 }
             }

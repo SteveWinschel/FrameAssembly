@@ -34,6 +34,9 @@ use state::{
 /// Maximum number of frames emitted by a single program (enforced across `repeat` and nested `flow` calls).
 pub const MAX_EMITTED_FRAMES: usize = 100_000;
 
+/// Maximum cumulative compiled frame + comment bytes emitted by a single program (`300 MiB`).
+const MAX_COMPILED_TOTAL_BYTES: usize = 300 * 1024 * 1024;
+
 /// Safety depth cap guarding nested `flow` execution against programmatic AST cycles.
 const MAX_FLOW_DEPTH: usize = 64;
 
@@ -280,6 +283,7 @@ fn resolve_and_record_ports(
     let default_srv_port = match (&stmt.protocol, stmt.l4.transport) {
         (Protocol::Profinet, Some(TransportProto::Udp)) => 34964,
         (Protocol::Ethercat, Some(TransportProto::Udp)) => 34980,
+        (Protocol::Ecpri, Some(TransportProto::Udp)) => 44798,
         (Protocol::L2tp, transport)
             if transport != Some(TransportProto::Udp)
                 && matches!(
@@ -768,6 +772,23 @@ fn execute_statement<'a>(
     } else {
         crate::pcap::LINKTYPE_ETHERNET
     };
+    let frame_bytes = packet_data
+        .len()
+        .saturating_add(stmt.comment.as_ref().map_or(0, String::len));
+    let next_total_bytes = state
+        .total_compiled_bytes
+        .checked_add(frame_bytes)
+        .ok_or_else(|| {
+            alloc::format!(
+                "Total compiled output exceeds maximum budget of {MAX_COMPILED_TOTAL_BYTES} bytes"
+            )
+        })?;
+    if next_total_bytes > MAX_COMPILED_TOTAL_BYTES {
+        return Err(alloc::format!(
+            "Total compiled output ({next_total_bytes} bytes) exceeds maximum budget of {MAX_COMPILED_TOTAL_BYTES} bytes"
+        ));
+    }
+    state.total_compiled_bytes = next_total_bytes;
     state.packet_buffer.push(CompiledFrame {
         data: packet_data,
         timestamp_ns: state.current_time_ns,
@@ -799,6 +820,8 @@ struct ExecutionState<'a> {
     sctp_associations: HashMap<Canonical4Tuple, SctpAssocState>,
     /// Per-compile SNMPv3 USM localized-key cache avoiding repeated 1 MiB key-stretching loops.
     snmp_usm_cache: SnmpUsmKeyCache,
+    /// Cumulative compiled frame + comment byte count enforced against [`MAX_COMPILED_TOTAL_BYTES`].
+    total_compiled_bytes: usize,
     /// Accumulated compiled frames with timestamps and optional comments.
     packet_buffer: Vec<CompiledFrame>,
 }
@@ -981,6 +1004,7 @@ pub fn compile_program_with_metadata(
         tcp_connections: HashMap::new(),
         sctp_associations: HashMap::new(),
         snmp_usm_cache: SnmpUsmKeyCache::default(),
+        total_compiled_bytes: 0,
         packet_buffer: Vec::new(),
     };
 

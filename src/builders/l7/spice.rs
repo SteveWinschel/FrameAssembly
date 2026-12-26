@@ -54,7 +54,7 @@ pub fn build_spice_payload(
     out.extend_from_slice(&spec.minorver.unwrap_or(2).to_le_bytes());
     out.extend_from_slice(&msgsize.to_le_bytes());
     out.extend_from_slice(&spec.connid.unwrap_or(0).to_le_bytes());
-    out.push(spec.channeltype.unwrap_or(1));
+    out.push(spec.channeltype.unwrap_or(0));
     out.push(spec.channelid.unwrap_or(0));
     out.extend_from_slice(data);
     out.extend_from_slice(payload_bytes);

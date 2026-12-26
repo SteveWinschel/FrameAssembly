@@ -33,10 +33,6 @@ _frameassembly_complete_files() {
                 ;;
         esac
     done < <(compgen -f -- "$cur")
-
-    if [ "$cur" = "-" ]; then
-        COMPREPLY+=("${prefix}-")
-    fi
 }
 
 _frameassembly_add_words() {
@@ -105,7 +101,7 @@ _frameassembly() {
         --output=*)
             if [ "$subcmd" = "reverse" ]; then
                 _frameassembly_complete_files "${cur#--output=}" "frasm" "--output="
-            elif [ -z "$subcmd" ] || { [ "$subcmd" != "show" ] && [ "$subcmd" != "update" ] && [ "$subcmd" != "version" ] && [ "$subcmd" != "help" ]; }; then
+            elif [ -z "$subcmd" ] || { [ "$subcmd" != "show" ] && [ "$subcmd" != "update" ]; }; then
                 _frameassembly_complete_files "${cur#--output=}" "pcap" "--output="
             fi
             return 0
@@ -125,7 +121,7 @@ _frameassembly() {
             *)
                 _frameassembly_complete_files "$cur" "frasm"
                 if [ "$has_output_flag" -eq 0 ]; then
-                    _frameassembly_add_words "$cur" show reverse update version help -h --help -V --version -o --output
+                    _frameassembly_add_words "$cur" show reverse update -h --help -V --version -o --output
                 else
                     _frameassembly_add_words "$cur" -h --help -V --version
                 fi
@@ -144,9 +140,6 @@ _frameassembly() {
                 *)
                     if [ "$pos_count" -eq 1 ]; then
                         _frameassembly_complete_files "$cur" "show"
-                        if [ "$cur" = "-" ]; then
-                            _frameassembly_add_words "$cur" -h --help -V --version
-                        fi
                     fi
                     ;;
             esac
@@ -165,45 +158,17 @@ _frameassembly() {
                     case "$pos_count" in
                         1)
                             _frameassembly_complete_files "$cur" "pcap"
-                            if [ "$cur" = "-" ]; then
-                                if [ "$has_output_flag" -eq 0 ]; then
-                                    _frameassembly_add_words "$cur" -h --help -V --version -o --output -c --confidential
-                                else
-                                    _frameassembly_add_words "$cur" -h --help -V --version -c --confidential
-                                fi
-                            fi
                             ;;
                         2)
                             if [ "$has_output_flag" -eq 0 ]; then
                                 _frameassembly_complete_files "$cur" "frasm"
-                            fi
-                            if [ "$cur" = "-" ]; then
-                                if [ "$has_output_flag" -eq 0 ]; then
-                                    _frameassembly_add_words "$cur" -h --help -V --version -o --output -c --confidential
-                                else
-                                    _frameassembly_add_words "$cur" -h --help -V --version -c --confidential
-                                fi
                             fi
                             ;;
                     esac
                     ;;
             esac
             ;;
-        help)
-            case "$cur" in
-                -?*)
-                    compopt +o filenames 2>/dev/null || true
-                    _frameassembly_add_words "$cur" -h --help -V --version
-                    ;;
-                *)
-                    if [ "$pos_count" -eq 1 ]; then
-                        compopt +o filenames 2>/dev/null || true
-                        _frameassembly_add_words "$cur" show reverse update version help
-                    fi
-                    ;;
-            esac
-            ;;
-        update|version)
+        update)
             compopt +o filenames 2>/dev/null || true
             _frameassembly_add_words "$cur" -h --help -V --version
             ;;

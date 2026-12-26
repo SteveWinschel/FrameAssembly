@@ -10,8 +10,19 @@ use crate::reverse::{ProtocolDissection, push_str_if, sd};
 
 /// Attempts to dissect a `finger` wire payload back into canonical `.frasm` tokens.
 pub(crate) fn dissect_finger(payload: &[u8]) -> Option<ProtocolDissection> {
-    let crlf = find_subslice(payload, b"\r\n")?;
     let mut t = String::from("finger");
+    let Some(crlf) = find_subslice(payload, b"\r\n") else {
+        if !payload.is_empty()
+            && let Ok(resp) = core::str::from_utf8(payload)
+            && resp
+                .chars()
+                .all(|c| !c.is_control() || c == '\n' || c == '\t')
+        {
+            push_str_if(&mut t, "response", resp, "");
+            return Some(sd(Protocol::Finger, t, alloc::vec::Vec::new()));
+        }
+        return None;
+    };
     if crlf + 2 < payload.len() || payload.contains(&b':') || payload.contains(&b' ') {
         let resp = core::str::from_utf8(payload).ok()?;
         push_str_if(&mut t, "response", resp, "");

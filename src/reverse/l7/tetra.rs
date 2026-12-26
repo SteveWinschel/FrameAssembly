@@ -15,6 +15,9 @@ pub(crate) fn dissect_tetra(payload: &[u8]) -> Option<ProtocolDissection> {
     }
     let hdr = payload.get(..20)?;
     let extra = payload.get(20..)?;
+    if (*hdr.first()? & 0x08) != 0 || hdr.get(14..20)? != [0u8; 6] {
+        return None;
+    }
     if hdr == [0u8; 20] && extra.is_empty() {
         return Some(ProtocolDissection {
             protocol: Protocol::Tetra,
@@ -45,8 +48,8 @@ pub(crate) fn dissect_tetra(payload: &[u8]) -> Option<ProtocolDissection> {
     push_if(&mut tokens, "mnc", mnc, 0);
     push_if(&mut tokens, "la", la, 0);
     push_if(&mut tokens, "colourcode", cc, 0);
-    push_if(&mut tokens, "timeslot", ts, 1);
-    push_if(&mut tokens, "framenum", fn_num, 1);
+    push_if(&mut tokens, "timeslot", ts, 0);
+    push_if(&mut tokens, "framenum", fn_num, 0);
     push_bytes_if(&mut tokens, "bodyhex", extra, &[]);
 
     Some(ProtocolDissection {

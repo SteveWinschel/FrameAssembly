@@ -1,6 +1,6 @@
 ---
 title: "L2 Switching, Core & Fallbacks (86)"
-description: "FrameAssembly v3.8.0 field-by-field reference for L2 Switching, Core & Fallbacks protocols (#1-86)."
+description: "FrameAssembly v3.9.0 field-by-field reference for L2 Switching, Core & Fallbacks protocols (#1-86)."
 ---
 
 Complete syntax, wire metadata, and optional modifiers for **86 protocols** (`1–86` of `1,175`). Every protocol compiles with zero mandatory modifiers (`a -> b <proto>`).
@@ -43,11 +43,11 @@ Complete syntax, wire metadata, and optional modifiers for **86 protocols** (`1�
    - Defaults: `protoid` `1`, `attrtype` `1`, `attrlen` `4`, `event` `1`, `vid` `100`, `endmark` `0`.
 19. **`gmrp`** (LLC/SNAP `424203`, IEEE 802.1D-2004 — IEEE 802.1D GARP Multicast Registration Protocol): `gmrp [protoid <u16>] [attrtype <u8>] [attrlen <u8>] [event <u8>] [service <u8>] [groupmac <mac>] [joinempty] [joinin] [leaveempty] [leavein] [leaveall]`.
    - Defaults: `protoid` `1`, `attrtype` `2`, `attrlen` `3`, `event` `1`, `service` `1`, `groupmac` `01:00:5e:00:00:01`.
-20. **`pagp`** (LLC/SNAP `aaaa0300000c0104`, Cisco PAgP Protocol (SNAP 00:00:0C PID 0x0104) — Cisco Port Aggregation Protocol (PAgP)): `pagp [version <u8>] [pdutype <u8>] [flags <u8>] [localdevid <mac>] [locallearn <u16>] [localprio <u8>] [localif <u8>] [localgroup <u32>] [partnerdevid <mac>] [partnergroup <u32>] [partnerif <u8>] [agport <u16>]`.
+20. **`pagp`** (LLC/SNAP `aaaa0300000c0104`, Cisco PAgP Protocol, SNAP 00:00:0C PID 0x0104 — Cisco Port Aggregation Protocol): `pagp [version <u8>] [pdutype <u8>] [flags <u8>] [localdevid <mac>] [locallearn <u16>] [localprio <u8>] [localif <u8>] [localgroup <u32>] [partnerdevid <mac>] [partnergroup <u32>] [partnerif <u8>] [agport <u16>]`.
    - Defaults: `version` `1`, `pdutype` `1`, `flags` `1`, `localdevid` `00:00:00:00:00:00`, `locallearn` `0`, `localprio` `128`, `localif` `0`, `localgroup` `0`.
 21. **`atcp`** (EtherType `0x8864`, RFC 1378 — PPP AppleTalk Control Protocol): `atcp [sessionid <u16>] [code <u8>] [ident <u8>] [atnet <u16>] [atnode <u8>] [optdata "<hex>"]`.
    - Defaults: `sessionid` `1`, `code` `1`, `ident` `1`, `atnet` `1`, `atnode` `10`.
-22. **`avsp`** (EtherType `0xd28b`, Arista Metamako / EOS AVSP Timestamping Trailer/Header (EtherType 0xD28B) — Arista Vendor Specific Protocol): `avsp [subtype <u16>] [tsver <u8>] [tai <u8>] [sec <u64>] [nsec <u32>] [deviceid <u32>] [portid <u16>] [hwinfo "<hex>"]`.
+22. **`avsp`** (EtherType `0xd28b`, Arista Metamako / EOS AVSP Timestamping Trailer/Header — Arista Vendor Specific Protocol): `avsp [subtype <u16>] [tsver <u8>] [tai <u8>] [sec <u64>] [nsec <u32>] [deviceid <u32>] [portid <u16>] [hwinfo "<hex>"]`.
    - Defaults: `subtype` `1`.
 23. **`bacp`** (EtherType `0x8864`, RFC 2125 — PPP Bandwidth Allocation Control Protocol): `bacp [sessionid <u16>] [code <u8>] [ident <u8>] [favoredpeer <u32>] [optdata "<hex>"]`.
    - Defaults: `sessionid` `1`, `code` `1`, `ident` `1`, `favoredpeer` `305419896`.
@@ -57,11 +57,11 @@ Complete syntax, wire metadata, and optional modifiers for **86 protocols** (`1�
    - Defaults: `sessionid` `1`, `mactype` `1`.
 26. **`bcpncp`** (EtherType `0x8864`, RFC 3518 — PPP Bridging Control Protocol NCP): `bcpncp [sessionid <u16>] [code <u8>] [ident <u8>] [bridgeid <u16>] [optdata "<hex>"]`.
    - Defaults: `sessionid` `1`, `code` `1`, `ident` `1`, `bridgeid` `1`.
-27. **`bncp`** (EtherType `0x8864`, RFC 1220 / IANA PPP — PPP Stream Protocol Control Protocol): `bncp [sessionid <u16>] [code <u8>] [ident <u8>] [cplen <u16>] [opttype <u8>] [optdata "<hex>"]`.
+27. **`bncp`** (EtherType `0x8864`, RFC 1220 — PPP Stream Protocol Control Protocol): `bncp [sessionid <u16>] [code <u8>] [ident <u8>] [cplen <u16>] [opttype <u8>] [optdata "<hex>"]`.
    - Defaults: `sessionid` `1`, `code` `1`, `ident` `1`, `cplen` `4`, `opttype` `1`.
-28. **`bofl`** (EtherType `0x8102`, Wellfleet/Bay/Nortel BOFL (EtherType 0x8102) — Wellfleet / Nortel Breath of Life (0x8102)): `bofl [pdu <u32>] [seqnum <u32>]`.
+28. **`bofl`** (EtherType `0x8102`, Wellfleet/Bay/Nortel BOFL — Wellfleet / Nortel Breath of Life): `bofl [pdu <u32>] [seqnum <u32>]`.
    - Defaults: `pdu` `16842752`, `seqnum` `1`.
-29. **`cbcp`** (EtherType `0x8864`, Microsoft CBCP (draft-ietf-pppext-callback-cp-02) — PPP Callback Control Protocol): `cbcp [sessionid <u16>] [code <u8>] [ident <u8>] [cplen <u16>] [opttype <u8>] [optdata "<hex>"]`.
+29. **`cbcp`** (EtherType `0x8864`, Microsoft CBCP, draft-ietf-pppext-callback-cp-02 — PPP Callback Control Protocol): `cbcp [sessionid <u16>] [code <u8>] [ident <u8>] [cplen <u16>] [opttype <u8>] [optdata "<hex>"]`.
    - Defaults: `sessionid` `1`, `code` `1`, `ident` `1`, `cplen` `4`, `opttype` `1`.
 30. **`ccp`** (EtherType `0x8864`, RFC 1962 — PPP Compression Control Protocol): `ccp [sessionid <u16>] [code <u8>] [ident <u8>] [comptype <u8>] [optdata "<hex>"]`.
    - Defaults: `sessionid` `1`, `code` `1`, `ident` `1`, `comptype` `26`, `optdata` `7800`.
@@ -73,55 +73,59 @@ Complete syntax, wire metadata, and optional modifiers for **86 protocols** (`1�
    - Defaults: `sessionid` `1`, `code` `1`, `ident` `1`, `cplen` `4`, `opttype` `1`.
 34. **`ecpppp`** (EtherType `0x8864`, RFC 1968 — PPP Encryption Control Protocol): `ecpppp [sessionid <u16>] [code <u8>] [ident <u8>] [cplen <u16>] [opttype <u8>] [optdata "<hex>"]`.
    - Defaults: `sessionid` `1`, `code` `1`, `ident` `1`, `cplen` `4`, `opttype` `1`.
-35. **`eth`** (EtherType `0x88b5`, IEEE 802.3 Ethernet II (default EtherType 0x88B5 IEEE Local Experimental) — Raw Ethernet II Frame Fallback): `eth [ethertype <u16>]`.
+35. **`eth`** (EtherType `0x88b5`, IEEE 802.3 — Raw Ethernet II Frame Fallback): `eth [ethertype <u16>]`.
    - Defaults: `ethertype` `34997`.
-36. **`fgcphb`** (EtherType `0x8890`, Fortinet FortiGate Cluster Protocol HeartBeat (EtherType 0x8890) — Fortinet FGCP Cluster HeartBeat): `fgcphb [magic <u16>] [mode <u8>] [flags <u8>] [groupname <str>] [groupid <u16>] [body "<hex>"]`.
-37. **`fgcpsess`** (EtherType `0x8893`, Fortinet FortiGate Cluster Protocol Session Sync (EtherType 0x8893) — Fortinet FGCP Cluster Session Sync): `fgcpsess [magic <u16>] [sesstype <u16>] [innerip "<hex>"]`.
-38. **`hperm`** (UDP `7932`, HP ProCurve/Aruba Encapsulated Remote Mirroring (UDP 7932) — HP Encapsulated Remote Mirroring): `hperm [priority <u8>] [cfi] [vlanid <u16>] [tagged] [innerbytes "<hex>"]`.
-39. **`hpextllc`** (LLC/SNAP `0xf8f803`, HP Extended LLC (DSAP/SSAP 0xF8) — HP Extended LLC (SAP 0xF8)): `hpextllc [dxsap <u16>] [sxsap <u16>] [hpdata "<hex>"]`.
+36. **`fgcphb`** (EtherType `0x8890` — Fortinet FGCP Cluster HeartBeat): `fgcphb [magic <u16>] [mode <u8>] [flags <u8>] [groupname <str>] [groupid <u16>] [body "<hex>"]`.
+   - Defaults: `magic` `0`, `mode` `0`, `flags` `0`, `groupname` `""`, `groupid` `0` (128-byte zero-padded heartbeat frame).
+37. **`fgcpsess`** (EtherType `0x8893` — Fortinet FGCP Cluster Session Sync): `fgcpsess [magic <u16>] [sesstype <u16>] [innerip "<hex>"]`.
+   - Defaults: `magic` `0`, `sesstype` `0`, 48-byte inner IPv4/UDP (`10.0.0.1:1234 -> 10.0.0.2:5678`) `innerip` frame.
+38. **`hperm`** (UDP `7932` — HP Encapsulated Remote Mirroring): `hperm [priority <u8>] [cfi] [vlanid <u16>] [tagged] [innerbytes "<hex>"]`.
+   - Defaults: UDP `7932`, `priority` `0`, `cfi` `false`, `vlanid` `0`, `tagged` `false`, 60-byte encapsulated Ethernet/IPv4/ICMP `innerbytes`.
+39. **`hpextllc`** (LLC/SNAP `0xf8f803`, DSAP/SSAP 0xF8 — HP Extended LLC): `hpextllc [dxsap <u16>] [sxsap <u16>] [hpdata "<hex>"]`.
    - Defaults: `hpdata` `000000000000000000`.
-40. **`intelans`** (EtherType `0x886d`, Intel Advanced Networking Services Probe (EtherType 0x886D) — Intel ANS NIC Teaming Probe): `intelans [appid <u16>] [revid <u16>] [seqnum <u32>] [senderid <u32>] [teamid <u32>]`.
+40. **`intelans`** (EtherType `0x886d` — Intel ANS NIC Teaming Probe): `intelans [appid <u16>] [revid <u16>] [seqnum <u32>] [senderid <u32>] [teamid <u32>]`.
+   - Defaults: `appid` `0`, `revid` `0`, `seqnum` `0`, `senderid` `0`, `teamid` `0` (46-byte probe body).
 41. **`ipv6cp`** (EtherType `0x8864`, RFC 5072 — PPP IPv6 Control Protocol): `ipv6cp [sessionid <u16>] [code <u8>] [ident <u8>] [ifaceid "<hex>"] [optdata "<hex>"]`.
    - Defaults: `sessionid` `1`, `code` `1`, `ident` `1`, `ifaceid` `020000fffe000001`.
 42. **`ipxcp`** (EtherType `0x8864`, RFC 1552 — PPP Novell IPX Control Protocol): `ipxcp [sessionid <u16>] [code <u8>] [ident <u8>] [ipxnet <u32>] [optdata "<hex>"]`.
    - Defaults: `sessionid` `1`, `code` `1`, `ident` `1`, `ipxnet` `1`.
 43. **`lcp`** (EtherType `0x8864`, RFC 1661 — PPP Link Control Protocol): `lcp [sessionid <u16>] [code <u8>] [ident <u8>] [mru <u16>] [magicnum <u32>] [authproto <u16>] [optdata "<hex>"]`.
    - Defaults: `sessionid` `1`, `code` `1`, `ident` `1`, `mru` `1492`.
-44. **`llc`** (LLC/SNAP `0x000003`, IEEE 802.2 / ISO/IEC 8802-2 (802.3 length &lt;= 1500 or EtherType 0x8870) — IEEE 802.2 LLC / SNAP Raw Fallback): `llc [dsap <u8>] [ssap <u8>] [ctrl <u8>] [oui "<hex>"] [pid <u16>]`.
+44. **`llc`** (LLC/SNAP `0x000003`, IEEE 802.2 / ISO/IEC 8802-2 — IEEE 802.2 LLC / SNAP Raw Fallback): `llc [dsap <u8>] [ssap <u8>] [ctrl <u8>] [oui "<hex>"] [pid <u16>]`.
    - Defaults: `ctrl` `3`, `oui` `000000`, `pid` `34997`.
-45. **`llcudp`** (UDP `12000`, Cisco Any/STUN/DLSw LLC-over-UDP (Wireshark llc.udp.port=12000-12004) — Cisco LLC-over-UDP Encapsulation (UDP 12000-12004)): `llcudp [dsap <u8>] [ssap <u8>] [ctrl <u8>] [llcdata "<hex>"]`.
+45. **`llcudp`** (UDP `12000` — Cisco LLC-over-UDP Encapsulation): `llcudp [dsap <u8>] [ssap <u8>] [ctrl <u8>] [llcdata "<hex>"]`.
    - Defaults: `ctrl` `3`, `llcdata` `0000000000000000000000000000000000000000`.
 46. **`lqr`** (EtherType `0x8864`, RFC 1989 — PPP Link Quality Report): `lqr [sessionid <u16>] [magicnum <u32>] [lastoutlqrs <u32>] [lastoutpkts <u32>] [lastoutocts <u32>] [peerinlqrs <u32>] [peerinpkts <u32>] [peerindisc <u32>] [peerinerrs <u32>] [peerinocts <u32>] [peeroutpkts <u32>] [peeroutocts <u32>]`.
    - Defaults: `sessionid` `1`, `magicnum` `305419896`, `lastoutlqrs` `1`, `lastoutpkts` `10`, `lastoutocts` `500`, `peerinlqrs` `1`, `peerinpkts` `20`, `peerinocts` `1000`.
 47. **`mplscp`** (EtherType `0x8864`, RFC 3032 §6 — PPP MPLS Control Protocol): `mplscp [sessionid <u16>] [code <u8>] [ident <u8>] [cplen <u16>] [opttype <u8>] [optdata "<hex>"]`.
    - Defaults: `sessionid` `1`, `code` `1`, `ident` `1`, `cplen` `4`, `opttype` `1`.
-48. **`mplsmac`** (EtherType `0x8847`, RFC 7392 (GAL Label 13 + G-ACh 0x0028) — MPLS Static PW MAC Withdraw (RFC 7392)): `mplsmac [reserved <u16>] [totaltlvlen <u16>] [mwflags <u8>] [tlvseq <u32>]`.
+48. **`mplsmac`** (EtherType `0x8847`, RFC 7392, GAL Label 13 + G-ACh 0x0028 — MPLS Static PW MAC Withdraw): `mplsmac [reserved <u16>] [totaltlvlen <u16>] [mwflags <u8>] [tlvseq <u32>]`.
    - Defaults: `reserved` `1`.
-49. **`mplsmcc`** (EtherType `0x8847`, RFC 5586 / RFC 5718 (GAL Label 13 + G-ACh Channel Type 0x0001) — MPLS-TP Management Communication Channel (G-ACh 0x0001)): `mplsmcc [achver <u8>] [mccdata "<hex>"]`.
+49. **`mplsmcc`** (EtherType `0x8847`, RFC 5586 / RFC 5718, GAL Label 13 + G-ACh Channel Type 0x0001 — MPLS-TP Management Communication Channel): `mplsmcc [achver <u8>] [mccdata "<hex>"]`.
    - Defaults: `mccdata` `0000000000000000000000000000000000000000000000000000000000000000000000000000`.
-50. **`mplspmdlm`** (EtherType `0x8847`, RFC 6374 (GAL Label 13 + G-ACh 0x000A) — MPLS Direct Loss Measurement (RFC 6374 DLM)): `mplspmdlm [ver <u8>] [pmflags <u8>] [ctrlcode <u8>] [dflags <u8>] [otf <u8>] [sessionid <u32>] [counter1 <u64>] [counter2 <u64>]`.
+50. **`mplspmdlm`** (EtherType `0x8847`, RFC 6374, GAL Label 13 + G-ACh 0x000A — MPLS Direct Loss Measurement): `mplspmdlm [ver <u8>] [pmflags <u8>] [ctrlcode <u8>] [dflags <u8>] [otf <u8>] [sessionid <u32>] [counter1 <u64>] [counter2 <u64>]`.
    - Defaults: `sessionid` `1`.
-51. **`mplspmdlmdm`** (EtherType `0x8847`, RFC 6374 (GAL Label 13 + G-ACh 0x000D) — MPLS Direct Loss + Delay Measurement (RFC 6374 DLM+DM)): `mplspmdlmdm [ver <u8>] [pmflags <u8>] [ctrlcode <u8>] [qtf <u8>] [rtf <u8>] [rptf <u8>] [sessionid <u32>]`.
+51. **`mplspmdlmdm`** (EtherType `0x8847`, RFC 6374, GAL Label 13 + G-ACh 0x000D — MPLS Direct Loss + Delay Measurement): `mplspmdlmdm [ver <u8>] [pmflags <u8>] [ctrlcode <u8>] [qtf <u8>] [rtf <u8>] [rptf <u8>] [sessionid <u32>]`.
    - Defaults: `rtf` `3`, `rptf` `3`, `sessionid` `1`.
-52. **`mplspmdm`** (EtherType `0x8847`, RFC 6374 (GAL Label 13 + G-ACh 0x000C) — MPLS Delay Measurement (RFC 6374 DM)): `mplspmdm [ver <u8>] [pmflags <u8>] [ctrlcode <u8>] [qtf <u8>] [rtf <u8>] [rptf <u8>] [sessionid <u32>]`.
+52. **`mplspmdm`** (EtherType `0x8847`, RFC 6374, GAL Label 13 + G-ACh 0x000C — MPLS Delay Measurement): `mplspmdm [ver <u8>] [pmflags <u8>] [ctrlcode <u8>] [qtf <u8>] [rtf <u8>] [rptf <u8>] [sessionid <u32>]`.
    - Defaults: `rtf` `3`, `rptf` `3`.
-53. **`mplspmilm`** (EtherType `0x8847`, RFC 6374 (GAL Label 13 + G-ACh 0x000B) — MPLS Inferred Loss Measurement (RFC 6374 ILM)): `mplspmilm [ver <u8>] [pmflags <u8>] [ctrlcode <u8>] [dflags <u8>] [otf <u8>] [sessionid <u32>] [counter1 <u64>] [counter2 <u64>]`.
+53. **`mplspmilm`** (EtherType `0x8847`, RFC 6374, GAL Label 13 + G-ACh 0x000B — MPLS Inferred Loss Measurement): `mplspmilm [ver <u8>] [pmflags <u8>] [ctrlcode <u8>] [dflags <u8>] [otf <u8>] [sessionid <u32>] [counter1 <u64>] [counter2 <u64>]`.
    - Defaults: `sessionid` `1`.
-54. **`mplspmilmdm`** (EtherType `0x8847`, RFC 6374 (GAL Label 13 + G-ACh 0x000E) — MPLS Inferred Loss + Delay Measurement (RFC 6374 ILM+DM)): `mplspmilmdm [ver <u8>] [pmflags <u8>] [ctrlcode <u8>] [qtf <u8>] [rtf <u8>] [rptf <u8>] [sessionid <u32>]`.
+54. **`mplspmilmdm`** (EtherType `0x8847`, RFC 6374, GAL Label 13 + G-ACh 0x000E — MPLS Inferred Loss + Delay Measurement): `mplspmilmdm [ver <u8>] [pmflags <u8>] [ctrlcode <u8>] [qtf <u8>] [rtf <u8>] [rptf <u8>] [sessionid <u32>]`.
    - Defaults: `rtf` `3`, `rptf` `3`, `sessionid` `1`.
-55. **`mplspsc`** (EtherType `0x8847`, RFC 6378 (GAL Label 13 + G-ACh 0x0024) — MPLS-TP Protection State Coordination (RFC 6378 PSC)): `mplspsc [ver <u8>] [req <u8>] [pt <u8>] [rev] [fpath <u8>] [dpath <u8>] [tlvlen <u16>]`.
+55. **`mplspsc`** (EtherType `0x8847`, RFC 6378, GAL Label 13 + G-ACh 0x0024 — MPLS-TP Protection State Coordination): `mplspsc [ver <u8>] [req <u8>] [pt <u8>] [rev] [fpath <u8>] [dpath <u8>] [tlvlen <u16>]`.
    - Defaults: `ver` `1`.
-56. **`mplstpfm`** (EtherType `0x8847`, RFC 6427 (GAL Label 13 + G-ACh 0x0058) — MPLS-TP Fault Management (RFC 6427 FM)): `mplstpfm [ver <u8>] [msgtype <u8>] [fmflags <u8>] [refreshtimer <u8>]`.
+56. **`mplstpfm`** (EtherType `0x8847`, RFC 6427, GAL Label 13 + G-ACh 0x0058 — MPLS-TP Fault Management): `mplstpfm [ver <u8>] [msgtype <u8>] [fmflags <u8>] [refreshtimer <u8>]`.
    - Defaults: `ver` `1`, `msgtype` `1`.
-57. **`mplstplock`** (EtherType `0x8847`, RFC 6435 (GAL Label 13 + G-ACh 0x0026) — MPLS-TP Lock Instruct (RFC 6435 LI)): `mplstplock [ver <u8>] [reserved <u8>] [refreshtimer <u16>]`.
+57. **`mplstplock`** (EtherType `0x8847`, RFC 6435, GAL Label 13 + G-ACh 0x0026 — MPLS-TP Lock Instruct): `mplstplock [ver <u8>] [reserved <u8>] [refreshtimer <u16>]`.
    - Defaults: `ver` `1`.
-58. **`mplsy1711`** (EtherType `0x8847`, ITU-T Y.1711 (MPLS OAM Alert Label 14, 44-byte payload) — MPLS ITU-T Y.1711 OAM): `mplsy1711 [func <u8>] [ttsitype <u8>] [defect <u16>]`.
+58. **`mplsy1711`** (EtherType `0x8847`, ITU-T Y.1711, MPLS OAM Alert Label 14, 44-byte payload — MPLS ITU-T Y.1711 OAM): `mplsy1711 [func <u8>] [ttsitype <u8>] [defect <u16>]`.
    - Defaults: `func` `1`.
 59. **`nbfcp`** (EtherType `0x8864`, RFC 2097 — PPP NetBIOS Framing Control Protocol): `nbfcp [sessionid <u16>] [code <u8>] [ident <u8>] [cplen <u16>] [opttype <u8>] [optdata "<hex>"]`.
    - Defaults: `sessionid` `1`, `code` `1`, `ident` `1`, `cplen` `4`, `opttype` `1`.
-60. **`nsrp`** (EtherType `0x8133`, Juniper ScreenOS NSRP (EtherType 0x8133) — Juniper NetScreen Redundancy Protocol (0x8133)): `nsrp [version <u8>] [msgtype <u8>] [clusterid <u8>] [vsdgrp <u8>] [memberid <u8>] [encflags <u8>] [nsrplen <u16>]`.
+60. **`nsrp`** (EtherType `0x8133`, Juniper ScreenOS NSRP — Juniper NetScreen Redundancy Protocol): `nsrp [version <u8>] [msgtype <u8>] [clusterid <u8>] [vsdgrp <u8>] [memberid <u8>] [encflags <u8>] [nsrplen <u16>]`.
    - Defaults: `version` `1`, `msgtype` `1`, `memberid` `1`, `nsrplen` `16`.
-61. **`oampdu`** (EtherType `0x8809`, IEEE 802.3ah Clause 57 (Slow Protocols subtype 0x03) — IEEE 802.3ah Ethernet OAM PDU): `oampdu [flags <u16>] [code <u8>]`.
+61. **`oampdu`** (EtherType `0x8809`, IEEE 802.3ah Clause 57, Slow Protocols subtype 0x03 — IEEE 802.3ah Ethernet OAM PDU): `oampdu [flags <u16>] [code <u8>]`.
    - Defaults: `flags` `80`.
 62. **`osinlcp`** (EtherType `0x8864`, RFC 1377 — PPP OSI Network Layer Control Protocol): `osinlcp [sessionid <u16>] [code <u8>] [ident <u8>] [alignnpdu <u8>] [optdata "<hex>"]`.
    - Defaults: `sessionid` `1`, `code` `1`, `ident` `1`, `alignnpdu` `1`.
@@ -131,41 +135,43 @@ Complete syntax, wire metadata, and optional modifiers for **86 protocols** (`1�
    - Defaults: `sessionid` `1`, `compbytes` `0001020304050607`.
 65. **`pppeap`** (EtherType `0x8864`, RFC 3748 — EAP over PPP): `pppeap [sessionid <u16>] [code <u8>] [ident <u8>] [eaptype <u8>] [typedata "<hex>"]`.
    - Defaults: `sessionid` `1`, `code` `1`, `ident` `1`, `eaptype` `1`.
-66. **`pppeth`** (EtherType `0x880b`, IEEE EtherType 0x880B / RFC 1661 — Raw PPP over Ethernet Type (0x880B)): `pppeth [pppproto <u16>] [pppdata "<hex>"]`.
+66. **`pppeth`** (EtherType `0x880b`, IEEE / RFC 1661 — Raw PPP over Ethernet Type): `pppeth [pppproto <u16>] [pppdata "<hex>"]`.
    - Defaults: `pppproto` `49185`.
 67. **`pppipcp`** (EtherType `0x8864`, RFC 1332 — PPP IP Control Protocol): `pppipcp [sessionid <u16>] [code <u8>] [ident <u8>] [ipaddr <ip>] [pridns <ip>] [secdns <ip>] [optdata "<hex>"]`.
    - Defaults: `sessionid` `1`, `code` `1`, `ident` `1`, `ipaddr` `10.0.0.1`, `pridns` `0.0.0.0`, `secdns` `0.0.0.0`.
 68. **`pppmp`** (EtherType `0x8864`, RFC 1990 — PPP Multilink Protocol): `pppmp [sessionid <u16>] [fragflags <u8>] [mpseq <u32>] [innerpid <u16>] [fragdata "<hex>"]`.
    - Defaults: `sessionid` `1`, `fragflags` `192`, `mpseq` `1`, `innerpid` `32801`, `fragdata` `01010004`.
 69. **`pppmux`** (EtherType `0x8864`, RFC 3153 — PPP Multiplexing): `pppmux [sessionid <u16>] [pff] [lxt] [subpid <u16>] [subdata "<hex>"]`.
-   - Defaults: `sessionid` `1`, `pff` `True`, `subpid` `32801`, `subdata` `01010004`.
+   - Defaults: `sessionid` `1`, `pff` `true`, `subpid` `32801`, `subdata` `01010004`.
 70. **`pppmuxcp`** (EtherType `0x8864`, RFC 3153 — PPP Multiplexing Control Protocol): `pppmuxcp [sessionid <u16>] [code <u8>] [ident <u8>] [defaultpid <u16>] [optdata "<hex>"]`.
    - Defaults: `sessionid` `1`, `code` `1`, `ident` `1`, `defaultpid` `33`.
-71. **`pwethcw`** (EtherType `0x8847`, RFC 4385 / RFC 4448 (MPLS 0x8847 + CW nibble 0x0) — MPLS PW Ethernet Control Word (RFC 4448/4385)): `pwethcw [label <u32>] [flags <u8>] [frg <u8>] [cwlen <u8>] [cwseq <u16>]`.
+71. **`pwethcw`** (EtherType `0x8847`, RFC 4385 / RFC 4448, MPLS 0x8847 + CW nibble 0x0 — MPLS PW Ethernet Control Word): `pwethcw [label <u32>] [flags <u8>] [frg <u8>] [cwlen <u8>] [cwseq <u16>]`.
    - Defaults: `label` `100`, `cwseq` `1`.
-72. **`pwethnocw`** (EtherType `0x8847`, RFC 4448 (MPLS 0x8847 raw inner Ethernet) — MPLS PW Ethernet No Control Word (RFC 4448)): `pwethnocw [label <u32>] [innerframe "<hex>"]`.
+72. **`pwethnocw`** (EtherType `0x8847`, RFC 4448 — MPLS PW Ethernet No Control Word): `pwethnocw [label <u32>] [innerframe "<hex>"]`.
    - Defaults: `label` `100`.
-73. **`pwoam`** (EtherType `0x8847`, RFC 6478 (GAL Label 13 + G-ACh 0x0027) — MPLS Pseudowire OAM (RFC 6478)): `pwoam [refreshtimer <u16>] [totaltlvlen <u16>] [oamflags <u8>] [tlvtype <u16>] [code <u32>]`.
-74. **`rarp`** (EtherType `0x8035`, RFC 903 (EtherType 0x8035) — Reverse Address Resolution Protocol (RARP)): `rarp [htype <u16>] [ptype <u16>] [hlen <u8>] [plen <u8>] [opcode <u16>] [sendermac <mac>] [senderip <ip>] [targetmac <mac>] [targetip <ip>]`.
+73. **`pwoam`** (EtherType `0x8847`, RFC 6478, GAL Label 13 + G-ACh 0x0027 — MPLS Pseudowire OAM): `pwoam [refreshtimer <u16>] [totaltlvlen <u16>] [oamflags <u8>] [tlvtype <u16>] [code <u32>]`.
+   - Defaults: GAL label `13` + G-ACh `0x0027`, `refreshtimer` `1`, `totaltlvlen` `0`, `oamflags` `0`, `tlvtype` `0`, `code` `0`.
+74. **`rarp`** (EtherType `0x8035`, RFC 903 — Reverse Address Resolution Protocol): `rarp [htype <u16>] [ptype <u16>] [hlen <u8>] [plen <u8>] [opcode <u16>] [sendermac <mac>] [senderip <ip>] [targetmac <mac>] [targetip <ip>]`.
    - Defaults: `htype` `1`, `ptype` `2048`, `hlen` `6`, `plen` `4`, `opcode` `3`, `sendermac` `00:00:5e:00:01:02`, `senderip` `0.0.0.0`, `targetmac` `00:00:5e:00:01:02`.
-75. **`realtek`** (EtherType `0x8899`, Realtek Layer 2 Protocols (EtherType 0x8899) — Realtek Layer 2 Protocol): `realtek [proto <u8>]`.
+75. **`realtek`** (EtherType `0x8899` — Realtek Layer 2 Protocol): `realtek [proto <u8>]`.
    - Defaults: `proto` `4`.
-76. **`realtekrep`** (EtherType `0x8899`, Realtek Layer 2 Protocols (EtherType 0x8899, proto 0x02) — Realtek Echo Protocol (REP)): `realtekrep [proto <u8>]`.
+76. **`realtekrep`** (EtherType `0x8899` — Realtek Echo Protocol): `realtekrep [proto <u8>]`.
    - Defaults: `proto` `2`.
-77. **`roce`** (EtherType `0x8915`, IBTA Annex A16 RoCEv1 (EtherType 0x8915) — RoCEv1 / InfiniBand over Ethernet (0x8915)): `roce [grhver <u8>] [tclass <u8>] [flabel <u32>] [paylen <u16>] [nxthdr <u8>] [hlim <u8>] [sgid <ip>] [dgid <ip>]`.
+77. **`roce`** (EtherType `0x8915`, IBTA Annex A16 RoCEv1 — RoCEv1 / InfiniBand over Ethernet): `roce [grhver <u8>] [tclass <u8>] [flabel <u32>] [paylen <u16>] [nxthdr <u8>] [hlim <u8>] [sgid <ip>] [dgid <ip>]`.
    - Defaults: `grhver` `6`, `paylen` `10`, `nxthdr` `27`, `sgid` `fe80::`, `dgid` `fe80::`.
-78. **`slccp`** (EtherType `0x8864`, RFC 1962 / IANA PPP — PPP Single-Link CCP in Multilink): `slccp [sessionid <u16>] [code <u8>] [ident <u8>] [cplen <u16>] [opttype <u8>] [optdata "<hex>"]`.
+78. **`slccp`** (EtherType `0x8864`, RFC 1962 — PPP Single-Link CCP in Multilink): `slccp [sessionid <u16>] [code <u8>] [ident <u8>] [cplen <u16>] [opttype <u8>] [optdata "<hex>"]`.
    - Defaults: `sessionid` `1`, `code` `1`, `ident` `1`, `cplen` `4`, `opttype` `1`.
-79. **`snap`** (LLC/SNAP `0xaaaa03:0x000000`, IEEE 802.2 SNAP / RFC 1042 (DSAP/SSAP=0xAA, Ctrl=0x03) — IEEE 802.2 SNAP Frame (RFC 1042)): `snap [oui "<hex>"] [pid <u16>] [snapdata "<hex>"]`.
+79. **`snap`** (LLC/SNAP `0xaaaa03:0x000000`, IEEE 802.2 SNAP / RFC 1042, DSAP/SSAP=0xAA, Ctrl=0x03 — IEEE 802.2 SNAP Frame): `snap [oui "<hex>"] [pid <u16>] [snapdata "<hex>"]`.
    - Defaults: `oui` `000000`, `pid` `2048`.
-80. **`spap`** (EtherType `0x8864`, IANA PPP (Shiva SPAP) — PPP Shiva Password Authentication Protocol): `spap [sessionid <u16>] [code <u8>] [ident <u8>] [cplen <u16>] [opttype <u8>] [optdata "<hex>"]`.
+80. **`spap`** (EtherType `0x8864`, IANA PPP — PPP Shiva Password Authentication Protocol): `spap [sessionid <u16>] [code <u8>] [ident <u8>] [cplen <u16>] [opttype <u8>] [optdata "<hex>"]`.
    - Defaults: `sessionid` `1`, `code` `1`, `ident` `1`, `cplen` `4`, `opttype` `1`.
-81. **`teb`** (EtherType `0x6558`, RFC 1701 / IEEE 802 (EtherType 0x6558) — Transparent Ethernet Bridging Frame (0x6558)): `teb [innerframe "<hex>"]`.
+81. **`teb`** (EtherType `0x6558`, RFC 1701 / IEEE 802 — Transparent Ethernet Bridging Frame): `teb [innerframe "<hex>"]`.
+   - Defaults: 60-byte inner Ethernet II IPv4/UDP (`10.0.0.1:1234 -> 10.0.0.2:5678`) `innerframe`.
 82. **`vjc`** (EtherType `0x8864`, RFC 1144 — PPP Van Jacobson Compressed TCP/IP): `vjc [sessionid <u16>] [change <u8>] [conn <u8>] [tcpcsum <u16>] [deltas "<hex>"]`.
    - Defaults: `sessionid` `1`, `change` `8`, `conn` `1`, `tcpcsum` `4660`, `deltas` `00010001`.
 83. **`vjuc`** (EtherType `0x8864`, RFC 1144 — PPP Van Jacobson Uncompressed TCP/IP): `vjuc [sessionid <u16>] [conn <u8>] [hdrhex "<hex>"]`.
    - Defaults: `sessionid` `1`.
-84. **`vlacp`** (EtherType `0x8103`, Avaya/Nortel VLACP (EtherType 0x8103) — Avaya/Nortel Virtual LACP (0x8103)): `vlacp [subtype <u8>] [ver <u8>] [holdtime <u16>]`.
+84. **`vlacp`** (EtherType `0x8103` — Avaya/Nortel Virtual LACP): `vlacp [subtype <u8>] [ver <u8>] [holdtime <u16>]`.
    - Defaults: `subtype` `2`, `ver` `1`, `holdtime` `1`.
 85. **`vsncp`** (EtherType `0x8864`, 3GPP2 X.S0011 / RFC 3772 — PPP Vendor-Specific Network Control Protocol): `vsncp [sessionid <u16>] [code <u8>] [ident <u8>] [pdntype <u8>] [optdata "<hex>"]`.
    - Defaults: `sessionid` `1`, `code` `1`, `ident` `1`, `pdntype` `1`.

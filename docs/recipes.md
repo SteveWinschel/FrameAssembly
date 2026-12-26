@@ -1,13 +1,13 @@
 ---
 title: "Recipes"
-description: "Standalone-compilable .frasm v3.8.0 recipes for SNMPv3 USM, Shadow IT/NDR, VLAN/QinQ, routing/SRv6, universal L4 carriers, OT/SCADA, and 5G core."
+description: "Standalone-compilable .frasm v3.9.0 recipes for SNMPv3 USM, Shadow IT/NDR, VLAN/QinQ, routing/SRv6, universal L4 carriers, OT/SCADA, and 5G RAN/core."
 ---
 
-Every `.frasm` snippet on this page compiles standalone with `frameassembly <file>.frasm` under `v3.8.0`.
+Every `.frasm` snippet on this page compiles standalone under `v3.9.0` (preview first with `frameassembly show <file>.frasm`, then compile with `frameassembly <file>.frasm -o <out.pcap>`).
 
 ## 1. SNMPv3 `authPriv` Trap & Syslog Alert (Checkmk, Zabbix)
 
-Test alerting rules without reconfiguring switch agents or pulling lab cables:
+Test NMS alerting and RADIUS CoA rules without reconfiguring switch agents or pulling lab cables:
 
 ```frameassembly
 host core_sw   { ip 10.30.0.1 mac 00:1a:2b:3c:4d:01 }
@@ -21,9 +21,9 @@ compile {
 }
 ```
 
-## 2. Shadow IT, NDR & IDS Rules (Suricata, Zeek, Snort)
+## 2. Shadow IT, PQC TLS 1.3, NDR & IDS Rules (Suricata, Zeek, Snort)
 
-Generate deterministic DNS refusal, TLS SNI, QUIC Initial, mDNS, and SSDP frames instead of downloading unknown third-party dumps:
+Generate deterministic DNS refusal, post-quantum TLS 1.3 (`keyshare "x25519mlkem768"`), QUIC Initial, mDNS, and SSDP frames instead of downloading unknown third-party dumps:
 
 ```frameassembly
 host workstation { ip 10.40.5.25 mac 00:50:56:40:05:25 }
@@ -37,7 +37,7 @@ flow shadow_it_audit(ws, iot, gw, mcast) {
     ws  -> gw    tcp syn srcport 53443 dstport 443 win 65535 mss 1460 wait 1ms
     ws  <- gw    tcp syn ack win 65535 mss 1460 wait 1ms
     ws  -> gw    tcp ack wait 1ms
-    ws  -> gw    tls clienthello sni "shadow-ai-upload.example.net" ciphersuite 4866 alpn "h2" wait 2ms
+    ws  -> gw    tls clienthello sni "shadow-ai-upload.example.net" ciphersuite 4866 alpn "h2" keyshare "x25519mlkem768" wait 2ms
     ws  <- gw    tls alert payload "BLOCKED_BY_SNI_POLICY" wait 2ms
     ws  -> gw    quic initial version 1 dcid "a1b2c3d4" scid "e5f60708" pktnum 1 payload "QUIC_SHADOW_SAAS" wait 2ms
     iot -> mcast mdns query qname "_airplay._tcp.local" qtype "ptr" wait 2ms
@@ -49,7 +49,7 @@ compile { shadow_it_audit(workstation, rogue_iot, sec_gateway, mdns_group) }
 
 ## 3. Layer 2 Switching, VLAN/QinQ, MPLS Stack, TSN & Bad FCS
 
-MAC-only hosts cover `212` of the `216` L2 protocols by default (`216` total including `sixlowpaneth`, `xip`, `ipxspx`, and `xnsspp`; excluding IP-encapsulated `hperm`, `llcudp`, `pwcesopsn`, and `pwsatopcw`) without assigning fake IP addresses:
+MAC-only hosts cover `217` of the `221` L2 protocols by default (`221` total including `sixlowpaneth`, `xip`, `ipxspx`, and `xnsspp`; excluding IP-encapsulated `hperm`, `llcudp`, `pwcesopsn`, and `pwsatopcw`) without assigning fake IP addresses:
 
 ```frameassembly
 host access_sw { mac 00:1b:21:aa:00:01 }
@@ -136,13 +136,14 @@ compile {
 }
 ```
 
-## 7. VoIP, QUIC & 5G Core
+## 7. VoIP, QUIC, Fronthaul eCPRI & 5G Core
 
 ```frameassembly
 host client  { ip 10.20.30.10 mac 00:50:56:aa:00:01 }
 host gateway { ip 10.20.30.20 mac 00:50:56:aa:00:02 }
 
 compile {
+    client -> gateway ecpri owdelay revision 1 measid 17 transport udp wait 1ms
     client -> gateway quic initial version 1 dcid "a1b2c3d4" scid "e5f60708" pktnum 1 wait 1ms
     client -> gateway sip invite uri "sip:noc@pbx.example.net" callid "call-901" cseq 1 wait 1ms
     client -> gateway gtpc createsessionrequest teid 0x1000 seqnum 1 imsi "001010123456789" apn "internet" wait 1ms

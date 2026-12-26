@@ -58,29 +58,31 @@ pub(crate) fn peel_mpls(
     l2.mpls_stack = stack;
 
     // Optional RFC 4448 EoMPLS 4-byte zero control word + 14-byte inner Ethernet header.
-    if *offset + 18 <= bytes.len() && bytes[*offset..*offset + 4] == [0x00, 0x00, 0x00, 0x00] {
-        let inner_et = be_u16(bytes, *offset + 16);
-        let remaining = bytes.len() - (*offset + 18);
-        let cw_body = &bytes[*offset + 18..];
+    if let Some(cw_hdr) = bytes.get(*offset..offset.saturating_add(18))
+        && cw_hdr.get(..4) == Some(&[0x00, 0x00, 0x00, 0x00])
+    {
+        let inner_et = be_u16(cw_hdr, 16);
+        let cw_body = bytes.get(offset.saturating_add(18)..).unwrap_or(&[]);
+        let remaining = cw_body.len();
         let valid_cw = match inner_et {
             0x0800 => {
-                remaining >= 20
-                    && (cw_body[0] >> 4) == 4
-                    && usize::from(cw_body[0] & 0x0F) * 4 >= 20
-                    && usize::from(be_u16(cw_body, 2)) <= remaining
+                cw_body.first().is_some_and(|&vihl| {
+                    remaining >= 20 && (vihl >> 4) == 4 && usize::from(vihl & 0x0F) * 4 >= 20
+                }) && usize::from(be_u16(cw_body, 2)) <= remaining
             }
             0x86DD => {
-                remaining >= 40
-                    && (cw_body[0] >> 4) == 6
+                cw_body
+                    .first()
+                    .is_some_and(|&v| remaining >= 40 && (v >> 4) == 6)
                     && 40usize.saturating_add(usize::from(be_u16(cw_body, 4))) <= remaining
             }
             0x0806 => {
                 remaining >= 28
-                    && cw_body[0..6] == [0x00, 0x01, 0x08, 0x00, 0x06, 0x04]
-                    && matches!(cw_body[6..8], [0x00, 0x01 | 0x02])
+                    && cw_body.get(0..6) == Some(&[0x00, 0x01, 0x08, 0x00, 0x06, 0x04])
+                    && matches!(cw_body.get(6..8), Some([0x00, 0x01 | 0x02]))
             }
             0x88CC => remaining >= 2,
-            0x8809 => remaining >= 110 && cw_body[0..2] == [0x01, 0x01],
+            0x8809 => remaining >= 110 && cw_body.get(0..2) == Some(&[0x01, 0x01]),
             0x888E => remaining >= 4,
             0..=1500 => {
                 usize::from(inner_et) >= 3
@@ -93,24 +95,24 @@ pub(crate) fn peel_mpls(
             _ => false,
         };
         if valid_cw {
-            *offset += 18;
+            *offset = offset.saturating_add(18);
             *ethertype = inner_et;
             return;
         }
     }
 
-    let remaining = bytes.len() - *offset;
-    let body = &bytes[*offset..];
+    let body = bytes.get(*offset..).unwrap_or(&[]);
+    let remaining = body.len();
     if remaining >= 28
-        && body[0..6] == [0x00, 0x01, 0x08, 0x00, 0x06, 0x04]
-        && matches!(body[6..8], [0x00, 0x01 | 0x02])
+        && body.get(0..6) == Some(&[0x00, 0x01, 0x08, 0x00, 0x06, 0x04])
+        && matches!(body.get(6..8), Some([0x00, 0x01 | 0x02]))
     {
         *ethertype = 0x0806;
     } else if dst_mac == [0x01, 0x80, 0xc2, 0x00, 0x00, 0x0e] && remaining >= 2 {
         *ethertype = 0x88CC;
-    } else if (3..=1500).contains(&remaining) && body[0..3] == [0x42, 0x42, 0x03] {
+    } else if (3..=1500).contains(&remaining) && body.get(0..3) == Some(&[0x42, 0x42, 0x03]) {
         *ethertype = remaining as u16;
-    } else if remaining >= 110 && body[0..2] == [0x01, 0x01] {
+    } else if remaining >= 110 && body.get(0..2) == Some(&[0x01, 0x01]) {
         *ethertype = 0x8809;
     } else if dst_mac == [0x01, 0x80, 0xc2, 0x00, 0x00, 0x03] && remaining >= 4 {
         *ethertype = 0x888E;
@@ -125,7 +127,9 @@ pub(crate) fn peel_mpls(
             }
             6 if remaining >= 40 => {
                 let payload_len = usize::from(be_u16(body, 4));
-                if 40usize.saturating_add(payload_len) <= remaining && body[7] > 0 {
+                if 40usize.saturating_add(payload_len) <= remaining
+                    && body.get(7).is_some_and(|&hl| hl > 0)
+                {
                     *ethertype = 0x86DD;
                 }
             }

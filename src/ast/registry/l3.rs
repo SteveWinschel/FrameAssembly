@@ -371,6 +371,7 @@ pub const L3_PROTOCOLS: &[ProtocolMeta] = &[
             "label",
             "prefix",
             "status",
+            "transport",
         ],
     },
     ProtocolMeta {
@@ -454,6 +455,7 @@ pub const L3_PROTOCOLS: &[ProtocolMeta] = &[
             "ns",
             "nr",
             "flags",
+            "transport",
         ],
     },
     ProtocolMeta {
@@ -627,6 +629,7 @@ pub const L3_PROTOCOLS: &[ProtocolMeta] = &[
             "sessionid",
             "pktid",
             "peerid",
+            "transport",
         ],
     },
     ProtocolMeta {
@@ -1077,6 +1080,7 @@ pub const L3_PROTOCOLS: &[ProtocolMeta] = &[
             "mdr",
             "latency",
             "interval",
+            "transport",
         ],
     },
     ProtocolMeta {

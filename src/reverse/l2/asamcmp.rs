@@ -75,7 +75,7 @@ pub(crate) fn dissect_asamcmp(payload: &[u8]) -> Option<ProtocolDissection> {
         let data_len = usize::from(c_be_u16(payload, 25)?);
         let data_end = 40usize.checked_add(data_len)?;
         let data = payload.get(40..data_end.min(payload.len()))?;
-        push_if(&mut t, "interfaceid", interfaceid, 1);
+        push_if(&mut t, "interfaceid", interfaceid, 0);
         push_if(&mut t, "timestamp", timestamp, 0);
         let pt = payload_type_name(mpt);
         push_str_if(&mut t, "msgpayloadtype", &pt, "can");

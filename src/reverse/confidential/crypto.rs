@@ -33,17 +33,15 @@ pub(super) struct CryptoEngine {
 impl CryptoEngine {
     /// Initializes a Crypto-PAn AES-128 engine and HMAC-SHA256 key from a 32-byte secret key.
     pub(super) fn new(key: [u8; 32]) -> Self {
-        let mut cipher_key_bytes = [0u8; 16];
-        cipher_key_bytes.copy_from_slice(&key[0..16]);
+        let cipher_key_bytes: [u8; 16] = core::array::from_fn(|i| key[i]);
         let aes_cipher = Aes128::new(&Array::from(cipher_key_bytes));
 
-        let mut pad_seed_bytes = [0u8; 16];
-        pad_seed_bytes.copy_from_slice(&key[16..32]);
+        let pad_seed_bytes: [u8; 16] = core::array::from_fn(|i| key[i + 16]);
         let mut pad_array = Array::from(pad_seed_bytes);
         aes_cipher.encrypt_block(&mut pad_array);
 
-        let mut pad_block = [0u8; 16];
-        pad_block.copy_from_slice(pad_array.as_slice());
+        let pad_slice = pad_array.as_slice();
+        let pad_block: [u8; 16] = core::array::from_fn(|i| pad_slice[i]);
 
         Self {
             aes_cipher,
@@ -56,15 +54,14 @@ impl CryptoEngine {
     pub(super) fn hmac_bytes(&self, domain: &[u8], value: &[u8]) -> [u8; 32] {
         let mut mac = match HmacSha256::new_from_slice(&self.hmac_key) {
             Ok(instance) => instance,
-            Err(_) => return [0u8; 32],
+            Err(_) => return core::array::from_fn(|_| 0),
         };
         mac.update(domain);
         mac.update(&[0u8]);
         mac.update(value);
         let tag = mac.finalize().into_bytes();
-        let mut digest = [0u8; 32];
-        digest.copy_from_slice(tag.as_slice());
-        digest
+        let tag_slice = tag.as_slice();
+        core::array::from_fn(|i| tag_slice[i])
     }
 
     /// Produces `byte_len` deterministic lowercase hexadecimal bytes (`2 * byte_len` hex digits).

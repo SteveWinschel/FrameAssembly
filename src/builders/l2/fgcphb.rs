@@ -26,9 +26,29 @@ pub fn build_fgcphb_frame(
     spec: &FgcphbSpec<'_>,
     payload_bytes: &[u8],
 ) -> Result<Vec<u8>, CompilerError> {
-    let _ = spec;
     let mut body = Vec::with_capacity(DEFAULT_BODY.len() + payload_bytes.len());
     body.extend_from_slice(DEFAULT_BODY);
+    if let Some(v) = spec.magic {
+        body[0..2].copy_from_slice(&v.to_be_bytes());
+    }
+    if let Some(v) = spec.mode {
+        body[2] = v;
+    }
+    if let Some(v) = spec.flags {
+        body[3] = v;
+    }
+    if let Some(name) = spec.groupname {
+        let b = name.as_bytes();
+        let len = b.len().min(32);
+        body[4..4 + len].copy_from_slice(&b[..len]);
+    }
+    if let Some(v) = spec.groupid {
+        body[36..38].copy_from_slice(&v.to_be_bytes());
+    }
+    if let Some(extra) = &spec.body {
+        let len = extra.len().min(90);
+        body[38..38 + len].copy_from_slice(&extra[..len]);
+    }
     if !payload_bytes.is_empty() {
         body.extend_from_slice(payload_bytes);
     }

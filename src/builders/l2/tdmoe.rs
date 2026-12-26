@@ -21,9 +21,20 @@ pub fn build_tdmoe_frame(
     spec: &TdmoeSpec,
     payload_bytes: &[u8],
 ) -> Result<Vec<u8>, CompilerError> {
-    let _ = spec;
     let mut body = Vec::with_capacity(DEFAULT_BODY.len() + payload_bytes.len());
     body.extend_from_slice(DEFAULT_BODY);
+    if let Some(v) = spec.subaddr {
+        body[0..2].copy_from_slice(&v.to_be_bytes());
+    }
+    if let Some(v) = spec.samples {
+        body[2] = v;
+    }
+    if let Some(v) = spec.flags {
+        body[3] = v;
+    }
+    if let Some(v) = spec.channels {
+        body[4] = v;
+    }
     if !payload_bytes.is_empty() {
         body.extend_from_slice(payload_bytes);
     }

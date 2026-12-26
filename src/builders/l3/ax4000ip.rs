@@ -19,9 +19,23 @@ pub fn build_ax4000ip_payload(
     spec: &Ax4000ipSpec,
     payload_bytes: &[u8],
 ) -> Vec<u8> {
-    let _ = spec;
     let mut body = Vec::with_capacity(DEFAULT_BODY.len() + payload_bytes.len());
     body.extend_from_slice(DEFAULT_BODY);
+    if let Some(v) = spec.chass {
+        body[0] = v;
+    }
+    if let Some(v) = spec.portnum {
+        body[1] = v;
+    }
+    if let Some(v) = spec.index {
+        body[2..4].copy_from_slice(&v.to_be_bytes());
+    }
+    if let Some(v) = spec.seqnum {
+        body[4..8].copy_from_slice(&v.to_be_bytes());
+    }
+    if let Some(v) = spec.tstmp {
+        body[8..12].copy_from_slice(&v.to_be_bytes());
+    }
     if !payload_bytes.is_empty() {
         body.extend_from_slice(payload_bytes);
     }

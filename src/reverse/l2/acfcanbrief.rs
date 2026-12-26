@@ -3,6 +3,7 @@
 //! Standard: IEEE 1722-2016 §9.4.3.
 
 use alloc::string::String;
+use core::fmt::Write as _;
 
 use crate::ast::Protocol;
 use crate::builders::l2::acfcanbrief::DEF_BUSDATA;
@@ -36,19 +37,37 @@ pub(crate) fn dissect_acfcanbrief(payload: &[u8]) -> Option<ProtocolDissection> 
     }
     let pad = usize::from((*payload.get(14)? >> 6) & 0x03);
     let acf_end = msg_end.checked_sub(pad)?;
-    if acf_end < 20 {
-        return None;
-    }
     let flags = *payload.get(14)?;
+    let has_ts = (flags & 0x20) != 0;
     let busid = *payload.get(15)? & 0x1F;
     let eff = (flags & 0x08) != 0;
     let fdf = (flags & 0x02) != 0;
-    let canid = c_be_u32(payload, 16)? & 0x1FFF_FFFF;
-    let busdata = payload.get(20..acf_end)?;
+    let (msgts, canid, busdata) = if has_ts {
+        if acf_end < 28 {
+            return None;
+        }
+        (
+            Some(c_be_u64(payload, 16)?),
+            c_be_u32(payload, 24)? & 0x1FFF_FFFF,
+            payload.get(28..acf_end)?,
+        )
+    } else {
+        if acf_end < 20 {
+            return None;
+        }
+        (
+            None,
+            c_be_u32(payload, 16)? & 0x1FFF_FFFF,
+            payload.get(20..acf_end)?,
+        )
+    };
     let mut tokens = String::from("acfcanbrief");
     push_if(&mut tokens, "streamid", streamid, 1);
     push_if(&mut tokens, "seqnum", seqnum, 1);
     push_if(&mut tokens, "busid", busid, 1);
+    if let Some(ts) = msgts {
+        let _ = write!(tokens, " msgts {ts}");
+    }
     push_bytes_if(&mut tokens, "busdata", busdata, DEF_BUSDATA);
     push_if(&mut tokens, "canid", canid, 0x0123);
     push_bool_if(&mut tokens, "fdf", fdf, false);

@@ -40,24 +40,21 @@ pub(crate) fn dissect_esis(payload: &[u8]) -> Option<ProtocolDissection> {
             &[0x49, 0x00, 0x01, 0x00, 0x00, 0x00, 0x00, 0x01],
         );
         if let Some(&slen) = b.get(pos) {
-            pos += 1;
+            pos = pos.checked_add(1)?;
             if slen == 6
-                && let Some(s) = b.get(pos..pos + 6)
+                && let Some(end) = pos.checked_add(6)
+                && let Some(s) = b.get(pos..end)
+                && let Ok(mac) = <[u8; 6]>::try_from(s)
             {
-                push_mac_if(
-                    &mut tokens,
-                    "snpa",
-                    [s[0], s[1], s[2], s[3], s[4], s[5]],
-                    [0; 6],
-                );
-                pos += 6;
+                push_mac_if(&mut tokens, "snpa", mac, [0; 6]);
+                pos = end;
             }
         }
     } else if pdutype == 4 {
         let nlen = usize::from(*b.get(pos)?);
-        pos += 1;
+        pos = pos.checked_add(1)?;
         let nsap = b.get(pos..pos.checked_add(nlen)?)?;
-        pos += nlen;
+        pos = pos.checked_add(nlen)?;
         push_bytes_if(
             &mut tokens,
             "nsap",
@@ -66,10 +63,10 @@ pub(crate) fn dissect_esis(payload: &[u8]) -> Option<ProtocolDissection> {
         );
     } else {
         let numaddrs = *b.get(pos)?;
-        let nlen = usize::from(*b.get(pos + 1)?);
-        pos += 2;
+        let nlen = usize::from(*b.get(pos.checked_add(1)?)?);
+        pos = pos.checked_add(2)?;
         let nsap = b.get(pos..pos.checked_add(nlen)?)?;
-        pos += nlen;
+        pos = pos.checked_add(nlen)?;
         push_if(&mut tokens, "numaddrs", numaddrs, 1);
         push_bytes_if(
             &mut tokens,

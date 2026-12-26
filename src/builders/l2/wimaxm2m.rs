@@ -21,9 +21,9 @@ pub fn build_wimaxm2m_frame(
     spec: &Wimaxm2mSpec,
     payload_bytes: &[u8],
 ) -> Result<Vec<u8>, CompilerError> {
-    let _ = spec;
-    let mut body = Vec::with_capacity(DEFAULT_BODY.len() + payload_bytes.len());
-    body.extend_from_slice(DEFAULT_BODY);
+    let base = spec.m2mdata.as_deref().unwrap_or(DEFAULT_BODY);
+    let mut body = Vec::with_capacity(base.len() + payload_bytes.len());
+    body.extend_from_slice(base);
     if !payload_bytes.is_empty() {
         body.extend_from_slice(payload_bytes);
     }

@@ -7,18 +7,20 @@ use alloc::vec::Vec;
 use crate::ast::AutosarnmSpec;
 use crate::builders::WireContext;
 
-/// Default zero-modifier `autosarnm` wire payload verified against `sharkd 4.6.10`.
-pub(crate) const DEFAULT_BODY: &[u8] = &[0x01, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00];
+/// Default 6-byte zero NM user data slice.
+pub(crate) const DEFAULT_USERDATA: &[u8] = &[0x00; 6];
 
-/// Builds a `autosarnm` wire payload from `spec` and `payload_bytes`.
+/// Builds an `autosarnm` wire payload from `spec` and `payload_bytes`.
 pub fn build_autosarnm_payload(
     _ctx: &WireContext<'_>,
     spec: &AutosarnmSpec,
     payload_bytes: &[u8],
 ) -> Vec<u8> {
-    let _ = spec;
-    let mut body = Vec::with_capacity(DEFAULT_BODY.len() + payload_bytes.len());
-    body.extend_from_slice(DEFAULT_BODY);
+    let userdata = spec.userdata.as_deref().unwrap_or(DEFAULT_USERDATA);
+    let mut body = Vec::with_capacity(2 + userdata.len() + payload_bytes.len());
+    body.push(spec.nodeid.unwrap_or(1));
+    body.push(spec.cbv.unwrap_or(0));
+    body.extend_from_slice(userdata);
     if !payload_bytes.is_empty() {
         body.extend_from_slice(payload_bytes);
     }

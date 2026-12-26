@@ -21,9 +21,22 @@ pub fn build_rawfr_frame(
     spec: &RawfrSpec,
     payload_bytes: &[u8],
 ) -> Result<Vec<u8>, CompilerError> {
-    let _ = spec;
     let mut body = Vec::with_capacity(DEFAULT_BODY.len() + payload_bytes.len());
     body.extend_from_slice(DEFAULT_BODY);
+    if let Some(dlci) = spec.dlci {
+        let dlci10 = dlci & 0x03FF;
+        body[0] = (u8::try_from(dlci10 >> 4).unwrap_or(0) << 2) | (body[0] & 0x03);
+        body[1] = (u8::try_from(dlci10 & 0x0F).unwrap_or(0) << 4) | (body[1] & 0x0F);
+    }
+    if let Some(fecn) = spec.fecn {
+        body[1] = (body[1] & !0x08) | (u8::from(fecn) << 3);
+    }
+    if let Some(becn) = spec.becn {
+        body[1] = (body[1] & !0x04) | (u8::from(becn) << 2);
+    }
+    if let Some(nlpid) = spec.frnlpid {
+        body[3] = nlpid;
+    }
     if !payload_bytes.is_empty() {
         body.extend_from_slice(payload_bytes);
     }

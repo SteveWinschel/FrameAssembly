@@ -7,10 +7,15 @@ use alloc::vec::Vec;
 use crate::ast::Li5gSpec;
 use crate::builders::WireContext;
 
-/// Builds an ETSI TS 103 221-2 `li5g` 40-byte mandatory header plus `payload_bytes`.
-///
-/// Note: optional conditional attribute TLVs (`seqnum`, `domainid`, `nfid`) are not encoded in
-/// `DEFAULT_BODY` and remain unused.
+/// Appends one ETSI TS 103 221-2 conditional attribute TLV `(type u16 BE, len u16 BE, value)`.
+fn push_attr_tlv(out: &mut Vec<u8>, attr_type: u16, value: &[u8]) {
+    let len = u16::try_from(value.len()).unwrap_or(u16::MAX);
+    out.extend_from_slice(&attr_type.to_be_bytes());
+    out.extend_from_slice(&len.to_be_bytes());
+    out.extend_from_slice(&value[..usize::from(len)]);
+}
+
+/// Builds an ETSI TS 103 221-2 `li5g` 40-byte mandatory header plus optional TLVs and `payload_bytes`.
 pub fn build_li5g_payload(
     _ctx: &WireContext<'_>,
     spec: &Li5gSpec,
@@ -28,15 +33,28 @@ pub fn build_li5g_payload(
     }
     let cid = spec.cid.unwrap_or(0);
 
-    let mut out = Vec::with_capacity(40 + payload_bytes.len());
+    let mut attrs = Vec::new();
+    if let Some(domainid) = spec.domainid.as_deref() {
+        push_attr_tlv(&mut attrs, 5, domainid);
+    }
+    if let Some(nfid) = spec.nfid.as_deref() {
+        push_attr_tlv(&mut attrs, 6, nfid);
+    }
+    if let Some(seqnum) = spec.seqnum {
+        push_attr_tlv(&mut attrs, 8, &seqnum.to_be_bytes());
+    }
+    let hdrlen = u32::try_from(40usize.saturating_add(attrs.len())).unwrap_or(u32::MAX);
+
+    let mut out = Vec::with_capacity(40 + attrs.len() + payload_bytes.len());
     out.extend_from_slice(&version.to_be_bytes());
     out.extend_from_slice(&pdutype.to_be_bytes());
-    out.extend_from_slice(&40u32.to_be_bytes());
+    out.extend_from_slice(&hdrlen.to_be_bytes());
     out.extend_from_slice(&paylen.to_be_bytes());
     out.extend_from_slice(&payloadfmt.to_be_bytes());
     out.extend_from_slice(&direction.to_be_bytes());
     out.extend_from_slice(&xid);
     out.extend_from_slice(&cid.to_be_bytes());
+    out.extend_from_slice(&attrs);
     if !payload_bytes.is_empty() {
         out.extend_from_slice(payload_bytes);
     }

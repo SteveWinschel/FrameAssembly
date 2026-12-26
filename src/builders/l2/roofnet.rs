@@ -21,9 +21,23 @@ pub fn build_roofnet_frame(
     spec: &RoofnetSpec,
     payload_bytes: &[u8],
 ) -> Result<Vec<u8>, CompilerError> {
-    let _ = spec;
     let mut body = Vec::with_capacity(DEFAULT_BODY.len() + payload_bytes.len());
     body.extend_from_slice(DEFAULT_BODY);
+    if let Some(v) = spec.version {
+        body[0] = v;
+    }
+    if let Some(v) = spec.rtype {
+        body[1] = v;
+    }
+    if let Some(v) = spec.nlinks {
+        body[2] = v;
+    }
+    if let Some(v) = spec.nextent {
+        body[3] = v;
+    }
+    if let Some(v) = spec.rlen {
+        body[10..12].copy_from_slice(&v.to_be_bytes());
+    }
     if !payload_bytes.is_empty() {
         body.extend_from_slice(payload_bytes);
     }

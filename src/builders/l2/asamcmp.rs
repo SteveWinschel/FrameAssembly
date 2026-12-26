@@ -64,7 +64,7 @@ pub fn build_asamcmp_frame(
     let streamid = spec.streamid.unwrap_or(1);
     let seqno = spec.seqno.unwrap_or(1);
     let timestamp = spec.timestamp.unwrap_or(0);
-    let interfaceid = spec.interfaceid.unwrap_or(1);
+    let interfaceid = spec.interfaceid.unwrap_or(0);
     let msgpayloadtype = spec.msgpayloadtype.map_or(0, parse_payload_type);
     let vendorid = spec.vendorid.unwrap_or(0);
     let flags = spec.flags.unwrap_or(0);

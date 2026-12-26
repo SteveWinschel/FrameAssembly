@@ -9,19 +9,19 @@ use crate::ast::Protocol;
 use crate::reverse::ProtocolDissection;
 use crate::reverse::carriers::{c_be_u16, c_be_u32, c_be_u64, push_bytes_if};
 
-/// Attempts to dissect an ETSI TS 103 221-2 `li5g` 40-byte mandatory header.
+/// Attempts to dissect an ETSI TS 103 221-2 `li5g` header and optional conditional attribute TLVs.
 pub(crate) fn dissect_li5g(payload: &[u8]) -> Option<ProtocolDissection> {
     if payload.len() < 40 {
         return None;
     }
     let version = c_be_u16(payload, 0)?;
     let pdutype = c_be_u16(payload, 2)?;
-    let hdrlen = c_be_u32(payload, 4)?;
+    let hdrlen = usize::try_from(c_be_u32(payload, 4)?).ok()?;
     let paylen = usize::try_from(c_be_u32(payload, 8)?).ok()?;
-    let end = 40usize.checked_add(paylen)?;
+    let end = hdrlen.checked_add(paylen)?;
     if !(1..=2).contains(&version)
         || !(1..=4).contains(&pdutype)
-        || hdrlen != 40
+        || hdrlen < 40
         || end != payload.len()
     {
         return None;
@@ -49,10 +49,41 @@ pub(crate) fn dissect_li5g(payload: &[u8]) -> Option<ProtocolDissection> {
         let _ = write!(out, " cid {cid}");
     }
 
+    let attrs = payload.get(40..hdrlen)?;
+    let mut pos = 0usize;
+    while pos < attrs.len() {
+        let attr_type = c_be_u16(attrs, pos)?;
+        let attr_len = usize::from(c_be_u16(attrs, pos.checked_add(2)?)?);
+        let vstart = pos.checked_add(4)?;
+        let vend = vstart.checked_add(attr_len)?;
+        let val = attrs.get(vstart..vend)?;
+        match attr_type {
+            5 => {
+                if val.is_empty() {
+                    out.push_str(" domainid \"\"");
+                } else {
+                    push_bytes_if(&mut out, "domainid", val, &[]);
+                }
+            }
+            6 => {
+                if val.is_empty() {
+                    out.push_str(" nfid \"\"");
+                } else {
+                    push_bytes_if(&mut out, "nfid", val, &[]);
+                }
+            }
+            8 if attr_len == 2 => {
+                let _ = write!(out, " seqnum {}", c_be_u16(val, 0)?);
+            }
+            _ => return None,
+        }
+        pos = vend;
+    }
+
     Some(ProtocolDissection {
         protocol: Protocol::Li5g,
         tokens: out,
-        residual_payload: payload.get(40..end).unwrap_or(&[]).to_vec(),
+        residual_payload: payload.get(hdrlen..end).unwrap_or(&[]).to_vec(),
         explicit_transport: None,
     })
 }

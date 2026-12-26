@@ -95,13 +95,13 @@ dataset_info:
             dtype: string
     splits:
       - name: train
-        num_bytes: 20876364
+        num_bytes: 22167758
         num_examples: 12000
       - name: test
-        num_bytes: 4302699
+        num_bytes: 4492291
         num_examples: 2500
-    download_size: 25179063
-    dataset_size: 25179063
+    download_size: 26660049
+    dataset_size: 26660049
   - config_name: pcap_decompile_and_redact
     features:
       - name: id
@@ -142,13 +142,13 @@ dataset_info:
             dtype: string
     splits:
       - name: train
-        num_bytes: 21574135
+        num_bytes: 21728536
         num_examples: 6500
       - name: test
-        num_bytes: 5865344
+        num_bytes: 6244867
         num_examples: 2000
-    download_size: 27439479
-    dataset_size: 27439479
+    download_size: 27973403
+    dataset_size: 27973403
   - config_name: compiler_dpo_repair
     features:
       - name: id
@@ -171,13 +171,13 @@ dataset_info:
         sequence: string
     splits:
       - name: train
-        num_bytes: 6878792
+        num_bytes: 7786138
         num_examples: 6500
       - name: test
-        num_bytes: 2092175
+        num_bytes: 2398816
         num_examples: 2000
-    download_size: 8970967
-    dataset_size: 8970967
+    download_size: 10184954
+    dataset_size: 10184954
   - config_name: frasm_edit_and_refactor
     features:
       - name: id
@@ -214,13 +214,13 @@ dataset_info:
             dtype: string
     splits:
       - name: train
-        num_bytes: 8101373
+        num_bytes: 8876934
         num_examples: 5500
       - name: test
-        num_bytes: 2975552
+        num_bytes: 3254899
         num_examples: 2000
-    download_size: 11076925
-    dataset_size: 11076925
+    download_size: 12131833
+    dataset_size: 12131833
   - config_name: wire_hex_to_frasm_and_summary
     features:
       - name: id
@@ -257,13 +257,13 @@ dataset_info:
             dtype: string
     splits:
       - name: train
-        num_bytes: 8509433
+        num_bytes: 9315461
         num_examples: 5000
       - name: test
-        num_bytes: 3388508
+        num_bytes: 3508886
         num_examples: 2000
-    download_size: 11897941
-    dataset_size: 11897941
+    download_size: 12824347
+    dataset_size: 12824347
   - config_name: rlvr_verifiable_tasks
     features:
       - name: id
@@ -302,13 +302,13 @@ dataset_info:
         dtype: string
     splits:
       - name: train
-        num_bytes: 8042799
+        num_bytes: 8412420
         num_examples: 5000
       - name: test
-        num_bytes: 3171566
+        num_bytes: 3322353
         num_examples: 2000
-    download_size: 11214365
-    dataset_size: 11214365
+    download_size: 11734773
+    dataset_size: 11734773
   - config_name: eval_benchmark
     features:
       - name: id
@@ -331,56 +331,61 @@ dataset_info:
         dtype: string
     splits:
       - name: test
-        num_bytes: 2354460
+        num_bytes: 2432695
         num_examples: 2000
-    download_size: 2354460
-    dataset_size: 2354460
+    download_size: 2432695
+    dataset_size: 2432695
 ---
 
-# FrameAssembly AI Dataset (`v3.8.0`)
+# FrameAssembly AI Dataset (`v3.9.0`)
 
-[**Website & Browser Playground**](https://frameassembly-lang.dev/) • [**Learn**](https://frameassembly-lang.dev/learn) • [**1,175-Protocol Docs**](https://frameassembly-lang.dev/docs) • [**Use Cases**](https://frameassembly-lang.dev/use-cases) • [**LLM Prompt Bundle (`llms-full.txt`)**](https://frameassembly-lang.dev/llms-full.txt) • [**GitHub**](https://github.com/SteveWinschel/FrameAssembly) • [**Crates.io**](https://crates.io/crates/frameassembly)
+[**Website & Browser Playground**](https://frameassembly-lang.dev/) • [**Learn**](https://frameassembly-lang.dev/learn) • [**1,175-Protocol Docs**](https://frameassembly-lang.dev/docs) • [**Use Cases**](https://frameassembly-lang.dev/use-cases) • [**Discovery Index (`llms.txt`)**](https://frameassembly-lang.dev/llms.txt) • [**LLM Prompt Bundle (`llms-full.txt`)**](https://frameassembly-lang.dev/llms-full.txt) • [**GitHub**](https://github.com/SteveWinschel/FrameAssembly) • [**Crates.io**](https://crates.io/crates/frameassembly)
 
 Compiler-verified synthetic dataset for networking and cybersecurity practitioners training or
 evaluating LLMs on [FrameAssembly](https://frameassembly-lang.dev/) (`.frasm`,
 `text/vnd.frameassembly`) across all **1,175 native Layer 2 through Layer 7 protocols** (`221` L2 /
-`138` L3 / `8` L4 / `808` L7), with **stratified `1,175/1,175` protocol recall in every individual
-split across all 7 configs (`13` splits)** and **strict zero cross-split train/test/eval leakage**
-across normalized prompts, `.frasm` outputs, and hex inputs.
+`138` L3 / `8` L4 / `808` L7), featuring:
 
-## Split Summary (`55000` records, `98133200` bytes JSONL)
+- **`1,175 / 1,175` (`100%`) protocol-specific modifier synthesis** (schema-driven typed modifier clauses + 65 curated multi-field domain profiles, fail-closed verified through `parse_program` + `validate_semantics` + `compile_program_with_metadata`).
+- **Stratified `1,175/1,175` protocol recall in every individual split** across all `7` configs (`13` splits) with **strict zero cross-split train/test/eval leakage** across normalized prompts, `.frasm` outputs, and hex inputs.
+- **Native 3-turn & 5-turn multi-turn ChatML SFT conversations** (`system`, `user`, `assistant`, plus iterative `user`/`assistant` refinement dialogues on `text_to_frasm` and `frasm_edit_and_refactor`) ready out of the box for Hugging Face TRL `SFTTrainer` across all four SFT configurations.
+- **Protocol-specific DPO modifier-hallucination pairs** (`bare_flag_unexpected_arg`, `underscore_modifier`, `multi_arg_modifier_arity`, `out_of_range_numeric_or_enum`, `invalid_transport_override`, and `wave3_semantic_bounds`, every row carrying non-empty `miette` `compiler_help`).
+- **Dense graded RLVR partial-credit rewards (`0.0..1.0`)** in `contrib/datasets/rlvr_reward.py` (base compilation + fractional protocol/modifier recall + linktype, packet-count, wire-byte, and `frameassembly reverse` roundtrip checks, with `strict_binary=True` for pure `pass@1` evaluation).
+- **Companion `protocols.json` & `grammars/`** bundling machine-readable typed schemas, defaults, and transport rules for all `1,175` protocols alongside EBNF, GBNF, and Lark constrained-decoding grammars.
+
+## Split Summary (`55000` records, `103942054` bytes JSONL)
 
 | Config | Split | Examples | Bytes | File |
 | :--- | :--- | ---: | ---: | :--- |
-| `text_to_frasm` (default) | `train` | 12000 | 20876364 | `data/text_to_frasm/train.jsonl` |
-| `text_to_frasm` | `test` | 2500 | 4302699 | `data/text_to_frasm/test.jsonl` |
-| `pcap_decompile_and_redact` | `train` | 6500 | 21574135 | `data/pcap_decompile_and_redact/train.jsonl` |
-| `pcap_decompile_and_redact` | `test` | 2000 | 5865344 | `data/pcap_decompile_and_redact/test.jsonl` |
-| `compiler_dpo_repair` | `train` | 6500 | 6878792 | `data/compiler_dpo_repair/train.jsonl` |
-| `compiler_dpo_repair` | `test` | 2000 | 2092175 | `data/compiler_dpo_repair/test.jsonl` |
-| `frasm_edit_and_refactor` | `train` | 5500 | 8101373 | `data/frasm_edit_and_refactor/train.jsonl` |
-| `frasm_edit_and_refactor` | `test` | 2000 | 2975552 | `data/frasm_edit_and_refactor/test.jsonl` |
-| `wire_hex_to_frasm_and_summary` | `train` | 5000 | 8509433 | `data/wire_hex_to_frasm_and_summary/train.jsonl` |
-| `wire_hex_to_frasm_and_summary` | `test` | 2000 | 3388508 | `data/wire_hex_to_frasm_and_summary/test.jsonl` |
-| `rlvr_verifiable_tasks` | `train` | 5000 | 8042799 | `data/rlvr_verifiable_tasks/train.jsonl` |
-| `rlvr_verifiable_tasks` | `test` | 2000 | 3171566 | `data/rlvr_verifiable_tasks/test.jsonl` |
-| `eval_benchmark` | `test` | 2000 | 2354460 | `data/eval_benchmark/test.jsonl` |
+| `text_to_frasm` (default) | `train` | 12000 | 22167758 | `data/text_to_frasm/train.jsonl` |
+| `text_to_frasm` | `test` | 2500 | 4492291 | `data/text_to_frasm/test.jsonl` |
+| `pcap_decompile_and_redact` | `train` | 6500 | 21728536 | `data/pcap_decompile_and_redact/train.jsonl` |
+| `pcap_decompile_and_redact` | `test` | 2000 | 6244867 | `data/pcap_decompile_and_redact/test.jsonl` |
+| `compiler_dpo_repair` | `train` | 6500 | 7786138 | `data/compiler_dpo_repair/train.jsonl` |
+| `compiler_dpo_repair` | `test` | 2000 | 2398816 | `data/compiler_dpo_repair/test.jsonl` |
+| `frasm_edit_and_refactor` | `train` | 5500 | 8876934 | `data/frasm_edit_and_refactor/train.jsonl` |
+| `frasm_edit_and_refactor` | `test` | 2000 | 3254899 | `data/frasm_edit_and_refactor/test.jsonl` |
+| `wire_hex_to_frasm_and_summary` | `train` | 5000 | 9315461 | `data/wire_hex_to_frasm_and_summary/train.jsonl` |
+| `wire_hex_to_frasm_and_summary` | `test` | 2000 | 3508886 | `data/wire_hex_to_frasm_and_summary/test.jsonl` |
+| `rlvr_verifiable_tasks` | `train` | 5000 | 8412420 | `data/rlvr_verifiable_tasks/train.jsonl` |
+| `rlvr_verifiable_tasks` | `test` | 2000 | 3322353 | `data/rlvr_verifiable_tasks/test.jsonl` |
+| `eval_benchmark` | `test` | 2000 | 2432695 | `data/eval_benchmark/test.jsonl` |
 
 ## Loading with Hugging Face `datasets`
 
 ```python
 from datasets import load_dataset
 
-# Default configuration: text_to_frasm (includes native ChatML `messages`)
+# Default configuration: text_to_frasm (native 3-turn & 5-turn ChatML `messages`)
 text_ds = load_dataset("SteveWinschel/frameassembly-ai-dataset", "text_to_frasm")
 
 # Multi-linktype PCAPNG decompilation and 5-category confidentiality redaction
 redact_ds = load_dataset("SteveWinschel/frameassembly-ai-dataset", "pcap_decompile_and_redact")
 
-# DPO compiler repair pairs (chosen vs. rejected + non-empty miette help hints)
+# DPO compiler repair pairs (protocol-specific modifier hallucinations + miette help hints)
 dpo_ds = load_dataset("SteveWinschel/frameassembly-ai-dataset", "compiler_dpo_repair")
 
-# Baseline-to-target .frasm editing and refactoring with frame/byte deltas
+# Baseline-to-target .frasm editing & refactoring (native 3-turn & 5-turn ChatML + frame/byte deltas)
 edit_ds = load_dataset("SteveWinschel/frameassembly-ai-dataset", "frasm_edit_and_refactor")
 
 # Bounded raw wire frame hex to .frasm + structured FrameSummary
@@ -399,7 +404,7 @@ eval_ds = load_dataset("SteveWinschel/frameassembly-ai-dataset", "eval_benchmark
 from datasets import load_dataset
 from trl import DPOConfig, DPOTrainer, GRPOConfig, GRPOTrainer, SFTConfig, SFTTrainer
 
-# 1. Supervised Fine-Tuning (SFT) directly on native ChatML `messages`
+# 1. Supervised Fine-Tuning (SFT) directly on native 3-turn & 5-turn ChatML `messages`
 sft_ds = load_dataset("SteveWinschel/frameassembly-ai-dataset", "text_to_frasm")
 sft_trainer = SFTTrainer(
     model="Qwen/Qwen2.5-Coder-7B-Instruct",
@@ -408,7 +413,7 @@ sft_trainer = SFTTrainer(
     eval_dataset=sft_ds["test"],
 )
 
-# 2. Direct Preference Optimization (DPO) on real compiler diagnostics
+# 2. Direct Preference Optimization (DPO) on protocol-specific compiler diagnostics
 dpo_ds = load_dataset("SteveWinschel/frameassembly-ai-dataset", "compiler_dpo_repair")
 dpo_trainer = DPOTrainer(
     model="Qwen/Qwen2.5-Coder-7B-Instruct",
@@ -417,8 +422,8 @@ dpo_trainer = DPOTrainer(
     eval_dataset=dpo_ds["test"],
 )
 
-# 3. Reinforcement Learning with Verifiable Rewards (RLVR) via `frameassembly` CLI
-# Use `contrib/datasets/rlvr_reward.py` from the FrameAssembly GitHub repository:
+# 3. Reinforcement Learning with Verifiable Rewards (RLVR) via dense graded `rlvr_reward.py` (`0.0..1.0`)
+# Use `contrib/datasets/rlvr_reward.py` from the FrameAssembly GitHub repository (pass `strict_binary=True` for pure pass@1 eval):
 from rlvr_reward import format_reward_func, frasm_compiler_reward_func
 
 rlvr_ds = load_dataset("SteveWinschel/frameassembly-ai-dataset", "rlvr_verifiable_tasks")
@@ -443,20 +448,21 @@ compile {
 }
 ```
 
-## Constrained Decoding Grammars
+## Machine-Readable Protocol Catalog & Constrained Decoding Grammars
 
-Bundled grammar files live under `grammars/` for syntax-guaranteed `.frasm` generation:
+Bundled machine-readable schemas and grammar files live alongside `data/` for RAG tool-use and syntax-guaranteed `.frasm` decoding:
 
+- `protocols.json` — Typed JSON catalog of all `1,175` protocols (`keyword`, `osi_layer`, `category`, `spec_summary`, `transport_class`, `default_tcp`, `default_port`, `requires_ip`, `ipv6_only`, `mctp_linux_sll2`, `supported_transports`, `defaults`, and typed `modifiers` with `arity`, `syntax`, `placeholders`, `is_quoted`)
 - `grammars/grammar.ebnf` — ISO EBNF specification
 - `grammars/frameassembly.gbnf` — `llama.cpp` GBNF grammar
 - `grammars/frameassembly.lark` — `llguidance` / Lark grammar
 
 ## Dataset Schemas
 
-- **`text_to_frasm`**: `id`, `split`, `instruction`, `frasm`, `osi_layer`, `protocols`, `packet_count`, `wire_bytes`, `packet_ladder`, `first_frame_hex` (capped at `512` hex chars), `messages` (ChatML `system`/`user`/`assistant`).
+- **`text_to_frasm`**: `id`, `split`, `instruction`, `frasm`, `osi_layer`, `protocols`, `packet_count`, `wire_bytes`, `packet_ladder`, `first_frame_hex` (capped at `512` hex chars), `messages` (3-turn and 5-turn multi-turn ChatML `system`/`user`/`assistant`).
 - **`pcap_decompile_and_redact`**: `id`, `split`, `instruction`, `first_frame_hex`, `packet_count`, `packet_ladder`, `reversed_frasm`, `confidential_counts` (`ip_count`, `mac_and_l2_count`, `names_and_ids_count`, `credentials_count`, `payloads_and_bodies_count`), `redacted_frasm`, `protocols`, `messages`.
-- **`compiler_dpo_repair`**: `id`, `split`, `prompt`, `chosen`, `rejected`, `error_category` (including `bare_flag_unexpected_arg`, `multi_arg_modifier_arity`, `wave3_semantic_bounds`), `compiler_error`, `compiler_help`, `protocols`.
-- **`frasm_edit_and_refactor`**: `id`, `split`, `edit_type`, `instruction`, `baseline_frasm`, `target_frasm`, `protocols`, `baseline_packet_count`, `target_packet_count`, `packet_delta`, `baseline_wire_bytes`, `target_wire_bytes`, `wire_byte_delta`, `messages`.
+- **`compiler_dpo_repair`**: `id`, `split`, `prompt`, `chosen`, `rejected`, `error_category` (including `bare_flag_unexpected_arg`, `underscore_modifier`, `multi_arg_modifier_arity`, `out_of_range_numeric_or_enum`, `invalid_transport_override`, `wave3_semantic_bounds`), `compiler_error`, `compiler_help`, `protocols`.
+- **`frasm_edit_and_refactor`**: `id`, `split`, `edit_type`, `instruction`, `baseline_frasm`, `target_frasm`, `protocols`, `baseline_packet_count`, `target_packet_count`, `packet_delta`, `baseline_wire_bytes`, `target_wire_bytes`, `wire_byte_delta`, `messages` (3-turn and 5-turn multi-turn ChatML).
 - **`wire_hex_to_frasm_and_summary`**: `id`, `split`, `instruction`, `linktype` (`1` Ethernet, `276` `LINUX_SLL2`), `wire_bytes`, `frame_hex_truncated`, `frame_hex` (capped at `768` hex chars), `decompiled_frasm`, `frame_summary` (`endpoints`, `protocol`, `summary`), `protocols`, `messages`.
 - **`rlvr_verifiable_tasks`**: `id`, `split`, `task_family`, `difficulty`, `prompt` (ChatML `system`/`user`), `completion` (ChatML `assistant`), `expected_protocols`, `required_modifiers`, `expected_linktypes`, `exact_packet_count`, `min_wire_bytes`, `reference_frasm`, `reference_first_frame_hex` (capped at `512` hex chars).
 - **`eval_benchmark`**: `id`, `task_family`, `category`, `difficulty`, `prompt`, `expected_protocols`, `min_packets`, `reference_frasm`, `reference_packet_ladder`.
@@ -473,7 +479,7 @@ hobby-project artifact on a best-effort basis under the [MIT License](LICENSE).
 @dataset{winschel2026frameassembly,
   author    = {Winschel, Steve},
   title     = {FrameAssembly AI Dataset},
-  version   = {3.8.0},
+  version   = {3.9.0},
   year      = {2026},
   publisher = {Hugging Face},
   url       = {https://huggingface.co/datasets/SteveWinschel/frameassembly-ai-dataset}

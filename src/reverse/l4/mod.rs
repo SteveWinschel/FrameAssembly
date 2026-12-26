@@ -15,7 +15,9 @@
 
 use alloc::vec::Vec;
 
-use crate::ast::{L4Modifiers, TransportProto};
+use core::fmt::Write as _;
+
+use crate::ast::{L4Modifiers, SctpParams, TransportProto};
 use crate::reverse::l7::L7EndpointCtx;
 use crate::reverse::{ProtocolDissection, be_u16, be_u32};
 
@@ -81,13 +83,14 @@ pub(crate) fn dissect_sctp_packet(
     if bytes.len() >= 16 {
         let src_port = be_u16(bytes, 0);
         let dst_port = be_u16(bytes, 2);
+        let vtag = be_u32(bytes, 4);
         let chunk_type = bytes[12];
         let chunk_end = 12 + (be_u16(bytes, 14) as usize).clamp(4, bytes.len() - 12);
         let chunk_bytes = &bytes[12..chunk_end];
         if chunk_type == 0 && chunk_bytes.len() >= 16 {
             let tsn = be_u32(chunk_bytes, 4);
-            let _stream = be_u16(chunk_bytes, 8);
-            let _ssn = be_u16(chunk_bytes, 10);
+            let stream = be_u16(chunk_bytes, 8);
+            let ssn = be_u16(chunk_bytes, 10);
             let ppid = be_u32(chunk_bytes, 12);
             let sctp_ep_ctx = L7EndpointCtx {
                 sctp_ppid: (ppid != 0).then_some(ppid),
@@ -124,7 +127,18 @@ pub(crate) fn dissect_sctp_packet(
                 }
                 l4.src_port = Some(src_port);
                 l4.dst_port = Some(dst_port);
-                l4.sctp_params = None;
+                l4.sctp_params = Some(SctpParams {
+                    vtag: Some(vtag),
+                    stream: (stream != 0).then_some(stream),
+                    ssn: (ssn != 0).then_some(ssn),
+                    ppid: (ppid != 0).then_some(ppid),
+                    chunk: None,
+                });
+                if vtag == 0 {
+                    dissection.tokens.push_str(" vtag 0");
+                } else if vtag != 0x1234_5678 {
+                    let _ = write!(dissection.tokens, " vtag 0x{vtag:08x}");
+                }
                 *seq_out = Some(tsn);
                 *l4_payload = data_payload.to_vec();
                 return dissection;

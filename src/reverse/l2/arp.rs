@@ -54,5 +54,5 @@ pub(crate) fn dissect_arp(
     {
         let _ = write!(t, " targetip {tpa}");
     }
-    sd(Protocol::Arp, t, b[28..].to_vec())
+    sd(Protocol::Arp, t, b.get(28..).unwrap_or(&[]).to_vec())
 }

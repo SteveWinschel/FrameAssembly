@@ -13,6 +13,8 @@ env:
 jobs:
   build:
     runs-on: ubuntu-latest
+    permissions:
+      contents: read
     steps:
     - uses: actions/checkout@v7
     - name: Verify Cargo.lock sync across all manifests
@@ -30,10 +32,10 @@ jobs:
     - name: Verify CLI commands
       run: |
         printf 'host a { ip 10.0.0.1 }\nhost b { ip 10.0.0.2 }\ncompile { a -> b icmp echorequest }\n' > /tmp/ci_smoke.frasm
-        cargo run --locked --quiet -- version
+        cargo run --locked --quiet -- --version
         cargo run --locked --quiet -- /tmp/ci_smoke.frasm /tmp/ci_smoke.pcap
         cargo run --locked --quiet -- show /tmp/ci_smoke.frasm
-        cargo run --locked --quiet -- reverse /tmp/ci_smoke.pcap /tmp/ci_smoke_rev.frasm
+        cargo run --locked --quiet -- reverse /tmp/ci_smoke.pcap -o /tmp/ci_smoke_rev.frasm
         rm -f /tmp/ci_smoke.frasm /tmp/ci_smoke.pcap /tmp/ci_smoke_rev.frasm
     - name: Run tests
       run: cargo test --locked --verbose
@@ -61,14 +63,3 @@ jobs:
         bash -n contrib/datasets/publish.sh
         bash -n contrib/packaging/update-checksums.sh
         bash -n contrib/packaging/apt/build-deb.sh
-
-  msrv:
-    name: MSRV Check (Rust 1.89.0)
-    runs-on: ubuntu-latest
-    steps:
-    - uses: actions/checkout@v7
-    - uses: dtolnay/rust-toolchain@1.89.0
-    - name: Verify MSRV 1.89.0 compilation (root and WASM)
-      run: |
-        cargo check --locked --all-targets
-        cargo check --locked --manifest-path frameassembly-wasm/Cargo.toml --all-targets

@@ -22,7 +22,11 @@ pub(crate) fn dissect_iso15118(payload: &[u8]) -> Option<ProtocolDissection> {
     }
     let paytype = c_be_u16(payload, 2)?;
     let paylen = usize::try_from(c_be_u32(payload, 4)?).ok()?;
-    let end = 8usize.checked_add(paylen)?;
+    let end = if paytype == 0x9000 && paylen != 2 && payload.len() >= 10 {
+        10usize
+    } else {
+        8usize.checked_add(paylen)?
+    };
     if end > payload.len() {
         return None;
     }
@@ -31,7 +35,7 @@ pub(crate) fn dissect_iso15118(payload: &[u8]) -> Option<ProtocolDissection> {
     match paytype {
         0x9000 => {
             if paylen != 2 {
-                return None;
+                let _ = write!(out, " paylen {paylen}");
             }
             let secproto = *payload.get(8)?;
             let transproto = *payload.get(9)?;

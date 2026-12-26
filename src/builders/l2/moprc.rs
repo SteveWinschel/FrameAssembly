@@ -21,10 +21,12 @@ pub fn build_moprc_frame(
     spec: &MoprcSpec,
     payload_bytes: &[u8],
 ) -> Result<Vec<u8>, CompilerError> {
-    let moplen = spec.moplen.unwrap_or(2);
+    let data = spec.mopdata.as_deref().unwrap_or(&[]);
+    let moplen = spec
+        .moplen
+        .unwrap_or_else(|| u16::try_from(2usize.saturating_add(data.len())).unwrap_or(u16::MAX));
     let mopfunc = spec.mopfunc.unwrap_or(5);
     let mopres = spec.mopres.unwrap_or(0);
-    let data = spec.mopdata.as_deref().unwrap_or(&[]);
     let mut body = Vec::with_capacity(DEFAULT_BODY.len().max(4 + data.len()) + payload_bytes.len());
     body.extend_from_slice(&moplen.to_le_bytes());
     body.push(mopfunc);

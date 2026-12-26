@@ -475,6 +475,7 @@ fn effective_default_srv_port(
     match (protocol, is_udp) {
         (Protocol::Profinet, true) => 34964,
         (Protocol::Ethercat, true) => 34980,
+        (Protocol::Ecpri, true) => 44798,
         (Protocol::L2tp, false) if is_l2tp_v3_tokens(tokens_str) => 0,
         (Protocol::H323, true) => 1719,
         (Protocol::H323, false) if is_h323_ras_tokens(tokens_str) => 1719,

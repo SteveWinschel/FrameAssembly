@@ -21,9 +21,18 @@ pub fn build_qnet_frame(
     spec: &QnetSpec,
     payload_bytes: &[u8],
 ) -> Result<Vec<u8>, CompilerError> {
-    let _ = spec;
     let mut body = Vec::with_capacity(DEFAULT_BODY.len() + payload_bytes.len());
     body.extend_from_slice(DEFAULT_BODY);
+    if let Some(v) = spec.ver {
+        body[0] = v;
+    }
+    if let Some(v) = spec.flags {
+        body[1] = v;
+    }
+    if let Some(data) = &spec.lwl4data {
+        let len = data.len().min(44);
+        body[2..2 + len].copy_from_slice(&data[..len]);
+    }
     if !payload_bytes.is_empty() {
         body.extend_from_slice(payload_bytes);
     }

@@ -1024,6 +1024,8 @@ fn validate_frame_statement(stmt: &FrameStatement, src: &str) -> Result<(), Comp
                 | Protocol::Esp
                 | Protocol::Ah
                 | Protocol::Rtp
+                | Protocol::Mavlink
+                | Protocol::Udpencap
                 | Protocol::Sflow
                 | Protocol::Netflow
                 | Protocol::Ipfix
@@ -1674,14 +1676,44 @@ fn validate_flow_body(
 }
 
 /// Recursively checks [`FlowStatement`] slices for DFS cycles and computes acyclic call heights in `O(V + E)`.
+#[allow(
+    clippy::too_many_arguments,
+    reason = "threaded DFS cycle and nesting-depth state avoids heap wrapper allocation"
+)]
 fn detect_flow_cycles_in_body(
     flow_key: &str,
     items: &[FlowStatement],
     flow_map: &HashMap<String, &FlowDef>,
     state: &mut HashMap<String, u8>,
     heights: &mut HashMap<String, usize>,
+    call_depth: usize,
+    repeat_depth: usize,
     src: &str,
 ) -> Result<usize, CompilerError> {
+    if call_depth > MAX_NESTING_DEPTH {
+        let span = items.first().map_or((0, 0), |first| match first {
+            FlowStatement::Frame(s) => s.span,
+            FlowStatement::Invocation(i) => i.span,
+            FlowStatement::Repeat { span, .. } => *span,
+        });
+        return sem_err(
+            src,
+            span,
+            "Flow call depth exceeds maximum limit of 64 levels",
+        );
+    }
+    if repeat_depth > MAX_NESTING_DEPTH {
+        let span = items.first().map_or((0, 0), |first| match first {
+            FlowStatement::Frame(s) => s.span,
+            FlowStatement::Invocation(i) => i.span,
+            FlowStatement::Repeat { span, .. } => *span,
+        });
+        return sem_err(
+            src,
+            span,
+            "Nested repeat depth exceeds maximum limit of 64 levels",
+        );
+    }
     let mut max_child = 0usize;
     for item in items {
         match item {
@@ -1708,6 +1740,8 @@ fn detect_flow_cycles_in_body(
                                 flow_map,
                                 state,
                                 heights,
+                                call_depth + 1,
+                                repeat_depth,
                                 src,
                             )?;
                             state.insert(target_key.clone(), 2);
@@ -1729,8 +1763,16 @@ fn detect_flow_cycles_in_body(
                 max_child = max_child.max(1 + child_height);
             }
             FlowStatement::Repeat { body, .. } => {
-                let height =
-                    detect_flow_cycles_in_body(flow_key, body, flow_map, state, heights, src)?;
+                let height = detect_flow_cycles_in_body(
+                    flow_key,
+                    body,
+                    flow_map,
+                    state,
+                    heights,
+                    call_depth,
+                    repeat_depth + 1,
+                    src,
+                )?;
                 max_child = max_child.max(height);
             }
             FlowStatement::Frame(_) => {}
@@ -2235,6 +2277,8 @@ pub fn validate_semantics(program: &Program, src: &str) -> Result<(), CompilerEr
                 &flow_map,
                 &mut dfs_state,
                 &mut flow_heights,
+                0,
+                0,
                 src,
             )?;
             dfs_state.insert(key.clone(), 2);

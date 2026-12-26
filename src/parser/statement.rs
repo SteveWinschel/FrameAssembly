@@ -1319,6 +1319,15 @@ impl<'a> FrameBuilder<'a> {
                 "SEQ" if matches!(protocol, Protocol::Icmp | Protocol::Rtp) => {
                     self.check_bound("seq", val as u64, 0, 65535, span);
                 }
+                "SEQ"
+                    if protocol == Protocol::Mavlink
+                        && !matches!(
+                            self.transport_val,
+                            Some(TransportProto::Tcp | TransportProto::Dccp | TransportProto::Sctp)
+                        ) =>
+                {
+                    self.check_bound("seq", val as u64, 0, 255, span);
+                }
                 "ICMP_ID" if protocol == Protocol::Radius => {
                     self.check_bound("RADIUS id", val as u64, 0, 255, span);
                 }
@@ -2034,10 +2043,29 @@ impl<'a> FrameBuilder<'a> {
             Protocol::Slp => Some(ProtocolSpec::Slp(self.slp_spec)),
             Protocol::Zep => Some(ProtocolSpec::Zep(self.zep_spec)),
             Protocol::Matter => Some(ProtocolSpec::Matter(self.matter_spec)),
-            other => self
-                .ext_spec
-                .map(|boxed| *boxed)
-                .or_else(|| crate::ast::field_bag::default_spec(other)),
+            other => {
+                let mut spec = self
+                    .ext_spec
+                    .map(|boxed| *boxed)
+                    .or_else(|| crate::ast::field_bag::default_spec(other));
+                if other == Protocol::Mavlink
+                    && let Some(seq_val) = self.seq
+                    && !matches!(
+                        self.transport_val,
+                        Some(TransportProto::Tcp | TransportProto::Dccp | TransportProto::Sctp)
+                    )
+                    && let Some(ProtocolSpec::Mavlink(ref mut mav)) = spec
+                    && let Ok(seq_u8) = u8::try_from(seq_val)
+                {
+                    mav.seq = Some(seq_u8);
+                } else if other == Protocol::Udpencap
+                    && let Some(seq_val) = self.seq
+                    && let Some(ProtocolSpec::Udpencap(ref mut uenc)) = spec
+                {
+                    uenc.seq = Some(seq_val);
+                }
+                spec
+            }
         };
 
         let statement_span = (caller.span.0, self.stmt_end_offset - caller.span.0);

@@ -544,10 +544,20 @@ fn hydrate_elided_l4_fields(stmt_body: &str, pkt: &DissectedPacket) -> String {
     let mut seen_tacacs = false;
     let mut seen_eigrp = false;
     let mut seen_sctp = false;
+    let mut seen_transport_kw = false;
+    let mut seen_transport_sctp = false;
 
     for (idx, tok) in crate::lexer::lex_tokens(stmt_body).enumerate() {
         if idx == 0 && matches!(tok, Token::Kw("sctp")) {
             seen_sctp = true;
+        }
+        if seen_transport_kw {
+            if matches!(tok, Token::Kw("sctp")) {
+                seen_transport_sctp = true;
+            }
+            seen_transport_kw = false;
+        } else if matches!(tok, Token::Transport) {
+            seen_transport_kw = true;
         }
         match tok {
             Token::Kw("netflow") | Token::Kw("ipfix") => seen_netflow_ipfix = true,
@@ -582,7 +592,7 @@ fn hydrate_elided_l4_fields(stmt_body: &str, pkt: &DissectedPacket) -> String {
             prefix.push(format!("seq {seq}"));
         } else if seen_sctp {
             extra.push(format!("tsn {seq}"));
-        } else {
+        } else if !seen_transport_sctp {
             extra.push(format!("seq {seq}"));
         }
     }

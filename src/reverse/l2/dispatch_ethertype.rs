@@ -10,7 +10,7 @@ pub(crate) fn dissect_ethertype_protocols(
     l2_payload: &[u8],
     is_isis_llc: bool,
 ) -> Option<ProtocolDissection> {
-    if ethertype <= 1500 && l2_payload.len() >= 3 && l2_payload[0..3] == [0x42, 0x42, 0x03] {
+    if ethertype <= 1500 && l2_payload.get(0..3) == Some(&[0x42, 0x42, 0x03]) {
         if dst_mac == [0x01, 0x80, 0xC2, 0x00, 0x00, 0x21]
             && let Some(d) = super::gvrp::dissect_gvrp(l2_payload)
         {

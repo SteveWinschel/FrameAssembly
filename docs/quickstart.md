@@ -1,13 +1,13 @@
 ---
 title: "Quickstart"
-description: "Install FrameAssembly v3.8.0 and compile, inspect, and reverse your first .frasm capture offline without root privileges."
+description: "Install FrameAssembly v3.9.0 and compile, inspect, and reverse your first .frasm capture offline without root privileges."
 ---
 
 Every installation path runs offline and rootless with no `libpcap` or raw sockets required, producing classic `.pcap` or nanosecond `.pcapng` captures ready for Wireshark, `tshark`, `tcpreplay`, Suricata, Zeek, Checkmk, and Zabbix.
 
 ## Install FrameAssembly
 
-- **Cargo / Crates.io (recommended):** `cargo install frameassembly` (requires Rust `1.89+`, Edition 2024; update anytime with `frameassembly update`).
+- **Cargo / Crates.io (recommended):** `cargo install frameassembly` (Rust Edition 2024; update anytime with `frameassembly update`).
 - **Browser Playground (zero install):** Open [frameassembly-lang.dev](https://frameassembly-lang.dev/) to compile `.frasm` code and reverse captures locally in WebAssembly.
 - **macOS & Linux:**
 
@@ -32,7 +32,7 @@ frameassembly -V
 
 ## Write Your First `.frasm` File
 
-Save the following code as `check.frasm`. Every `.frasm` program needs at least one `host` block and one `compile { ... }` block; `flow` and `repeat` are optional.
+Save the following code as `check.frasm`. Every `.frasm` program needs at least one `host` block and one `compile { ... }` block; `flow` and `repeat` are optional, and every built-in keyword is strict lowercase `[a-z0-9]+`.
 
 ```frameassembly
 host workstation { ip 10.10.20.15 mac 00:50:56:10:20:15 }
@@ -46,9 +46,11 @@ compile {
 }
 ```
 
-## Inspect, Compile, and Stream
+## Inspect and Compile
 
-1. Preview the decoded packet ladder without writing anything to disk:
+FrameAssembly is strictly file-based (never pipe `-` over `stdin` or `stdout`):
+
+1. Preview and validate the decoded packet ladder in memory with zero disk writes:
 
 ```bash
 frameassembly show check.frasm
@@ -60,16 +62,16 @@ frameassembly show check.frasm
 frameassembly check.frasm
 ```
 
-3. Compile to nanosecond `.pcapng` using `-o` / `--output` (or a positional output path):
+3. Compile to nanosecond `.pcapng` using `-o` / `--output` (or a positional output path — positional `[OUTPUT]` and `-o` are mutually exclusive; always choose `.pcapng` when mixing Ethernet frames with `LINUX_SLL2` MCTP frames):
 
 ```bash
 frameassembly check.frasm -o check.pcapng
 ```
 
-4. Stream `stdin` straight into `tshark` (writes `PCAPNG` to `stdout` when using `-`):
+4. Inspect the compiled capture in `tshark`:
 
 ```bash
-frameassembly - < check.frasm | tshark -r -
+tshark -r check.pcapng
 ```
 
 ## Reverse an Existing Capture
@@ -80,7 +82,7 @@ Turn a `.pcap` or `.pcapng` capture back into `.frasm` code:
 frameassembly reverse check.pcap -o reversed.frasm
 ```
 
-To anonymize a real customer capture interactively before sharing it with a vendor or bug tracker, pass `-c` / `--confidential` in a terminal:
+To anonymize a real customer capture interactively before sharing it with a vendor or bug tracker, pass `-c` / `--confidential` inside an interactive terminal (TTY):
 
 ```bash
 frameassembly reverse -c customer.pcap -o sanitized.frasm
@@ -91,6 +93,6 @@ See [Confidential Redaction](/confidential-redaction) for what `-c` covers and w
 
 ## Next Steps
 
-- [CLI Reference](/cli) — All commands, `-o`/`--output`, `-c`/`--confidential`, `-h`/`--help`, `-V`/`--version`, and safety guards.
-- [Language Reference](/language) — Lexical rules, `host`/`flow`/`repeat`/`compile`, `wait` timing, L4 state, and cross-layer modifiers.
+- [CLI Reference](/cli) — All commands, file-based I/O rules, `-o`/`--output`, `-c`/`--confidential`, `-h`/`--help`, `-V`/`--version`, and safety guards.
+- [Language Reference](/language) — Lexical and arity rules, `host`/`flow`/`repeat`/`compile`, `wait` timing, L4 state, and cross-layer modifiers.
 - [Recipes](/recipes) — Ready-to-compile multi-protocol captures for NMS, IDS/NDR, firewalls, routing, OT/SCADA, and 5G core.

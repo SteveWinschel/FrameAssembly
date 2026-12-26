@@ -7,22 +7,31 @@ use alloc::vec::Vec;
 use crate::ast::InterlinkSpec;
 use crate::builders::WireContext;
 
-/// Default zero-modifier `interlink` wire payload verified against `sharkd 4.6.10`.
-pub(crate) const DEFAULT_BODY: &[u8] = &[
-    0x49, 0x43, 0x00, 0x01, 0x00, 0x01, 0x00, 0x01, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00,
-];
-
-/// Builds a `interlink` wire payload from `spec` and `payload_bytes`.
+/// Builds an `interlink` wire payload from `spec` and `payload_bytes`.
 pub fn build_interlink_payload(
     _ctx: &WireContext<'_>,
     spec: &InterlinkSpec,
     payload_bytes: &[u8],
 ) -> Vec<u8> {
-    let _ = spec;
-    let mut body = Vec::with_capacity(DEFAULT_BODY.len() + payload_bytes.len());
-    body.extend_from_slice(DEFAULT_BODY);
+    let version = spec.version.unwrap_or(1);
+    let cmd = spec.cmd.unwrap_or(1);
+    let seqnum = spec.seqnum.unwrap_or(1);
+    let flags =
+        u8::from(spec.reqack.unwrap_or(false)) | (u8::from(spec.incackport.unwrap_or(false)) << 1);
+    let blocktype = spec.blocktype.unwrap_or(0);
+    let blockver = spec.blockver.unwrap_or(0);
+
+    let mut out = Vec::with_capacity(16 + payload_bytes.len());
+    out.extend_from_slice(b"IC");
+    out.extend_from_slice(&version.to_be_bytes());
+    out.extend_from_slice(&cmd.to_be_bytes());
+    out.extend_from_slice(&seqnum.to_be_bytes());
+    out.push(flags);
+    out.push(blocktype);
+    out.push(blockver);
+    out.extend_from_slice(&[0u8; 5]);
     if !payload_bytes.is_empty() {
-        body.extend_from_slice(payload_bytes);
+        out.extend_from_slice(payload_bytes);
     }
-    body
+    out
 }

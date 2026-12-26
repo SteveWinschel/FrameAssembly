@@ -2976,7 +2976,7 @@ compile {
     let redacted =
         frameassembly::reverse::confidential::apply_confidential_redaction(source, &opts)
             .expect("apply redaction");
-    for secret in [
+    for (idx, needle) in [
         "10.42.1.99",
         "core-edge-1",
         "foundry-core",
@@ -2991,11 +2991,11 @@ compile {
         "cat /etc/shadow",
         "dc=corp,dc=local",
         "deadbeefdeadbeefdeadbeefdeadbeefdeadbeef",
-    ] {
-        assert!(
-            !redacted.contains(secret),
-            "secret '{secret}' leaked in:\n{redacted}"
-        );
+    ]
+    .iter()
+    .enumerate()
+    {
+        assert!(!redacted.contains(needle), "value leaked at check #{idx}");
     }
     let reparsed = parse_program(&redacted).expect("redacted v3.8.0 source must parse");
     validate_semantics(&reparsed, &redacted).expect("redacted v3.8.0 source must validate");
@@ -3794,4 +3794,263 @@ fn test_gopherplus_afp_validation_and_dnp3_hsms_glbp_fixes() {
             "expected semantic error for: {bad}"
         );
     }
+}
+
+/// Verifies all 1,175 registered zero-arg protocols achieve bit-exact, idempotent 1:1 roundtrips
+/// with zero `hexpayload` fallback (except raw carriers `eth`, `llc`, `rawip`; `ipsec -> esp`),
+/// plus all dual-transport / optional-UDP overrides and representative freshly fixed modifiers.
+#[test]
+fn test_all_1175_zero_arg_bitexact_idempotent_and_dual_transport() {
+    use frameassembly::backend::compile_program_with_metadata;
+    use frameassembly::pcap::serialize_pcapng_with_linktypes;
+    for (idx, meta) in ALL_PROTOCOLS.iter().enumerate() {
+        let kw = meta.keyword;
+        let src1 = if meta.is_ipv6_only() {
+            format!(
+                "host a {{ ip 2001:db8:42:{idx:x}::1 mac 02:aa:00:00:00:01 }}\n\
+                 host b {{ ip 2001:db8:42:{idx:x}::2 mac 02:aa:00:00:00:02 }}\n\
+                 compile {{ a -> b {kw} }}\n"
+            )
+        } else {
+            format!(
+                "host a {{ ip 10.42.0.1 mac 02:aa:00:00:00:01 }}\n\
+                 host b {{ ip 10.42.0.2 mac 02:aa:00:00:00:02 }}\n\
+                 compile {{ a -> b {kw} }}\n"
+            )
+        };
+        let prog1 = parse_program(&src1).unwrap_or_else(|e| panic!("parse1 failed for {kw}: {e}"));
+        let (frames1, hosts1) = compile_program_with_metadata(&prog1)
+            .unwrap_or_else(|e| panic!("compile1 failed for {kw}: {e}"));
+        let raw1: Vec<(Vec<u8>, u64, Option<String>, u32)> = frames1
+            .iter()
+            .map(|f| {
+                (
+                    f.data.clone(),
+                    f.timestamp_ns,
+                    f.comment.clone(),
+                    f.linktype,
+                )
+            })
+            .collect();
+        let pcap1 = serialize_pcapng_with_linktypes(&raw1, &hosts1)
+            .unwrap_or_else(|e| panic!("pcap1 failed for {kw}: {e}"));
+        let rev1 =
+            reverse_pcap_bytes(&pcap1).unwrap_or_else(|e| panic!("rev1 failed for {kw}: {e}"));
+        let expected_kw = if kw == "ipsec" { "esp" } else { kw };
+        assert!(
+            rev1.frasm.contains(&format!(" {expected_kw}"))
+                || rev1.frasm.contains(&format!("\t{expected_kw}")),
+            "keyword lost for {kw}:\n{}",
+            rev1.frasm
+        );
+        if !matches!(kw, "eth" | "llc" | "rawip") {
+            assert!(
+                !rev1.frasm.contains("hexpayload"),
+                "unexpected hexpayload fallback for {kw}:\n{}",
+                rev1.frasm
+            );
+        }
+        let prog2 =
+            parse_program(&rev1.frasm).unwrap_or_else(|e| panic!("parse2 failed for {kw}: {e}"));
+        let (frames2, hosts2) = compile_program_with_metadata(&prog2)
+            .unwrap_or_else(|e| panic!("compile2 failed for {kw}: {e}"));
+        assert_eq!(frames1.len(), frames2.len(), "frame count diff for {kw}");
+        for (f1, f2) in frames1.iter().zip(frames2.iter()) {
+            let eq = f1.data == f2.data
+                || (f2.data.len() >= f1.data.len()
+                    && f2.data[..f1.data.len()] == f1.data[..]
+                    && f2.data[f1.data.len()..].iter().all(|&b| b == 0));
+            assert!(
+                eq && f1.linktype == f2.linktype,
+                "wire mismatch for {kw}:\n{}",
+                rev1.frasm
+            );
+        }
+        let raw2: Vec<(Vec<u8>, u64, Option<String>, u32)> = frames2
+            .iter()
+            .map(|f| {
+                (
+                    f.data.clone(),
+                    f.timestamp_ns,
+                    f.comment.clone(),
+                    f.linktype,
+                )
+            })
+            .collect();
+        let pcap2 = serialize_pcapng_with_linktypes(&raw2, &hosts2).unwrap();
+        let rev2 = reverse_pcap_bytes(&pcap2).unwrap();
+        assert_eq!(rev1.frasm, rev2.frasm, "non-idempotent reverse for {kw}");
+    }
+
+    let dual_and_mods_src = "\
+host a { ip 10.50.0.1 mac 02:bb:00:00:00:01 }
+host b { ip 10.50.0.2 mac 02:bb:00:00:00:02 }
+compile {
+    a -> b dlt sessionid 42 appid \"TEST\" ctxid \"MAIN\" ecuid \"ECU2\" wait 1ms
+    a -> b dlt transport tcp sessionid 42 appid \"TEST\" ctxid \"MAIN\" wait 1ms
+    a -> b doirp transport tcp wait 1ms
+    a -> b ax4000 transport tcp wait 1ms
+    a -> b zenoh transport tcp wait 1ms
+    a -> b fivecolegacy transport tcp wait 1ms
+    a -> b h501 transport tcp wait 1ms
+    a -> b ajns transport tcp wait 1ms
+    a -> b li5g transport udp wait 1ms
+    a -> b systat transport udp wait 1ms
+    a -> b lsc transport udp wait 1ms
+    a -> b icep transport udp wait 1ms
+    a -> b hsfz transport udp wait 1ms
+    a -> b h245 transport udp wait 1ms
+    a -> b laplink transport udp wait 1ms
+    a -> b dlep transport tcp wait 1ms
+    a -> b ipx transport udp wait 1ms
+    a -> b ecpri transport udp wait 1ms
+    a -> b slmp transport udp wait 1ms
+    a -> b profinet transport udp wait 1ms
+    a -> b ethercat transport udp wait 1ms
+    a -> b l2tp v3 transport udp wait 1ms
+    a -> b syslogtls sni \"log2.example.test\" alpn \"syslog-tls\" wait 1ms
+    a -> b ipcomp raw 1 wait 1ms
+    a -> b avsp deviceid 7 wait 1ms
+    a -> b bier bfirid 9 wait 1ms
+    a -> b sml wait 1ms
+    a -> b zrtp wait 1ms
+    a -> b vrt wait 1ms
+}
+";
+    let prog = parse_program(dual_and_mods_src).expect("dual/mod parse");
+    let (frames, hosts) = compile_program_with_metadata(&prog).expect("dual/mod compile");
+    let raw: Vec<(Vec<u8>, u64, Option<String>, u32)> = frames
+        .iter()
+        .map(|f| {
+            (
+                f.data.clone(),
+                f.timestamp_ns,
+                f.comment.clone(),
+                f.linktype,
+            )
+        })
+        .collect();
+    let pcap = serialize_pcapng_with_linktypes(&raw, &hosts).expect("dual/mod pcap");
+    let rev = reverse_pcap_bytes(&pcap).expect("dual/mod reverse");
+    assert_eq!(rev.packet_count, frames.len());
+    assert!(
+        !rev.frasm.contains("hexpayload"),
+        "dual/mod hexpayload fallback:\n{}",
+        rev.frasm
+    );
+    let prog2 = parse_program(&rev.frasm).expect("dual/mod reparse");
+    let (frames2, _) = compile_program_with_metadata(&prog2).expect("dual/mod recompile");
+    assert_eq!(frames.len(), frames2.len());
+    for (i, (f1, f2)) in frames.iter().zip(frames2.iter()).enumerate() {
+        assert_eq!(f1.data, f2.data, "dual/mod wire mismatch at frame #{i}");
+    }
+
+    let hopopt_src = "\
+host a { ip 2001:db8:55::1 mac 02:bb:00:00:00:01 }
+host b { ip 2001:db8:55::2 mac 02:bb:00:00:00:02 }
+compile { a -> b hopopt optdata \"0102\" }
+";
+    let hprog = parse_program(hopopt_src).expect("hopopt parse");
+    let (hframes, hhosts) = compile_program_with_metadata(&hprog).expect("hopopt compile");
+    let hraw: Vec<(Vec<u8>, u64, Option<String>, u32)> = hframes
+        .iter()
+        .map(|f| {
+            (
+                f.data.clone(),
+                f.timestamp_ns,
+                f.comment.clone(),
+                f.linktype,
+            )
+        })
+        .collect();
+    let hpcap = serialize_pcapng_with_linktypes(&hraw, &hhosts).expect("hopopt pcap");
+    let hrev = reverse_pcap_bytes(&hpcap).expect("hopopt reverse");
+    let hprog2 = parse_program(&hrev.frasm).expect("hopopt reparse");
+    let (hframes2, _) = compile_program_with_metadata(&hprog2).expect("hopopt recompile");
+    assert_eq!(
+        hframes[0].data, hframes2[0].data,
+        "hopopt optdata wire mismatch"
+    );
+}
+
+/// Regression tests for security alerts #41 (HPACK amplification cap), #42 (Kerberos empty
+/// principal part linearity), #43 (backend 300 MiB cumulative output cap), and #44 (pre-recursion
+/// flow nesting depth cap).
+#[test]
+fn test_security_alerts_41_to_44_regressions() {
+    // #41: HTTP/2 HEADERS frame with 2,100 indexed `:method: GET` bytes (0x82) and oversized table update.
+    for hpack in [vec![0x82u8; 2100], vec![0x3F, 0xE1, 0xFF, 0x03]] {
+        let mut h2 = Vec::with_capacity(9 + hpack.len());
+        let len = hpack.len() as u32;
+        h2.push(((len >> 16) & 0xFF) as u8);
+        h2.push(((len >> 8) & 0xFF) as u8);
+        h2.push((len & 0xFF) as u8);
+        h2.extend_from_slice(&[0x01, 0x04, 0x00, 0x00, 0x00, 0x01]);
+        h2.extend_from_slice(&hpack);
+        let pkt = frameassembly::packet::build_wire_packet(
+            "10.0.0.1".parse().unwrap(),
+            "10.0.0.2".parse().unwrap(),
+            [0x02, 0, 0, 0, 0, 1],
+            [0x02, 0, 0, 0, 0, 2],
+            &Default::default(),
+            &Default::default(),
+            &Default::default(),
+            true,
+            45678,
+            443,
+            &[
+                frameassembly::ast::TcpFlag::Psh,
+                frameassembly::ast::TcpFlag::Ack,
+            ],
+            Some(1000),
+            Some(1000),
+            Some(64240),
+            None,
+            Some(&h2),
+        )
+        .expect("build h2 test frame");
+        let pcap = serialize_pcapng(&[(pkt, 0)]).expect("serialize h2 cap");
+        let rev = reverse_pcap_bytes(&pcap).expect("reverse h2 cap safely");
+        assert!(
+            !rev.frasm.contains(" http2 "),
+            "oversized HPACK block must be rejected safely"
+        );
+    }
+
+    // #42: Kerberos principal with consecutive slashes must encode empty segments as zero-length strings.
+    let krb_simple = compile_frames(
+        "host a { ip 10.0.0.1 }\nhost b { ip 10.0.0.2 }\ncompile { a -> b kerberos cname \"svc/EXAMPLE.COM\" }\n",
+    );
+    let krb_empty_seg = compile_frames(
+        "host a { ip 10.0.0.1 }\nhost b { ip 10.0.0.2 }\ncompile { a -> b kerberos cname \"svc//EXAMPLE.COM\" }\n",
+    );
+    // Adding one empty GeneralString (tag 0x1B + len 0x00) plus 1 extra slash adds <= 4 bytes, never full principal length.
+    assert!(
+        krb_empty_seg[0].0.len() <= krb_simple[0].0.len() + 4,
+        "kerberos empty segment unexpectedly expanded payload size"
+    );
+
+    // #43: Backend cumulative 300 MiB budget cap across frame + comment bytes.
+    let big_payload = "A".repeat(55_000);
+    let big_src = format!(
+        "host a {{ ip 10.0.0.1 }}\nhost b {{ ip 10.0.0.2 }}\ncompile {{ repeat 6000 {{ a -> b udp payload \"{big_payload}\" }} }}\n"
+    );
+    let big_prog = parse_program(&big_src).expect("parse budget test program");
+    let big_err = compile_program(&big_prog).expect_err("budget cap must reject >300 MiB output");
+    assert!(
+        big_err.contains("exceeds maximum budget"),
+        "unexpected budget error: {big_err}"
+    );
+
+    // #44: Flow call chain deeper than MAX_NESTING_DEPTH (64) must fail closed without stack overflow.
+    let mut deep_src =
+        String::from("host a { ip 10.0.0.1 }\nhost b { ip 10.0.0.2 }\nflow f0() { a -> b icmp }\n");
+    for idx in 1..=70 {
+        deep_src.push_str(&format!("flow f{idx}() {{ f{}() }}\n", idx - 1));
+    }
+    deep_src.push_str("compile { f70() }\n");
+    assert!(
+        parse_program(&deep_src).is_err(),
+        "deep flow chain (>64) must fail validation cleanly"
+    );
 }

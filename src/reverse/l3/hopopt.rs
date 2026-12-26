@@ -26,7 +26,7 @@ pub(crate) fn dissect_hopopt(payload: &[u8]) -> Option<ProtocolDissection> {
     push_if(&mut tokens, "hdrextlen", hdrextlen, 0);
     push_if(&mut tokens, "opttype", opttype, 5);
     push_if(&mut tokens, "optlen", optlen, 2);
-    if opttype == 5 && optlen == 2 {
+    if opttype == 5 && optlen == 2 && payload.get(6..8) == Some(&[0x01, 0x00]) {
         let ralert = c_be_u16(payload, 4)?;
         push_if(&mut tokens, "ralert", ralert, 0);
     } else {

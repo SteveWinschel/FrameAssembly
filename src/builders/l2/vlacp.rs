@@ -25,9 +25,17 @@ pub fn build_vlacp_frame(
     spec: &VlacpSpec,
     payload_bytes: &[u8],
 ) -> Result<Vec<u8>, CompilerError> {
-    let _ = spec;
     let mut body = Vec::with_capacity(DEFAULT_BODY.len() + payload_bytes.len());
     body.extend_from_slice(DEFAULT_BODY);
+    if let Some(v) = spec.subtype {
+        body[0] = v;
+    }
+    if let Some(v) = spec.ver {
+        body[1] = v;
+    }
+    if let Some(v) = spec.holdtime {
+        body[2..4].copy_from_slice(&v.to_be_bytes());
+    }
     if !payload_bytes.is_empty() {
         body.extend_from_slice(payload_bytes);
     }

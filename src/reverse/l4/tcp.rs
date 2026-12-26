@@ -126,10 +126,14 @@ pub(crate) fn parse_tcp_options(opts: &[u8]) -> Option<TcpOptions> {
                     i + 10,
                 );
             }
-            19 if i + 18 <= opts.len() && opts[i + 1] == 18 => {
-                p.tcp_md5 = Some(opts[i + 2..i + 18].to_vec());
+            19 if i + 2 <= opts.len()
+                && opts[i + 1] >= 2
+                && i + usize::from(opts[i + 1]) <= opts.len() =>
+            {
+                let len = usize::from(opts[i + 1]);
+                p.tcp_md5 = Some(opts[i + 2..i + len].to_vec());
                 any = true;
-                i += 18;
+                i += len;
             }
             29 if i + 2 <= opts.len()
                 && opts[i + 1] >= 2

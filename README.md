@@ -2,12 +2,12 @@
 
 [![Try in Browser](https://img.shields.io/badge/Try%20in%20Browser-frameassembly--lang.dev-0ea5e9.svg)](https://frameassembly-lang.dev/)
 [![Learn FrameAssembly](https://img.shields.io/badge/Learn-frameassembly--lang.dev%2Flearn-8b5cf6.svg)](https://frameassembly-lang.dev/learn)
-[![VS Code Extension](https://img.shields.io/badge/VS%20Code-Extension%20v3.8.0-007ACC.svg)](https://marketplace.visualstudio.com/items?itemName=SteveWinschel.frameassembly-vscode)
+[![VS Code Extension](https://img.shields.io/badge/VS%20Code-Extension%20v3.9.0-007ACC.svg)](https://marketplace.visualstudio.com/items?itemName=SteveWinschel.frameassembly-vscode)
 [![Crates.io](https://img.shields.io/crates/v/frameassembly.svg)](https://crates.io/crates/frameassembly)
 [![Download for Windows, macOS and Linux](https://img.shields.io/badge/Download-Windows%20%C2%B7%20macOS%20%C2%B7%20Linux-16a34a.svg)](https://github.com/SteveWinschel/FrameAssembly/releases/latest)
 [![MIT License](https://img.shields.io/badge/License-MIT-blue.svg)](https://github.com/SteveWinschel/FrameAssembly/blob/main/LICENSE)
 
-[**Try in Browser**](https://frameassembly-lang.dev/) • [**Learn**](https://frameassembly-lang.dev/learn) • [**Docs**](https://frameassembly-lang.dev/docs) • [**Use Cases**](#use-cases) • [**Download & Install**](#download--install) • [**Quick CLI**](#quick-cli) • [**1,175 Protocols**](#supported-protocols-1175)
+[**Try in Browser**](https://frameassembly-lang.dev/) • [**Learn**](https://frameassembly-lang.dev/learn) • [**Docs**](https://frameassembly-lang.dev/docs) • [**Download & Install**](#download--install) • [**Quick CLI**](#quick-cli) • [**Use Cases**](#use-cases) • [**1,175 Protocols**](#supported-protocols-1175)
 
 ## What Is FrameAssembly?
 
@@ -53,11 +53,40 @@ $ frameassembly test.frasm && sudo tcpreplay -i eth0 test.pcap
 $ frameassembly reverse test.pcap edited.frasm
 ```
 
+- **Offline & rootless:** Single native binary and WebAssembly engine — writes `.pcap` and nanosecond `.pcapng` without `libpcap`, raw sockets, or `sudo`.
+- **Bidirectional & redaction-ready:** `frameassembly reverse` decompiles `.pcap`/`.pcapng` traces back into editable `.frasm` code, with interactive `-c` `[Y/n]` redaction across 5 categories (Crypto-PAn IPs/subnets, HMAC MACs, L7 hostnames/IDs, credentials, and payloads).
+- **Automatic wire math & fault injection:** Computes L2–L7 lengths, checksums, and 4-tuple TCP `SEQ`/`ACK` numbers automatically, or corrupts them intentionally with `badfcs`, `badipchecksum`, and `badchecksum`.
+- **22 linktypes & multi-IDB `.pcapng`:** Reverses `22` normalized linktypes (`23` DLT codes) and emits Ethernet II plus multi-IDB `.pcapng` `LINUX_SLL2` (`276`) DMTF MCTP captures (`mctp`, `mctpc`, `pldm`, `spdm`, `nvmemi`).
+- **Browser playground & VS Code linter:** Compile and reverse captures in memory at [**frameassembly-lang.dev**](https://frameassembly-lang.dev/) or lint `.frasm` code live in VS Code with 1-click Quick Fixes.
+
+## Download & Install
+
+Every option runs offline and rootless with no `libpcap` or raw sockets required, writing classic `.pcap` or nanosecond `.pcapng` captures.
+
+- **Cargo / Crates.io:** `cargo install frameassembly` ([Crates.io](https://crates.io/crates/frameassembly); update anytime with `frameassembly update`)
+- **Browser Playground (Nothing to Install):** [**frameassembly-lang.dev**](https://frameassembly-lang.dev/)
+- **Windows (PowerShell, no Admin):** `irm https://raw.githubusercontent.com/SteveWinschel/FrameAssembly/main/install.ps1 | iex`
+- **macOS & Linux:** `curl -fsSL https://raw.githubusercontent.com/SteveWinschel/FrameAssembly/main/install.sh | sh`
+- **VS Code Extension:** `code --install-extension SteveWinschel.frameassembly-vscode` (syntax highlighting, live WebAssembly error checking, and 1-click typo Quick Fixes)
+- **Offline Archives & `.deb` Packages:** [**GitHub Releases**](https://github.com/SteveWinschel/FrameAssembly/releases/latest) (Windows/macOS/Linux `.zip`/`.tar.gz` with `quickstart.frasm` and completions, Debian/Ubuntu `.deb`, and `SHA256SUMS.txt`)
+
+## Quick CLI
+
+```bash
+frameassembly demo.frasm                     # writes classic libpcap demo.pcap
+frameassembly demo.frasm -o custom.pcapng    # writes nanosecond PCAPNG (or positional custom.pcapng)
+frameassembly show demo.frasm                # prints packet ladder (also accepts .pcap/.pcapng)
+frameassembly reverse trace.pcap             # decompiles capture to trace.frasm (supports -o or positional output)
+frameassembly reverse -c trace.pcap          # interactive [Y/n] redaction to auditable .frasm (TTY required)
+frameassembly update                         # updates installed binary to latest release
+frameassembly -V && frameassembly -h         # version / help (--version / --help)
+```
+
 ## Use Cases
 
 ### 1. Fake Encrypted SNMPv3 Traps & Syslog Alerts (`Checkmk`, `Zabbix`)
 
-Testing whether Checkmk Event Console, Zabbix, or `snmptrapd` actually pages on an encrypted SNMPv3 `authPriv` trap usually means half an afternoon configuring a switch agent, hunting down vendor MIBs, matching EngineIDs, and pulling a fiber patch cord out of lab hardware. Write the `SHA-256` + `AES-128` trap and RFC 5424 `syslog` event in `.frasm` code and throw it straight at the collector:
+Verify that Checkmk Event Console, Zabbix, or `snmptrapd` actually pages on an encrypted SNMPv3 `authPriv` trap (`SHA-256` + `AES-128`) and RFC 5424 `syslog` event without reconfiguring switch agents or pulling lab fiber:
 
 ```frameassembly
 host core_sw { ip 10.10.1.2  mac 00:1a:2b:3c:4d:01 }
@@ -77,7 +106,7 @@ $ frameassembly snmp_alert.frasm snmp_alert.pcap && sudo tcpreplay -i eth0 snmp_
 
 ### 2. Catch Shadow IT, NDR & IDS Alerts Without Sketchy PCAPs (`Suricata`, `Zeek`, `Snort`)
 
-Proving your NDR sensor, DNS sinkhole, or Suricata rules catch unauthorized TLS `sni` uploads, HTTP/3 `quic` traffic, rogue `mdns` chatter, or `ssdp` discovery usually means downloading noisy, sketchy third-party `.pcap` dumps and hoping one of them happens to trigger the rule you care about. Build the exact DNS refusal, TLS handshake, QUIC initial, and multicast discovery frames in `.frasm` code:
+Build deterministic DNS refusals, post-quantum TLS 1.3 `sni` handshakes, QUIC Initial packets, and rogue `mdns`/`ssdp` discovery frames instead of downloading noisy third-party `.pcap` dumps:
 
 ```frameassembly
 host workstation { ip 10.40.5.25 mac 00:50:56:40:05:25 }
@@ -107,7 +136,7 @@ $ frameassembly ids_test.frasm ids_test.pcap && suricata -r ids_test.pcap -k non
 
 ### 3. Poke Stateful Firewalls, VLAN Tags & Broken Checksums
 
-Lobbing a single spoofed packet at a stateful firewall (`nftables`, Palo Alto, FortiGate, CheckPoint) proves nothing because the box drops mid-stream traffic on the floor when there is no 3-way TCP handshake behind it, and half the time your own laptop NIC silently strips `802.1Q` `vlan` tags anyway. FrameAssembly tracks TCP `SEQ`/`ACK` math and reply ports across requests and responses, repeats bursts with `repeat`, and lets you inject `badfcs`, `badipchecksum`, or `badchecksum` overrides to verify drop counters across IT and OT (`modbus`, `dnp3`, `s7comm`, `opcua`) segments:
+Stateful firewalls (`nftables`, Palo Alto, FortiGate, CheckPoint) drop mid-stream packets without a 3-way handshake and laptop NICs often strip `802.1Q` tags. FrameAssembly tracks 4-tuple TCP `SEQ`/`ACK` math across `vlan` segments and injects `badchecksum`, `badipchecksum`, or `badfcs` faults to test drop counters:
 
 ```frameassembly
 host eng_ws  { ip 192.168.20.25  mac 00:11:22:33:44:55 }
@@ -141,7 +170,7 @@ $ frameassembly acl_test.frasm acl_test.pcap && sudo tcpreplay -i eth0 acl_test.
 
 ### 4. Sanitize Customer `.pcap` Captures for Vendor TAC Tickets (`frameassembly reverse`)
 
-When a vendor TAC engineer insists on a packet capture and you definitely cannot upload internal customer subnets, hostnames, or twenty minutes of background ARP chatter, `frameassembly reverse` turns the `.pcap` or `.pcapng` into `.frasm` code. Pass `-c` / `--confidential` in an interactive terminal to step through `[Y/n]` prompts for detected IPs/subnets (Crypto-PAn prefix-preserving), MACs/L2 discovery strings, L7 hostnames/URIs/subscriber IDs, credentials, and free-text bodies/comments/`hexpayload`, then inspect the `.frasm` output, tweak anything else in your editor, chop out the unrelated noise, and recompile with valid L3/L4 checksums and TCP `SEQ`/`ACK` numbers:
+Run `frameassembly reverse -c` in a terminal to step through `[Y/n]` redaction for IPs/subnets (Crypto-PAn), MACs, L7 hostnames/IDs, credentials, and payloads, trim unrelated background noise in `.frasm`, and recompile to clean `.pcap` with valid checksums:
 
 ```frameassembly
 host host1 { ip 192.0.2.10 mac 00:11:22:33:44:01 }
@@ -162,7 +191,7 @@ $ frameassembly reverse -c customer_incident.pcap -o ticket.frasm && frameassemb
 
 ### 5. Test Industrial TSN, 5G RAN & Cloud Fabrics Without Booking a Hardware Lab
 
-Verifying `hsr` / `prp` ring redundancy, `gptp` clock sync, `dlms` smart-grid polls, 5G `xnap` handovers, `proxyproto` load balancers, or `radius` CoA disconnects usually means begging for a slot on a shared hardware lab or wrestling three half-broken VM simulators. Write the exact frames in `.frasm` code and inspect every dissected field in `tshark` or Wireshark:
+Craft `gptp` clock sync, `hsr` ring redundancy, `dlms` smart-grid polls, 5G `xnap` handovers, `proxyproto` headers, and `radius` CoA disconnects directly in `.frasm` code and verify every field in `tshark` or Wireshark:
 
 ```frameassembly
 host ied1 { ip 10.70.1.10 mac 00:1c:73:70:00:10 }
@@ -182,34 +211,10 @@ compile {
 ```
 
 ```console
-$ frameassembly - < fabric_test.frasm | tshark -r -
+$ frameassembly fabric_test.frasm fabric_test.pcap && tshark -r fabric_test.pcap
 ```
 
 More recipes live at [**frameassembly-lang.dev/use-cases**](https://frameassembly-lang.dev/use-cases).
-
-## Download & Install
-
-Every option runs offline and rootless with no `libpcap` or raw sockets required, writing classic `.pcap` or nanosecond `.pcapng` captures.
-
-- **Cargo / Crates.io:** `cargo install frameassembly` ([Crates.io](https://crates.io/crates/frameassembly); update anytime with `frameassembly update`)
-- **Browser Playground (Nothing to Install):** [**frameassembly-lang.dev**](https://frameassembly-lang.dev/)
-- **Windows (PowerShell, no Admin):** `irm https://raw.githubusercontent.com/SteveWinschel/FrameAssembly/main/install.ps1 | iex`
-- **macOS & Linux:** `curl -fsSL https://raw.githubusercontent.com/SteveWinschel/FrameAssembly/main/install.sh | sh`
-- **VS Code Extension:** `code --install-extension SteveWinschel.frameassembly-vscode` (syntax highlighting, live WebAssembly error checking, and 1-click typo Quick Fixes)
-- **Offline Archives & `.deb` Packages:** [**GitHub Releases**](https://github.com/SteveWinschel/FrameAssembly/releases/latest) (Windows/macOS/Linux `.zip`/`.tar.gz` with `quickstart.frasm` and completions, Debian/Ubuntu `.deb`, and `SHA256SUMS.txt`)
-
-## Quick CLI
-
-```bash
-frameassembly demo.frasm                    # writes classic libpcap demo.pcap
-frameassembly demo.frasm -o custom.pcapng   # writes nanosecond PCAPNG (or positional custom.pcapng)
-frameassembly show demo.frasm               # prints packet ladder (also accepts .pcap/.pcapng)
-frameassembly - < demo.frasm | tshark -r -  # streams stdin/stdout via '-'
-frameassembly reverse trace.pcap            # decompiles capture to trace.frasm (supports -o out.frasm)
-frameassembly reverse -c trace.pcap         # interactive [Y/n] redaction to auditable .frasm (TTY required)
-frameassembly update                        # updates installed binary to latest release
-frameassembly -V && frameassembly -h        # version / help (also 'version' and 'help')
-```
 
 ## Supported Protocols (1,175)
 
@@ -220,7 +225,7 @@ frameassembly -V && frameassembly -h        # version / help (also 'version' and
 | **Layer 4** | 8 | `tcp`, `udp`, `sctp`, `dccp`, `udplite`, `cltp`, `ipxspx`, `xnsspp` |
 | **Layer 7** | 808 | `snmp3`, `dns`, `http`, `tls` (PQC `keyshare`), `quic`, `syslog`, `modbus`, `ngap`, `ntske`, `ohttp`, `uds`, `mavlink`, `derp` ... |
 
-Complete 1,175-protocol reference at [**frameassembly-lang.dev/docs**](https://frameassembly-lang.dev/docs). Using an LLM or coding agent to generate or sanitize `.frasm` captures? Point it at [**llms.txt**](https://frameassembly-lang.dev/llms.txt), [**llms-full.txt**](https://frameassembly-lang.dev/llms-full.txt), or the 55,000-row, 7-config ChatML/DPO/RLVR [**FrameAssembly AI Dataset**](https://huggingface.co/datasets/SteveWinschel/frameassembly-ai-dataset) on Hugging Face.
+Complete 1,175-protocol reference at [**frameassembly-lang.dev/docs**](https://frameassembly-lang.dev/docs). Using an LLM or coding agent to generate or sanitize `.frasm` captures? Point your prompt at [**llms.txt**](https://frameassembly-lang.dev/llms.txt), [**llms-small.txt**](https://github.com/SteveWinschel/FrameAssembly/blob/main/llms-small.txt), [**llms-full.txt**](https://frameassembly-lang.dev/llms-full.txt), or [**datasets/protocols.json**](https://github.com/SteveWinschel/FrameAssembly/blob/main/datasets/protocols.json), or train/evaluate on the 55,000-row, 7-config ChatML/DPO/RLVR [**FrameAssembly AI Dataset**](https://huggingface.co/datasets/SteveWinschel/frameassembly-ai-dataset) on Hugging Face.
 
 ## License
 

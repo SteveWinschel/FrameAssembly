@@ -433,23 +433,20 @@ pub(crate) fn build_snmp3_payload_with_cache(
                 let pre_iv = pk.get(8..16).ok_or_else(|| {
                     "Privacy key too short for DES (need at least 16 bytes)".to_string()
                 })?;
-                let mut iv = [0u8; 8];
-                for (dst, (&p, &s)) in iv
-                    .iter_mut()
-                    .zip(pre_iv.iter().zip(deterministic_salt.iter()))
-                {
-                    *dst = p ^ s;
-                }
+                let iv: [u8; 8] = core::array::from_fn(|i| pre_iv[i] ^ deterministic_salt[i]);
                 encrypt_des(des_key, &iv, &plaintext_scoped)?
             }
             SnmpPrivType::Aes => {
                 let aes_key = pk.get(0..16).ok_or_else(|| {
                     "Privacy key too short for AES (need at least 16 bytes)".to_string()
                 })?;
-                let mut iv = [0u8; 16];
-                iv[0..4].copy_from_slice(&eff_boots.to_be_bytes());
-                iv[4..8].copy_from_slice(&eff_time.to_be_bytes());
-                iv[8..16].copy_from_slice(&deterministic_salt);
+                let boots_be = eff_boots.to_be_bytes();
+                let time_be = eff_time.to_be_bytes();
+                let iv: [u8; 16] = core::array::from_fn(|i| match i {
+                    0..=3 => boots_be[i],
+                    4..=7 => time_be[i - 4],
+                    _ => deterministic_salt[i - 8],
+                });
                 encrypt_aes128(aes_key, &iv, &plaintext_scoped)?
             }
         };

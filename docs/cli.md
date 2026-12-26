@@ -1,59 +1,51 @@
 ---
 title: "CLI Reference"
-description: "Complete FrameAssembly v3.8.0 CLI reference: root default compile, 5 subcommands, -o/--output, reverse -c/--confidential, and safety guards."
+description: "Complete FrameAssembly v3.9.0 CLI reference: root default compile, 3 action subcommands, file-based I/O rules, -o/--output, reverse -c/--confidential, and safety guards."
 ---
 
-FrameAssembly `v3.8.0` keeps its CLI deliberately lean: compiling `.frasm` code is the default root command, paired with **5 subcommands** (`show`, `reverse`, `update`, `version`, `help`) and visible global `-h` / `--help` and `-V` / `--version` flags.
+FrameAssembly `v3.9.0` keeps its CLI deliberately lean and **strictly file-based**: compiling `.frasm` code is the default root command, paired with **3 action subcommands** (`show`, `reverse`, `update`) and built-in `-h` / `--help` and `-V` / `--version` flags.
 
-There are no `compile` or `confidential` subcommands and no `-q`, `--quiet`, `-v`, `--verbose`, `--color`, or `--json` flags.
+There are **zero** `stdin`/`stdout` (`-`) shell pipes (`cat a.frasm | frameassembly` and `-o -` do not exist), no `compile`, `confidential`, `help`, or `version` subcommands, and no `-q`, `--quiet`, `-v`, `--verbose`, `--color`, or `--json` flags.
 
 ## Command Summary
 
 | Command | Purpose |
 | :--- | :--- |
-| `frameassembly <in.frasm\|-> [out.pcap\|out.pcapng\|-]` | Default root compile (`-o`/`--output <FILE>` accepted instead of positional output). Writes `<input_stem>.pcap` by default, or streams `PCAPNG` to `stdout` for `-`. |
-| `frameassembly show <in.frasm\|capture.pcap\|capture.pcapng\|->` | Validates `.frasm` code or reads a `.pcap`/`.pcapng` capture and prints a relative-timestamp packet ladder to `stdout` without writing files. |
-| `frameassembly reverse [-c\|--confidential] <in.pcap\|-> [out.frasm\|-]` | Decompiles `.pcap`/`.pcapng` back into `.frasm` code (`-o`/`--output <FILE>` accepted instead of positional output). Defaults to `<input_stem>.frasm`, or `stdout` for `-`. |
+| `frameassembly <INPUT.frasm> [OUTPUT.pcap] [-o\|--output <FILE>]` | Default root compile (positional `[OUTPUT.pcap]` and `-o`/`--output <FILE>` are mutually exclusive). Writes `<input_stem>.pcap` by default (use `.pcapng` when mixing Ethernet with `LINUX_SLL2` MCTP frames). |
+| `frameassembly show <INPUT>` | Validates a `.frasm` file or reads a `.pcap`/`.pcapng` capture from disk and prints a relative-timestamp packet ladder to `stdout` without writing files. |
+| `frameassembly reverse [-c\|--confidential] <INPUT.pcap> [OUTPUT.frasm] [-o\|--output <FILE>]` | Decompiles a `.pcap`/`.pcapng` capture back into `.frasm` code (positional `[OUTPUT.frasm]` and `-o`/`--output <FILE>` are mutually exclusive). Defaults to `<input_stem>.frasm`. |
 | `frameassembly update` | Self-updates via Cargo (if installed with Cargo) or SHA-256 verified GitHub Release archive. |
-| `frameassembly version` | Prints `frameassembly 3.8.0` (equivalent to `-V` / `--version`). |
-| `frameassembly help [subcommand]` | Prints root or subcommand help (equivalent to `-h` / `--help`). |
 
 ## Global & Command Flags
 
-- `-h`, `--help` — Visible on the root command and on every subcommand (`frameassembly show -h`, `frameassembly reverse --help`).
-- `-V`, `--version` — Visible on the root command and propagated to subcommands (`frameassembly -V`, `frameassembly reverse -V`).
-- `-o <FILE>`, `--output <FILE>` — Supported on root compile and `reverse` only. Mutually exclusive with the positional `[OUTPUT]` argument (combining both exits with code `2`). Accepts `--output=<FILE>` and `-o<FILE>` as well.
-- `-c`, `--confidential` — Supported on `reverse` only. Requires an interactive terminal (TTY) on `stderr` and `stdin` (or controlling terminal `/dev/tty` on Unix / `CONIN$` on Windows when reading input from `-`), scans 5 confidential categories, prompts `[Y/n]` per non-zero category, and writes auditable `.frasm`.
+- `-h`, `--help` — Built-in help flag on the root command and on every subcommand (`frameassembly show -h`, `frameassembly reverse --help`).
+- `-V`, `--version` — Built-in version flag on the root command and propagated to subcommands (`frameassembly -V`, `frameassembly reverse -V`).
+- `-o <FILE>`, `--output <FILE>` — Supported on root compile and `reverse` only. **Mutually exclusive** with the positional `[OUTPUT]` argument (combining both exits with code `2`). Accepts `--output=<FILE>` and `-o<FILE>` as well.
+- `-c`, `--confidential` — Supported on `reverse` only. Requires an interactive terminal (TTY) on both `stdin` and `stderr`, scans 5 confidential categories, prompts `[Y/n]` per non-zero category, and writes auditable `.frasm`.
 
 ## Common Invocations
 
 ```bash
-frameassembly demo.frasm                        # writes classic libpcap demo.pcap
-frameassembly demo.frasm -o custom.pcapng       # writes nanosecond PCAPNG
-frameassembly demo.frasm custom.pcapng          # equivalent positional output
-frameassembly - < demo.frasm | tshark -r -      # streams stdin -> stdout PCAPNG
-frameassembly show demo.frasm                   # prints packet ladder (no disk write)
-frameassembly show capture.pcapng               # inspects existing capture ladder
-frameassembly reverse capture.pcap              # writes capture.frasm
-frameassembly reverse capture.pcap -o out.frasm # explicit output via -o
-frameassembly reverse -c capture.pcap -o out.frasm
-frameassembly reverse - < capture.pcapng > out.frasm
-frameassembly update                            # updates installed binary
-frameassembly -h && frameassembly -V            # help / version
+frameassembly demo.frasm                           # writes classic libpcap demo.pcap
+frameassembly demo.frasm -o custom.pcapng          # writes nanosecond PCAPNG
+frameassembly demo.frasm custom.pcapng             # equivalent positional output (never combine with -o)
+frameassembly show demo.frasm                      # validates & prints packet ladder (zero disk writes)
+frameassembly show capture.pcapng                  # inspects existing capture ladder
+frameassembly reverse capture.pcap                 # writes capture.frasm
+frameassembly reverse capture.pcap -o out.frasm    # explicit output via -o
+frameassembly reverse capture.pcap out.frasm       # equivalent positional output
+frameassembly reverse -c capture.pcap -o out.frasm # interactive [Y/n] redaction (TTY required)
+frameassembly update                               # updates installed binary
+frameassembly -h && frameassembly -V               # help / version
 ```
-
-## Streaming With `-`
-
-- **Root compile:** Passing `-` as input reads up to `64 MiB` of `.frasm` code from `stdin`. When output is `-` (or omitted with `stdin` input), FrameAssembly writes nanosecond `PCAPNG` bytes to `stdout`.
-- **`show`:** Passing `-` reads up to `256 MiB` from `stdin` (and rejects `.frasm` streams over `64 MiB`). Capture format is auto-detected from libpcap/PCAPNG file magic, so piping `frameassembly - < demo.frasm | frameassembly show -` works cleanly. `BrokenPipe` exits `0` so piping to `head` never produces noise.
-- **`reverse`:** Passing `-` reads a capture stream from `stdin` and writes `.frasm` code to `stdout` (unless `-o` / positional output selects a file). Non-fatal warnings, confidential `[Y/n]` prompts, and `hexpayload` notes go to `stderr` so `stdout` remains clean `.frasm`.
 
 ## Built-In Safety Guards
 
-- Passing a `.pcap` or `.pcapng` capture directly to the root command fails with a hint to run `frameassembly reverse <input>`.
-- Passing a `.frasm` path as a root compile output (positional or `-o`/`--output`) is rejected so source files are never overwritten with binary PCAP bytes.
-- Passing a `.pcap` or `.pcapng` path as a `reverse` output (positional or `-o`/`--output`), or specifying the same file as both input and output, is rejected.
-- `reverse -c` / `--confidential` fails fast before reversing when no interactive TTY is attached.
+- **File-only arguments:** Inputs and outputs must be real file paths; `-` is treated as a literal filename rather than `stdin`/`stdout`.
+- **Capture-on-root guard:** Passing a `.pcap` or `.pcapng` capture directly to the root command (by extension or file magic) fails with a hint to run `frameassembly reverse <input>` (or `frameassembly show <input>`).
+- **Source overwrite protection:** Passing a `.frasm` path as a root compile output, passing a `.pcap`/`.pcapng` path as a `reverse` output, or specifying the same file as both input and output (checked by path and Unix inode) is rejected.
+- **Size caps:** Input `.frasm` files are bounded to `64 MiB` (`256 MiB` for capture files in `show` and `reverse`).
+- **Non-TTY fail-fast on `-c`:** `reverse -c` / `--confidential` fails immediately before reversing when `stdin` or `stderr` is not an interactive TTY (piping `yes | frameassembly reverse -c` is rejected by design).
 
 ## Compilable Smoke Test
 

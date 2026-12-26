@@ -144,10 +144,42 @@ fn lookup_hpack_entry(dynamic: &[(String, String)], idx: usize) -> Option<(&str,
         .map(|(name, value)| (name.as_str(), value.as_str()))
 }
 
-/// Decodes an RFC 7541 HPACK header block (`H = 0`) into `(name, value)` pairs.
+/// Maximum decoded header count accepted from a single HPACK block (AI Scan #41 / CWE-409).
+const MAX_HPACK_HEADERS: usize = 2048;
+
+/// Maximum cumulative decoded HPACK header output bytes (10 MiB; prevents indexed-table bombs).
+const MAX_HPACK_DECODED_BYTES: usize = 10 * 1024 * 1024;
+
+/// Maximum RFC 7541 dynamic-table size in bytes accepted via dynamic-table size update.
+const MAX_HPACK_TABLE_SIZE: usize = 65_536;
+
+/// Evicts oldest HPACK dynamic-table entries until `dyn_bytes <= max_bytes` (RFC 7541 §4.3).
+fn evict_hpack_dynamic(
+    dynamic: &mut Vec<(String, String)>,
+    dyn_bytes: &mut usize,
+    max_bytes: usize,
+) {
+    while *dyn_bytes > max_bytes {
+        let Some((old_name, old_value)) = dynamic.pop() else {
+            *dyn_bytes = 0;
+            break;
+        };
+        let entry_size = old_name
+            .len()
+            .saturating_add(old_value.len())
+            .saturating_add(32);
+        *dyn_bytes = dyn_bytes.saturating_sub(entry_size);
+    }
+}
+
+/// Decodes an RFC 7541 HPACK header block (`H = 0`) into `(name, value)` pairs with strict
+/// dynamic-table byte accounting and decoded-output amplification caps.
 pub(crate) fn decode_hpack_headers(block: &[u8]) -> Option<Vec<(String, String)>> {
     let mut offset = 0usize;
     let mut dynamic: Vec<(String, String)> = Vec::new();
+    let mut dyn_bytes = 0usize;
+    let mut max_table_size = 4096usize;
+    let mut decoded_bytes = 0usize;
     let mut headers: Vec<(String, String)> = Vec::new();
 
     while offset < block.len() {
@@ -155,6 +187,11 @@ pub(crate) fn decode_hpack_headers(block: &[u8]) -> Option<Vec<(String, String)>
         if (byte & 0x80) != 0 {
             let idx = decode_hpack_int(block, &mut offset, 7)?;
             let (name, value) = lookup_hpack_entry(&dynamic, idx)?;
+            let pair_bytes = name.len().checked_add(value.len())?;
+            decoded_bytes = decoded_bytes.checked_add(pair_bytes)?;
+            if decoded_bytes > MAX_HPACK_DECODED_BYTES || headers.len() >= MAX_HPACK_HEADERS {
+                return None;
+            }
             headers.push((name.to_string(), value.to_string()));
         } else if (byte & 0xC0) == 0x40 {
             let idx = decode_hpack_int(block, &mut offset, 6)?;
@@ -164,18 +201,28 @@ pub(crate) fn decode_hpack_headers(block: &[u8]) -> Option<Vec<(String, String)>
                 lookup_hpack_entry(&dynamic, idx)?.0.to_string()
             };
             let value = decode_hpack_str(block, &mut offset)?;
+            let pair_bytes = name.len().checked_add(value.len())?;
+            decoded_bytes = decoded_bytes.checked_add(pair_bytes)?;
+            if decoded_bytes > MAX_HPACK_DECODED_BYTES || headers.len() >= MAX_HPACK_HEADERS {
+                return None;
+            }
             headers.push((name.clone(), value.clone()));
-            if dynamic.len() < 128 {
+            let entry_size = pair_bytes.saturating_add(32);
+            if entry_size > max_table_size {
+                dynamic.clear();
+                dyn_bytes = 0;
+            } else {
+                evict_hpack_dynamic(&mut dynamic, &mut dyn_bytes, max_table_size - entry_size);
                 dynamic.insert(0, (name, value));
+                dyn_bytes = dyn_bytes.saturating_add(entry_size);
             }
         } else if (byte & 0xE0) == 0x20 {
             let new_max = decode_hpack_int(block, &mut offset, 5)?;
-            if new_max > 65536 {
+            if new_max > MAX_HPACK_TABLE_SIZE {
                 return None;
             }
-            if new_max == 0 {
-                dynamic.clear();
-            }
+            max_table_size = new_max;
+            evict_hpack_dynamic(&mut dynamic, &mut dyn_bytes, max_table_size);
         } else {
             let prefix_bits = if (byte & 0xF0) == 0x00 || (byte & 0xF0) == 0x10 {
                 4
@@ -189,6 +236,11 @@ pub(crate) fn decode_hpack_headers(block: &[u8]) -> Option<Vec<(String, String)>
                 lookup_hpack_entry(&dynamic, idx)?.0.to_string()
             };
             let value = decode_hpack_str(block, &mut offset)?;
+            let pair_bytes = name.len().checked_add(value.len())?;
+            decoded_bytes = decoded_bytes.checked_add(pair_bytes)?;
+            if decoded_bytes > MAX_HPACK_DECODED_BYTES || headers.len() >= MAX_HPACK_HEADERS {
+                return None;
+            }
             headers.push((name, value));
         }
     }

@@ -7,18 +7,35 @@ use alloc::vec::Vec;
 use crate::ast::OpsiSpec;
 use crate::builders::WireContext;
 
-/// Default zero-modifier `opsi` wire payload verified against `sharkd 4.6.10`.
-pub(crate) const DEFAULT_BODY: &[u8] = &[0x01, 0x00, 0x01, 0x00, 0x00, 0x08, 0x00, 0x00];
-
 /// Builds a `opsi` wire payload from `spec` and `payload_bytes`.
 pub fn build_opsi_payload(
     _ctx: &WireContext<'_>,
     spec: &OpsiSpec<'_>,
     payload_bytes: &[u8],
 ) -> Vec<u8> {
-    let _ = spec;
-    let mut body = Vec::with_capacity(DEFAULT_BODY.len() + payload_bytes.len());
-    body.extend_from_slice(DEFAULT_BODY);
+    let mut attrs = Vec::new();
+    if let Some(user) = spec.username {
+        let ub = user.as_bytes();
+        let n = ub.len().min(253);
+        attrs.push(1u8);
+        attrs.push((n + 2) as u8);
+        attrs.extend_from_slice(&ub[..n]);
+    }
+    if let Some(ip) = spec.nasip {
+        attrs.push(4u8);
+        attrs.push(6u8);
+        attrs.extend_from_slice(&ip.octets());
+    }
+    let total_len = (8 + attrs.len()).min(u16::MAX as usize) as u16;
+    let length = spec.length.unwrap_or(total_len);
+    let mut body = Vec::with_capacity(8 + attrs.len() + payload_bytes.len());
+    body.push(spec.major.unwrap_or(1));
+    body.push(spec.minor.unwrap_or(0));
+    body.push(spec.opcode.unwrap_or(1));
+    body.push(spec.hook.unwrap_or(0));
+    body.extend_from_slice(&length.to_be_bytes());
+    body.extend_from_slice(&spec.sessionid.unwrap_or(0).to_be_bytes());
+    body.extend_from_slice(&attrs);
     if !payload_bytes.is_empty() {
         body.extend_from_slice(payload_bytes);
     }

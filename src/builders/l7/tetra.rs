@@ -34,8 +34,8 @@ pub fn build_tetra_payload(
     hdr[7..9].copy_from_slice(&spec.mnc.unwrap_or(0).to_be_bytes());
     hdr[9..11].copy_from_slice(&spec.la.unwrap_or(0).to_be_bytes());
     hdr[11] = spec.colourcode.unwrap_or(0);
-    hdr[12] = spec.timeslot.unwrap_or(1);
-    hdr[13] = spec.framenum.unwrap_or(1);
+    hdr[12] = spec.timeslot.unwrap_or(0);
+    hdr[13] = spec.framenum.unwrap_or(0);
 
     let extra = spec.bodyhex.as_deref().unwrap_or(&[]);
     let mut out = Vec::with_capacity(20 + extra.len() + payload_bytes.len());

@@ -7,10 +7,8 @@ use alloc::vec::Vec;
 use crate::ast::OsmuxSpec;
 use crate::builders::WireContext;
 
-/// Default zero-modifier `osmux` wire payload verified against `sharkd 4.6.10`.
-pub(crate) const DEFAULT_BODY: &[u8] = &[
-    0x40, 0x01, 0x01, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00,
-];
+/// Default 12-byte AMR/dummy payload placeholder.
+pub(crate) const DEFAULT_DATA: [u8; 12] = [0x00; 12];
 
 /// Builds a `osmux` wire payload from `spec` and `payload_bytes`.
 pub fn build_osmux_payload(
@@ -18,9 +16,19 @@ pub fn build_osmux_payload(
     spec: &OsmuxSpec,
     payload_bytes: &[u8],
 ) -> Vec<u8> {
-    let _ = spec;
-    let mut body = Vec::with_capacity(DEFAULT_BODY.len() + payload_bytes.len());
-    body.extend_from_slice(DEFAULT_BODY);
+    let data = spec.data.as_deref().unwrap_or(&DEFAULT_DATA);
+    let mut body = Vec::with_capacity(4 + data.len() + payload_bytes.len());
+    let b0 = (u8::from(spec.rtpm.unwrap_or(false)) << 7)
+        | ((spec.ft.unwrap_or(2) & 0x03) << 5)
+        | ((spec.ctr.unwrap_or(0) & 0x07) << 2)
+        | (u8::from(spec.amrf.unwrap_or(false)) << 1)
+        | u8::from(spec.amrq.unwrap_or(false));
+    body.push(b0);
+    body.push(spec.seqnum.unwrap_or(1));
+    body.push(spec.cid.unwrap_or(1));
+    let b3 = ((spec.amrcmr.unwrap_or(0) & 0x0F) << 4) | (spec.amrft.unwrap_or(0) & 0x0F);
+    body.push(b3);
+    body.extend_from_slice(data);
     if !payload_bytes.is_empty() {
         body.extend_from_slice(payload_bytes);
     }

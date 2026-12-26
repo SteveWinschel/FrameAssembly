@@ -7,10 +7,14 @@ use alloc::vec::Vec;
 use crate::ast::OscSpec;
 use crate::builders::WireContext;
 
-/// Default zero-modifier `osc` wire payload verified against `sharkd 4.6.10`.
-pub(crate) const DEFAULT_BODY: &[u8] = &[
-    0x00, 0x00, 0x00, 0x0C, 0x2F, 0x70, 0x69, 0x6E, 0x67, 0x00, 0x00, 0x00, 0x2C, 0x00, 0x00, 0x00,
-];
+/// Appends an OSC NUL-terminated string padded to a 4-byte boundary.
+fn push_osc_str(out: &mut Vec<u8>, s: &str) {
+    out.extend_from_slice(s.as_bytes());
+    out.push(0x00);
+    while out.len() % 4 != 0 {
+        out.push(0x00);
+    }
+}
 
 /// Builds a `osc` wire payload from `spec` and `payload_bytes`.
 pub fn build_osc_payload(
@@ -18,9 +22,16 @@ pub fn build_osc_payload(
     spec: &OscSpec<'_>,
     payload_bytes: &[u8],
 ) -> Vec<u8> {
-    let _ = spec;
-    let mut body = Vec::with_capacity(DEFAULT_BODY.len() + payload_bytes.len());
-    body.extend_from_slice(DEFAULT_BODY);
+    let mut msg = Vec::with_capacity(32);
+    push_osc_str(&mut msg, spec.path.unwrap_or("/ping"));
+    push_osc_str(&mut msg, spec.typetag.unwrap_or(","));
+    if let Some(d) = spec.data.as_deref() {
+        msg.extend_from_slice(d);
+    }
+    let length = spec.length.unwrap_or(msg.len() as u32);
+    let mut body = Vec::with_capacity(4 + msg.len() + payload_bytes.len());
+    body.extend_from_slice(&length.to_be_bytes());
+    body.extend_from_slice(&msg);
     if !payload_bytes.is_empty() {
         body.extend_from_slice(payload_bytes);
     }

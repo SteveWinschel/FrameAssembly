@@ -17,11 +17,21 @@ pub fn build_scop_payload(
     spec: &ScopSpec,
     payload_bytes: &[u8],
 ) -> Vec<u8> {
-    let _ = spec;
-    let mut body = Vec::with_capacity(DEFAULT_BODY.len() + payload_bytes.len());
-    body.extend_from_slice(DEFAULT_BODY);
-    if !payload_bytes.is_empty() {
+    if *spec == ScopSpec::default() {
+        let mut body = Vec::with_capacity(DEFAULT_BODY.len() + payload_bytes.len());
+        body.extend_from_slice(DEFAULT_BODY);
         body.extend_from_slice(payload_bytes);
+        return body;
     }
-    body
+
+    let mut out = Vec::with_capacity(DEFAULT_BODY.len() + payload_bytes.len());
+    out.push(spec.xport.unwrap_or(1));
+    out.push(spec.version.unwrap_or(0));
+    out.extend_from_slice(&spec.length.unwrap_or(1).to_be_bytes());
+    out.extend_from_slice(&spec.service.unwrap_or(0).to_be_bytes());
+    out.push(spec.r#type.unwrap_or(0));
+    out.push(spec.status.unwrap_or(0));
+    out.extend_from_slice(&[0u8; 2]);
+    out.extend_from_slice(payload_bytes);
+    out
 }

@@ -1,6 +1,6 @@
 ---
 title: "L7 Industrial OT, Grid & Automotive (89)"
-description: "FrameAssembly v3.9.0 field-by-field reference for L7 Industrial OT, Grid & Automotive protocols (#872-960)."
+description: "FrameAssembly v3.9.1 field-by-field reference for L7 Industrial OT, Grid & Automotive protocols (#872-960)."
 ---
 
 Complete syntax, wire metadata, and optional modifiers for **89 protocols** (`872–960` of `1,175`). Every protocol compiles with zero mandatory modifiers (`a -> b <proto>`).

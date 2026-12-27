@@ -1,6 +1,6 @@
 ---
 title: "L7 Telemetry, Management & Observability (46)"
-description: "FrameAssembly v3.9.0 field-by-field reference for L7 Telemetry, Management & Observability protocols (#721-766)."
+description: "FrameAssembly v3.9.1 field-by-field reference for L7 Telemetry, Management & Observability protocols (#721-766)."
 ---
 
 Complete syntax, wire metadata, and optional modifiers for **46 protocols** (`721–766` of `1,175`). Every protocol compiles with zero mandatory modifiers (`a -> b <proto>`).

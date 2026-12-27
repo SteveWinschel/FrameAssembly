@@ -92,7 +92,7 @@ EXPECTED_RLVR_FAMILIES = {
     "mctp_multi_linktype",
 }
 
-EXPECTED_RELEASE_DATE = "2026-12-26"
+EXPECTED_RELEASE_DATE = "2026-12-27"
 EXPECTED_PROTOCOL_COUNT = 1175
 EXPECTED_CONFIG_COUNT = 7
 EXPECTED_SPLIT_COUNT = 13
@@ -861,9 +861,9 @@ def validate_metadata(file_stats: dict[str, tuple[int, int, str]]) -> None:
     protocols_catalog = json.loads((DATASETS_ROOT / "protocols.json").read_text(encoding="utf-8"))
     if not isinstance(protocols_catalog, dict):
         raise AssertionError("datasets/protocols.json root must be a JSON object")
-    if protocols_catalog.get("frameassembly_version") != "3.9.0":
+    if protocols_catalog.get("frameassembly_version") != "3.9.1":
         raise AssertionError(
-            f"datasets/protocols.json frameassembly_version != '3.9.0': "
+            f"datasets/protocols.json frameassembly_version != '3.9.1': "
             f"{protocols_catalog.get('frameassembly_version')!r}"
         )
     if protocols_catalog.get("protocol_count") != EXPECTED_PROTOCOL_COUNT:
@@ -1018,7 +1018,7 @@ def validate_metadata(file_stats: dict[str, tuple[int, int, str]]) -> None:
         raise AssertionError("Invalid .zenodo.json upload_type or license")
     if zenodo.get("access_right") != "open":
         raise AssertionError("Invalid .zenodo.json access_right (expected 'open')")
-    if zenodo.get("version") != "3.9.0":
+    if zenodo.get("version") != "3.9.1":
         raise AssertionError("Invalid .zenodo.json version")
     if zenodo.get("publication_date") != EXPECTED_RELEASE_DATE:
         raise AssertionError(
@@ -1031,7 +1031,7 @@ def validate_metadata(file_stats: dict[str, tuple[int, int, str]]) -> None:
     for needle in (
         "cff-version: 1.2.0",
         "type: dataset",
-        'version: "3.9.0"',
+        'version: "3.9.1"',
         f'date-released: "{EXPECTED_RELEASE_DATE}"',
         "license: MIT",
     ):

@@ -1,6 +1,6 @@
 ---
 title: "L7 Telecom, 3GPP, SIGTRAN & VoIP (105)"
-description: "FrameAssembly v3.9.0 field-by-field reference for L7 Telecom, 3GPP, SIGTRAN & VoIP protocols (#767-871)."
+description: "FrameAssembly v3.9.1 field-by-field reference for L7 Telecom, 3GPP, SIGTRAN & VoIP protocols (#767-871)."
 ---
 
 Complete syntax, wire metadata, and optional modifiers for **105 protocols** (`767–871` of `1,175`). Every protocol compiles with zero mandatory modifiers (`a -> b <proto>`).

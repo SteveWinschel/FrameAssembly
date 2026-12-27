@@ -1,6 +1,6 @@
 ---
 title: "L7 Storage, Filesystems & VCS (101)"
-description: "FrameAssembly v3.9.0 field-by-field reference for L7 Storage, Filesystems & VCS protocols (#592-692)."
+description: "FrameAssembly v3.9.1 field-by-field reference for L7 Storage, Filesystems & VCS protocols (#592-692)."
 ---
 
 Complete syntax, wire metadata, and optional modifiers for **101 protocols** (`592–692` of `1,175`). Every protocol compiles with zero mandatory modifiers (`a -> b <proto>`).

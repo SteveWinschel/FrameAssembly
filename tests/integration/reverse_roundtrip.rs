@@ -2423,7 +2423,7 @@ fn test_xorshift64_deterministic_reverse_truncation_and_mutation_no_panic() {
             let pos = (next_u64() as usize) % buf.len();
             buf[pos] ^= (next_u64() as u8) | 1;
         }
-        if iter % 3 == 0 && buf.len() > 15 {
+        if iter.is_multiple_of(3) && buf.len() > 15 {
             let new_len = 14 + ((next_u64() as usize) % (buf.len() - 14));
             buf.truncate(new_len);
         }
@@ -3273,7 +3273,7 @@ fn part_b_check_warnings_and_linktypes() {
     nflog_data.extend_from_slice(&nla_len.to_le_bytes());
     nflog_data.extend_from_slice(&9u16.to_le_bytes());
     nflog_data.extend_from_slice(&ipv4_pkt);
-    while nflog_data.len() % 4 != 0 {
+    while !nflog_data.len().is_multiple_of(4) {
         nflog_data.push(0);
     }
 

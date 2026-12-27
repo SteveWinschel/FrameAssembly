@@ -337,7 +337,7 @@ dataset_info:
     dataset_size: 2432695
 ---
 
-# FrameAssembly AI Dataset (`v3.9.0`)
+# FrameAssembly AI Dataset (`v3.9.1`)
 
 [**Website & Browser Playground**](https://frameassembly-lang.dev/) • [**Learn**](https://frameassembly-lang.dev/learn) • [**1,175-Protocol Docs**](https://frameassembly-lang.dev/docs) • [**Use Cases**](https://frameassembly-lang.dev/use-cases) • [**Discovery Index (`llms.txt`)**](https://frameassembly-lang.dev/llms.txt) • [**LLM Prompt Bundle (`llms-full.txt`)**](https://frameassembly-lang.dev/llms-full.txt) • [**GitHub**](https://github.com/SteveWinschel/FrameAssembly) • [**Crates.io**](https://crates.io/crates/frameassembly)
 
@@ -479,7 +479,7 @@ hobby-project artifact on a best-effort basis under the [MIT License](LICENSE).
 @dataset{winschel2026frameassembly,
   author    = {Winschel, Steve},
   title     = {FrameAssembly AI Dataset},
-  version   = {3.9.0},
+  version   = {3.9.1},
   year      = {2026},
   publisher = {Hugging Face},
   url       = {https://huggingface.co/datasets/SteveWinschel/frameassembly-ai-dataset}

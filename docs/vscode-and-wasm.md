@@ -1,9 +1,9 @@
 ---
 title: "VS Code & WebAssembly"
-description: "Use the FrameAssembly VS Code extension and embed the frameassembly-wasm v3.9.0 WebAssembly compiler, inspector, and decompiler in browser apps."
+description: "Use the FrameAssembly VS Code extension and embed the frameassembly-wasm v3.9.1 WebAssembly compiler, inspector, and decompiler in browser apps."
 ---
 
-FrameAssembly runs the same `v3.9.0` parser, validator, compiler, and decompiler inside VS Code and the browser via `frameassembly-wasm` — read-only, in memory, and offline.
+FrameAssembly runs the same `v3.9.1` parser, validator, compiler, and decompiler inside VS Code and the browser via `frameassembly-wasm` — read-only, in memory, and offline.
 
 ## VS Code Extension (`SteveWinschel.frameassembly-vscode`)
 
@@ -20,7 +20,7 @@ What you get:
 - **Hover, Outline, Go-to-Definition & Completions:** Displays protocol layer, default transport/port, and valid modifiers on hover; builds the Document Outline for `host`, `flow`, and `compile` blocks; jumps to definitions with `F12`; and suggests context-aware keywords.
 - **Restricted Mode & web editors:** Never writes files, spawns shell processes, or opens network sockets — works in VS Code Restricted Mode, `vscode.dev` / `github.dev`, VSCodium, Cursor, Windsurf, and Antigravity.
 
-## WebAssembly Engine (`frameassembly-wasm` v3.9.0)
+## WebAssembly Engine (`frameassembly-wasm` v3.9.1)
 
 `frameassembly-wasm` powers [frameassembly-lang.dev](https://frameassembly-lang.dev/) and the VS Code extension across all `1,175` native L2–L7 protocols.
 

@@ -1,6 +1,6 @@
 ---
 title: "L2 Switching, Core & Fallbacks (86)"
-description: "FrameAssembly v3.9.0 field-by-field reference for L2 Switching, Core & Fallbacks protocols (#1-86)."
+description: "FrameAssembly v3.9.1 field-by-field reference for L2 Switching, Core & Fallbacks protocols (#1-86)."
 ---
 
 Complete syntax, wire metadata, and optional modifiers for **86 protocols** (`1–86` of `1,175`). Every protocol compiles with zero mandatory modifiers (`a -> b <proto>`).

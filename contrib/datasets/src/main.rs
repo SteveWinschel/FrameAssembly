@@ -1,4 +1,4 @@
-//! Deterministic offline dataset generator for the FrameAssembly AI Dataset (`v3.9.0`).
+//! Deterministic offline dataset generator for the FrameAssembly AI Dataset (`v3.9.1`).
 //!
 //! Emits `datasets/protocols.json` (`1,175` typed protocol and modifier schemas) alongside seven
 //! compiler-verified configurations (`13` JSONL splits, `55,000` total records) under
@@ -54,10 +54,10 @@ use miette::Diagnostic as _;
 use sha2::{Digest as _, Sha256};
 
 /// Dataset semantic version matching the FrameAssembly compiler release.
-const DATASET_VERSION: &str = "3.9.0";
+const DATASET_VERSION: &str = "3.9.1";
 
 /// Release date recorded across dataset cards and citation manifests.
-const RELEASE_DATE: &str = "2026-12-26";
+const RELEASE_DATE: &str = "2026-12-27";
 
 /// Canonical Hugging Face dataset repository identifier.
 const HF_REPO_ID: &str = "SteveWinschel/frameassembly-ai-dataset";
@@ -123,19 +123,19 @@ const RLVR_TEST_COUNT: usize = 2_000;
 const EVAL_BENCHMARK_COUNT: usize = 2_000;
 
 /// Concise canonical system prompt for `text_to_frasm` ChatML `messages`.
-const SYS_TEXT_TO_FRASM: &str = "You are a FrameAssembly (.frasm) v3.9.0 packet-capture compiler assistant. Emit valid strict-lowercase .frasm code.";
+const SYS_TEXT_TO_FRASM: &str = "You are a FrameAssembly (.frasm) v3.9.1 packet-capture compiler assistant. Emit valid strict-lowercase .frasm code.";
 
 /// Concise canonical system prompt for `pcap_decompile_and_redact` ChatML `messages`.
-const SYS_DECOMPILE_REDACT: &str = "You are a FrameAssembly (.frasm) v3.9.0 capture redaction assistant. Audit and redact confidential .frasm fields.";
+const SYS_DECOMPILE_REDACT: &str = "You are a FrameAssembly (.frasm) v3.9.1 capture redaction assistant. Audit and redact confidential .frasm fields.";
 
 /// Concise canonical system prompt for `frasm_edit_and_refactor` ChatML `messages`.
-const SYS_EDIT_REFACTOR: &str = "You are a FrameAssembly (.frasm) v3.9.0 code refactoring assistant. Apply the requested edit and emit valid .frasm.";
+const SYS_EDIT_REFACTOR: &str = "You are a FrameAssembly (.frasm) v3.9.1 code refactoring assistant. Apply the requested edit and emit valid .frasm.";
 
 /// Concise canonical system prompt for `wire_hex_to_frasm_and_summary` ChatML `messages`.
-const SYS_WIRE_HEX: &str = "You are a FrameAssembly (.frasm) v3.9.0 packet dissector assistant. Decode wire hex into valid .frasm and summary.";
+const SYS_WIRE_HEX: &str = "You are a FrameAssembly (.frasm) v3.9.1 packet dissector assistant. Decode wire hex into valid .frasm and summary.";
 
 /// Concise canonical system prompt for `rlvr_verifiable_tasks` ChatML `prompt`.
-const SYS_RLVR: &str = "You are a FrameAssembly (.frasm) v3.9.0 compiler assistant. Return valid .frasm in a ```frameassembly ... ``` block.";
+const SYS_RLVR: &str = "You are a FrameAssembly (.frasm) v3.9.1 compiler assistant. Return valid .frasm in a ```frameassembly ... ``` block.";
 
 /// Maximum retry attempts allowed when stratifying a single protocol.
 const MAX_STRATIFY_TRIES: usize = 64;
@@ -3500,7 +3500,7 @@ fn generate_text_to_frasm(
         let mut cursor = 0usize;
         while dest.len() < target_count {
             sequence += 1;
-            let (prompt, frasm, multiturn_seed) = if dest.len() % 4 == 0 {
+            let (prompt, frasm, multiturn_seed) = if dest.len().is_multiple_of(4) {
                 let (_, mp, mf) = build_multi_protocol_example(pool, rng, sequence);
                 (mp, mf, None)
             } else {
@@ -3576,7 +3576,7 @@ fn generate_text_to_frasm(
                 artifact,
                 messages,
             });
-            if dest.len() % 2_000 == 0 {
+            if dest.len().is_multiple_of(2_000) {
                 eprintln!("  [{prefix}] {}/{}", dest.len(), target_count);
             }
         }
@@ -3777,7 +3777,7 @@ fn generate_decompile_and_redact(
             sequence += 1;
             let (instruction, source_frasm) = build_sensitive_capture_source(pool, rng, sequence);
             let _ = try_push(instruction, source_frasm, dest, false, guard);
-            if dest.len() % 1_500 == 0 {
+            if dest.len().is_multiple_of(1_500) {
                 eprintln!("  [{prefix}] {}/{}", dest.len(), target_count);
             }
         }
@@ -4671,7 +4671,7 @@ fn generate_dpo_repair(
             let (error_category, chosen, rejected, task_prompt) =
                 build_dpo_pair(pool, schemas, rng, sequence);
             let _ = push_pair(error_category, chosen, rejected, task_prompt, dest, guard);
-            if dest.len() % 2_000 == 0 {
+            if dest.len().is_multiple_of(2_000) {
                 eprintln!("  [{prefix}] {}/{}", dest.len(), target_count);
             }
         }
@@ -5114,7 +5114,7 @@ fn generate_edit_and_refactor(
                 .get(meta.keyword)
                 .unwrap_or_else(|| panic!("missing ProtocolSchema for '{}'", meta.keyword));
             let _ = push_edit(meta, schema, sequence, sequence, dest, guard);
-            if dest.len() % 1_500 == 0 {
+            if dest.len().is_multiple_of(1_500) {
                 eprintln!("  [{prefix}] {}/{}", dest.len(), target_count);
             }
         }
@@ -5311,7 +5311,7 @@ fn generate_wire_hex(
                 .get(meta.keyword)
                 .unwrap_or_else(|| panic!("missing ProtocolSchema for '{}'", meta.keyword));
             let _ = push_hex(meta, schema, sequence, sequence, dest, false, guard);
-            if dest.len() % 1_500 == 0 {
+            if dest.len().is_multiple_of(1_500) {
                 eprintln!("  [{prefix}] {}/{}", dest.len(), target_count);
             }
         }
@@ -5971,7 +5971,7 @@ fn build_rlvr_candidate(
             "Offline CI packet test (.frasm): generate {base_desc}.\nRequired protocols: {protos_csv} | Required modifiers: {mods_csv} | Linktype(s): {lts_csv} | Frames: {exact_packet_count} | Min wire bytes: {min_wire_bytes}.\nProvide the complete program inside a ```frameassembly ... ``` block."
         ),
         5 => format!(
-            "FrameAssembly v3.9.0 verifiable prompt — target scenario: {base_desc}.\nInclude protocol(s) [{protos_csv}] and modifier/wrapper keyword(s) [{mods_csv}] so `frameassembly` compiles exactly {exact_packet_count} packet(s) (>= {min_wire_bytes} B) with linktype [{lts_csv}]. Return a single ```frameassembly ... ``` block."
+            "FrameAssembly v3.9.1 verifiable prompt — target scenario: {base_desc}.\nInclude protocol(s) [{protos_csv}] and modifier/wrapper keyword(s) [{mods_csv}] so `frameassembly` compiles exactly {exact_packet_count} packet(s) (>= {min_wire_bytes} B) with linktype [{lts_csv}]. Return a single ```frameassembly ... ``` block."
         ),
         6 => format!(
             "Protocol conformance capture request: author valid .frasm code for {base_desc}.\nConstraints checked by compiler: protocols [{protos_csv}], keywords [{mods_csv}], linktype [{lts_csv}], exact frames = {exact_packet_count}, total bytes >= {min_wire_bytes}. Emit inside ```frameassembly ... ```."
@@ -6125,14 +6125,14 @@ fn generate_rlvr_verifiable_tasks(
         let mut cursor = 0usize;
         while dest.len() < target_count {
             sequence += 1;
-            if dest.len() % 5 == 0 {
+            if dest.len().is_multiple_of(5) {
                 let _ = try_push(None, sequence, sequence, dest, guard);
             } else {
                 let meta = &ALL_PROTOCOLS[cursor % ALL_PROTOCOLS.len()];
                 cursor += 1;
                 let _ = try_push(Some(meta), sequence, sequence, dest, guard);
             }
-            if dest.len() % 1_500 == 0 {
+            if dest.len().is_multiple_of(1_500) {
                 eprintln!("  [{prefix}] {}/{}", dest.len(), target_count);
             }
         }

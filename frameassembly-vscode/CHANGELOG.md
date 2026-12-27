@@ -2,6 +2,10 @@
 
 All notable changes to the `frameassembly-vscode` extension are documented in this file.
 
+## [3.9.1] - 2026-12-27
+- Replaced manual modulo divisibility checks with `.is_multiple_of()` across the OSC Layer 7 builder, reverse roundtrip integration suite, and dataset generator to satisfy `clippy::manual_is_multiple_of` cleanly across Rust toolchains.
+- Aligned `.github/workflows/rust.yml` with `release.yml` on `dtolnay/rust-toolchain@stable` (`rustfmt`, `clippy`), synchronized `syn` `3.0.11` across all three workspace lockfiles, and updated manifests, documentation, WebAssembly package (`3.9.1`), and AI dataset metadata to `3.9.1`.
+
 ## [3.9.0] - 2026-12-26
 - Removed `rust-version = "1.89"` MSRV pins across workspace manifests and dropped the MSRV CI job; all crates now target Rust 2024 edition directly.
 - Streamlined the CLI to file-based workflows only (`frameassembly <INPUT.frasm> [OUTPUT.pcap] [-o|--output <FILE>]`, `show <INPUT>`, `reverse [-c|--confidential] <INPUT.pcap> [OUTPUT.frasm] [-o|--output <FILE>]`, `update`, and built-in `-h`/`--help` and `-V`/`--version`), removing stdin/stdout `-` streaming, `/dev/tty`/`CONIN$` fallbacks, and `help`/`version` subcommands.

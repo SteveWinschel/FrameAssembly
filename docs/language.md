@@ -1,6 +1,6 @@
 ---
 title: "Language Reference"
-description: "Core .frasm v3.9.0 syntax: host/flow/repeat/compile structure, lowercase built-ins, modifier arity, wait timing, 4-tuple L4 state, cross-layer modifiers, and common pitfalls."
+description: "Core .frasm v3.9.1 syntax: host/flow/repeat/compile structure, lowercase built-ins, modifier arity, wait timing, 4-tuple L4 state, cross-layer modifiers, and common pitfalls."
 ---
 
 Every `.frasm` (`text/vnd.frameassembly`) program describes endpoints and packets declaratively using strict-lowercase networking keywords. Every one of the `1,175` native protocols compiles with **zero mandatory modifiers** (`a -> b <proto>`), filling in RFC defaults, lengths, and checksums automatically. `ipid` accepts `0..=65535` on IPv4 and full 32-bit `u32` on IPv6 (`NH 44`), and `wait` uses full `u64` nanosecond precision.
@@ -70,7 +70,7 @@ Packet 1 starts at `0ns` (`0.000 ms`). Optional `wait <int><ns|us|ms|s|m>` sits 
 
 ## Common Mistakes & Diagnostics
 
-| Invalid Syntax | Valid `.frasm` v3.9.0 Syntax |
+| Invalid Syntax | Valid `.frasm` v3.9.1 Syntax |
 | :--- | :--- |
 | `HOST a (ipv4: 10.0.0.1/24)` | `host a { ip 10.0.0.1 }` |
 | `flow handshake { ... }` | `flow handshake(c, s) { ... }` |

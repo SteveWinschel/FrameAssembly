@@ -1,6 +1,6 @@
 # FrameAssembly
 
-> FrameAssembly (`frameassembly` v3.9.0, MIT License, https://frameassembly-lang.dev/) is an offline,
+> FrameAssembly (`frameassembly` v3.9.1, MIT License, https://frameassembly-lang.dev/) is an offline,
 > rootless `.frasm`-to-PCAP/PCAPNG compiler and PCAP/PCAPNG-to-`.frasm` reverse decompiler written in
 > Rust (Edition 2024) with a zero-install WebAssembly playground. Author strict-lowercase `.frasm`
 > (`text/vnd.frameassembly`) code to synthesize `.pcap` and `.pcapng` captures—or run
@@ -27,7 +27,7 @@
 
 ## Tool Comparison Matrix
 
-| Capability | FrameAssembly (`v3.9.0`) | Scapy (Python) | `text2pcap` / `od` | `tcprewrite` | Ostinato / TRex | Raw Hex Edit |
+| Capability | FrameAssembly (`v3.9.1`) | Scapy (Python) | `text2pcap` / `od` | `tcprewrite` | Ostinato / TRex | Raw Hex Edit |
 | :--- | :--- | :--- | :--- | :--- | :--- | :--- |
 | **Authoring Model** | Declarative `.frasm` code (`host` + `compile {}`) | Imperative Python scripts (GPLv2) | Manual hex-offset dumps | Header-rewrite flags on existing PCAPs | Qt GUI streams or Python/YAML profiles | Byte-level hex patching |
 | **Offline & Rootless** | Yes — single static binary + browser WASM | `wrpcap` needs Python; live TX needs root/`libpcap` | Yes (hex-to-capture only) | Yes (mutates existing captures only) | Export offline; NIC agents need privileges | Yes (manual binary edit) |
@@ -36,7 +36,7 @@
 | **Checksums, Lengths & L4 State** | Auto IPv4/v6/TCP/UDP/SCTP CRC-32c/DNP3 CRC-16/FCS + 4-tuple TCP `SEQ`/`ACK` + `badchecksum`/`badfcs` | Auto on build; manual multi-flow TCP `SEQ`/`ACK` | Optional dummy L2–L4; inner lengths manual | Recalculates mutated L3/L4 checksums | Stream counters; limited stateful L7 | Breaks checksums immediately |
 | **Zero-Install Browser Playground** | Local WebAssembly at [`frameassembly-lang.dev`](https://frameassembly-lang.dev/) | No | No | No | No | No |
 
-## Install & Lean CLI Quickstart (`v3.9.0`)
+## Install & Lean CLI Quickstart (`v3.9.1`)
 
 - **Crates.io (Primary CLI)**: `cargo install frameassembly` (Rust Edition 2024, MIT).
 - **Browser Playground (Local WebAssembly)**: [`https://frameassembly-lang.dev/`](https://frameassembly-lang.dev/)
@@ -139,7 +139,7 @@ compile {
 
 ## All 1,175 Native Protocol Keywords
 
-Exact `[a-z0-9]+` protocol keywords in FrameAssembly `v3.9.0`, grouped across 28 engineering domains (`221` L2 + `138` L3 + `8` L4 + `808` L7 = `1,175`):
+Exact `[a-z0-9]+` protocol keywords in FrameAssembly `v3.9.1`, grouped across 28 engineering domains (`221` L2 + `138` L3 + `8` L4 + `808` L7 = `1,175`):
 
 ### Layer 2 (`221` Protocols)
 
@@ -184,16 +184,16 @@ Exact `[a-z0-9]+` protocol keywords in FrameAssembly `v3.9.0`, grouped across 28
 ## Core Documentation
 
 - [Website & Browser Playground](https://frameassembly-lang.dev/): Compile `.frasm` code and decompile `.pcap`/`.pcapng` captures offline in WebAssembly.
-- [Compact Vibecoding Reference (`llms-small.txt`)](https://github.com/SteveWinschel/FrameAssembly/blob/main/llms-small.txt): ~12K–15K token mid-tier `.frasm` v3.9.0 prompt covering grammar, CLI, error fixes, 48 flagship protocol signatures, all 1,175 keywords, and recipes.
-- [Full Prompt-Injection Reference (`llms-full.txt`)](https://frameassembly-lang.dev/llms-full.txt): Complete `.frasm` v3.9.0 specification with all 1,175 protocol modifier signatures, bounds, defaults, redaction rules, and transport matrices.
+- [Compact Vibecoding Reference (`llms-small.txt`)](https://github.com/SteveWinschel/FrameAssembly/blob/main/llms-small.txt): ~12K–15K token mid-tier `.frasm` v3.9.1 prompt covering grammar, CLI, error fixes, 48 flagship protocol signatures, all 1,175 keywords, and recipes.
+- [Full Prompt-Injection Reference (`llms-full.txt`)](https://frameassembly-lang.dev/llms-full.txt): Complete `.frasm` v3.9.1 specification with all 1,175 protocol modifier signatures, bounds, defaults, redaction rules, and transport matrices.
 - [Learn FrameAssembly (`frameassembly-lang.dev/learn`)](https://frameassembly-lang.dev/learn): Five-Minute Quickstart, The FrameAssembly Book, interactive Debugging Labs, and FrameAssembly by Example.
 - [1,175-Protocol Reference (`frameassembly-lang.dev/docs`)](https://frameassembly-lang.dev/docs): Field-by-field protocol syntax and wire-default reference across 16 vertical pages.
 - [Use Cases & Recipes (`frameassembly-lang.dev/use-cases`)](https://frameassembly-lang.dev/use-cases): Compilable workflows for SNMPv3 USM, Suricata/Zeek NDR, VLAN/QinQ/MPLS, OT/SCADA, 5G Core, and TAC PCAP sanitization.
 
 ## Optional
 
-- [AI Discovery Index (`llms.txt`)](https://frameassembly-lang.dev/llms.txt): Canonical domain URL for this FrameAssembly v3.9.0 discovery index.
-- [Typed 1,175-Protocol JSON Catalog (`datasets/protocols.json`)](https://github.com/SteveWinschel/FrameAssembly/blob/main/datasets/protocols.json): Machine-readable v3.9.0 JSON schema catalog pairing all 1,175 protocols with typed modifier arities, transports, and defaults.
+- [AI Discovery Index (`llms.txt`)](https://frameassembly-lang.dev/llms.txt): Canonical domain URL for this FrameAssembly v3.9.1 discovery index.
+- [Typed 1,175-Protocol JSON Catalog (`datasets/protocols.json`)](https://github.com/SteveWinschel/FrameAssembly/blob/main/datasets/protocols.json): Machine-readable v3.9.1 JSON schema catalog pairing all 1,175 protocols with typed modifier arities, transports, and defaults.
 - [FrameAssembly AI Dataset (Hugging Face)](https://huggingface.co/datasets/SteveWinschel/frameassembly-ai-dataset): Compiler-verified 55,000-row, 7-config / 13-split ChatML SFT, DPO modifier-repair, and graded RLVR dataset with 1,175/1,175 protocol modifier synthesis.
 - [GitHub Raw `llms-full.txt` Mirror](https://raw.githubusercontent.com/SteveWinschel/FrameAssembly/main/llms-full.txt): Raw repository mirror of the 1,175-protocol prompt reference.
 - [ISO/IEC 14977 EBNF (`grammar.ebnf`)](https://raw.githubusercontent.com/SteveWinschel/FrameAssembly/main/grammar.ebnf): Formal `.frasm` syntax grammar specification.

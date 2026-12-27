@@ -1,9 +1,9 @@
 ---
 title: "CLI Reference"
-description: "Complete FrameAssembly v3.9.0 CLI reference: root default compile, 3 action subcommands, file-based I/O rules, -o/--output, reverse -c/--confidential, and safety guards."
+description: "Complete FrameAssembly v3.9.1 CLI reference: root default compile, 3 action subcommands, file-based I/O rules, -o/--output, reverse -c/--confidential, and safety guards."
 ---
 
-FrameAssembly `v3.9.0` keeps its CLI deliberately lean and **strictly file-based**: compiling `.frasm` code is the default root command, paired with **3 action subcommands** (`show`, `reverse`, `update`) and built-in `-h` / `--help` and `-V` / `--version` flags.
+FrameAssembly `v3.9.1` keeps its CLI deliberately lean and **strictly file-based**: compiling `.frasm` code is the default root command, paired with **3 action subcommands** (`show`, `reverse`, `update`) and built-in `-h` / `--help` and `-V` / `--version` flags.
 
 There are **zero** `stdin`/`stdout` (`-`) shell pipes (`cat a.frasm | frameassembly` and `-o -` do not exist), no `compile`, `confidential`, `help`, or `version` subcommands, and no `-q`, `--quiet`, `-v`, `--verbose`, `--color`, or `--json` flags.
 

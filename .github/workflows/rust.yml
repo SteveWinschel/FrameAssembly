@@ -17,6 +17,10 @@ jobs:
       contents: read
     steps:
     - uses: actions/checkout@v7
+    - name: Install Rust stable toolchain
+      uses: dtolnay/rust-toolchain@stable
+      with:
+        components: rustfmt, clippy
     - name: Verify Cargo.lock sync across all manifests
       run: |
         cargo metadata --locked --no-deps --format-version 1 >/dev/null

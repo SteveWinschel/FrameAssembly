@@ -40,9 +40,9 @@
   "conformsTo": "http://mlcommons.org/croissant/1.0",
   "name": "frameassembly-ai-dataset",
   "alternateName": "FrameAssembly AI Dataset",
-  "description": "55,000 compiler-verified records across 7 configurations and 13 splits covering ChatML text-to-.frasm, multi-linktype PCAPNG decompilation and five-category confidential redaction, expanded DPO compiler repair, .frasm editing/refactoring, bounded wire-hex decoding, RLVR (GRPOTrainer) verifiable tasks, and FrameAssembly-Eval across all 1,175 native L2-L7 protocols in FrameAssembly v3.9.0.",
-  "version": "3.9.0",
-  "datePublished": "2026-12-26",
+  "description": "55,000 compiler-verified records across 7 configurations and 13 splits covering ChatML text-to-.frasm, multi-linktype PCAPNG decompilation and five-category confidential redaction, expanded DPO compiler repair, .frasm editing/refactoring, bounded wire-hex decoding, RLVR (GRPOTrainer) verifiable tasks, and FrameAssembly-Eval across all 1,175 native L2-L7 protocols in FrameAssembly v3.9.1.",
+  "version": "3.9.1",
+  "datePublished": "2026-12-27",
   "license": "https://opensource.org/licenses/MIT",
   "url": "https://huggingface.co/datasets/SteveWinschel/frameassembly-ai-dataset",
   "sameAs": "https://frameassembly-lang.dev/",
@@ -50,7 +50,7 @@
     "@type": "Person",
     "name": "Steve Winschel"
   },
-  "rai:dataCollection": "Deterministically synthesized offline from a fixed 64-bit PRNG seed using the FrameAssembly v3.9.0 Rust compiler, multi-linktype PCAPNG serializer, five-category confidentiality scanner/redactor, and reverse decompiler across all 1,175 native L2-L7 protocols using strictly RFC 1918, RFC 5737, and RFC 3849 private/documentation address ranges with zero live network captures or personal data.",
+  "rai:dataCollection": "Deterministically synthesized offline from a fixed 64-bit PRNG seed using the FrameAssembly v3.9.1 Rust compiler, multi-linktype PCAPNG serializer, five-category confidentiality scanner/redactor, and reverse decompiler across all 1,175 native L2-L7 protocols using strictly RFC 1918, RFC 5737, and RFC 3849 private/documentation address ranges with zero live network captures or personal data.",
   "rai:dataUseCases": [
     "Supervised fine-tuning (SFTTrainer) via native ChatML messages",
     "Direct Preference Optimization (DPOTrainer) on real miette compiler diagnostics and help hints",
@@ -81,7 +81,7 @@
       "contentUrl": "data/text_to_frasm/train.jsonl",
       "encodingFormat": "application/jsonlines",
       "contentSize": "22167758 B",
-      "sha256": "879974418d1bdb3283b0c47c84ee3e2ca4c0ab6c12717d2e40c61c9cb8f5ecf0"
+      "sha256": "3cfa0721c35c008516e085def1dc718c0425a035750a71f4cfbfa44ce160b67e"
     },
     {
       "@type": "cr:FileObject",
@@ -91,7 +91,7 @@
       "contentUrl": "data/text_to_frasm/test.jsonl",
       "encodingFormat": "application/jsonlines",
       "contentSize": "4492291 B",
-      "sha256": "9a231ca8534d4855d0178ca236c7645e441459f6e4e914f88cee87abf7a424a1"
+      "sha256": "0f7d83200dcc7492c3f324602893d9450792097ff158fc1c647757c0eb1c6345"
     },
     {
       "@type": "cr:FileObject",
@@ -101,7 +101,7 @@
       "contentUrl": "data/pcap_decompile_and_redact/train.jsonl",
       "encodingFormat": "application/jsonlines",
       "contentSize": "21728536 B",
-      "sha256": "d9b8011dc9fd3afeda17d4981dcfe292d1de2d62ff9e3a9f7e46bece31d0c667"
+      "sha256": "97c87364b1fa7fa3ccbae93a9615e445459b5411eea16cc21c15151404de7c51"
     },
     {
       "@type": "cr:FileObject",
@@ -111,7 +111,7 @@
       "contentUrl": "data/pcap_decompile_and_redact/test.jsonl",
       "encodingFormat": "application/jsonlines",
       "contentSize": "6244867 B",
-      "sha256": "c3f2fb798c71e04312774e06b3d40398899d2dc441284df1585091ec43c4e4d5"
+      "sha256": "4a8d428048d56bf87ee72e26a0cf233bce6a77106691730091ef94d99edc4a31"
     },
     {
       "@type": "cr:FileObject",
@@ -141,7 +141,7 @@
       "contentUrl": "data/frasm_edit_and_refactor/train.jsonl",
       "encodingFormat": "application/jsonlines",
       "contentSize": "8876934 B",
-      "sha256": "545fa37fd033b95c88d6ed44ec5d1f2b32a0c3d8a2c652cafeb885742047425b"
+      "sha256": "8810a76fe6effb650fa41f7c6b2f4dde635f512868c6ce0355c7df86ae0d6670"
     },
     {
       "@type": "cr:FileObject",
@@ -151,7 +151,7 @@
       "contentUrl": "data/frasm_edit_and_refactor/test.jsonl",
       "encodingFormat": "application/jsonlines",
       "contentSize": "3254899 B",
-      "sha256": "390cff19c6e8464fe085983a52624aae488f8f660438f1caf9fe6a226ebe35e3"
+      "sha256": "b8212eac6a578d24c53cf0d73a48e52a7ce530ec9d5e12509843fb8d4d81cce0"
     },
     {
       "@type": "cr:FileObject",
@@ -161,7 +161,7 @@
       "contentUrl": "data/wire_hex_to_frasm_and_summary/train.jsonl",
       "encodingFormat": "application/jsonlines",
       "contentSize": "9315461 B",
-      "sha256": "4beaaae6d7e4737f14914e6e31b4a8fadb60e9228d19fc9a6fef120b7f796a0a"
+      "sha256": "21d441c24e17f38a458baf3f97e54da85f9cadbee56bd62c9f3f5f5a4c54da83"
     },
     {
       "@type": "cr:FileObject",
@@ -171,7 +171,7 @@
       "contentUrl": "data/wire_hex_to_frasm_and_summary/test.jsonl",
       "encodingFormat": "application/jsonlines",
       "contentSize": "3508886 B",
-      "sha256": "34c712ffae43eeb7eb2c0f42f3c28bc7d15eca6e74ddd02ddd524bf9a5238ea1"
+      "sha256": "79a1f32038b30a948d37d111349b524ba61744fcf5d22f7180b4472e01f9dde5"
     },
     {
       "@type": "cr:FileObject",
@@ -181,7 +181,7 @@
       "contentUrl": "data/rlvr_verifiable_tasks/train.jsonl",
       "encodingFormat": "application/jsonlines",
       "contentSize": "8412420 B",
-      "sha256": "3be6caae058ec0ec3cbb98279a897886dfd8f70697cd813bd044a126ac69e7ef"
+      "sha256": "ffaa25fd44e807b767b7c3e81ba333fd487be250f016807d9309830319448252"
     },
     {
       "@type": "cr:FileObject",
@@ -191,7 +191,7 @@
       "contentUrl": "data/rlvr_verifiable_tasks/test.jsonl",
       "encodingFormat": "application/jsonlines",
       "contentSize": "3322353 B",
-      "sha256": "1fdd3681d2ccabbe671239b76fcd2364989959eff17139bbd434f5d1dde482c5"
+      "sha256": "12e5ee46c186328db6e969b4204fa75442179ae7f0edf3aed4c1e12f81403568"
     },
     {
       "@type": "cr:FileObject",
@@ -201,7 +201,7 @@
       "contentUrl": "data/eval_benchmark/test.jsonl",
       "encodingFormat": "application/jsonlines",
       "contentSize": "2432695 B",
-      "sha256": "2872bc17c8abea956fff26a72ec29ad15fcf82f27186424bca4963e0a60731d6"
+      "sha256": "12324479a5c4e61ee0d5b76751b03dc669b5769bd52148b3c12a019c448c64c0"
     },
     {
       "@type": "cr:FileSet",

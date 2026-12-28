@@ -1,6 +1,6 @@
 [package]
 name = "frameassembly"
-version = "3.9.1"
+version = "3.9.2"
 edition = "2024"
 description = "A language to create, edit and sanitize .pcap and .pcapng captures across 1,175 native L2-L7 protocols"
 authors = ["Steve Winschel"]

@@ -3,7 +3,7 @@
 
 Provides deterministic, rootless compiler-in-the-loop reward functions aligned with the
 `rlvr_verifiable_tasks` configuration (`5,000` train / `2,000` test rows) of the FrameAssembly AI
-Dataset (`v3.9.1`):
+Dataset (`v3.9.2`):
 
 - `format_reward_func`: Rewards completions containing a single well-formed fenced
   ```` ```frameassembly ... ``` ```` (or ```` ```frasm ... ``` ````) code block (`1.0` vs `0.0`).

@@ -1,6 +1,6 @@
 ---
 title: "L7 Media, Pro-AV, Gaming & Chat (76)"
-description: "FrameAssembly v3.9.1 field-by-field reference for L7 Media, Pro-AV, Gaming & Chat protocols (#1032-1107)."
+description: "FrameAssembly v3.9.2 field-by-field reference for L7 Media, Pro-AV, Gaming & Chat protocols (#1032-1107)."
 ---
 
 Complete syntax, wire metadata, and optional modifiers for **76 protocols** (`1032–1107` of `1,175`). Every protocol compiles with zero mandatory modifiers (`a -> b <proto>`).

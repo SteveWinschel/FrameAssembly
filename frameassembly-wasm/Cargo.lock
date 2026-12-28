@@ -287,7 +287,7 @@ checksum = "3f9eec918d3f24069decb9af1554cad7c880e2da24a9afd88aca000531ab82c1"
 
 [[package]]
 name = "frameassembly"
-version = "3.9.1"
+version = "3.9.2"
 dependencies = [
  "aes",
  "block-padding",
@@ -307,7 +307,7 @@ dependencies = [
 
 [[package]]
 name = "frameassembly-wasm"
-version = "3.9.1"
+version = "3.9.2"
 dependencies = [
  "frameassembly",
  "miette",

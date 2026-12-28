@@ -84,7 +84,7 @@ jobs:
           fi
 
   build:
-    name: Build (${{ matrix.bundle_name }})
+    name: Build (${{ matrix.job_label || matrix.bundle_name }})
     needs: [prepare]
     runs-on: ${{ matrix.os }}
     defaults:
@@ -95,37 +95,43 @@ jobs:
       matrix:
         include:
           - target: x86_64-unknown-linux-musl
+            secondary_target: ''
             bundle_name: frameassembly-linux-x64
+            secondary_bundle_name: ''
             os: ubuntu-24.04
             archive: tar.gz
             ext: ''
             run_tests: false
           - target: aarch64-unknown-linux-musl
+            secondary_target: ''
             bundle_name: frameassembly-linux-arm64
+            secondary_bundle_name: ''
             os: ubuntu-24.04-arm
             archive: tar.gz
             ext: ''
             run_tests: false
           - target: x86_64-pc-windows-msvc
+            secondary_target: ''
             bundle_name: frameassembly-windows-x64
+            secondary_bundle_name: ''
             os: windows-2025
             archive: zip
             ext: '.exe'
             run_tests: false
           - target: aarch64-pc-windows-msvc
+            secondary_target: ''
             bundle_name: frameassembly-windows-arm64
+            secondary_bundle_name: ''
             os: windows-2025
             archive: zip
             ext: '.exe'
             run_tests: false
           - target: aarch64-apple-darwin
+            secondary_target: x86_64-apple-darwin
+            targets: aarch64-apple-darwin,x86_64-apple-darwin
             bundle_name: frameassembly-macos-arm64
-            os: macos-15
-            archive: tar.gz
-            ext: ''
-            run_tests: false
-          - target: x86_64-apple-darwin
-            bundle_name: frameassembly-macos-x64
+            secondary_bundle_name: frameassembly-macos-x64
+            job_label: frameassembly-macos-arm64 & macos-x64
             os: macos-15
             archive: tar.gz
             ext: ''
@@ -144,7 +150,7 @@ jobs:
       - name: Install Rust stable toolchain
         uses: dtolnay/rust-toolchain@stable
         with:
-          targets: ${{ matrix.target }}
+          targets: ${{ matrix.targets || matrix.target }}
 
       - name: Verify release commit matches locked Cargo.toml version
         run: |
@@ -158,22 +164,27 @@ jobs:
       - name: Build release binary
         run: |
           cargo build --release --locked --bin frameassembly --target "${{ matrix.target }}"
+          if [ -n "${{ matrix.secondary_target }}" ]; then
+            cargo build --release --locked --bin frameassembly --target "${{ matrix.secondary_target }}"
+          fi
 
       - name: Stage release bundle (binary, quickstart & completions)
         id: stage
         run: |
-          STAGE="${{ matrix.bundle_name }}"
-          mkdir -p "$STAGE"
+          stage_bundle() {
+            local target="$1"
+            local stage="$2"
+            mkdir -p "$stage"
 
-          cp "target/${{ matrix.target }}/release/frameassembly${{ matrix.ext }}" "$STAGE/"
-          [ -f README.md ] && cp README.md "$STAGE/"
+            cp "target/${target}/release/frameassembly${{ matrix.ext }}" "$stage/"
+            [ -f README.md ] && cp README.md "$stage/"
 
-          shopt -s nullglob
-          for lic in LICENSE* COPYING*; do
-            cp "$lic" "$STAGE/"
-          done
+            shopt -s nullglob
+            for lic in LICENSE* COPYING*; do
+              cp "$lic" "$stage/"
+            done
 
-          cat <<EOF > "$STAGE/quickstart.frasm"
+            cat <<EOF > "$stage/quickstart.frasm"
           // FrameAssembly ${{ needs.prepare.outputs.version }} Quickstart
           // Preview ladder: frameassembly show quickstart.frasm
           // Compile PCAP:   frameassembly quickstart.frasm quickstart.pcap
@@ -190,24 +201,34 @@ jobs:
           }
           EOF
 
-          if [ "${{ runner.os }}" = "Windows" ]; then
-            [ -f install.ps1 ] && cp install.ps1 "$STAGE/"
-          else
-            [ -f install.sh ] && cp install.sh "$STAGE/"
-          fi
+            if [ "${{ runner.os }}" = "Windows" ]; then
+              [ -f install.ps1 ] && cp install.ps1 "$stage/"
+            else
+              [ -f install.sh ] && cp install.sh "$stage/"
+            fi
 
-          if [ "${{ runner.os }}" = "Linux" ]; then
-            [ -f contrib/mime/text-vnd.frameassembly.xml ] && cp contrib/mime/text-vnd.frameassembly.xml "$STAGE/"
-            [ -f contrib/magic/frameassembly.magic ] && cp contrib/magic/frameassembly.magic "$STAGE/"
-          fi
-          [ -d contrib/completions ] && cp -r contrib/completions "$STAGE/completions"
+            if [ "${{ runner.os }}" = "Linux" ]; then
+              [ -f contrib/mime/text-vnd.frameassembly.xml ] && cp contrib/mime/text-vnd.frameassembly.xml "$stage/"
+              [ -f contrib/magic/frameassembly.magic ] && cp contrib/magic/frameassembly.magic "$stage/"
+            fi
+            [ -d contrib/completions ] && cp -r contrib/completions "$stage/completions"
+          }
 
-          echo "stage_dir=$STAGE" >> "$GITHUB_OUTPUT"
+          stage_bundle "${{ matrix.target }}" "${{ matrix.bundle_name }}"
+          echo "stage_dir=${{ matrix.bundle_name }}" >> "$GITHUB_OUTPUT"
+
+          if [ -n "${{ matrix.secondary_target }}" ]; then
+            stage_bundle "${{ matrix.secondary_target }}" "${{ matrix.secondary_bundle_name }}"
+            echo "secondary_stage_dir=${{ matrix.secondary_bundle_name }}" >> "$GITHUB_OUTPUT"
+          fi
 
       - name: Package .tar.gz archive (Linux & macOS)
         if: matrix.archive == 'tar.gz'
         run: |
           tar -czf "${{ steps.stage.outputs.stage_dir }}.tar.gz" "${{ steps.stage.outputs.stage_dir }}"
+          if [ -n "${{ steps.stage.outputs.secondary_stage_dir }}" ]; then
+            tar -czf "${{ steps.stage.outputs.secondary_stage_dir }}.tar.gz" "${{ steps.stage.outputs.secondary_stage_dir }}"
+          fi
 
       - name: Package .zip archive (Windows)
         if: matrix.archive == 'zip'
@@ -246,6 +267,15 @@ jobs:
         with:
           name: release-${{ matrix.bundle_name }}
           path: ${{ steps.stage.outputs.stage_dir }}.${{ matrix.archive }}
+          if-no-files-found: error
+          retention-days: 5
+
+      - name: Upload secondary built archive
+        if: matrix.secondary_bundle_name != ''
+        uses: actions/upload-artifact@v7
+        with:
+          name: release-${{ matrix.secondary_bundle_name }}
+          path: ${{ steps.stage.outputs.secondary_stage_dir }}.${{ matrix.archive }}
           if-no-files-found: error
           retention-days: 5
 

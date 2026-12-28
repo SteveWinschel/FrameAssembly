@@ -1,6 +1,6 @@
 ---
 title: "L2 Industrial, SAN, Mesh & Legacy (135)"
-description: "FrameAssembly v3.9.1 field-by-field reference for L2 Industrial, SAN, Mesh & Legacy protocols (#87-221)."
+description: "FrameAssembly v3.9.2 field-by-field reference for L2 Industrial, SAN, Mesh & Legacy protocols (#87-221)."
 ---
 
 Complete syntax, wire metadata, and optional modifiers for **135 protocols** (`87–221` of `1,175`). Every protocol compiles with zero mandatory modifiers (`a -> b <proto>`).

@@ -1,9 +1,9 @@
 ---
 title: "Recipes"
-description: "Standalone-compilable .frasm v3.9.1 recipes for SNMPv3 USM, Shadow IT/NDR, VLAN/QinQ, routing/SRv6, universal L4 carriers, OT/SCADA, and 5G RAN/core."
+description: "Standalone-compilable .frasm v3.9.2 recipes for SNMPv3 USM, Shadow IT/NDR, VLAN/QinQ, routing/SRv6, universal L4 carriers, OT/SCADA, and 5G RAN/core."
 ---
 
-Every `.frasm` snippet on this page compiles standalone under `v3.9.1` (preview first with `frameassembly show <file>.frasm`, then compile with `frameassembly <file>.frasm -o <out.pcap>`).
+Every `.frasm` snippet on this page compiles standalone under `v3.9.2` (preview first with `frameassembly show <file>.frasm`, then compile with `frameassembly <file>.frasm -o <out.pcap>`).
 
 ## 1. SNMPv3 `authPriv` Trap & Syslog Alert (Checkmk, Zabbix)
 

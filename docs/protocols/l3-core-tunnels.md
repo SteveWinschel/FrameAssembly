@@ -1,6 +1,6 @@
 ---
 title: "L3 Core, IPv4/IPv6 & Tunnels (101)"
-description: "FrameAssembly v3.9.1 field-by-field reference for L3 Core, IPv4/IPv6 & Tunnels protocols (#222-322)."
+description: "FrameAssembly v3.9.2 field-by-field reference for L3 Core, IPv4/IPv6 & Tunnels protocols (#222-322)."
 ---
 
 Complete syntax, wire metadata, and optional modifiers for **101 protocols** (`222–322` of `1,175`). Every protocol compiles with zero mandatory modifiers (`a -> b <proto>`).

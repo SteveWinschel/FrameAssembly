@@ -1,6 +1,6 @@
-# FrameAssembly v3.9.1 — Compact Vibecoding Prompt Reference (`llms-small.txt`)
+# FrameAssembly v3.9.2 — Compact Vibecoding Prompt Reference (`llms-small.txt`)
 
-> **FrameAssembly** (`frameassembly` v3.9.1, MIT License, [`https://frameassembly-lang.dev/`](https://frameassembly-lang.dev/))
+> **FrameAssembly** (`frameassembly` v3.9.2, MIT License, [`https://frameassembly-lang.dev/`](https://frameassembly-lang.dev/))
 > is an offline, rootless `.frasm` (`text/vnd.frameassembly`) compiler and `.pcap`/`.pcapng` reverse
 > decompiler across **1,175 native Layer 2–7 protocols** (`221` L2 / `138` L3 / `8` L4 / `808` L7) and
 > **22 normalized capture linktypes (`23` DLT codes)**.
@@ -110,7 +110,7 @@ compile {
 | **L4 & Options** | `srcport <u16>`, `dstport <u16>`, `transport <tcp\|udp\|sctp\|dccp\|udplite>`, `seq <u32\|u48>`, `acknum <u32\|u48>`, `win\|window <u16>`, `urgent <u16>`, `mss <u16>`, `wscale <u8>`, `sackperm`, repeatable `sackblock <u32> <u32>`, `tsval <u32>`, `tsecr <u32>`, `tcpmd5 "<hex>"`, `tfo "<hex>"`, `tcpao "<hex>"`, `mptcp "<hex>"`, `vtag <u32>`, `stream <u16>`, `ssn <u16>`, `ppid <u32>`, `tsn <u32>`, `coverage <0\|8..65535>`, `ccval <0..15>`, `cscov <0..15>`, `badchecksum`, `nochecksum`, bare `syn ack fin rst psh urg ece cwr` | TCP flags/options/`win` require TCP; SCTP fields require SCTP; `udplite` rejects `coverage` `1..7` and `nochecksum`; `nochecksum` is UDP-only; `badchecksum` corrupts L4/ICMP checksum. |
 | **Payloads** | `payload "<str>"`, `hexpayload "<hex>"` | Mutually exclusive raw string (`\xNN` valid) or even-length hex octets. |
 
-### 1.5 Lean File-Based CLI Rules (`v3.9.1`)
+### 1.5 Lean File-Based CLI Rules (`v3.9.2`)
 
 - `frameassembly <INPUT.frasm> [OUTPUT.pcap] [-o|--output <FILE>]` — Compile `.frasm` (`<stem>.pcap` default, or `.pcapng`). Positional `[OUTPUT]` and `-o`/`--output` conflict.
 - `frameassembly show <INPUT>` — Print packet ladder for `.frasm`, `.pcap`, or `.pcapng` with zero disk writes.
@@ -348,5 +348,5 @@ compile {
 
 ### 3.5 Programmatic Embedding API (`frameassembly-wasm` & Rust Crate)
 
-- **`frameassembly-wasm` (`v3.9.1`, `--target web` ES Module; `4 MiB` `.frasm` / `64 MiB` PCAP cap)**: `await init({ module_or_path: wasmUrl })`, then call `validate_frasm`/`validateFrasm` (`IdeDiagnostic[]`), `inspect_frasm`/`inspectFrasm` (`PacketPreview[]`), `compile_frasm_to_pcap`/`compileFrasmToPcap` (`Uint8Array`), `compile_frasm_to_pcapng`/`compileFrasm` (`Uint8Array`), `reverse_pcap`/`reversePcap` (`ReversePcapResult`), `analyzeFrasmSymbols`, and `getFrasmLanguageData`.
-- **Rust Crate (`frameassembly = "3.9.1"`)**: `parser::{parse_program, validate_semantics}`, `backend::{compile_program, compile_program_with_metadata}`, `pcap::{serialize_classic_pcap, serialize_pcapng, serialize_pcapng_with_metadata}`, `inspect::{format_packet_ladder, summarize_frame}`, `reverse::{reverse_pcap_bytes, ReverseOutput}`, and `reverse::confidential::{scan_confidential_inventory, apply_confidential_redaction, ConfidentialInventory, ConfidentialOptions}`.
+- **`frameassembly-wasm` (`v3.9.2`, `--target web` ES Module; `4 MiB` `.frasm` / `64 MiB` PCAP cap)**: `await init({ module_or_path: wasmUrl })`, then call `validate_frasm`/`validateFrasm` (`IdeDiagnostic[]`), `inspect_frasm`/`inspectFrasm` (`PacketPreview[]`), `compile_frasm_to_pcap`/`compileFrasmToPcap` (`Uint8Array`), `compile_frasm_to_pcapng`/`compileFrasm` (`Uint8Array`), `reverse_pcap`/`reversePcap` (`ReversePcapResult`), `analyzeFrasmSymbols`, and `getFrasmLanguageData`.
+- **Rust Crate (`frameassembly = "3.9.2"`)**: `parser::{parse_program, validate_semantics}`, `backend::{compile_program, compile_program_with_metadata}`, `pcap::{serialize_classic_pcap, serialize_pcapng, serialize_pcapng_with_metadata}`, `inspect::{format_packet_ladder, summarize_frame}`, `reverse::{reverse_pcap_bytes, ReverseOutput}`, and `reverse::confidential::{scan_confidential_inventory, apply_confidential_redaction, ConfidentialInventory, ConfidentialOptions}`.

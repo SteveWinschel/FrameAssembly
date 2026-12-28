@@ -2,7 +2,7 @@
 
 [package]
 name = "frameassembly-dataset-generator"
-version = "3.9.1"
+version = "3.9.2"
 edition = "2024"
 publish = false
 description = "Deterministic offline dataset generator for the FrameAssembly AI Dataset across 1,175 L2-L7 protocols."
@@ -10,7 +10,7 @@ authors = ["Steve Winschel"]
 license = "MIT"
 
 [dependencies]
-frameassembly = { path = "../..", version = "3.9.1" }
+frameassembly = { path = "../..", version = "3.9.2" }
 miette = { version = "7.6.0", default-features = false }
 sha2 = "0.11.3"
 

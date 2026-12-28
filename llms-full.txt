@@ -1,6 +1,6 @@
-# FrameAssembly v3.9.1 — Complete LLM Prompt-Injection Reference (`llms-full.txt`)
+# FrameAssembly v3.9.2 — Complete LLM Prompt-Injection Reference (`llms-full.txt`)
 
-> **FrameAssembly** (`frameassembly` v3.9.1, MIT License, playground:
+> **FrameAssembly** (`frameassembly` v3.9.2, MIT License, playground:
 > [`https://frameassembly-lang.dev/`](https://frameassembly-lang.dev/), discovery index:
 > [`https://frameassembly-lang.dev/llms.txt`](https://frameassembly-lang.dev/llms.txt), compact prompt:
 > [`llms-small.txt`](https://github.com/SteveWinschel/FrameAssembly/blob/main/llms-small.txt), full reference:
@@ -12,7 +12,7 @@
 > decompiler across **1,175 native L2–L7 protocols** (`221` L2 / `138` L3 / `8` L4 / `808` L7) and
 > **22 capture linktypes (`23` DLTs)**.
 
-Self-contained specification for `frameassembly 3.9.1`. Companion surfaces:
+Self-contained specification for `frameassembly 3.9.2`. Companion surfaces:
 - **Typed 1,175-Protocol JSON Schema**: [`datasets/protocols.json`](https://github.com/SteveWinschel/FrameAssembly/blob/main/datasets/protocols.json).
 - **Formal Grammars**: [`grammar.ebnf`](https://raw.githubusercontent.com/SteveWinschel/FrameAssembly/main/grammar.ebnf), [`frameassembly.gbnf`](https://raw.githubusercontent.com/SteveWinschel/FrameAssembly/main/frameassembly.gbnf), [`frameassembly.lark`](https://raw.githubusercontent.com/SteveWinschel/FrameAssembly/main/frameassembly.lark).
 - **55,000-Row AI Dataset (`7` configs / `13` splits, `1,175/1,175` recall)**: [`SteveWinschel/frameassembly-ai-dataset`](https://huggingface.co/datasets/SteveWinschel/frameassembly-ai-dataset).
@@ -74,7 +74,7 @@ compile {
 
 ---
 
-## 1. Core `.frasm` v3.9.1 Language Architecture & Invariants
+## 1. Core `.frasm` v3.9.2 Language Architecture & Invariants
 
 ### 1.1 Program Structure (`host` + optional `flow` + `repeat` + `compile`)
 
@@ -120,7 +120,7 @@ compile {
 | **L4 & Options** | `srcport <u16>`, `dstport <u16>`, `transport <tcp\|udp\|sctp\|dccp\|udplite>`, `seq <u32\|u48>`, `acknum <u32\|u48>`, `win\|window <u16>`, `urgent <u16>`, `mss <u16>`, `wscale <u8>`, `sackperm`, `sackblock <u32> <u32>`, `tsval <u32>`, `tsecr <u32>`, `tcpmd5 "<hex>"`, `tfo "<hex>"`, `tcpao "<hex>"`, `mptcp "<hex>"`, `vtag <u32>`, `stream <u16>`, `ssn <u16>`, `ppid <u32>`, `tsn <u32>`, `coverage <0\|8..65535>`, `ccval <0..15>`, `cscov <0..15>`, `badchecksum`, `nochecksum`, bare `syn ack fin rst psh urg ece cwr` | `sackblock` and distinct TCP flags are repeatable; SCTP fields require `sctp`, `transport sctp`, or native-SCTP L7; `udplite` rejects `coverage` `1..7` and `nochecksum`; `nochecksum` is UDP-only; `badchecksum` corrupts L4/ICMP checksum. |
 | **Payloads** | `payload "<str>"`, `hexpayload "<hex>"` | Mutually exclusive raw string (`\xNN` allowed) or even-length hex bytes. |
 
-### 1.6 Lean File-Based CLI Contract (`v3.9.1`)
+### 1.6 Lean File-Based CLI Contract (`v3.9.2`)
 
 Install via `cargo install frameassembly`, GitHub Releases (`install.sh` / `install.ps1` / `.deb`), VS Code (`SteveWinschel.frameassembly-vscode`), or [`https://frameassembly-lang.dev/`](https://frameassembly-lang.dev/).
 
@@ -128,12 +128,12 @@ Install via `cargo install frameassembly`, GitHub Releases (`install.sh` / `inst
 - `frameassembly show <INPUT>` — Zero-disk relative-timestamp packet ladder for `.frasm`, `.pcap`, or `.pcapng`.
 - `frameassembly reverse [-c|--confidential] <INPUT.pcap> [OUTPUT.frasm] [-o|--output <FILE>]` — Decompile capture into `host1`/`host2` + flat `compile { ... }`. `-c`/`--confidential` prompts `[Y/n]` across 5 redaction categories (interactive `stdin`+`stderr` TTY required).
 - `frameassembly update` — Zero-flag Cargo or SHA-256 GitHub Release self-updater.
-- `frameassembly -h|--help` and `frameassembly -V|--version` (`frameassembly 3.9.1`).
+- `frameassembly -h|--help` and `frameassembly -V|--version` (`frameassembly 3.9.2`).
 - **Strict CLI Non-Existence Rules**: Zero stdin/stdout `-` streaming pipes (`|` / `-o -`), zero `compile`/`confidential`/`help`/`version` subcommands, and zero `-q`/`-v`/`--color`/`--json` flags. Root compile rejects `.pcap`/`.pcapng` inputs (directing to `reverse`) and `.frasm` outputs; `reverse` rejects `.pcap`/`.pcapng` outputs.
 
 ### 1.7 Anti-Hallucination Guardrail Table
 
-| Hallucinated Syntax (Invalid) | Valid FrameAssembly `v3.9.1` Syntax |
+| Hallucinated Syntax (Invalid) | Valid FrameAssembly `v3.9.2` Syntax |
 | :--- | :--- |
 | `HOST a (ipv4: 10.0.0.1/24)` | `host a { ip 10.0.0.1 }` |
 | `flow handshake { ... }` | `flow handshake(c, s) { ... }` (parentheses + params required) |
@@ -144,7 +144,7 @@ Install via `cargo install frameassembly`, GitHub Releases (`install.sh` / `inst
 | `qinq 100 200` / `# comment` / `'text'` / `;` | `qinq 100 innervlan 200` / `// comment` / `"text"` / no `;` |
 | `frameassembly compile a.frasm` or `cat a.frasm \| frameassembly -` | `frameassembly a.frasm -o a.pcap` (file paths only) |
 
-### 1.8 Semantic Validation & Protocol Guardrails (`v3.9.1`)
+### 1.8 Semantic Validation & Protocol Guardrails (`v3.9.2`)
 
 - **One Protocol Per Frame**: Emit one protocol per statement (`vlan`, `qinq`, and `mpls` work standalone or as outer wrappers).
 - **Repeatable Modifiers**: `mpls`, `sackblock`, distinct TCP flags, `srv6 sid`, `bgp community`, `dns`/`mdns`/`llmnr`/`doh` `rdata`, `http`/`sip` `header`, and `snmp1..3` `varbind`.
@@ -2557,7 +2557,7 @@ Every protocol compiles bare (`a -> b <proto>`). `[transport ...]` lists valid t
    - Defaults: `ccrc` `6`, `length` `4`, `data` `00000000`.
 ## 3. Multi-Protocol `.frasm` Practitioner Recipes
 
-All fenced `frameassembly` blocks below compile standalone under `frameassembly 3.9.1`.
+All fenced `frameassembly` blocks below compile standalone under `frameassembly 3.9.2`.
 
 ### 3.1 Campus & Industrial Layer 2 (MAC-Only Hosts, VLAN/QinQ, MPLS Stack, TSN & FCS)
 
@@ -2757,7 +2757,7 @@ frameassembly show sanitized.pcap
 - **Native-SCTP L7 (`26`) & Non-Zero Default PPIDs (`26`, excl. `sgsap` `0` + incl. `diameter` `46`)**: `ngap` (`60`), `s1ap` (`18`), `diameter` (`46`), `m3ua` (`3`), `xnap` (`61`), `f1ap` (`62`), `e1ap` (`64`), `x2ap` (`27`), `m2pa` (`5`), `m2ua` (`2`), `sua` (`4`), `iua` (`1`), `v5ua` (`6`), `dua` (`10`), `bicc` (`8`), `hnbap` (`20`), `rua` (`19`), `sbcap` (`24`), `m2ap` (`43`), `m3ap` (`44`), `lcsap` (`29`), `nbap` (`25`), `e2ap` (`70`), `q931` (`13`), `rtcdc` (`50`), `w1ap` (`73`).
 - **IPv4-Only (`28`)**: `arp`, `igmp`, `dvmrp`, `rgmp`, `cbt`, `chaos`, `egp`, `ggp`, `hmp`, `idpr`, `idprcmtp`, `ifmp`, `igap`, `il`, `irtp`, `isisipv4`, `isotp4`, `mobile`, `msnip`, `mux`, `netblt`, `nvp2`, `pup`, `rfc1241encap`, `rfc908rdp`, `st2`, `vmtp`, `xnet`.
 - **IPv6-Only (`11`)**: `ndp`, `mld`, `srv6`, `mipv6`, `shim6`, `hopopt`, `ilnp`, `ipv6frag`, `ipv6nonxt`, `ipv6opts`, `ipv6route`.
-- **Decompiler Fidelity (`v3.9.1`)**: Standalone `eth` (`0x88b5`), `llc`, and `rawip` (`253`); non-initial `fragoffset > 0` without fabricated L4 headers; 32-bit IPv6 `ipid`; NIC TX `CHECKSUM_PARTIAL` normalization; multi-chunk SCTP and coalesced TCP (`TLS`, `BGP`, `Diameter`, `OpenFlow`, `TPKT`, `Modbus/TCP`) unbundling; `u64` ns `wait` deltas; and `> 64 KiB` TSO super-frame splitting (`<= 64,000` B, `wait 0ms`).
+- **Decompiler Fidelity (`v3.9.2`)**: Standalone `eth` (`0x88b5`), `llc`, and `rawip` (`253`); non-initial `fragoffset > 0` without fabricated L4 headers; 32-bit IPv6 `ipid`; NIC TX `CHECKSUM_PARTIAL` normalization; multi-chunk SCTP and coalesced TCP (`TLS`, `BGP`, `Diameter`, `OpenFlow`, `TPKT`, `Modbus/TCP`) unbundling; `u64` ns `wait` deltas; and `> 64 KiB` TSO super-frame splitting (`<= 64,000` B, `wait 0ms`).
 
 ## 6. Formal Grammars & Pre-Output Self-Verification Checklist
 
@@ -2778,7 +2778,7 @@ frameassembly show sanitized.pcap
 
 ## 7. Programmatic Embedding API (`frameassembly-wasm` & Rust Crate)
 
-### 7.1 WebAssembly (`frameassembly-wasm` `v3.9.1`, `--target web` ES Module)
+### 7.1 WebAssembly (`frameassembly-wasm` `v3.9.2`, `--target web` ES Module)
 
 - **Caps**: `4 MiB` max `.frasm` source; `64 MiB` max capture input (`reverse_pcap`).
 - **Exports**: `validate_frasm`/`validateFrasm` (`IdeDiagnostic[]`), `inspect_frasm`/`inspectFrasm` (`PacketPreview[]`), `compile_frasm_to_pcap`/`compileFrasmToPcap` (`Uint8Array`), `compile_frasm_to_pcapng`/`compileFrasm` (`Uint8Array`), `reverse_pcap`/`reversePcap` (`ReversePcapResult`), `analyzeFrasmSymbols`, `getFrasmLanguageData`.
@@ -2805,7 +2805,7 @@ const pcapngBytes = compile_frasm_to_pcapng(source);
 const reversed = reverse_pcap(pcapngBytes);
 ```
 
-### 7.2 Public Rust Crate API (`frameassembly = "3.9.1"`)
+### 7.2 Public Rust Crate API (`frameassembly = "3.9.2"`)
 
 ```rust
 use frameassembly::backend::{compile_program, compile_program_with_metadata};

@@ -3,7 +3,7 @@ title: "FrameAssembly Documentation"
 description: "Offline, rootless compiler and reverse decompiler between .frasm code and .pcap/.pcapng captures across 1,175 native L2-L7 protocols."
 ---
 
-**FrameAssembly** (`v3.9.1`, MIT License) is a language and CLI tool for networking and cybersecurity practitioners who need deterministic `.pcap` and `.pcapng` captures without gluing together ad-hoc packet-crafting scripts or clicking through GUI editors.
+**FrameAssembly** (`v3.9.2`, MIT License) is a language and CLI tool for networking and cybersecurity practitioners who need deterministic `.pcap` and `.pcapng` captures without gluing together ad-hoc packet-crafting scripts or clicking through GUI editors.
 
 Write concise `.frasm` code using plain networking keywords, compile it offline and rootless (no `libpcap`, raw sockets, or `sudo`) for Wireshark, `tshark`, `tcpreplay`, Suricata, Zeek, Checkmk, and Zabbix — or reverse existing `.pcap` / `.pcapng` traces back into `.frasm` code to anonymize, edit, and recompile them.
 

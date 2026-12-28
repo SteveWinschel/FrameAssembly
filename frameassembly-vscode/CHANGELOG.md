@@ -2,6 +2,10 @@
 
 All notable changes to the `frameassembly-vscode` extension are documented in this file.
 
+## [3.9.2] - 2026-12-28
+- Consolidated `aarch64-apple-darwin` and `x86_64-apple-darwin` release builds into a single `macos-15` job in `.github/workflows/release.yml` to halve hosted macOS ARM64 runner queue acquisitions while preserving identical release archives and artifact names.
+- Synchronized all workspace manifests, WebAssembly package (`3.9.2`), documentation, and AI dataset metadata to `3.9.2`.
+
 ## [3.9.1] - 2026-12-27
 - Replaced manual modulo divisibility checks with `.is_multiple_of()` across the OSC Layer 7 builder, reverse roundtrip integration suite, and dataset generator to satisfy `clippy::manual_is_multiple_of` cleanly across Rust toolchains.
 - Aligned `.github/workflows/rust.yml` with `release.yml` on `dtolnay/rust-toolchain@stable` (`rustfmt`, `clippy`), synchronized `syn` `3.0.11` across all three workspace lockfiles, and updated manifests, documentation, WebAssembly package (`3.9.1`), and AI dataset metadata to `3.9.1`.

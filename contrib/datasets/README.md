@@ -32,7 +32,7 @@ scripts stay here under `contrib/datasets/` so `datasets/` remains a clean uploa
   recall in **every** individual split, zero cross-split train/test/eval leakage, expanded DPO
   modifier-hallucination categories and non-empty `compiler_help`, `datasets/protocols.json`
   `1,175`-protocol parity, zero `0x00`/`0x0D` bytes, `croissant.json` `1.0` + RAI vocabulary +
-  SHA-256 digests, HF YAML `configs` parity, and `2026-12-27` release dates.
+  SHA-256 digests, HF YAML `configs` parity, and `2026-12-28` release dates.
 - `export_parquet.py` — Optional `.jsonl` -> `.parquet` helper for all `7` configs / `13` splits
   when `pyarrow` is installed.
 - `publish.sh` — Dry-run-by-default uploader for Hugging Face Hub, Kaggle, and Zenodo `.zip`

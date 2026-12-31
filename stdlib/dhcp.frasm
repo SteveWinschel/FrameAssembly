@@ -1,0 +1,36 @@
+// FrameAssembly Standard Library — DHCP (`config { use dhcp }`)
+// Also included when loading the full standard library via `config { use std }`.
+//
+// RFC 2131 DHCPv4 DORA (Discover, Offer, Request, Ack) using pre-lease broadcast
+// addresses (`0.0.0.0 -> 255.255.255.255` / `ff:ff:ff:ff:ff:ff`) on client frames,
+// and RFC 8415 DHCPv6 SARR (Solicit, Advertise, Request, Reply) using the
+// All_DHCP_Relay_Agents_and_Servers multicast group (`ff02::1:2` / `33:33:00:01:00:02`).
+//
+// Example:
+//   config { use dhcp }
+//   host c4    { ipv4 192.0.2.10 mac 00:50:56:10:00:10 }
+//   host dhcp4 { ipv4 192.0.2.1  mac 00:50:56:10:00:01 }
+//   host c6    { ipv6 2001:db8::10 mac 00:50:56:60:00:10 }
+//   host dhcp6 { ipv6 2001:db8::1  mac 00:50:56:60:00:01 }
+//   compile {
+//       dhcpdora(c4, dhcp4, 192.0.2.50, 255.255.255.0)
+//       dhcpsarr(c6, dhcp6, 2001:db8::50)
+//   }
+
+// Runs a full DHCPv4 DORA lease exchange between client `c` and server `s`.
+// Parameters: `offeredip` (IPv4 address leased in Offer/Ack), `mask` (contiguous IPv4 netmask).
+flow dhcpdora(c, s, ipv4 offeredip, netmask mask) {
+    c -> s dhcp discover srcip 0.0.0.0 dstip 255.255.255.255 dstmac ff:ff:ff:ff:ff:ff
+    s -> c dhcp offer yiaddr offeredip subnetmask mask
+    c -> s dhcp request srcip 0.0.0.0 dstip 255.255.255.255 dstmac ff:ff:ff:ff:ff:ff
+    s -> c dhcp ack yiaddr offeredip subnetmask mask
+}
+
+// Runs a full DHCPv6 SARR lease exchange between client `c` and server `s`.
+// Parameters: `offeredip` (IPv6 address advertised and assigned in Advertise/Reply).
+flow dhcpsarr(c, s, ipv6 offeredip) {
+    c -> s dhcp solicit dstip ff02::1:2 dstmac 33:33:00:01:00:02
+    s -> c dhcp advertise yiaddr offeredip
+    c -> s dhcp request dstip ff02::1:2 dstmac 33:33:00:01:00:02
+    s -> c dhcp reply yiaddr offeredip
+}

@@ -1,6 +1,6 @@
 ---
 title: "L7 Finance, Aerospace, ERP & Misc (68)"
-description: "FrameAssembly v3.9.2 field-by-field reference for L7 Finance, Aerospace, ERP & Misc protocols (#1108-1175)."
+description: "FrameAssembly v4.0.0 field-by-field reference for L7 Finance, Aerospace, ERP & Misc protocols (#1108-1175)."
 ---
 
 Complete syntax, wire metadata, and optional modifiers for **68 protocols** (`1108–1175` of `1,175`). Every protocol compiles with zero mandatory modifiers (`a -> b <proto>`).

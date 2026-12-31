@@ -87,7 +87,7 @@ fn test_keyword_typo_and_loop_diagnostics() {
         ),
         (
             "host h1 { ip 10.0.0.1 }\nhost h2 { ip 10.0.0.2 }\nflow f(a, b) { a -> b icmp }\ncompile { loop 2 { f(h1, h2) } }\n",
-            "replace 'loop' with 'repeat'",
+            "replace 'loop' with 'iterate'",
         ),
     ];
 
@@ -333,8 +333,8 @@ fn test_inline_compile_tcp_4tuple_seq_ack_and_port_inheritance() {
 #[test]
 fn test_ll2_boundary_lookahead_contextual_keywords_as_host_and_flow_identifiers() {
     let frasm_source = r#"
-        host ip      { ip 10.20.0.1 }
-        host mac     { ip 10.20.0.2 }
+        host iphost  { ip 10.20.0.1 }
+        host machost { ip 10.20.0.2 }
         host ttl     { ip 10.20.0.3 }
         host seq     { ip 10.20.0.4 }
         host ack     { ip 10.20.0.5 }
@@ -363,13 +363,13 @@ fn test_ll2_boundary_lookahead_contextual_keywords_as_host_and_flow_identifiers(
         }
 
         compile {
-            ip -> mac tcp syn srcport 40000 dstport 80
+            iphost -> machost tcp syn srcport 40000 dstport 80
             ttl <- seq tcp syn ack
             ack -> win udp srcport 5000 dstport 5001 payload "hello"
             user <- domain http get uri "/health"
             status -> code icmp echorequest
             id <- type arp request
-            version -> ip tcp ack
+            version -> iphost tcp ack
             ack(ttl, seq)
             status(user, domain)
             version(id, type)
@@ -390,7 +390,7 @@ fn test_repeat_wait_bom_multiline_hexpayload_and_eof_comments() {
 host c { ip 10.88.0.1 mac 00:11:22:33:44:01 }
 host s { ip 10.88.0.2 mac 00:11:22:33:44:02 }
 flow burst(x, y) {
-    repeat 2 {
+    iterate 2 {
         x -> y tcp psh ack payload \"ab\" wait 2ms
     }
 }
@@ -398,7 +398,7 @@ compile {
     repeat 0 {
         c -> s arp
     }
-    repeat 2 {
+    iterate 2 {
         burst(c, s)
     }
     c -> s udp srcport 4000 dstport 5000
@@ -511,7 +511,7 @@ fn test_empty_host_declaration_rejected() {
     match err {
         CompilerError::ParseError { message, .. } => {
             assert!(
-                message.contains("must specify at least an 'ip <address>' or 'mac <address>'"),
+                message.contains("must specify at least an 'ip'/'ipv4'/'ipv6' or 'mac' field"),
                 "unexpected ParseError message: {message}"
             );
         }

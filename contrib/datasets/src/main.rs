@@ -1,13 +1,15 @@
-//! Deterministic offline dataset generator for the FrameAssembly AI Dataset (`v3.9.2`).
+//! Deterministic offline dataset generator for the FrameAssembly AI Dataset (`v4.0.0`).
 //!
 //! Emits `datasets/protocols.json` (`1,175` typed protocol and modifier schemas) alongside seven
-//! compiler-verified configurations (`13` JSONL splits, `55,000` total records) under
+//! compiler-verified configurations (`13` JSONL splits, `60,000` total records) under
 //! `datasets/data/` covering all `1,175` native L2–L7 protocols (`221` L2 / `138` L3 / `8` L4 /
 //! `808` L7) with `100%` (`1,175/1,175`) protocol-specific modifier synthesis, `100%` stratified
 //! protocol recall in **every individual split**, and strict zero cross-split train↔test/eval
 //! leakage across normalized prompts, `.frasm` outputs, and hex inputs:
 //!
-//! 1. `text_to_frasm` (`12,000` train / `2,500` test): Diverse practitioner and vibecoding prompts
+//! 1. `text_to_frasm` (`14,000` train / `3,000` test): Diverse practitioner, vibecoding, and v4.0.0
+//!    prompts (`config {}`, `random`, `sweep`, `iterate`, exact-copy `repeat`, 14-type `flow`s,
+//!    `typing static`, `host { mac <other_host> }`, `use <lib>`, `import`/`--save-key` context)
 //!    paired with compiler-verified `.frasm` programs, packet ladders, capped first-frame hex, and
 //!    native 3-turn and 5-turn multi-turn ChatML `messages`.
 //! 2. `pcap_decompile_and_redact` (`6,500` train / `2,000` test): Multi-linktype PCAPNG captures
@@ -17,13 +19,14 @@
 //!    genuinely failing `rejected` `.frasm` (protocol-specific bare-flag, snake_case underscore,
 //!    missing/multi-arg arity, out-of-range numeric/hex/enum, unsupported `transport`, and Wave-3
 //!    semantic hallucinations) carrying real `miette::Diagnostic` errors and non-empty `compiler_help`.
-//! 4. `frasm_edit_and_refactor` (`5,500` train / `2,000` test): Baseline `.frasm` + edit prompt
-//!    (VLAN/QinQ/MPLS, transport switching, IP fragmentation, IDS faults, `flow`/`repeat` refactor,
-//!    confidentiality scrub, TLS PQC / QoS upgrade) paired with verified target `.frasm`, deltas,
-//!    and native 3-turn and 5-turn multi-turn ChatML `messages`.
+//! 4. `frasm_edit_and_refactor` (`6,500` train / `2,500` test): Baseline `.frasm` + edit prompt
+//!    (VLAN/QinQ/MPLS, transport switching, IP fragmentation, IDS faults, `flow`/`iterate`/`repeat`
+//!    refactor, `config {}`, `typing static`, `sweep`, `use <lib>`, confidentiality scrub, TLS PQC /
+//!    QoS upgrade) paired with verified target `.frasm`, deltas, and native 3-turn and 5-turn
+//!    multi-turn ChatML `messages`.
 //! 5. `wire_hex_to_frasm_and_summary` (`5,000` train / `2,000` test): Bounded raw wire frame hex
 //!    paired with decompiled `.frasm`, structured `FrameSummary`, and ChatML `messages`.
-//! 6. `rlvr_verifiable_tasks` (`5,000` train / `2,000` test): Conversational RLVR (`GRPOTrainer`)
+//! 6. `rlvr_verifiable_tasks` (`5,500` train / `2,500` test): Conversational RLVR (`GRPOTrainer`)
 //!    tasks with explicit verifiable constraints (`expected_protocols`, `required_modifiers`,
 //!    `expected_linktypes`, `exact_packet_count`, `min_wire_bytes`) and verified ChatML `completion`.
 //! 7. `eval_benchmark` (`2,000` test): Held-out multi-task evaluation suite spanning all task
@@ -38,12 +41,13 @@ use std::str::FromStr as _;
 
 use frameassembly::ast::registry::{ALL_PROTOCOLS, OsiLayer, ProtocolMeta, TransportClass};
 use frameassembly::ast::{Protocol, TransportProto};
-use frameassembly::backend::{CompiledFrame, compile_program_with_metadata};
+use frameassembly::backend::{CompileOptions, CompiledFrame, compile_program_with_options};
 use frameassembly::inspect::{
     FrameSummary, format_packet_ladder_with_linktypes, inspect_frame_with_linktype,
 };
 use frameassembly::lexer::lex;
-use frameassembly::parser::{parse_program, validate_semantics};
+use frameassembly::linker::load_virtual_project;
+use frameassembly::parser::{CompileLimits, parse_program, validate_semantics};
 use frameassembly::pcap::{LINKTYPE_LINUX_SLL2, serialize_pcapng_with_linktypes};
 use frameassembly::reverse::confidential::{
     ConfidentialInventory, ConfidentialOptions, apply_confidential_redaction,
@@ -54,10 +58,10 @@ use miette::Diagnostic as _;
 use sha2::{Digest as _, Sha256};
 
 /// Dataset semantic version matching the FrameAssembly compiler release.
-const DATASET_VERSION: &str = "3.9.2";
+const DATASET_VERSION: &str = "4.0.0";
 
 /// Release date recorded across dataset cards and citation manifests.
-const RELEASE_DATE: &str = "2026-12-28";
+const RELEASE_DATE: &str = "2026-12-31";
 
 /// Canonical Hugging Face dataset repository identifier.
 const HF_REPO_ID: &str = "SteveWinschel/frameassembly-ai-dataset";
@@ -84,10 +88,10 @@ const MAX_WIRE_FRAME_HEX_CHARS: usize = 768;
 const MAX_JSONL_BYTES: u64 = 35 * 1024 * 1024;
 
 /// Target record count for `text_to_frasm/train.jsonl`.
-const TEXT_TO_FRASM_TRAIN_COUNT: usize = 12_000;
+const TEXT_TO_FRASM_TRAIN_COUNT: usize = 14_000;
 
 /// Target record count for `text_to_frasm/test.jsonl`.
-const TEXT_TO_FRASM_TEST_COUNT: usize = 2_500;
+const TEXT_TO_FRASM_TEST_COUNT: usize = 3_000;
 
 /// Target record count for `pcap_decompile_and_redact/train.jsonl`.
 const DECOMPILE_TRAIN_COUNT: usize = 6_500;
@@ -102,10 +106,10 @@ const DPO_TRAIN_COUNT: usize = 6_500;
 const DPO_TEST_COUNT: usize = 2_000;
 
 /// Target record count for `frasm_edit_and_refactor/train.jsonl`.
-const EDIT_TRAIN_COUNT: usize = 5_500;
+const EDIT_TRAIN_COUNT: usize = 6_500;
 
 /// Target record count for `frasm_edit_and_refactor/test.jsonl`.
-const EDIT_TEST_COUNT: usize = 2_000;
+const EDIT_TEST_COUNT: usize = 2_500;
 
 /// Target record count for `wire_hex_to_frasm_and_summary/train.jsonl`.
 const WIRE_HEX_TRAIN_COUNT: usize = 5_000;
@@ -114,28 +118,28 @@ const WIRE_HEX_TRAIN_COUNT: usize = 5_000;
 const WIRE_HEX_TEST_COUNT: usize = 2_000;
 
 /// Target record count for `rlvr_verifiable_tasks/train.jsonl`.
-const RLVR_TRAIN_COUNT: usize = 5_000;
+const RLVR_TRAIN_COUNT: usize = 5_500;
 
 /// Target record count for `rlvr_verifiable_tasks/test.jsonl`.
-const RLVR_TEST_COUNT: usize = 2_000;
+const RLVR_TEST_COUNT: usize = 2_500;
 
 /// Target record count for `eval_benchmark/test.jsonl`.
 const EVAL_BENCHMARK_COUNT: usize = 2_000;
 
 /// Concise canonical system prompt for `text_to_frasm` ChatML `messages`.
-const SYS_TEXT_TO_FRASM: &str = "You are a FrameAssembly (.frasm) v3.9.2 packet-capture compiler assistant. Emit valid strict-lowercase .frasm code.";
+const SYS_TEXT_TO_FRASM: &str = "You are a FrameAssembly (.frasm) v4.0.0 packet-capture compiler assistant. Emit valid strict-lowercase .frasm code.";
 
 /// Concise canonical system prompt for `pcap_decompile_and_redact` ChatML `messages`.
-const SYS_DECOMPILE_REDACT: &str = "You are a FrameAssembly (.frasm) v3.9.2 capture redaction assistant. Audit and redact confidential .frasm fields.";
+const SYS_DECOMPILE_REDACT: &str = "You are a FrameAssembly (.frasm) v4.0.0 capture redaction assistant. Audit and redact confidential .frasm fields.";
 
 /// Concise canonical system prompt for `frasm_edit_and_refactor` ChatML `messages`.
-const SYS_EDIT_REFACTOR: &str = "You are a FrameAssembly (.frasm) v3.9.2 code refactoring assistant. Apply the requested edit and emit valid .frasm.";
+const SYS_EDIT_REFACTOR: &str = "You are a FrameAssembly (.frasm) v4.0.0 code refactoring assistant. Apply the requested edit and emit valid .frasm.";
 
 /// Concise canonical system prompt for `wire_hex_to_frasm_and_summary` ChatML `messages`.
-const SYS_WIRE_HEX: &str = "You are a FrameAssembly (.frasm) v3.9.2 packet dissector assistant. Decode wire hex into valid .frasm and summary.";
+const SYS_WIRE_HEX: &str = "You are a FrameAssembly (.frasm) v4.0.0 packet dissector assistant. Decode wire hex into valid .frasm and summary.";
 
 /// Concise canonical system prompt for `rlvr_verifiable_tasks` ChatML `prompt`.
-const SYS_RLVR: &str = "You are a FrameAssembly (.frasm) v3.9.2 compiler assistant. Return valid .frasm in a ```frameassembly ... ``` block.";
+const SYS_RLVR: &str = "You are a FrameAssembly (.frasm) v4.0.0 compiler assistant. Return valid .frasm in a ```frameassembly ... ``` block.";
 
 /// Maximum retry attempts allowed when stratifying a single protocol.
 const MAX_STRATIFY_TRIES: usize = 64;
@@ -1389,15 +1393,33 @@ type TryCompileOutput = (
     Vec<Protocol>,
 );
 
-/// Non-panicking full-pipeline check (`parse_program` + `validate_semantics` + `compile_program_with_metadata`).
+/// Deterministic compile options used across offline dataset generation.
+const DATASET_COMPILE_OPTIONS: CompileOptions = CompileOptions {
+    seed_override: Some(42),
+    limits: CompileLimits::WASM,
+};
+
+/// Non-panicking full-pipeline check (`load_virtual_project` + `compile_program_with_options`).
 fn try_compile(frasm_source: &str) -> Option<TryCompileOutput> {
-    let program = parse_program(frasm_source).ok()?;
-    validate_semantics(&program, frasm_source).ok()?;
-    let (compiled_frames, host_mappings) = compile_program_with_metadata(&program).ok()?;
-    if compiled_frames.is_empty() {
-        return None;
-    }
-    Some((compiled_frames, host_mappings, program.emitted_protocols()))
+    let empty = BTreeMap::new();
+    let project = load_virtual_project(
+        "dataset.frasm",
+        frasm_source,
+        &empty,
+        false,
+        CompileLimits::WASM,
+    )
+    .ok()?;
+    project
+        .with_program(|program| {
+            let (compiled_frames, host_mappings) =
+                compile_program_with_options(program, DATASET_COMPILE_OPTIONS).ok()?;
+            if compiled_frames.is_empty() {
+                return None;
+            }
+            Some((compiled_frames, host_mappings, program.emitted_protocols()))
+        })
+        .ok()?
 }
 
 /// Extracts all built-in `.frasm` keyword tokens present outside comments and string literals.
@@ -1469,7 +1491,7 @@ fn classify_osi_layer(protocols: &[Protocol]) -> String {
     }
 }
 
-/// Compiles `frasm_source` and returns `(compiled_frames, host_mappings, emitted_protocols)`.
+/// Compiles `frasm_source` via `load_virtual_project` and returns `(compiled_frames, host_mappings, emitted_protocols)`.
 fn compile_checked(
     frasm_source: &str,
 ) -> (
@@ -1477,19 +1499,37 @@ fn compile_checked(
     Vec<(String, core::net::IpAddr)>,
     Vec<Protocol>,
 ) {
-    let program = parse_program(frasm_source)
-        .unwrap_or_else(|error| panic!("generated .frasm failed parse_program: {error}"));
-    validate_semantics(&program, frasm_source)
-        .unwrap_or_else(|error| panic!("generated .frasm failed validate_semantics: {error}"));
-    let (compiled_frames, host_mappings) =
-        compile_program_with_metadata(&program).unwrap_or_else(|error| {
-            panic!("generated .frasm failed compile_program_with_metadata: {error}")
-        });
-    assert!(
-        !compiled_frames.is_empty(),
-        "generated .frasm emitted zero frames"
-    );
-    (compiled_frames, host_mappings, program.emitted_protocols())
+    let empty = BTreeMap::new();
+    let project = load_virtual_project(
+        "dataset.frasm",
+        frasm_source,
+        &empty,
+        false,
+        CompileLimits::WASM,
+    )
+    .unwrap_or_else(|error| {
+        panic!("generated .frasm failed load_virtual_project: {error}\n{frasm_source}")
+    });
+    project
+        .with_program(|program| {
+            let (compiled_frames, host_mappings) = compile_program_with_options(
+                program,
+                DATASET_COMPILE_OPTIONS,
+            )
+            .unwrap_or_else(|error| {
+                panic!(
+                    "generated .frasm failed compile_program_with_options: {error}\n{frasm_source}"
+                )
+            });
+            assert!(
+                !compiled_frames.is_empty(),
+                "generated .frasm emitted zero frames"
+            );
+            (compiled_frames, host_mappings, program.emitted_protocols())
+        })
+        .unwrap_or_else(|error| {
+            panic!("generated .frasm failed parse_and_merge: {error}\n{frasm_source}")
+        })
 }
 
 /// Builds a [`CompiledArtifact`] from compiled frames and emitted protocols.
@@ -2821,9 +2861,20 @@ fn build_single_protocol_with_baseline(
         } else {
             format!(" wait {wait_value}{unit}")
         };
-        notes.push(format!("inside flow {flow_name} repeated {repeat_count}x"));
+        let loop_kw = if meta.default_tcp
+            || meta.is_native_sctp()
+            || matches!(meta.protocol, Protocol::Tcp | Protocol::Sctp)
+        {
+            notes.push(format!("inside flow {flow_name} iterated {repeat_count}x"));
+            "iterate"
+        } else {
+            notes.push(format!(
+                "inside flow {flow_name} exact-copy repeated {repeat_count}x"
+            ));
+            "repeat"
+        };
         format!(
-            "{host_def_a}\n{host_def_b}\nflow {flow_name}(a, b) {{\n    a -> b {}{suffix}{wait_clause}\n}}\ncompile {{\n    repeat {repeat_count} {{\n        {flow_name}({host_a}, {host_b})\n    }}\n}}",
+            "{host_def_a}\n{host_def_b}\nflow {flow_name}(a, b) {{\n    a -> b {}{suffix}{wait_clause}\n}}\ncompile {{\n    {loop_kw} {repeat_count} {{\n        {flow_name}({host_a}, {host_b})\n    }}\n}}",
             meta.keyword
         )
     } else if style == 1 && rng.next_usize(2) == 0 {
@@ -3067,10 +3118,10 @@ fn build_multi_protocol_example(
         5 => (
             "routing_control_plane",
             format!(
-                "Synthesize a .frasm routing control-plane trace with BGP, OSPF, and BFD repeated {repeat_count}x between {host_a} ({ip_a}) and {host_b} ({ip_b})."
+                "Synthesize a .frasm routing control-plane trace with BGP, OSPF, and BFD iterated {repeat_count}x between {host_a} ({ip_a}) and {host_b} ({ip_b})."
             ),
             format!(
-                "host {host_a} {{ ip {ip_a} }}\nhost {host_b} {{ ip {ip_b} }}\nflow route_sync(a, b) {{\n    a -> b bgp open asn {} holdtime 180 wait {wait_ms}ms\n    a -> b ospf hello areaid 0.0.0.0 wait {wait_ms}ms\n    a -> b bfd state 3 mydisc 101 yourdisc 202 wait {wait_ms}ms\n}}\ncompile {{\n    repeat {repeat_count} {{\n        route_sync({host_a}, {host_b})\n    }}\n}}",
+                "host {host_a} {{ ip {ip_a} }}\nhost {host_b} {{ ip {ip_b} }}\nflow route_sync(a, b) {{\n    a -> b bgp open asn {} holdtime 180 wait {wait_ms}ms\n    a -> b ospf hello areaid 0.0.0.0 wait {wait_ms}ms\n    a -> b bfd state 3 mydisc 101 yourdisc 202 wait {wait_ms}ms\n}}\ncompile {{\n    iterate {repeat_count} {{\n        route_sync({host_a}, {host_b})\n    }}\n}}",
                 65000 + (sequence % 400)
             ),
         ),
@@ -3416,7 +3467,219 @@ fn build_sensitive_capture_source(
     }
 }
 
-/// Generates Dataset 1 (`text_to_frasm`: `12,000` train / `2,500` test).
+/// Synthesizes a standalone-compilable FrameAssembly v4.0.0 `text_to_frasm` example covering
+/// `config {}`, `random`, `default*`, `capturestart`, `maxmtu`, `sweep`, `iterate`, exact-copy
+/// `repeat`, 14-type `flow`s, `typing static`, `host { mac <other_host> }`, and all 16 stdlib flows.
+fn build_v4_text_example(
+    pool: SplitPool,
+    rng: &mut DeterministicRng,
+    sequence: usize,
+    v4_idx: usize,
+) -> (String, String) {
+    let (host_a, host_b) = match pool {
+        SplitPool::Train => *rng.choose(TRAIN_HOST_PAIRS),
+        SplitPool::Test => *rng.choose(TEST_HOST_PAIRS),
+        SplitPool::Eval => *rng.choose(EVAL_HOST_PAIRS),
+    };
+    let (ip_a, ip_b) = next_ipv4_pair(pool, sequence);
+    let (ip6_a, ip6_b) = next_ipv6_pair(pool, sequence);
+    let (mac_a, mac_b) = next_mac_pair(pool, sequence);
+    let seed = 1000u64 + (sequence as u64);
+    let port_lo = 40000 + (sequence % 8000);
+    let port_hi = port_lo + 1 + (sequence % 3);
+    let vlan_id = 10 + (sequence % 3900);
+    let wait_ms = 1 + (sequence % 20);
+    let epoch_sec = 1_735_689_600u64 + (sequence as u64 % 86_400);
+    let subnet_octet = if pool.is_train() {
+        10 + (sequence % 100)
+    } else {
+        120 + (sequence % 100)
+    };
+    let domain = format!("svc{sequence}.example");
+
+    match v4_idx % 12 {
+        0 => (
+            format!(
+                "Generate a reproducible v4.0.0 .frasm capture (#{sequence}) with `randomseed {seed}`, `randomip 10.{subnet_octet}.0.0/24`, `randomwait {wait_ms}ms`, `randompayloadlength 24`, random host IPv4/MACs, and random UDP payload/wait."
+            ),
+            format!(
+                "config {{\n    randomseed {seed}\n    randomip 10.{subnet_octet}.0.0/24\n    randomwait {wait_ms}ms\n    randompayloadlength 24\n}}\nhost {host_a} {{ ipv4 random mac random }}\nhost {host_b} {{ ipv4 random mac random }}\ncompile {{\n    {host_a} -> {host_b} udp srcport {port_lo} dstport {port_hi} payload random wait random\n}}"
+            ),
+        ),
+        1 => (
+            format!(
+                "Build a v4.0.0 .frasm file (#{sequence}) demonstrating 5-tier `default*` precedence: general `defaultwait {wait_ms}ms`, `defaultttl 52`, per-protocol `defaultttl ospf 1`, `defaultwindow random perhost`, and portless `defaultttl icmp random perconnection`."
+            ),
+            format!(
+                "config {{\n    randomseed {seed}\n    defaultwait {wait_ms}ms\n    defaultttl 52\n    defaultttl ospf 1\n    defaultttl icmp random perconnection\n    defaultwindow random perhost\n}}\nhost {host_a} {{ ipv4 {ip_a} mac {mac_a} }}\nhost {host_b} {{ ipv4 {ip_b} mac {mac_b} }}\ncompile {{\n    {host_a} -> {host_b} udp srcport {port_lo} dstport {port_hi}\n    {host_a} -> {host_b} icmp echorequest\n    {host_b} -> {host_a} icmp echoreply\n    {host_a} -> {host_b} ospf\n    {host_a} -> {host_b} tcp syn srcport {port_lo} dstport 443\n}}"
+            ),
+        ),
+        2 => (
+            format!(
+                "Write a v4.0.0 .frasm program (#{sequence}) setting `capturestart {epoch_sec}` (bare Unix seconds) and `maxmtu 1500` around a VLAN {vlan_id} ICMP echo between {host_a} and {host_b}."
+            ),
+            format!(
+                "config {{\n    capturestart {epoch_sec}\n    maxmtu 1500\n}}\nhost {host_a} {{ ipv4 {ip_a} mac {mac_a} }}\nhost {host_b} {{ ipv4 {ip_b} mac {mac_b} }}\ncompile {{\n    {host_a} -> {host_b} vlan {vlan_id} icmp echorequest wait {wait_ms}ms\n    {host_b} -> {host_a} vlan {vlan_id} icmp echoreply\n}}"
+            ),
+        ),
+        3 => {
+            let asc = sequence.is_multiple_of(2);
+            let (p_start, p_end, dir_word) = if asc {
+                (port_lo, port_hi, "ascending")
+            } else {
+                (port_hi, port_lo, "descending")
+            };
+            (
+                format!(
+                    "Craft a v4.0.0 `sweep` capture (#{sequence}) probing {dir_word} TCP dstport range `{p_start}..{p_end}` and TTL range `5..3` from {host_a} to {host_b}."
+                ),
+                format!(
+                    "host {host_a} {{ ipv4 {ip_a} mac {mac_a} }}\nhost {host_b} {{ ipv4 {ip_b} mac {mac_b} }}\ncompile {{\n    sweep {{\n        {host_a} -> {host_b} tcp syn srcport {port_lo} dstport {p_start}..{p_end} wait {wait_ms}ms\n    }}\n    sweep {{\n        {host_a} -> {host_b} udp srcport {port_lo} dstport {port_hi} ttl 5..3\n    }}\n}}"
+                ),
+            )
+        }
+        4 => {
+            let count = 2 + (sequence % 3);
+            (
+                format!(
+                    "Synthesize a stateful TCP burst (#{sequence}) using v4.0.0 `iterate {count}` (NOT `repeat`) so sequence numbers advance across each packet between {host_a} and {host_b}."
+                ),
+                format!(
+                    "host {host_a} {{ ipv4 {ip_a} mac {mac_a} }}\nhost {host_b} {{ ipv4 {ip_b} mac {mac_b} }}\ncompile {{\n    {host_a} -> {host_b} tcp syn srcport {port_lo} dstport 8080 wait {wait_ms}ms\n    {host_b} -> {host_a} tcp syn ack srcport 8080 dstport {port_lo} wait {wait_ms}ms\n    {host_a} -> {host_b} tcp ack srcport {port_lo} dstport 8080 wait {wait_ms}ms\n    iterate {count} {{\n        {host_a} -> {host_b} tcp psh ack payload \"msg{sequence}\" wait {wait_ms}ms\n    }}\n}}"
+                ),
+            )
+        }
+        5 => {
+            let count = 2 + (sequence % 3);
+            (
+                format!(
+                    "Emit {count} exact byte-identical UDP keepalive copies (#{sequence}) using v4.0.0 `repeat {count}` with `{wait_ms}ms` spacing between {host_a} and {host_b}."
+                ),
+                format!(
+                    "config {{ randomseed {seed} }}\nhost {host_a} {{ ipv4 {ip_a} mac {mac_a} }}\nhost {host_b} {{ ipv4 {ip_b} mac {mac_b} }}\ncompile {{\n    repeat {count} {{\n        {host_a} -> {host_b} udp srcport {port_lo} dstport {port_hi} payload \"hb{sequence}\" wait {wait_ms}ms\n    }}\n}}"
+                ),
+            )
+        }
+        6 => (
+            format!(
+                "Write a `typing static` v4.0.0 .frasm program (#{sequence}) defining a flow covering all 14 parameter types (`host`, `ip`, `ipv4`, `ipv6`, `cidr`, `netmask`, `mac`, `port`, `vlan`, `time`, `int`, `text`, `hex`, `oid`)."
+            ),
+            format!(
+                "config {{\n    typing static\n}}\nhost {host_a} {{ ipv4 {ip_a} mac {mac_a} }}\nhost {host_b} {{ ipv4 {ip_b} mac {mac_b} }}\nflow typed{sequence}(host a, host b, ip anyip, ipv4 v4, ipv6 v6, cidr pfx, netmask mask, mac hw, port p, vlan v, time t, int n, text txt, hex raw, oid obj) {{\n    a -> b tcp syn srcport p dstport p win n vlan v wait t\n    a -> b udp payload txt\n    a -> b udp hexpayload raw\n    a -> b arp spa v4 sha hw\n    a -> b snmp2 get oid obj\n}}\ncompile {{\n    typed{sequence}({host_a}, {host_b}, {ip_a}, {ip_b}, {ip6_a}, 10.{subnet_octet}.0.0/24, 255.255.255.0, {mac_a}, {port_lo}, {vlan_id}, {wait_ms}ms, 4096, \"ok{sequence}\", hex \"deadbeef\", 1.3.6.1.2.1.1.1.0)\n}}"
+            ),
+        ),
+        7 => (
+            format!(
+                "Model two IPv4 hosts (#{sequence}) behind one shared L2 gateway MAC using v4.0.0 `mac random` on {host_a} and `mac {host_a}` aliasing on {host_b}."
+            ),
+            format!(
+                "config {{ randomseed {seed} }}\nhost {host_a} {{ ipv4 {ip_a} mac random }}\nhost {host_b} {{ ipv4 {ip_b} mac {host_a} }}\ncompile {{\n    {host_a} -> {host_b} icmp echorequest wait {wait_ms}ms\n    {host_b} -> {host_a} icmp echoreply\n}}"
+            ),
+        ),
+        8 => {
+            let (mod_name, body, dual) = match sequence % 5 {
+                0 => (
+                    "tcp",
+                    format!(
+                        "tcphandshake({host_a}, {host_b}, {port_lo}, 443)\n    tcpsend({host_a}, {host_b}, {port_lo}, 443, \"ping{sequence}\")\n    tcpclose({host_a}, {host_b}, {port_lo}, 443)"
+                    ),
+                    false,
+                ),
+                1 => (
+                    "sctp",
+                    format!(
+                        "sctphandshake({host_a}, {host_b}, 2905, 3868)\n    sctpclose({host_a}, {host_b}, 2905, 3868)"
+                    ),
+                    false,
+                ),
+                2 => (
+                    "tls",
+                    format!("tlshandshake({host_a}, {host_b}, {port_lo}, 8443, \"{domain}\")"),
+                    false,
+                ),
+                3 => (
+                    "ssh",
+                    format!("sshhandshake({host_a}, {host_b}, {port_lo}, 22)"),
+                    false,
+                ),
+                _ => (
+                    "quic",
+                    format!("quichandshake({host_a}, {host_b}, {port_lo}, 443, \"{domain}\")"),
+                    false,
+                ),
+            };
+            let _ = dual;
+            (
+                format!(
+                    "Use the embedded v4.0.0 stdlib module `use {mod_name}` (#{sequence}) to synthesize a session between {host_a} and {host_b}."
+                ),
+                format!(
+                    "config {{ use {mod_name} }}\nhost {host_a} {{ ipv4 {ip_a} mac {mac_a} }}\nhost {host_b} {{ ipv4 {ip_b} mac {mac_b} }}\ncompile {{\n    {body}\n}}"
+                ),
+            )
+        }
+        9 => match sequence % 5 {
+            0 => (
+                format!(
+                    "Use `use arp` (`arpresolve`) (#{sequence}) between IPv4 hosts {host_a} and {host_b}."
+                ),
+                format!(
+                    "config {{ use arp }}\nhost {host_a} {{ ipv4 {ip_a} mac {mac_a} }}\nhost {host_b} {{ ipv4 {ip_b} mac {mac_b} }}\ncompile {{\n    arpresolve({host_a}, {host_b})\n}}"
+                ),
+            ),
+            1 => (
+                format!(
+                    "Use `use ndp` (`ndpresolve`) (#{sequence}) between IPv6 hosts {host_a} and {host_b}."
+                ),
+                format!(
+                    "config {{ use ndp }}\nhost {host_a} {{ ipv6 {ip6_a} mac {mac_a} }}\nhost {host_b} {{ ipv6 {ip6_b} mac {mac_b} }}\ncompile {{\n    ndpresolve({host_a}, {host_b})\n}}"
+                ),
+            ),
+            2 => (
+                format!(
+                    "Use `use icmp` (`ping4` and `ping6`) (#{sequence}) between dual-stack peers."
+                ),
+                format!(
+                    "config {{ use icmp }}\nhost {host_a} {{ ipv4 {ip_a} mac {mac_a} }}\nhost {host_b} {{ ipv4 {ip_b} mac {mac_b} }}\nhost v6a_{sequence} {{ ipv6 {ip6_a} }}\nhost v6b_{sequence} {{ ipv6 {ip6_b} }}\ncompile {{\n    ping4({host_a}, {host_b})\n    ping6(v6a_{sequence}, v6b_{sequence})\n}}"
+                ),
+            ),
+            3 => (
+                format!(
+                    "Use `use dhcp` (`dhcpdora` and `dhcpsarr`) (#{sequence}) for IPv4 and IPv6 lease setup."
+                ),
+                format!(
+                    "config {{ use dhcp }}\nhost {host_a} {{ ipv4 {ip_a} mac {mac_a} }}\nhost {host_b} {{ ipv4 {ip_b} mac {mac_b} }}\nhost d6a_{sequence} {{ ipv6 {ip6_a} }}\nhost d6b_{sequence} {{ ipv6 {ip6_b} }}\ncompile {{\n    dhcpdora({host_a}, {host_b}, {ip_b}, 255.255.255.0)\n    dhcpsarr(d6a_{sequence}, d6b_{sequence}, {ip6_b})\n}}"
+                ),
+            ),
+            _ => (
+                format!(
+                    "Use `use dns` (`dnslookup4` and `dnslookup6`) (#{sequence}) to resolve `{domain}`."
+                ),
+                format!(
+                    "config {{ use dns }}\nhost {host_a} {{ ipv4 {ip_a} mac {mac_a} }}\nhost {host_b} {{ ipv4 {ip_b} mac {mac_b} }}\nhost n6a_{sequence} {{ ipv6 {ip6_a} }}\nhost n6b_{sequence} {{ ipv6 {ip6_b} }}\ncompile {{\n    dnslookup4({host_a}, {host_b}, \"{domain}\", {ip_b})\n    dnslookup6(n6a_{sequence}, n6b_{sequence}, \"{domain}\", {ip6_b})\n}}"
+                ),
+            ),
+        },
+        10 => (
+            format!(
+                "Load all 16 embedded flows with `use std` (#{sequence}) and combine `ping4`, `dnslookup4`, and `tcphandshake` between {host_a} and {host_b} with deterministic `randomseed {seed}`."
+            ),
+            format!(
+                "config {{\n    use std\n    randomseed {seed}\n}}\nhost {host_a} {{ ipv4 {ip_a} mac {mac_a} }}\nhost {host_b} {{ ipv4 {ip_b} mac {mac_b} }}\ncompile {{\n    ping4({host_a}, {host_b})\n    dnslookup4({host_a}, {host_b}, \"{domain}\", {ip_b})\n    tcphandshake({host_a}, {host_b}, {port_lo}, 443)\n}}"
+            ),
+        ),
+        _ => (
+            format!(
+                "Author a standalone v4.0.0 .frasm script (#{sequence}) ready for `frameassembly reverse -c --save-key lab.key` (and later `--key lab.key`) or multi-file `import \"common.frasm\"` refactoring, using `use std` and unquoted BGP CIDR `10.{subnet_octet}.0.0/24`."
+            ),
+            format!(
+                "config {{\n    use std\n    randomseed {seed}\n    maxmtu 1500\n}}\nhost {host_a} {{ ipv4 {ip_a} mac {mac_a} }}\nhost {host_b} {{ ipv4 {ip_b} mac {mac_b} }}\ncompile {{\n    arpresolve({host_a}, {host_b})\n    {host_a} -> {host_b} bgp update prefix 10.{subnet_octet}.0.0/24 wait {wait_ms}ms\n    tcphandshake({host_a}, {host_b}, {port_lo}, 179)\n}}"
+            ),
+        ),
+    }
+}
+
+/// Generates Dataset 1 (`text_to_frasm`: `14,000` train / `3,000` test).
 fn generate_text_to_frasm(
     schemas: &BTreeMap<&'static str, ProtocolSchema>,
     rng: &mut DeterministicRng,
@@ -3498,9 +3761,19 @@ fn generate_text_to_frasm(
         }
 
         let mut cursor = 0usize;
+        let v4_start = if pool.is_train() {
+            12_000usize
+        } else {
+            2_500usize
+        };
+        let mut v4_idx = 0usize;
         while dest.len() < target_count {
             sequence += 1;
-            let (prompt, frasm, multiturn_seed) = if dest.len().is_multiple_of(4) {
+            let (prompt, frasm, multiturn_seed) = if dest.len() >= v4_start {
+                let (vp, vf) = build_v4_text_example(pool, rng, sequence, v4_idx);
+                v4_idx += 1;
+                (vp, vf, None)
+            } else if dest.len().is_multiple_of(4) {
                 let (_, mp, mf) = build_multi_protocol_example(pool, rng, sequence);
                 (mp, mf, None)
             } else {
@@ -4925,14 +5198,22 @@ fn build_edit_pair(
 
     let repeats = 2 + (sequence % 4);
     let flow_name = format!("{}_batch_{}", meta.keyword, sequence % 97);
+    let is_stateful = meta.default_tcp
+        || meta.is_native_sctp()
+        || matches!(meta.protocol, Protocol::Tcp | Protocol::Sctp);
+    let loop_kw = if is_stateful { "iterate" } else { "repeat" };
     let target = format!(
-        "{hosts}\nflow {flow_name}(a, b) {{\n    a -> b {}{baseline_mods} wait 5ms\n}}\ncompile {{\n    repeat {repeats} {{\n        {flow_name}({host_a}, {host_b})\n    }}\n}}",
+        "{hosts}\nflow {flow_name}(a, b) {{\n    a -> b {}{baseline_mods} wait 5ms\n}}\ncompile {{\n    {loop_kw} {repeats} {{\n        {flow_name}({host_a}, {host_b})\n    }}\n}}",
         meta.keyword
     );
     EditPairSample {
-        edit_type: "flow_repeat_refactor".to_string(),
+        edit_type: if is_stateful {
+            "flow_iterate_refactor".to_string()
+        } else {
+            "flow_repeat_refactor".to_string()
+        },
         instruction: format!(
-            "Refactor this inline {} .frasm statement ({host_a} -> {host_b}) into a parameterized flow `{flow_name}(a, b)` invoked `repeat {repeats}` times with 5ms spacing.",
+            "Refactor this inline {} .frasm statement ({host_a} -> {host_b}) into a parameterized flow `{flow_name}(a, b)` invoked `{loop_kw} {repeats}` times with 5ms spacing.",
             meta.keyword
         ),
         baseline_frasm: baseline,
@@ -4940,7 +5221,95 @@ fn build_edit_pair(
     }
 }
 
-/// Generates Dataset 4 (`frasm_edit_and_refactor`: `5,500` train / `2,000` test).
+/// Synthesizes a v4.0.0 refactoring pair (`repeat -> iterate`, `config {}`, `typing static`,
+/// `sweep`, or `use <lib>` stdlib adoption).
+fn build_v4_edit_example(
+    pool: SplitPool,
+    rng: &mut DeterministicRng,
+    sequence: usize,
+    v4_idx: usize,
+) -> EditPairSample {
+    let (host_a, host_b) = match pool {
+        SplitPool::Train => *rng.choose(TRAIN_HOST_PAIRS),
+        SplitPool::Test => *rng.choose(TEST_HOST_PAIRS),
+        SplitPool::Eval => *rng.choose(EVAL_HOST_PAIRS),
+    };
+    let (ip_a, ip_b) = next_ipv4_pair(pool, sequence);
+    let (mac_a, mac_b) = next_mac_pair(pool, sequence);
+    let port_lo = 41000 + (sequence % 7000);
+    let port_hi = port_lo + 2;
+    let seed = 2000u64 + (sequence as u64);
+    let wait_ms = 1 + (sequence % 15);
+    let count = 2 + (sequence % 3);
+    let hosts = format!(
+        "host {host_a} {{ ipv4 {ip_a} mac {mac_a} }}\nhost {host_b} {{ ipv4 {ip_b} mac {mac_b} }}"
+    );
+    match v4_idx % 5 {
+        0 => EditPairSample {
+            edit_type: "v4_repeat_to_iterate_migration".to_string(),
+            instruction: format!(
+                "Migrate this stateful TCP `repeat {count}` loop (#{sequence}) to `iterate {count}` so sequence numbers advance across iterations."
+            ),
+            baseline_frasm: format!(
+                "{hosts}\ncompile {{\n    repeat {count} {{\n        {host_a} -> {host_b} tcp psh ack srcport {port_lo} dstport 8080 payload \"d{sequence}\" wait {wait_ms}ms\n    }}\n}}"
+            ),
+            target_frasm: format!(
+                "{hosts}\ncompile {{\n    iterate {count} {{\n        {host_a} -> {host_b} tcp psh ack srcport {port_lo} dstport 8080 payload \"d{sequence}\" wait {wait_ms}ms\n    }}\n}}"
+            ),
+        },
+        1 => EditPairSample {
+            edit_type: "v4_add_config_block".to_string(),
+            instruction: format!(
+                "Add a v4.0.0 `config` block (#{sequence}) with `randomseed {seed}`, `defaultwait {wait_ms}ms`, and `maxmtu 1500`."
+            ),
+            baseline_frasm: format!(
+                "{hosts}\ncompile {{\n    {host_a} -> {host_b} udp srcport {port_lo} dstport {port_hi} payload \"cfg{sequence}\"\n}}"
+            ),
+            target_frasm: format!(
+                "config {{\n    randomseed {seed}\n    defaultwait {wait_ms}ms\n    maxmtu 1500\n}}\n{hosts}\ncompile {{\n    {host_a} -> {host_b} udp srcport {port_lo} dstport {port_hi} payload \"cfg{sequence}\"\n}}"
+            ),
+        },
+        2 => EditPairSample {
+            edit_type: "v4_enable_typing_static".to_string(),
+            instruction: format!(
+                "Enable `typing static` (#{sequence}) and annotate every parameter in `probe{sequence}` with explicit v4.0.0 types."
+            ),
+            baseline_frasm: format!(
+                "{hosts}\nflow probe{sequence}(a, b, p) {{\n    a -> b tcp syn srcport p dstport 443 wait {wait_ms}ms\n}}\ncompile {{\n    probe{sequence}({host_a}, {host_b}, {port_lo})\n}}"
+            ),
+            target_frasm: format!(
+                "config {{ typing static }}\n{hosts}\nflow probe{sequence}(host a, host b, port p) {{\n    a -> b tcp syn srcport p dstport 443 wait {wait_ms}ms\n}}\ncompile {{\n    probe{sequence}({host_a}, {host_b}, {port_lo})\n}}"
+            ),
+        },
+        3 => EditPairSample {
+            edit_type: "v4_inline_to_sweep".to_string(),
+            instruction: format!(
+                "Collapse these three inline TCP SYN probes (#{sequence}) into a single v4.0.0 `sweep` block covering `dstport {port_lo}..{port_hi}`."
+            ),
+            baseline_frasm: format!(
+                "{hosts}\ncompile {{\n    {host_a} -> {host_b} tcp syn srcport {port_lo} dstport {port_lo} wait {wait_ms}ms\n    {host_a} -> {host_b} tcp syn srcport {port_lo} dstport {} wait {wait_ms}ms\n    {host_a} -> {host_b} tcp syn srcport {port_lo} dstport {port_hi} wait {wait_ms}ms\n}}",
+                port_lo + 1
+            ),
+            target_frasm: format!(
+                "{hosts}\ncompile {{\n    sweep {{\n        {host_a} -> {host_b} tcp syn srcport {port_lo} dstport {port_lo}..{port_hi} wait {wait_ms}ms\n    }}\n}}"
+            ),
+        },
+        _ => EditPairSample {
+            edit_type: "v4_stdlib_use_tcp".to_string(),
+            instruction: format!(
+                "Replace this manual 3-way TCP handshake (#{sequence}) with `config {{ use tcp }}` and `tcphandshake`."
+            ),
+            baseline_frasm: format!(
+                "{hosts}\ncompile {{\n    {host_a} -> {host_b} tcp syn srcport {port_lo} dstport 443\n    {host_b} -> {host_a} tcp syn ack srcport 443 dstport {port_lo}\n    {host_a} -> {host_b} tcp ack srcport {port_lo} dstport 443\n}}"
+            ),
+            target_frasm: format!(
+                "config {{ use tcp }}\n{hosts}\ncompile {{\n    tcphandshake({host_a}, {host_b}, {port_lo}, 443)\n}}"
+            ),
+        },
+    }
+}
+
+/// Generates Dataset 4 (`frasm_edit_and_refactor`: `6,500` train / `2,500` test).
 fn generate_edit_and_refactor(
     schemas: &BTreeMap<&'static str, ProtocolSchema>,
     rng: &mut DeterministicRng,
@@ -5106,7 +5475,12 @@ fn generate_edit_and_refactor(
         }
 
         let mut cursor = 0usize;
-        while dest.len() < target_count {
+        let v4_start = if pool.is_train() {
+            5_500usize
+        } else {
+            2_000usize
+        };
+        while dest.len() < v4_start {
             sequence += 1;
             let meta = &ALL_PROTOCOLS[cursor % ALL_PROTOCOLS.len()];
             cursor += 1;
@@ -5114,6 +5488,68 @@ fn generate_edit_and_refactor(
                 .get(meta.keyword)
                 .unwrap_or_else(|| panic!("missing ProtocolSchema for '{}'", meta.keyword));
             let _ = push_edit(meta, schema, sequence, sequence, dest, guard);
+            if dest.len().is_multiple_of(1_500) {
+                eprintln!("  [{prefix}] {}/{}", dest.len(), target_count);
+            }
+        }
+        drop(push_edit);
+
+        let mut v4_idx = 0usize;
+        while dest.len() < target_count {
+            sequence += 1;
+            let sample = build_v4_edit_example(pool, rng, sequence, v4_idx);
+            v4_idx += 1;
+            if seen_targets.contains(&sample.target_frasm) {
+                continue;
+            }
+            let single_user_turn = format!(
+                "{}\n\nBaseline .frasm:\n```frameassembly\n{}\n```",
+                sample.instruction, sample.baseline_frasm
+            );
+            if guard.conflicts(
+                pool.is_train(),
+                &[&sample.instruction, &single_user_turn],
+                &[&sample.baseline_frasm, &sample.target_frasm],
+                &[],
+            ) {
+                continue;
+            }
+            let (base_frames, _, _) = compile_checked(&sample.baseline_frasm);
+            let (tgt_frames, _, tgt_protos) = compile_checked(&sample.target_frasm);
+            let base_bytes: usize = base_frames.iter().map(|f| f.data.len()).sum();
+            let tgt_bytes: usize = tgt_frames.iter().map(|f| f.data.len()).sum();
+            let unique_keywords: BTreeSet<String> = tgt_protos
+                .iter()
+                .map(|p| protocol_meta(*p).keyword.to_string())
+                .collect();
+            guard.record(
+                pool.is_train(),
+                &[&sample.instruction, &single_user_turn],
+                &[&sample.baseline_frasm, &sample.target_frasm],
+                &[],
+            );
+            let messages = build_sft_chat_messages(
+                SYS_EDIT_REFACTOR,
+                single_user_turn,
+                format!("```frameassembly\n{}\n```", sample.target_frasm),
+            );
+            seen_targets.insert(sample.target_frasm.clone());
+            dest.push(EditRefactorRecord {
+                id: format!("{prefix}_{:05}", dest.len() + 1),
+                split: pool.split_name().to_string(),
+                edit_type: sample.edit_type,
+                instruction: sample.instruction,
+                baseline_frasm: sample.baseline_frasm,
+                target_frasm: sample.target_frasm,
+                protocols: unique_keywords.into_iter().collect(),
+                baseline_packet_count: base_frames.len(),
+                target_packet_count: tgt_frames.len(),
+                packet_delta: tgt_frames.len() as i64 - base_frames.len() as i64,
+                baseline_wire_bytes: base_bytes,
+                target_wire_bytes: tgt_bytes,
+                wire_byte_delta: tgt_bytes as i64 - base_bytes as i64,
+                messages,
+            });
             if dest.len().is_multiple_of(1_500) {
                 eprintln!("  [{prefix}] {}/{}", dest.len(), target_count);
             }
@@ -5787,13 +6223,26 @@ fn build_rlvr_candidate(
             }
             mod_parts.push(format!("wait {wait_ms}ms"));
             let suffix = format!(" {}", mod_parts.join(" "));
+            let loop_kw = if m.default_tcp
+                || m.is_native_sctp()
+                || matches!(m.protocol, Protocol::Tcp | Protocol::Sctp)
+            {
+                "iterate"
+            } else {
+                "repeat"
+            };
+            let verb = if loop_kw == "iterate" {
+                "iterated"
+            } else {
+                "exact-copy repeated"
+            };
             let frasm = format!(
-                "{host_def_a}\n{host_def_b}\nflow {flow_name}(a, b) {{\n    a -> b {}{suffix}\n}}\ncompile {{\n    repeat {repeats} {{\n        {flow_name}({host_a}, {host_b})\n    }}\n}}",
+                "{host_def_a}\n{host_def_b}\nflow {flow_name}(a, b) {{\n    a -> b {}{suffix}\n}}\ncompile {{\n    {loop_kw} {repeats} {{\n        {flow_name}({host_a}, {host_b})\n    }}\n}}",
                 m.keyword
             );
             (
                 "multi_layer_wrapper_flow".to_string(),
-                format!("encapsulated {detail_desc} flow repeated {repeats}x between {ep_desc}"),
+                format!("encapsulated {detail_desc} flow {verb} {repeats}x between {ep_desc}"),
                 frasm,
             )
         } else if mode_hint % 5 == 3 {
@@ -5971,7 +6420,7 @@ fn build_rlvr_candidate(
             "Offline CI packet test (.frasm): generate {base_desc}.\nRequired protocols: {protos_csv} | Required modifiers: {mods_csv} | Linktype(s): {lts_csv} | Frames: {exact_packet_count} | Min wire bytes: {min_wire_bytes}.\nProvide the complete program inside a ```frameassembly ... ``` block."
         ),
         5 => format!(
-            "FrameAssembly v3.9.2 verifiable prompt — target scenario: {base_desc}.\nInclude protocol(s) [{protos_csv}] and modifier/wrapper keyword(s) [{mods_csv}] so `frameassembly` compiles exactly {exact_packet_count} packet(s) (>= {min_wire_bytes} B) with linktype [{lts_csv}]. Return a single ```frameassembly ... ``` block."
+            "FrameAssembly v4.0.0 verifiable prompt — target scenario: {base_desc}.\nInclude protocol(s) [{protos_csv}] and modifier/wrapper keyword(s) [{mods_csv}] so `frameassembly` compiles exactly {exact_packet_count} packet(s) (>= {min_wire_bytes} B) with linktype [{lts_csv}]. Return a single ```frameassembly ... ``` block."
         ),
         6 => format!(
             "Protocol conformance capture request: author valid .frasm code for {base_desc}.\nConstraints checked by compiler: protocols [{protos_csv}], keywords [{mods_csv}], linktype [{lts_csv}], exact frames = {exact_packet_count}, total bytes >= {min_wire_bytes}. Emit inside ```frameassembly ... ```."
@@ -6001,7 +6450,128 @@ fn build_rlvr_candidate(
     })
 }
 
-/// Generates Dataset 6 (`rlvr_verifiable_tasks`: `5,000` train / `2,000` test).
+/// Synthesizes a deterministic v4.0.0 RLVR candidate (`config {}`, `randomseed`, `iterate`,
+/// `sweep`, exact-copy `repeat`, `typing static`, `mac` alias, or `use <lib>` stdlib flow).
+fn build_v4_rlvr_candidate(
+    pool: SplitPool,
+    rng: &mut DeterministicRng,
+    sequence: usize,
+    v4_idx: usize,
+) -> Option<RlvrCandidate> {
+    let (host_a, host_b) = match pool {
+        SplitPool::Train => *rng.choose(TRAIN_HOST_PAIRS),
+        SplitPool::Test => *rng.choose(TEST_HOST_PAIRS),
+        SplitPool::Eval => *rng.choose(EVAL_HOST_PAIRS),
+    };
+    let (ip_a, ip_b) = next_ipv4_pair(pool, sequence);
+    let (mac_a, mac_b) = next_mac_pair(pool, sequence);
+    let port_lo = 42000 + (sequence % 7000);
+    let port_hi = port_lo + 2;
+    let seed = 3000u64 + (sequence as u64);
+    let wait_ms = 1 + (sequence % 12);
+    let (task_family, desc, frasm) = match v4_idx % 6 {
+        0 => (
+            "multi_layer_wrapper_flow".to_string(),
+            format!(
+                "v4.0.0 TCP `iterate 2` burst with `config {{ randomseed {seed} maxmtu 1500 }}`"
+            ),
+            format!(
+                "config {{\n    randomseed {seed}\n    maxmtu 1500\n}}\nhost {host_a} {{ ipv4 {ip_a} mac {mac_a} }}\nhost {host_b} {{ ipv4 {ip_b} mac {mac_b} }}\ncompile {{\n    iterate 2 {{\n        {host_a} -> {host_b} tcp psh ack srcport {port_lo} dstport 8080 payload \"it{sequence}\" wait {wait_ms}ms\n    }}\n}}"
+            ),
+        ),
+        1 => (
+            "multi_layer_wrapper_flow".to_string(),
+            format!("v4.0.0 `sweep` probe over `dstport {port_lo}..{port_hi}`"),
+            format!(
+                "host {host_a} {{ ipv4 {ip_a} mac {mac_a} }}\nhost {host_b} {{ ipv4 {ip_b} mac {mac_b} }}\ncompile {{\n    sweep {{\n        {host_a} -> {host_b} tcp syn srcport {port_lo} dstport {port_lo}..{port_hi} wait {wait_ms}ms\n    }}\n}}"
+            ),
+        ),
+        2 => (
+            "single_protocol_constraints".to_string(),
+            format!("v4.0.0 exact-copy `repeat 2` UDP keepalive with `randomseed {seed}`"),
+            format!(
+                "config {{ randomseed {seed} }}\nhost {host_a} {{ ipv4 {ip_a} mac {mac_a} }}\nhost {host_b} {{ ipv4 {ip_b} mac {mac_b} }}\ncompile {{\n    repeat 2 {{\n        {host_a} -> {host_b} udp srcport {port_lo} dstport {port_hi} payload \"rp{sequence}\" wait {wait_ms}ms\n    }}\n}}"
+            ),
+        ),
+        3 => (
+            "stateful_transport_override".to_string(),
+            format!(
+                "v4.0.0 `use tcp` stdlib `tcphandshake` session with `randomseed {seed}` and `maxmtu 1500` (#{sequence})"
+            ),
+            format!(
+                "config {{\n    use tcp\n    randomseed {seed}\n    maxmtu 1500\n}}\nhost {host_a} {{ ipv4 {ip_a} mac {mac_a} }}\nhost {host_b} {{ ipv4 {ip_b} mac {mac_b} }}\ncompile {{\n    tcphandshake({host_a}, {host_b}, {port_lo}, 443)\n}}"
+            ),
+        ),
+        4 => (
+            "single_protocol_constraints".to_string(),
+            format!("v4.0.0 `typing static` parameterized ICMP flow (#{sequence})"),
+            format!(
+                "config {{ typing static }}\nhost {host_a} {{ ipv4 {ip_a} mac {mac_a} }}\nhost {host_b} {{ ipv4 {ip_b} mac {mac_b} }}\nflow p{sequence}(host a, host b, int tval) {{\n    a -> b icmp echorequest ttl tval wait {wait_ms}ms\n}}\ncompile {{\n    p{sequence}({host_a}, {host_b}, 64)\n}}"
+            ),
+        ),
+        _ => (
+            "single_protocol_constraints".to_string(),
+            format!("v4.0.0 shared `mac` alias host pair with `defaultttl 48` (#{sequence})"),
+            format!(
+                "config {{ defaultttl 48 }}\nhost {host_a} {{ ipv4 {ip_a} mac {mac_a} }}\nhost {host_b} {{ ipv4 {ip_b} mac {host_a} }}\ncompile {{\n    {host_a} -> {host_b} icmp echorequest wait {wait_ms}ms\n}}"
+            ),
+        ),
+    };
+    let (compiled_frames, _, emitted_protocols) = compile_checked(&frasm);
+    let expected_protocols: Vec<String> = emitted_protocols
+        .iter()
+        .map(|p| protocol_meta(*p).keyword.to_string())
+        .collect::<BTreeSet<_>>()
+        .into_iter()
+        .collect();
+    let expected_linktypes: Vec<u16> = compiled_frames
+        .iter()
+        .map(|f| f.linktype as u16)
+        .collect::<BTreeSet<_>>()
+        .into_iter()
+        .collect();
+    let exact_packet_count = compiled_frames.len();
+    let total_wire_bytes: usize = compiled_frames.iter().map(|f| f.data.len()).sum();
+    let min_wire_bytes = ((total_wire_bytes * 85) / 100)
+        .max(14)
+        .min(total_wire_bytes);
+    let (reference_first_frame_hex, _) =
+        encode_hex_capped(&compiled_frames[0].data, MAX_FIRST_FRAME_HEX_CHARS);
+    let structural_skip: BTreeSet<&str> = [
+        "host", "ip", "ipv4", "ipv6", "mac", "compile", "config", "use", "flow", "ns", "us", "ms",
+        "s", "m",
+    ]
+    .into_iter()
+    .collect();
+    let proto_set: BTreeSet<&str> = expected_protocols.iter().map(String::as_str).collect();
+    let required_modifiers: Vec<String> = extract_lexed_keywords(&frasm)
+        .into_iter()
+        .filter(|kw| !structural_skip.contains(kw.as_str()) && !proto_set.contains(kw.as_str()))
+        .take(5)
+        .collect();
+    if required_modifiers.is_empty() {
+        return None;
+    }
+    let protos_csv = expected_protocols.join(", ");
+    let mods_csv = required_modifiers.join(", ");
+    let user_prompt = format!(
+        "FrameAssembly v4.0.0 verifiable task: build {desc}.\nConstraints: protocols=[{protos_csv}], required_modifiers=[{mods_csv}], linktypes=[1 (Ethernet)], exact_packet_count={exact_packet_count}, min_wire_bytes={min_wire_bytes}. Return a single ```frameassembly ... ``` block."
+    );
+    Some(RlvrCandidate {
+        task_family,
+        difficulty: "medium".to_string(),
+        user_prompt,
+        reference_frasm: frasm,
+        expected_protocols,
+        required_modifiers,
+        expected_linktypes,
+        exact_packet_count,
+        min_wire_bytes,
+        reference_first_frame_hex,
+    })
+}
+
+/// Generates Dataset 6 (`rlvr_verifiable_tasks`: `5,500` train / `2,500` test).
 fn generate_rlvr_verifiable_tasks(
     schemas: &BTreeMap<&'static str, ProtocolSchema>,
     rng: &mut DeterministicRng,
@@ -6123,7 +6693,12 @@ fn generate_rlvr_verifiable_tasks(
         }
 
         let mut cursor = 0usize;
-        while dest.len() < target_count {
+        let v4_start = if pool.is_train() {
+            5_000usize
+        } else {
+            2_000usize
+        };
+        while dest.len() < v4_start {
             sequence += 1;
             if dest.len().is_multiple_of(5) {
                 let _ = try_push(None, sequence, sequence, dest, guard);
@@ -6132,6 +6707,66 @@ fn generate_rlvr_verifiable_tasks(
                 cursor += 1;
                 let _ = try_push(Some(meta), sequence, sequence, dest, guard);
             }
+            if dest.len().is_multiple_of(1_500) {
+                eprintln!("  [{prefix}] {}/{}", dest.len(), target_count);
+            }
+        }
+        drop(try_push);
+
+        let mut v4_idx = 0usize;
+        while dest.len() < target_count {
+            sequence += 1;
+            let cur_v4_idx = v4_idx;
+            v4_idx += 1;
+            let Some(cand) = build_v4_rlvr_candidate(pool, rng, sequence, cur_v4_idx) else {
+                continue;
+            };
+            if seen_frasm.contains(&cand.reference_frasm)
+                || guard.conflicts(
+                    pool.is_train(),
+                    &[&cand.user_prompt],
+                    &[&cand.reference_frasm],
+                    &[&cand.reference_first_frame_hex],
+                )
+            {
+                continue;
+            }
+            let prompt = vec![
+                ChatMessage {
+                    role: "system",
+                    content: SYS_RLVR.to_string(),
+                },
+                ChatMessage {
+                    role: "user",
+                    content: cand.user_prompt.clone(),
+                },
+            ];
+            let completion = vec![ChatMessage {
+                role: "assistant",
+                content: format!("```frameassembly\n{}\n```", cand.reference_frasm),
+            }];
+            seen_frasm.insert(cand.reference_frasm.clone());
+            guard.record(
+                pool.is_train(),
+                &[&cand.user_prompt],
+                &[&cand.reference_frasm],
+                &[&cand.reference_first_frame_hex],
+            );
+            dest.push(RlvrTaskRecord {
+                id: format!("{prefix}_{:05}", dest.len() + 1),
+                split: pool.split_name().to_string(),
+                task_family: cand.task_family,
+                difficulty: cand.difficulty,
+                prompt,
+                completion,
+                expected_protocols: cand.expected_protocols,
+                required_modifiers: cand.required_modifiers,
+                expected_linktypes: cand.expected_linktypes,
+                exact_packet_count: cand.exact_packet_count,
+                min_wire_bytes: cand.min_wire_bytes,
+                reference_frasm: cand.reference_frasm,
+                reference_first_frame_hex: cand.reference_first_frame_hex,
+            });
             if dest.len().is_multiple_of(1_500) {
                 eprintln!("  [{prefix}] {}/{}", dest.len(), target_count);
             }
@@ -6510,7 +7145,7 @@ fn build_croissant_json(metrics: &[SplitMetrics]) -> String {
   "conformsTo": "http://mlcommons.org/croissant/1.0",
   "name": "frameassembly-ai-dataset",
   "alternateName": "FrameAssembly AI Dataset",
-  "description": "55,000 compiler-verified records across 7 configurations and 13 splits covering ChatML text-to-.frasm, multi-linktype PCAPNG decompilation and five-category confidential redaction, expanded DPO compiler repair, .frasm editing/refactoring, bounded wire-hex decoding, RLVR (GRPOTrainer) verifiable tasks, and FrameAssembly-Eval across all 1,175 native L2-L7 protocols in FrameAssembly v{DATASET_VERSION}.",
+  "description": "60,000 compiler-verified records across 7 configurations and 13 splits covering ChatML text-to-.frasm (incl. v4.0.0 config, random, sweep, iterate, typed flows, mac aliases, and stdlib modules), multi-linktype PCAPNG decompilation and five-category confidential redaction, expanded DPO compiler repair, .frasm editing/refactoring, bounded wire-hex decoding, RLVR (GRPOTrainer) verifiable tasks, and FrameAssembly-Eval across all 1,175 native L2-L7 protocols in FrameAssembly v{DATASET_VERSION}.",
   "version": "{DATASET_VERSION}",
   "datePublished": "{RELEASE_DATE}",
   "license": "https://opensource.org/licenses/MIT",
@@ -6793,11 +7428,11 @@ fn build_kaggle_metadata() -> String {
   "resources": [
     {{
       "path": "data/text_to_frasm/train.jsonl",
-      "description": "Training split (12,000 rows) of ChatML prompt-to-.frasm examples covering all 1,175 L2-L7 protocols."
+      "description": "Training split (14,000 rows) of ChatML prompt-to-.frasm examples covering all 1,175 L2-L7 protocols and v4.0.0 features."
     }},
     {{
       "path": "data/text_to_frasm/test.jsonl",
-      "description": "Test split (2,500 rows) of ChatML prompt-to-.frasm examples covering all 1,175 L2-L7 protocols."
+      "description": "Test split (3,000 rows) of ChatML prompt-to-.frasm examples covering all 1,175 L2-L7 protocols and v4.0.0 features."
     }},
     {{
       "path": "data/pcap_decompile_and_redact/train.jsonl",
@@ -6817,11 +7452,11 @@ fn build_kaggle_metadata() -> String {
     }},
     {{
       "path": "data/frasm_edit_and_refactor/train.jsonl",
-      "description": "Training split (5,500 rows) of baseline-to-target .frasm edit and refactoring pairs with ChatML messages."
+      "description": "Training split (6,500 rows) of baseline-to-target .frasm edit and refactoring pairs with ChatML messages."
     }},
     {{
       "path": "data/frasm_edit_and_refactor/test.jsonl",
-      "description": "Test split (2,000 rows) of baseline-to-target .frasm edit and refactoring pairs with ChatML messages."
+      "description": "Test split (2,500 rows) of baseline-to-target .frasm edit and refactoring pairs with ChatML messages."
     }},
     {{
       "path": "data/wire_hex_to_frasm_and_summary/train.jsonl",
@@ -6833,11 +7468,11 @@ fn build_kaggle_metadata() -> String {
     }},
     {{
       "path": "data/rlvr_verifiable_tasks/train.jsonl",
-      "description": "Training split (5,000 rows) of GRPOTrainer RLVR verifiable .frasm tasks across all 1,175 protocols."
+      "description": "Training split (5,500 rows) of GRPOTrainer RLVR verifiable .frasm tasks across all 1,175 protocols."
     }},
     {{
       "path": "data/rlvr_verifiable_tasks/test.jsonl",
-      "description": "Test split (2,000 rows) of GRPOTrainer RLVR verifiable .frasm tasks across all 1,175 protocols."
+      "description": "Test split (2,500 rows) of GRPOTrainer RLVR verifiable .frasm tasks across all 1,175 protocols."
     }},
     {{
       "path": "data/eval_benchmark/test.jsonl",
@@ -6856,7 +7491,7 @@ fn build_zenodo_metadata() -> String {
   "upload_type": "dataset",
   "access_right": "open",
   "title": "FrameAssembly AI Dataset",
-  "description": "Deterministic, compiler-verified 55,000-record dataset across 7 configurations and 13 splits for training and evaluating LLMs on FrameAssembly (.frasm) packet code via ChatML SFT, multi-linktype PCAPNG decompilation and five-category confidential redaction, expanded DPO compiler repair, .frasm editing/refactoring, bounded wire-hex decoding, GRPOTrainer RLVR verifiable tasks, and the held-out FrameAssembly-Eval benchmark across all 1,175 native L2-L7 protocols.",
+  "description": "Deterministic, compiler-verified 60,000-record dataset across 7 configurations and 13 splits for training and evaluating LLMs on FrameAssembly (.frasm) packet code via ChatML SFT (incl. v4.0.0 config, random, sweep, iterate, typed flows, mac aliases, and stdlib modules), multi-linktype PCAPNG decompilation and five-category confidential redaction, expanded DPO compiler repair, .frasm editing/refactoring, bounded wire-hex decoding, GRPOTrainer RLVR verifiable tasks, and the held-out FrameAssembly-Eval benchmark across all 1,175 native L2-L7 protocols.",
   "license": "MIT",
   "version": "{DATASET_VERSION}",
   "publication_date": "{RELEASE_DATE}",
@@ -7477,7 +8112,7 @@ fn resolve_repo_root() -> PathBuf {
         .to_path_buf()
 }
 
-/// Entry point generating `protocols.json`, all seven JSONL datasets (`13` splits, `55,000` records), and metadata.
+/// Entry point generating `protocols.json`, all seven JSONL datasets (`13` splits, `60,000` records), and metadata.
 fn main() {
     assert_eq!(
         ALL_PROTOCOLS.len(),
@@ -7656,7 +8291,7 @@ fn main() {
 
     let total_records: usize = metrics.iter().map(|entry| entry.num_examples).sum();
     let total_jsonl_bytes: u64 = metrics.iter().map(|entry| entry.num_bytes).sum();
-    assert_eq!(total_records, 55_000, "total record count must be 55,000");
+    assert_eq!(total_records, 60_000, "total record count must be 60,000");
     println!("Generated {total_records} records ({total_jsonl_bytes} JSONL bytes):");
     for entry in &metrics {
         println!(

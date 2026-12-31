@@ -160,7 +160,33 @@ pub(crate) fn build_tls_client_hello_handshake(
     hs
 }
 
-/// Builds an RFC 8446 TLS 1.3 handshake record payload.
+/// Builds a bare TLS 1.3 Handshake `ServerHello` message (`0x02 || uint24 len || body`) for QUIC `CRYPTO` frames.
+pub(crate) fn build_tls_server_hello_handshake(
+    alpn: Option<&str>,
+    cs: u16,
+    keyshare: Option<&str>,
+) -> Vec<u8> {
+    let exts = build_tls_extensions(2, true, None, alpn, keyshare, &[], &[]);
+    let mut hs_body = Vec::with_capacity(64 + exts.len());
+    hs_body.extend_from_slice(&0x0303u16.to_be_bytes()); // legacy_version = TLS 1.2 (RFC 8446 §4.1.3)
+    hs_body.extend_from_slice(&[0xaa; 32]); // Server Random
+    hs_body.push(0); // legacy_session_id_echo length: 0
+    hs_body.extend_from_slice(&cs.to_be_bytes());
+    hs_body.push(0); // legacy_compression_method: 0 (null)
+    hs_body.extend_from_slice(&(exts.len() as u16).to_be_bytes());
+    hs_body.extend_from_slice(&exts);
+
+    let hs_len = hs_body.len() as u32;
+    let mut hs = Vec::with_capacity(4 + hs_body.len());
+    hs.push(2); // HandshakeType::ServerHello
+    hs.push((hs_len >> 16) as u8);
+    hs.push((hs_len >> 8) as u8);
+    hs.push(hs_len as u8);
+    hs.extend_from_slice(&hs_body);
+    hs
+}
+
+/// Builds an RFC 8446 TLS 1.3 handshake or encrypted `ApplicationData` (`ContentType = 23`) record payload.
 /// Syntax mapping: `tls [clienthello | serverhello | certificate | finished | appdata | alert] [recordversion <u16>] [handshakeversion <u16>] [sni <str>] [ciphersuite <u16>] [alpn <str>]`
 #[doc(alias = "TLS")]
 #[doc(alias = "TLS13")]
@@ -201,9 +227,11 @@ pub fn build_tls_payload(_ctx: &WireContext, spec: &TlsSpec, payload_bytes: &[u8
             b"\x00\x01\x02\x03\x04\x05\x06\x07"
         };
         let body_len = body.len().min(usize::from(u16::MAX)) as u16;
+        // RFC 8446 §5.1: TLSCiphertext always uses outer ContentType = 23 and legacy_record_version = 0x0303 (unless overridden).
+        let app_rec_ver = spec.record_version.unwrap_or(0x0303);
         let mut rec = Vec::with_capacity(5 + usize::from(body_len));
         rec.push(23); // ContentType: ApplicationData (23)
-        rec.extend_from_slice(&rec_version.to_be_bytes());
+        rec.extend_from_slice(&app_rec_ver.to_be_bytes());
         rec.extend_from_slice(&body_len.to_be_bytes());
         rec.extend_from_slice(&body[..usize::from(body_len)]);
         return rec;
@@ -305,4 +333,46 @@ pub fn build_tls_payload(_ctx: &WireContext, spec: &TlsSpec, payload_bytes: &[u8
     rec.extend_from_slice(&rec_len.to_be_bytes());
     rec.extend_from_slice(&hs[..usize::from(rec_len)]);
     rec
+}
+
+#[cfg(test)]
+#[allow(clippy::unwrap_used, reason = "unit test assertions")]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn test_tls13_appdata_and_server_hello_framing() {
+        let l2 = L2Modifiers::default();
+        let l3 = L3Modifiers::default();
+        let l4 = L4Modifiers::default();
+        let ctx = WireContext {
+            src_ip: "10.0.0.1".parse().unwrap(),
+            dst_ip: "10.0.0.2".parse().unwrap(),
+            src_mac: [0; 6],
+            dst_mac: [0; 6],
+            transport: None,
+            src_port: 50000,
+            dst_port: 443,
+            seq: None,
+            ack: None,
+            l2: &l2,
+            l3: &l3,
+            l4: &l4,
+            src_is_server: false,
+        };
+        let spec = TlsSpec {
+            is_app_data: true,
+            ciphersuite: Some(0x1301),
+            handshake_version: Some(0x0304),
+            ..TlsSpec::default()
+        };
+        let rec = build_tls_payload(&ctx, &spec, &[]);
+        assert_eq!(rec[0], 23);
+        assert_eq!(&rec[1..3], &0x0303_u16.to_be_bytes());
+        assert_eq!(u16::from_be_bytes([rec[3], rec[4]]), 8);
+
+        let sh = build_tls_server_hello_handshake(Some("h3"), 0x1301, None);
+        assert_eq!(sh[0], 2);
+        assert_eq!(&sh[4..6], &0x0303_u16.to_be_bytes());
+    }
 }

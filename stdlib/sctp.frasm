@@ -1,0 +1,31 @@
+// FrameAssembly Standard Library — SCTP (`config { use sctp }`)
+// Also included when loading the full standard library via `config { use std }`.
+//
+// RFC 9260 4-way SCTP association setup (`INIT`, `INIT-ACK`, `COOKIE-ECHO`, `COOKIE-ACK`)
+// with verification tag `0x12345678` and cookie `"FACOOKIE"`, plus 3-step graceful shutdown.
+// Pair with native SCTP L7 protocols such as `ngap`, `s1ap`, `diameter`, or `m3ua`.
+//
+// Example:
+//   config { use sctp }
+//   host gnb { ipv4 192.0.2.11    mac 00:50:56:10:00:11 }
+//   host amf { ipv4 198.51.100.20 mac 00:50:56:10:00:20 }
+//   compile {
+//       sctphandshake(gnb, amf, 38412, 38412)
+//       gnb -> amf ngap srcport 38412 dstport 38412
+//       sctpclose(gnb, amf, 38412, 38412)
+//   }
+
+// Establishes an SCTP association between `c:sport` and `s:dport` using the 4-way cookie handshake.
+flow sctphandshake(c, s, port sport, port dport) {
+    c -> s sctp init srcport sport dstport dport
+    s -> c sctp initack srcport dport dstport sport vtag 0x12345678
+    c -> s sctp cookieecho srcport sport dstport dport vtag 0x12345678 payload "FACOOKIE"
+    s -> c sctp cookieack srcport dport dstport sport vtag 0x12345678
+}
+
+// Tears down an SCTP association between `a:sport` and `b:dport` gracefully.
+flow sctpclose(a, b, port sport, port dport) {
+    a -> b sctp shutdown srcport sport dstport dport vtag 0x12345678
+    b -> a sctp shutdownack srcport dport dstport sport vtag 0x12345678
+    a -> b sctp shutdowncomplete srcport sport dstport dport vtag 0x12345678
+}

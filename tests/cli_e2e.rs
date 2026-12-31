@@ -293,7 +293,7 @@ fn test_cli_show_and_broken_pipe() {
         "host cli { ip 192.0.2.10 mac 00:11:22:33:44:01 }\n\
          host srv { ip 192.0.2.20 mac 00:11:22:33:44:02 }\n\
          compile {\n\
-             repeat 4000 {\n\
+             iterate 4000 {\n\
                  cli -> srv http get uri \"/api/v1/healthcheck/status\" hosthdr \"api.example.test\" wait 1ms\n\
              }\n\
          }\n",
@@ -390,6 +390,193 @@ fn test_all_four_shell_completion_scripts() {
         assert!(text.contains(".frasm") && text.contains(".pcap") && text.contains(".pcapng"));
         assert!(!text.contains(".fasm") && !text.contains("stdin") && !text.contains("stdout"));
     }
+}
+
+/// Verifies `> 100,000`-frame streaming `compile -> reverse -> show` (plus `BrokenPipe`).
+#[test]
+fn test_v4_streaming_120k_compile_reverse_show_and_broken_pipe() {
+    let temp = TempDir::new("stream_120k");
+    let frasm_in = temp.join("big.frasm");
+    let cap_out = temp.join("big.pcapng");
+    let rev_out = temp.join("big_rev.frasm");
+    fs::write(
+        &frasm_in,
+        "host c { ipv4 10.50.0.1 mac 00:11:22:33:44:01 }\n\
+         host s { ipv4 10.50.0.2 mac 00:11:22:33:44:02 }\n\
+         compile {\n\
+             iterate 120000 {\n\
+                 c -> s icmp echorequest wait 1ms\n\
+             }\n\
+         }\n",
+    )
+    .unwrap();
+
+    let comp = Command::new(cli_bin())
+        .args([frasm_in.to_str().unwrap(), "-o", cap_out.to_str().unwrap()])
+        .env("NO_COLOR", "1")
+        .output()
+        .expect("compile 120k");
+    assert_eq!(
+        comp.status.code(),
+        Some(0),
+        "120k compile failed: {}",
+        String::from_utf8_lossy(&comp.stderr)
+    );
+    assert!(cap_out.is_file());
+
+    let rev = Command::new(cli_bin())
+        .args([
+            "reverse",
+            cap_out.to_str().unwrap(),
+            "-o",
+            rev_out.to_str().unwrap(),
+        ])
+        .env("NO_COLOR", "1")
+        .output()
+        .expect("reverse 120k");
+    assert_eq!(
+        rev.status.code(),
+        Some(0),
+        "120k reverse failed: {}",
+        String::from_utf8_lossy(&rev.stderr)
+    );
+    let rev_text = fs::read_to_string(&rev_out).unwrap();
+    let stmt_count = rev_text.lines().filter(|l| l.contains(" -> ")).count();
+    assert_eq!(stmt_count, 120_000);
+
+    // Streaming `show` handles `BrokenPipe` cleanly with exit code 0.
+    let mut child = Command::new(cli_bin())
+        .args(["show", cap_out.to_str().unwrap()])
+        .env("NO_COLOR", "1")
+        .stdout(Stdio::piped())
+        .stderr(Stdio::piped())
+        .spawn()
+        .expect("spawn show 120k");
+    let mut head = [0u8; 32];
+    {
+        let mut out_pipe = child.stdout.take().expect("take stdout");
+        out_pipe.read_exact(&mut head).expect("read head");
+    }
+    let finished = child.wait_with_output().expect("wait show 120k");
+    assert_eq!(finished.status.code(), Some(0));
+}
+
+/// Verifies mid-stream `maxmtu` errors leave no partial file and preserve pre-existing outputs,
+/// and validates `--key` / `--save-key` CLI flag guards.
+#[test]
+fn test_v4_midstream_maxmtu_cleanup_and_keyfile_cli_guards() {
+    let temp = TempDir::new("cleanup_keys");
+    let bad_src = temp.join("mid_err.frasm");
+    fs::write(
+        &bad_src,
+        "config { maxmtu 68 }\n\
+         host c { ipv4 10.0.0.1 }\n\
+         host s { ipv4 10.0.0.2 }\n\
+         compile {\n\
+             c -> s udp payload \"ok\"\n\
+             c -> s udp payload \"01234567890123456789012345678901234567890123456789\"\n\
+         }\n",
+    )
+    .unwrap();
+
+    // New output path must not exist after mid-stream failure.
+    let new_out = temp.join("partial.pcapng");
+    let fail1 = Command::new(cli_bin())
+        .args([bad_src.to_str().unwrap(), "-o", new_out.to_str().unwrap()])
+        .env("NO_COLOR", "1")
+        .output()
+        .unwrap();
+    assert_ne!(fail1.status.code(), Some(0));
+    assert!(!new_out.exists(), "partial output file must be cleaned up");
+
+    // Pre-existing output path must stay intact byte-for-byte after mid-stream failure.
+    let existing = temp.join("keep.pcapng");
+    fs::write(&existing, b"KEEP-ME-INTACT").unwrap();
+    let fail2 = Command::new(cli_bin())
+        .args([bad_src.to_str().unwrap(), "-o", existing.to_str().unwrap()])
+        .env("NO_COLOR", "1")
+        .output()
+        .unwrap();
+    assert_ne!(fail2.status.code(), Some(0));
+    assert_eq!(fs::read(&existing).unwrap(), b"KEEP-ME-INTACT");
+
+    // `--key` and `--save-key` require `-c` and are mutually exclusive.
+    let cap = temp.join("in.pcapng");
+    let key_a = temp.join("a.key");
+    let key_b = temp.join("b.key");
+    fs::write(&cap, b"").unwrap();
+    assert_ne!(
+        Command::new(cli_bin())
+            .args([
+                "reverse",
+                "--key",
+                key_a.to_str().unwrap(),
+                cap.to_str().unwrap()
+            ])
+            .status()
+            .unwrap()
+            .code(),
+        Some(0)
+    );
+    assert_ne!(
+        Command::new(cli_bin())
+            .args([
+                "reverse",
+                "-c",
+                "--key",
+                key_a.to_str().unwrap(),
+                "--save-key",
+                key_b.to_str().unwrap(),
+                cap.to_str().unwrap(),
+            ])
+            .status()
+            .unwrap()
+            .code(),
+        Some(0)
+    );
+    // `--save-key` refuses `.pcap`/`.frasm` paths and non-TTY `-c`.
+    let bad_key = temp.join("bad.frasm");
+    let refused = Command::new(cli_bin())
+        .args([
+            "reverse",
+            "-c",
+            "--save-key",
+            bad_key.to_str().unwrap(),
+            cap.to_str().unwrap(),
+        ])
+        .env("NO_COLOR", "1")
+        .output()
+        .unwrap();
+    assert_ne!(refused.status.code(), Some(0));
+}
+
+/// Verifies `frameassembly show stdlib/tcp.frasm` validates standalone libraries cleanly while
+/// `frameassembly stdlib/tcp.frasm -o <tmp.pcap>` still rejects missing `compile { ... }`.
+#[test]
+fn test_cli_stdlib_library_show_and_compile_guard() {
+    let stdlib_tcp = repo_root().join("stdlib/tcp.frasm");
+    let show_out = run_frameassembly(&["show", stdlib_tcp.to_str().unwrap()]);
+    assert_eq!(
+        show_out.status.code(),
+        Some(0),
+        "show stdlib/tcp.frasm failed: {}",
+        String::from_utf8_lossy(&show_out.stderr)
+    );
+    let show_stdout = String::from_utf8_lossy(&show_out.stdout);
+    assert!(
+        show_stdout.contains("Validated library") && show_stdout.contains("3 flow(s)"),
+        "unexpected show output for stdlib/tcp.frasm: {show_stdout}"
+    );
+
+    let temp = TempDir::new("stdlib_compile_guard");
+    let out_pcap = temp.join("should_not_exist.pcap");
+    let comp_out = run_frameassembly(&[
+        stdlib_tcp.to_str().unwrap(),
+        "-o",
+        out_pcap.to_str().unwrap(),
+    ]);
+    assert_ne!(comp_out.status.code(), Some(0));
+    assert!(!out_pcap.exists());
 }
 
 /// Unix-specific tests for `install.sh`, Bash completion `COMPREPLY`, and hermetic `update`.
@@ -496,6 +683,41 @@ mod unix_tests {
             assert!(items.contains(&sub), "missing '{sub}'");
         }
         assert!(!items.contains(&"version") && !items.contains(&"help"));
+
+        // Verify `--key` and `--save-key` skip their filename argument in Bash positional counting.
+        fs::write(temp.join("cap.pcap"), b"").unwrap();
+        let key_out = Command::new(&bash_exe)
+            .args([
+                "-c",
+                "set -eu; source \"$1\"; COMP_WORDS=(frameassembly reverse -c --key secret.key \"\"); COMP_CWORD=5; _frameassembly; printf 'REV:%s\\n' \"${COMPREPLY[*]}\"",
+                "bash",
+            ])
+            .arg(&bash_comp)
+            .current_dir(temp.path())
+            .output()
+            .unwrap();
+        assert!(key_out.status.success());
+        let rev_text = String::from_utf8_lossy(&key_out.stdout);
+        assert!(
+            rev_text.contains("cap.pcap"),
+            "expected cap.pcap after --key secret.key, got: {rev_text}"
+        );
+        let save_out = Command::new(&bash_exe)
+            .args([
+                "-c",
+                "set -eu; source \"$1\"; COMP_WORDS=(frameassembly reverse -c --save-key out.key \"\"); COMP_CWORD=5; _frameassembly; printf 'SAVE:%s\\n' \"${COMPREPLY[*]}\"",
+                "bash",
+            ])
+            .arg(&bash_comp)
+            .current_dir(temp.path())
+            .output()
+            .unwrap();
+        assert!(save_out.status.success());
+        let save_text = String::from_utf8_lossy(&save_out.stdout);
+        assert!(
+            save_text.contains("cap.pcap"),
+            "expected cap.pcap after --save-key out.key, got: {save_text}"
+        );
     }
 
     /// Verifies hermetic `frameassembly update` rejects tampered checksums and atomically replaces on match.

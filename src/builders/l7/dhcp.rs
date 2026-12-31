@@ -253,11 +253,16 @@ pub fn build_dhcp_payload(
         ];
 
         // Option 1: Client Identifier (DUID-LL)
-        let chaddr = spec.chaddr.unwrap_or(if is_v6_server_msg {
-            ctx.dst_mac
-        } else {
-            ctx.src_mac
-        });
+        let chaddr = spec.chaddr.unwrap_or(
+            if is_v6_server_msg
+                && ctx.dst_mac != [0xFF; 6]
+                && ctx.dst_mac != [0x33, 0x33, 0x00, 0x01, 0x00, 0x02]
+            {
+                ctx.dst_mac
+            } else {
+                ctx.src_mac
+            },
+        );
         pkt.extend_from_slice(&[0, 1, 0, 10]); // Option 1, len 10
         pkt.extend_from_slice(&[0, 3, 0, 1]); // DUID-LL (type 3), HW type 1
         pkt.extend_from_slice(&chaddr);
@@ -311,5 +316,70 @@ pub fn build_dhcp_payload(
             (546, 547)
         };
         (pkt, sport, dport)
+    }
+}
+
+#[cfg(test)]
+#[allow(clippy::unwrap_used, reason = "unit test assertions")]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn test_dhcpv4_prelease_broadcast_and_dhcpv6_multicast() {
+        let l2 = L2Modifiers::default();
+        let l3 = L3Modifiers::default();
+        let l4 = L4Modifiers::default();
+        let v4_pre = WireContext {
+            src_ip: "0.0.0.0".parse().unwrap(),
+            dst_ip: "255.255.255.255".parse().unwrap(),
+            src_mac: [0x02, 0, 0, 0, 0, 1],
+            dst_mac: [0xFF; 6],
+            transport: None,
+            src_port: 68,
+            dst_port: 67,
+            seq: None,
+            ack: None,
+            l2: &l2,
+            l3: &l3,
+            l4: &l4,
+            src_is_server: false,
+        };
+        let disc = DhcpSpec {
+            is_discover: true,
+            ..DhcpSpec::default()
+        };
+        let (disc_pkt, sp, dp) = build_dhcp_payload(&v4_pre, &disc, &[]);
+        assert_eq!((sp, dp), (68, 67));
+        assert_eq!(disc_pkt[0], 1);
+        assert_eq!(&disc_pkt[10..12], &0x8000_u16.to_be_bytes());
+        assert_eq!(&disc_pkt[12..16], &[0, 0, 0, 0]);
+        assert_eq!(&disc_pkt[28..34], &[0x02, 0, 0, 0, 0, 1]);
+
+        let req = DhcpSpec {
+            is_request: true,
+            ..DhcpSpec::default()
+        };
+        let (req_pkt, rsp, rdp) = build_dhcp_payload(&v4_pre, &req, &[]);
+        assert_eq!((rsp, rdp), (68, 67));
+        assert_eq!(req_pkt[0], 1);
+        assert_eq!(&req_pkt[12..16], &[0, 0, 0, 0]);
+        assert!(dhcpv4_options_contain(&req_pkt[240..], 53));
+        assert!(dhcpv4_options_contain(&req_pkt[240..], 54));
+
+        let v6_mcast = WireContext {
+            src_ip: "fe80::1".parse().unwrap(),
+            dst_ip: "ff02::1:2".parse().unwrap(),
+            src_mac: [0x02, 0, 0, 0, 0, 2],
+            dst_mac: [0x33, 0x33, 0x00, 0x01, 0x00, 0x02],
+            ..v4_pre
+        };
+        let sol = DhcpSpec {
+            is_solicit: true,
+            ..DhcpSpec::default()
+        };
+        let (sol_pkt, v6sp, v6dp) = build_dhcp_payload(&v6_mcast, &sol, &[]);
+        assert_eq!((v6sp, v6dp), (546, 547));
+        assert_eq!(sol_pkt[0], 1);
+        assert_eq!(&sol_pkt[12..18], &[0x02, 0, 0, 0, 0, 2]);
     }
 }

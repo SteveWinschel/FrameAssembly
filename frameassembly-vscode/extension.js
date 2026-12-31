@@ -16,8 +16,12 @@ let cachedLangIndex = null;
 
 /** Case-insensitive pattern matching compiler Quick Fix hints (`replace 'old' with 'new'`). */
 const REPLACE_RE = /replace '([^']+)' with '([^']+)'/i;
+/** Global variant used to remove Quick Fix instructions from cross-file importer diagnostics. */
+const REPLACE_RE_GLOBAL = /replace '[^']+' with '[^']+'/gi;
 /** Identifier pattern matching FrameAssembly keywords and hyphenated user identifiers. */
 const WORD_RE = /[A-Za-z_][A-Za-z0-9_]*(?:-[A-Za-z0-9_]+)*/;
+/** Maximum number of virtual files loaded during a single editor validation pass. */
+const MAX_VIRTUAL_PROJECT_FILES = 128;
 
 /**
  * Formats an error value into a concise string for the Output channel.
@@ -31,6 +35,453 @@ function formatError(err) {
     return String(err.message);
   }
   return String(err);
+}
+
+/**
+ * Normalizes a slash-delimited relative or workspace path by collapsing `.` and `..` segments.
+ * Works identically on Desktop and browser Web Extension Hosts without Node's `path` module.
+ * @param {string} rawPath
+ * @returns {string}
+ */
+function normalizeSlashes(rawPath) {
+  const parts = String(rawPath || '').replace(/\\/g, '/').split('/');
+  const out = [];
+  for (const part of parts) {
+    if (!part || part === '.') continue;
+    if (part === '..') {
+      if (out.length > 0 && out[out.length - 1] !== '..') {
+        out.pop();
+      } else {
+        out.push('..');
+      }
+    } else {
+      out.push(part);
+    }
+  }
+  return out.join('/');
+}
+
+/**
+ * Splits a URI string into `{ prefix, path, suffix }` so relative import resolution preserves
+ * scheme/authority (e.g. `file://`, `vscode-vfs://repo`) as well as query/fragment components.
+ * @param {string} uriStr
+ * @returns {{ prefix: string, path: string, suffix: string }}
+ */
+function splitUri(uriStr) {
+  const str = String(uriStr || '');
+  const hashIdx = str.indexOf('#');
+  const queryIdx = str.indexOf('?');
+  let suffixStart = str.length;
+  if (queryIdx >= 0) suffixStart = Math.min(suffixStart, queryIdx);
+  if (hashIdx >= 0) suffixStart = Math.min(suffixStart, hashIdx);
+  const base = str.slice(0, suffixStart);
+  const suffix = str.slice(suffixStart);
+  const schemeMatch = /^([A-Za-z][A-Za-z0-9+.-]*:\/\/[^/?#]*)(\/.*)?$/.exec(base);
+  if (schemeMatch) {
+    return { prefix: schemeMatch[1], path: schemeMatch[2] || '/', suffix };
+  }
+  const bareSchemeMatch = /^([A-Za-z][A-Za-z0-9+.-]*:)(.*)$/.exec(base);
+  if (bareSchemeMatch && !/^[A-Za-z]:[\\/]/.test(base)) {
+    return { prefix: bareSchemeMatch[1], path: bareSchemeMatch[2] || '', suffix };
+  }
+  return { prefix: '', path: base, suffix };
+}
+
+/**
+ * Resolves a `.frasm` import path relative to the importing document URI string.
+ * @param {string} fromUriStr
+ * @param {string} importPath
+ * @returns {string}
+ */
+function resolveImportUriString(fromUriStr, importPath) {
+  const cleanedImport = String(importPath || '').replace(/\\/g, '/');
+  if (!cleanedImport) return fromUriStr;
+  if (/^[A-Za-z][A-Za-z0-9+.-]*:\/\//.test(cleanedImport)) {
+    return cleanedImport;
+  }
+  const { prefix, path, suffix } = splitUri(fromUriStr);
+  const normPath = path.replace(/\\/g, '/');
+  if (cleanedImport.startsWith('/')) {
+    return `${prefix}/${normalizeSlashes(cleanedImport)}${suffix}`;
+  }
+  const lastSlash = normPath.lastIndexOf('/');
+  const baseDir = lastSlash >= 0 ? normPath.slice(0, lastSlash) : '';
+  const isAbs = normPath.startsWith('/');
+  const joined = normalizeSlashes(baseDir ? `${baseDir}/${cleanedImport}` : cleanedImport);
+  return `${prefix}${isAbs ? '/' : ''}${joined}${suffix}`;
+}
+
+/**
+ * Computes a POSIX-style relative path for `importPath` relative to `entryBaseKey`.
+ * @param {string} fromKey
+ * @param {string} importPath
+ * @returns {string}
+ */
+function resolveVirtualKey(fromKey, importPath) {
+  const cleanedImport = String(importPath || '').replace(/\\/g, '/');
+  if (cleanedImport.startsWith('/')) {
+    return normalizeSlashes(cleanedImport);
+  }
+  const lastSlash = fromKey.lastIndexOf('/');
+  const baseDir = lastSlash >= 0 ? fromKey.slice(0, lastSlash) : '';
+  return normalizeSlashes(baseDir ? `${baseDir}/${cleanedImport}` : cleanedImport);
+}
+
+/**
+ * Unescapes common backslash escapes inside a double-quoted `.frasm` import path literal.
+ * @param {string} raw
+ * @returns {string}
+ */
+function unescapeSimpleString(raw) {
+  return String(raw || '').replace(/\\(["\\nrt])/g, (_m, ch) => {
+    if (ch === 'n') return '\n';
+    if (ch === 'r') return '\r';
+    if (ch === 't') return '\t';
+    return ch;
+  });
+}
+
+/**
+ * Scans `.frasm` source outside `//` comments and string literals to extract `import "<path>"`
+ * directives with zero-based UTF-16 ranges and detect whether any `compile` block is declared.
+ * @param {string} text
+ * @returns {{ imports: Array<{ path: string, rawPath: string, range: { startLine: number, startCol: number, endLine: number, endCol: number } }>, hasCompile: boolean }}
+ */
+function scanDocumentStructure(text) {
+  const src = String(text || '');
+  /** @type {Array<{ path: string, rawPath: string, range: { startLine: number, startCol: number, endLine: number, endCol: number } }>} */
+  const imports = [];
+  let hasCompile = false;
+  let line = 0;
+  let col = 0;
+  let i = src.charCodeAt(0) === 0xfeff ? 1 : 0;
+
+  const advanceChar = () => {
+    const ch = src[i];
+    if (ch === '\r') {
+      if (src[i + 1] === '\n') i += 2;
+      else i += 1;
+      line += 1;
+      col = 0;
+      return '\n';
+    }
+    if (ch === '\n') {
+      i += 1;
+      line += 1;
+      col = 0;
+      return '\n';
+    }
+    i += 1;
+    col += 1;
+    return ch;
+  };
+
+  /** @type {{ kind: string, value: string, startLine: number, startCol: number, endLine: number, endCol: number } | null} */
+  let prevToken = null;
+
+  while (i < src.length) {
+    const ch = src[i];
+    if (ch === ' ' || ch === '\t' || ch === '\r' || ch === '\n' || ch === '\f') {
+      advanceChar();
+      continue;
+    }
+    if (ch === '/' && src[i + 1] === '/') {
+      while (i < src.length && src[i] !== '\n' && src[i] !== '\r') advanceChar();
+      continue;
+    }
+    if (ch === '"') {
+      const startLine = line;
+      const startCol = col;
+      advanceChar();
+      let raw = '';
+      while (i < src.length && src[i] !== '\n' && src[i] !== '\r') {
+        const sc = src[i];
+        if (sc === '\\' && i + 1 < src.length) {
+          raw += advanceChar();
+          raw += advanceChar();
+        } else if (sc === '"') {
+          advanceChar();
+          break;
+        } else {
+          raw += advanceChar();
+        }
+      }
+      if (prevToken && prevToken.kind === 'word' && prevToken.value === 'import') {
+        imports.push({
+          path: unescapeSimpleString(raw),
+          rawPath: raw,
+          range: {
+            startLine: prevToken.startLine,
+            startCol: prevToken.startCol,
+            endLine: line,
+            endCol: col,
+          },
+        });
+      }
+      prevToken = { kind: 'string', value: raw, startLine, startCol, endLine: line, endCol: col };
+      continue;
+    }
+    if (/[A-Za-z_]/.test(ch)) {
+      const startLine = line;
+      const startCol = col;
+      let word = '';
+      while (i < src.length && /[A-Za-z0-9_-]/.test(src[i])) {
+        if (src[i] === '-' && src[i + 1] === '>') break;
+        word += advanceChar();
+      }
+      if (word === 'compile') hasCompile = true;
+      prevToken = { kind: 'word', value: word, startLine, startCol, endLine: line, endCol: col };
+      continue;
+    }
+    const startLine = line;
+    const startCol = col;
+    const sym = advanceChar();
+    prevToken = { kind: 'sym', value: sym, startLine, startCol, endLine: line, endCol: col };
+  }
+
+  return { imports, hasCompile };
+}
+
+/**
+ * Removes `replace 'old' with 'new'` Quick Fix phrases from cross-file diagnostic messages and
+ * help hints so `Ctrl+.` on an importer file never rewrites the wrong source buffer.
+ * @param {string} message
+ * @param {string} [help]
+ * @returns {string}
+ */
+function stripCrossFileQuickFix(message, help) {
+  const cleanMsg = String(message || 'Validation error')
+    .replace(REPLACE_RE_GLOBAL, '')
+    .replace(/\s{2,}/g, ' ')
+    .trim();
+  if (!help) return cleanMsg;
+  const keptLines = String(help)
+    .split(/\r?\n/)
+    .map((line) => line.trim())
+    .filter((line) => line.length > 0 && !REPLACE_RE.test(line));
+  if (keptLines.length === 0) return cleanMsg;
+  return `${cleanMsg}\nHelp: ${keptLines.join('\n')}`;
+}
+
+/**
+ * Normalizes a diagnostic file key for cross-file equality checks (slashes and leading `./`).
+ * @param {string} fileKey
+ * @returns {string}
+ */
+function normalizeFileKey(fileKey) {
+  return normalizeSlashes(String(fileKey || ''));
+}
+
+/**
+ * Builds a `vscode.Uri` from a string using `vscode.Uri.parse` when available, falling back to a
+ * minimal URI-like object for stripped unit-test mocks.
+ * @param {string} uriStr
+ * @returns {any}
+ */
+function parseUriSafe(uriStr) {
+  if (vscode.Uri && typeof vscode.Uri.parse === 'function') {
+    return vscode.Uri.parse(uriStr);
+  }
+  const { prefix } = splitUri(uriStr);
+  const schemeMatch = /^([A-Za-z][A-Za-z0-9+.-]*):/.exec(prefix || uriStr);
+  return {
+    scheme: schemeMatch ? schemeMatch[1] : 'file',
+    toString: () => uriStr,
+  };
+}
+
+/** Filenames of the 10 built-in FrameAssembly standard-library modules under `stdlib/`. */
+const STDLIB_FILENAMES = new Set([
+  'arp.frasm',
+  'dhcp.frasm',
+  'dns.frasm',
+  'icmp.frasm',
+  'ndp.frasm',
+  'quic.frasm',
+  'sctp.frasm',
+  'ssh.frasm',
+  'tcp.frasm',
+  'tls.frasm',
+]);
+
+/**
+ * Extracts the file name segment from a URI string, preserving the `stdlib/<name>.frasm` suffix
+ * for built-in standard-library modules so standalone editor validation allows their flow names.
+ * @param {string} uriStr
+ * @returns {string}
+ */
+function entryNameFromUri(uriStr) {
+  const { path } = splitUri(uriStr);
+  const norm = path.replace(/\\/g, '/');
+  const slash = norm.lastIndexOf('/');
+  const base = slash >= 0 ? norm.slice(slash + 1) : norm;
+  if (
+    STDLIB_FILENAMES.has(base) &&
+    (norm === `stdlib/${base}` || norm.endsWith(`/stdlib/${base}`))
+  ) {
+    return `stdlib/${base}`;
+  }
+  return base;
+}
+
+/**
+ * Finds the best importer `import "<path>"` range for a cross-file diagnostic originating in
+ * `diagFileKey`, walking `parentImportKey` up to a direct import declared in the entry document.
+ * @param {vscode.TextDocument} entryDoc
+ * @param {string} diagFileKey
+ * @param {Array<{ path: string, rawPath: string, range: { startLine: number, startCol: number, endLine: number, endCol: number } }>} entryImports
+ * @param {Map<string, string>} parentImportKey
+ * @returns {vscode.Range}
+ */
+function findCrossFileImportRange(entryDoc, diagFileKey, entryImports, parentImportKey) {
+  const target = normalizeFileKey(diagFileKey);
+  /** @type {Map<string, { startLine: number, startCol: number, endLine: number, endCol: number }>} */
+  const directByNorm = new Map();
+  for (const imp of entryImports) {
+    directByNorm.set(normalizeFileKey(imp.path), imp.range);
+  }
+  let cur = target;
+  const seen = new Set();
+  while (cur && !seen.has(cur)) {
+    seen.add(cur);
+    const hit = directByNorm.get(cur);
+    if (hit) {
+      return toSymbolRange(entryDoc, hit);
+    }
+    cur = parentImportKey.get(cur) || '';
+  }
+  if (entryImports.length > 0) {
+    return toSymbolRange(entryDoc, entryImports[0].range);
+  }
+  return clampDiagnosticRange(entryDoc, { start_line: 0, start_col: 0, end_line: 0, end_col: 0 });
+}
+
+/**
+ * Converts raw WASM `IdeDiagnostic[]` into VS Code diagnostics, preserving `DiagnosticSeverity.Warning`,
+ * routing imported-file errors onto the importer's `import "<path>"` span prefixed with
+ * `<path>:<line>:<col>:`, and stripping `replace 'old' with 'new'` Quick Fixes on cross-file entries.
+ * @param {vscode.TextDocument} doc
+ * @param {Array<any>} rawDiags
+ * @param {{ entryName: string, entryImports?: Array<any>, parentImportKey?: Map<string, string> }} [ctx]
+ * @returns {vscode.Diagnostic[]}
+ */
+function buildVscodeDiagnostics(doc, rawDiags, ctx) {
+  const entryKey = normalizeFileKey(ctx && ctx.entryName ? ctx.entryName : '');
+  const entryImports = (ctx && ctx.entryImports) || [];
+  const parentImportKey = (ctx && ctx.parentImportKey) || new Map();
+  const warnSeverity =
+    vscode.DiagnosticSeverity && vscode.DiagnosticSeverity.Warning != null
+      ? vscode.DiagnosticSeverity.Warning
+      : 1;
+  const errSeverity =
+    vscode.DiagnosticSeverity && vscode.DiagnosticSeverity.Error != null
+      ? vscode.DiagnosticSeverity.Error
+      : 0;
+
+  return (Array.isArray(rawDiags) ? rawDiags : []).map((d) => {
+    const severity = d && d.severity === 'warning' ? warnSeverity : errSeverity;
+    const rawFile = d && typeof d.file === 'string' && d.file.length > 0 ? d.file : '';
+    const normDiagFile = rawFile ? normalizeFileKey(rawFile) : '';
+    const isCrossFile = Boolean(normDiagFile && entryKey && normDiagFile !== entryKey);
+
+    if (isCrossFile) {
+      const range = findCrossFileImportRange(doc, normDiagFile, entryImports, parentImportKey);
+      const line1 = Math.max(1, (Number.isFinite(d.start_line) ? Math.trunc(d.start_line) : 0) + 1);
+      const col1 = Math.max(1, (Number.isFinite(d.start_col) ? Math.trunc(d.start_col) : 0) + 1);
+      const body = stripCrossFileQuickFix(d.message, d.help);
+      const diag = new vscode.Diagnostic(range, `${rawFile}:${line1}:${col1}: ${body}`, severity);
+      diag.source = 'FrameAssembly';
+      diag.code = 'cross-file';
+      return diag;
+    }
+
+    const range = clampDiagnosticRange(doc, d);
+    const message = d && d.help
+      ? `${d.message}\nHelp: ${d.help}`
+      : String((d && d.message) || 'Validation error');
+    const diag = new vscode.Diagnostic(range, message, severity);
+    diag.source = 'FrameAssembly';
+    return diag;
+  });
+}
+
+/**
+ * Collects transitively imported virtual files starting from `entryDoc`, preferring open dirty
+ * editor buffers (`!doc.isClosed`) over `vscode.workspace.fs.readFile`.
+ * @param {vscode.TextDocument} entryDoc
+ * @param {{ textDocuments?: Array<vscode.TextDocument>, fs?: { readFile: (uri: any) => Promise<Uint8Array> } }} workspaceApi
+ * @returns {Promise<{ entryName: string, entryImports: Array<any>, hasCompile: boolean, virtualFiles: Record<string, string>, directDepUris: Set<string>, parentImportKey: Map<string, string> }>}
+ */
+async function collectVirtualProject(entryDoc, workspaceApi) {
+  const entryUriStr = entryDoc.uri.toString();
+  const entryName = entryNameFromUri(entryUriStr) || 'main.frasm';
+  const entryText = entryDoc.getText();
+  const entryStruct = scanDocumentStructure(entryText);
+
+  /** @type {Map<string, vscode.TextDocument>} */
+  const openByUri = new Map();
+  for (const openDoc of (workspaceApi && workspaceApi.textDocuments) || []) {
+    if (openDoc && !openDoc.isClosed && openDoc.uri) {
+      openByUri.set(openDoc.uri.toString(), openDoc);
+    }
+  }
+
+  /** @type {Record<string, string>} */
+  const virtualFiles = {};
+  /** @type {Set<string>} */
+  const depUris = new Set();
+  /** @type {Map<string, string>} */
+  const parentImportKey = new Map();
+  /** @type {Set<string>} */
+  const visitedUris = new Set([entryUriStr]);
+
+  /** @type {Array<{ uriStr: string, vkey: string, imports: Array<any>, depth: number }>} */
+  const queue = [{ uriStr: entryUriStr, vkey: entryName, imports: entryStruct.imports, depth: 0 }];
+  let loadedCount = 0;
+
+  while (queue.length > 0 && loadedCount < MAX_VIRTUAL_PROJECT_FILES) {
+    const current = queue.shift();
+    if (!current) break;
+    for (const imp of current.imports) {
+      if (!imp.path) continue;
+      const targetUriStr = resolveImportUriString(current.uriStr, imp.path);
+      const targetVkey = resolveVirtualKey(current.vkey, imp.path);
+      depUris.add(targetUriStr);
+      if (current.depth > 0 && !parentImportKey.has(targetVkey)) {
+        parentImportKey.set(targetVkey, current.vkey);
+      }
+      if (visitedUris.has(targetUriStr)) continue;
+      visitedUris.add(targetUriStr);
+      if (loadedCount >= MAX_VIRTUAL_PROJECT_FILES) break;
+
+      let content = null;
+      const openBuf = openByUri.get(targetUriStr);
+      if (openBuf && !openBuf.isClosed) {
+        content = openBuf.getText();
+      } else if (workspaceApi && workspaceApi.fs && typeof workspaceApi.fs.readFile === 'function') {
+        try {
+          const bytes = await workspaceApi.fs.readFile(parseUriSafe(targetUriStr));
+          content = new TextDecoder('utf-8').decode(bytes);
+        } catch {
+          content = null;
+        }
+      }
+      if (content == null) continue;
+      loadedCount += 1;
+      virtualFiles[targetVkey] = content;
+      const nested = scanDocumentStructure(content);
+      queue.push({ uriStr: targetUriStr, vkey: targetVkey, imports: nested.imports, depth: current.depth + 1 });
+    }
+  }
+
+  return {
+    entryName,
+    entryImports: entryStruct.imports,
+    hasCompile: entryStruct.hasCompile,
+    virtualFiles,
+    directDepUris: depUris,
+    parentImportKey,
+  };
 }
 
 /**
@@ -360,6 +811,63 @@ function activate(context) {
   const debounceTimers = new Map();
   /** @type {Map<string, { version: number, symbols: any }>} */
   const symbolCache = new Map();
+  /** @type {Map<string, Set<string>>} */
+  const forwardDeps = new Map();
+  /** @type {Map<string, Set<string>>} */
+  const reverseDeps = new Map();
+
+  /**
+   * Replaces tracked import edges for `importerUri` so changes to imported library tabs
+   * re-validate all open importers without stale references.
+   * @param {string} importerUri
+   * @param {Set<string>} newDeps
+   */
+  function updateDependencyGraph(importerUri, newDeps) {
+    const prevDeps = forwardDeps.get(importerUri);
+    if (prevDeps) {
+      for (const oldDep of prevDeps) {
+        const rev = reverseDeps.get(oldDep);
+        if (rev) {
+          rev.delete(importerUri);
+          if (rev.size === 0) reverseDeps.delete(oldDep);
+        }
+      }
+    }
+    if (newDeps.size === 0) {
+      forwardDeps.delete(importerUri);
+      return;
+    }
+    forwardDeps.set(importerUri, new Set(newDeps));
+    for (const dep of newDeps) {
+      let rev = reverseDeps.get(dep);
+      if (!rev) {
+        rev = new Set();
+        reverseDeps.set(dep, rev);
+      }
+      rev.add(importerUri);
+    }
+  }
+
+  /**
+   * Re-validates any open importer documents that directly or transitively depend on `changedUri`.
+   * @param {string} changedUri
+   * @param {Set<string>} [seen]
+   */
+  function revalidateDependents(changedUri, seen = new Set()) {
+    const dependents = reverseDeps.get(changedUri);
+    if (!dependents || dependents.size === 0) return;
+    for (const importerUri of dependents) {
+      if (seen.has(importerUri)) continue;
+      seen.add(importerUri);
+      const openDoc = vscode.workspace.textDocuments.find(
+        (d) => d && !d.isClosed && d.languageId === 'frameassembly' && d.uri.toString() === importerUri
+      );
+      if (openDoc) {
+        validateDocumentNow(openDoc, false);
+        revalidateDependents(importerUri, seen);
+      }
+    }
+  }
 
   /**
    * Returns cached or freshly analyzed `IdeSymbolAnalysis` for `doc`.
@@ -378,31 +886,50 @@ function activate(context) {
   }
 
   /**
-   * Validates `doc` via WASM and updates its UTF-16 `DiagnosticCollection` entries, discarding
-   * stale results if the document was edited or closed while `ensureWasm` resolved.
+   * Validates `doc` via WASM (using virtual multi-file import resolution when available and
+   * allowing standalone library files with zero `compile {}` blocks), updates its UTF-16
+   * `DiagnosticCollection` entries, and discards stale results across async boundaries.
    * @param {vscode.TextDocument} doc
+   * @param {boolean} [notifyDependents]
    */
-  async function validateDocumentNow(doc) {
+  async function validateDocumentNow(doc, notifyDependents = true) {
     if (!doc || doc.isClosed || doc.languageId !== 'frameassembly') return;
     const expectedVersion = doc.version;
+    const docUriStr = doc.uri.toString();
     try {
       const wasm = await ensureWasm(context, outputChannel);
       if (doc.isClosed || doc.languageId !== 'frameassembly' || doc.version !== expectedVersion) {
         return;
       }
+      const validateProjectFn =
+        wasm && (wasm.validateFrasmProject || wasm.validate_frasm_project);
       const validateFn = wasm && (wasm.validateFrasm || wasm.validate_frasm);
-      if (typeof validateFn !== 'function') {
+      if (typeof validateProjectFn !== 'function' && typeof validateFn !== 'function') {
         throw new Error('FrameAssembly WASM module does not export validateFrasm');
       }
-      const rawDiags = validateFn(doc.getText()) || [];
-      const vscDiags = rawDiags.map((d) => {
-        const range = clampDiagnosticRange(doc, d);
-        const message = d.help ? `${d.message}\nHelp: ${d.help}` : String(d.message || 'Validation error');
-        const diag = new vscode.Diagnostic(range, message, vscode.DiagnosticSeverity.Error);
-        diag.source = 'FrameAssembly';
-        return diag;
+
+      const project = await collectVirtualProject(doc, vscode.workspace);
+      if (doc.isClosed || doc.languageId !== 'frameassembly' || doc.version !== expectedVersion) {
+        return;
+      }
+      updateDependencyGraph(docUriStr, project.directDepUris);
+
+      const allowLibrary = !project.hasCompile;
+      const rawDiags =
+        typeof validateProjectFn === 'function'
+          ? validateProjectFn(project.entryName, doc.getText(), project.virtualFiles, allowLibrary) || []
+          : validateFn(doc.getText()) || [];
+
+      const vscDiags = buildVscodeDiagnostics(doc, rawDiags, {
+        entryName: project.entryName,
+        entryImports: project.entryImports,
+        parentImportKey: project.parentImportKey,
       });
       diagnostics.set(doc.uri, vscDiags);
+
+      if (notifyDependents) {
+        revalidateDependents(docUriStr, new Set([docUriStr]));
+      }
     } catch (err) {
       outputChannel.appendLine(
         `[FrameAssembly] Validation error for ${doc.uri ? doc.uri.toString() : '<unknown>'}: ${formatError(err)}`
@@ -428,10 +955,10 @@ function activate(context) {
     );
   }
 
-  for (const doc of vscode.workspace.textDocuments) validateDocumentNow(doc);
+  for (const doc of vscode.workspace.textDocuments) validateDocumentNow(doc, false);
 
   context.subscriptions.push(
-    vscode.workspace.onDidOpenTextDocument(validateDocumentNow),
+    vscode.workspace.onDidOpenTextDocument((doc) => validateDocumentNow(doc, true)),
     vscode.workspace.onDidChangeTextDocument((e) => scheduleValidation(e.document)),
     vscode.workspace.onDidCloseTextDocument((doc) => {
       const key = doc.uri.toString();
@@ -441,13 +968,17 @@ function activate(context) {
         debounceTimers.delete(key);
       }
       symbolCache.delete(key);
+      updateDependencyGraph(key, new Set());
       diagnostics.delete(doc.uri);
+      revalidateDependents(key, new Set([key]));
     }),
     {
       dispose() {
         for (const t of debounceTimers.values()) clearTimeout(t);
         debounceTimers.clear();
         symbolCache.clear();
+        forwardDeps.clear();
+        reverseDeps.clear();
       },
     }
   );
@@ -462,6 +993,7 @@ function activate(context) {
           const actions = [];
           for (const diagnostic of actionContext.diagnostics) {
             if (diagnostic.source !== 'FrameAssembly') continue;
+            if (diagnostic.code === 'cross-file') continue;
             const match = REPLACE_RE.exec(diagnostic.message);
             if (!match) continue;
             const [, oldToken, newToken] = match;
@@ -772,6 +1304,13 @@ module.exports = {
     clampDiagnosticRange,
     resolveReplacementRange,
     getLineCompletionContext,
+    scanDocumentStructure,
+    stripCrossFileQuickFix,
+    resolveImportUriString,
+    resolveVirtualKey,
+    buildVscodeDiagnostics,
+    collectVirtualProject,
+    entryNameFromUri,
     __setWasmForTests,
   },
 };

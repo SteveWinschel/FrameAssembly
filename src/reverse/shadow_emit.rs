@@ -8,28 +8,761 @@
 //! [`crate::backend::state`] so redundant default fields (`srcport`, `dstport`, `seq`, `acknum`,
 //! `ttl`, `win`, and default `10ms` `wait` intervals) are elided cleanly.
 
+use alloc::collections::VecDeque;
 use alloc::format;
 use alloc::string::{String, ToString};
 use alloc::vec::Vec;
 use core::fmt::Write as _;
 use core::net::{IpAddr, Ipv4Addr};
 use std::collections::HashMap;
+use std::fs::File;
+use std::io::{BufWriter, Write as _};
+use std::path::Path;
 
 use crate::ast::{Direction, Protocol, SnmpPduType, TcpFlag, TransportProto};
 use crate::backend::is_tcp_protocol;
 use crate::backend::state::{
     Canonical4Tuple, DEFAULT_SRC_PORT, EndpointPairPorts, PortPairKey, PortQuery, SctpAssocState,
     TcpStreamState, apply_builder_port_overrides, canonical_4tuple, canonical_host_pair_idx,
-    classify_port_transport, default_dst_port, modular_seq_max, preview_pair_ports,
-    resolve_and_update_pair_ports, rotate_closed_client_port, writeback_port_slot,
+    classify_port_transport, default_dst_port, evict_sctp_associations, evict_tcp_connections,
+    modular_seq_max, preview_pair_ports, resolve_and_update_pair_ports, rotate_closed_client_port,
+    writeback_port_slot,
 };
 use crate::lexer::Token;
+use crate::pcap::AtomicOutputFile;
 
-use super::oracle::{OracleCache, insert_before_wait, verify_with_oracle_cached};
-use super::topology::{CaptureTopology, DiscoveredHost, ResolvedFrameEndpoints};
+use super::confidential::{ConfidentialInventory, ConfidentialOptions, LineRedactor};
+use super::container::CaptureStreamReader;
+use super::oracle::{
+    OracleCache, insert_before_wait, statement_parses_raw_hosts, verify_with_oracle_cached,
+};
+use super::topology::{
+    CaptureTopology, DiscoveredHost, ResolvedFrameEndpoints, StreamingTopology,
+    inspect_l2_l3_endpoints,
+};
 use super::{
     DissectedPacket, ReverseOutput, escape_frasm_string, format_mac_lower, format_payload_modifier,
+    l2,
 };
+
+/// Buffered UTF-8 output writer backed by [`AtomicOutputFile`] for atomic rename on commit.
+struct AtomicFrasmWriter {
+    /// Buffered writer wrapping the temporary sibling file (or null sink device).
+    writer: Option<BufWriter<File>>,
+    /// RAII temporary-file guard committed after `writer` is flushed and dropped.
+    guard: Option<AtomicOutputFile>,
+    /// Final destination path used in error diagnostics.
+    target_path: std::path::PathBuf,
+}
+
+impl AtomicFrasmWriter {
+    /// Opens an atomic writer for `target_path`, reusing [`AtomicOutputFile::open`].
+    fn create(target_path: &Path) -> Result<Self, String> {
+        let (guard, file) = AtomicOutputFile::open(target_path)?;
+        Ok(Self {
+            writer: Some(BufWriter::with_capacity(64 * 1024, file)),
+            guard: Some(guard),
+            target_path: target_path.to_path_buf(),
+        })
+    }
+
+    /// Writes a UTF-8 slice to the buffered output file.
+    fn write_str(&mut self, text: &str) -> Result<(), String> {
+        let writer = self
+            .writer
+            .as_mut()
+            .ok_or_else(|| String::from("Output writer already closed"))?;
+        writer.write_all(text.as_bytes()).map_err(|err| {
+            format!(
+                "Failed writing output '{}': {err}",
+                self.target_path.display()
+            )
+        })
+    }
+
+    /// Flushes and drops the buffered writer, then atomically commits [`AtomicOutputFile`].
+    fn commit(mut self) -> Result<(), String> {
+        if let Some(mut writer) = self.writer.take() {
+            writer.flush().map_err(|err| {
+                format!(
+                    "Failed flushing output '{}': {err}",
+                    self.target_path.display()
+                )
+            })?;
+            drop(writer);
+        }
+        if let Some(guard) = self.guard.take() {
+            guard.commit()?;
+        }
+        Ok(())
+    }
+}
+
+/// Streaming 2-pass reverse decompiler writing canonical lowercase `.frasm` directly to `out_path`
+/// with zero total frame or file-size cap and bounded memory.
+///
+/// # Errors
+/// Returns an error string if the input capture cannot be opened/parsed or writing `out_path` fails.
+pub fn stream_reverse_capture_file(
+    input_path: &Path,
+    out_path: &Path,
+) -> Result<ReverseOutput, String> {
+    let file = File::open(input_path).map_err(|err| {
+        format!(
+            "Failed to open capture file '{}': {err}",
+            input_path.display()
+        )
+    })?;
+    let mut capture_reader = CaptureStreamReader::new(file)?;
+
+    // Pass 1: L2/L3-only host discovery (zero L7 dissection, zero oracle).
+    let mut topology = StreamingTopology::new();
+    let mut tx_offload_frames = 0u64;
+    while let Some(frame) = capture_reader.next_frame()? {
+        let info = inspect_l2_l3_endpoints(&frame);
+        topology.observe_info(&info);
+    }
+    let mut warnings = capture_reader.finalize_warnings();
+    topology.finalize_pass1();
+
+    // Pass 2: Rewind and stream verified statements via a 1-packet lookahead slot.
+    capture_reader.rewind()?;
+    let mut out = AtomicFrasmWriter::create(out_path)?;
+    for host in &topology.hosts {
+        out.write_str(&format_host_line(host))?;
+        out.write_str("\n")?;
+    }
+    if !topology.hosts.is_empty() {
+        out.write_str("\n")?;
+    }
+    out.write_str("compile {\n")?;
+
+    let mut endpoint_ports: HashMap<PortPairKey, EndpointPairPorts> = HashMap::new();
+    let mut tcp_connections: HashMap<Canonical4Tuple, TcpStreamState> = HashMap::new();
+    let mut tcp_order: VecDeque<Canonical4Tuple> = VecDeque::new();
+    let mut sctp_associations: HashMap<Canonical4Tuple, SctpAssocState> = HashMap::new();
+    let mut sctp_order: VecDeque<Canonical4Tuple> = VecDeque::new();
+    let mut oracle_cache = OracleCache::default();
+    let mut line_buf = String::with_capacity(256);
+    let mut packet_count = 0usize;
+    let mut hexpayload_count = 0usize;
+    let mut warning_count = 0usize;
+    const MAX_STREAM_WARNINGS: usize = 64;
+
+    let mut pending: Option<(DissectedPacket, Option<String>)> = None;
+    while let Some(mut raw_frame) = capture_reader.next_frame()? {
+        let comment = raw_frame.comment.take();
+        let pkt = l2::dissect_packet(raw_frame);
+        if pkt.tx_offload_checksum {
+            tx_offload_frames += 1;
+        }
+        if let Some((prev_pkt, prev_comment)) = pending.replace((pkt, comment)) {
+            let next_ts = pending.as_ref().map(|(next_pkt, _)| next_pkt.timestamp_ns);
+            let wait_clause = next_ts
+                .and_then(|ts| quantize_wait_delta(ts.saturating_sub(prev_pkt.timestamp_ns)));
+            let endpoints = topology.resolve_packet(&prev_pkt);
+            let caller = &topology.hosts[endpoints.caller_idx.min(topology.hosts.len() - 1)];
+            let callee = &topology.hosts[endpoints.callee_idx.min(topology.hosts.len() - 1)];
+            let candidate_body = build_candidate_statement_body(
+                &prev_pkt,
+                caller,
+                callee,
+                &endpoints,
+                wait_clause.as_deref(),
+                &endpoint_ports,
+                &tcp_connections,
+                &sctp_associations,
+            );
+            let verified = verify_with_oracle_cached(
+                &prev_pkt,
+                caller,
+                callee,
+                &endpoints,
+                &candidate_body,
+                &mut oracle_cache,
+            );
+            update_shadow_state_after_statement_bounded(
+                &prev_pkt,
+                caller,
+                callee,
+                &endpoints,
+                &verified.statement_body,
+                &mut endpoint_ports,
+                &mut tcp_connections,
+                &mut tcp_order,
+                &mut sctp_associations,
+                &mut sctp_order,
+            );
+            let emitted_body = match prev_comment.as_deref().filter(|t| !t.is_empty()) {
+                Some(comment_text) => insert_before_wait(
+                    &verified.statement_body,
+                    &format!("comment \"{}\"", escape_frasm_string(comment_text)),
+                ),
+                None => verified.statement_body,
+            };
+            if emitted_body.contains(" hexpayload \"") {
+                hexpayload_count += 1;
+            }
+            if warning_count < MAX_STREAM_WARNINGS
+                && let Some(warning) =
+                    detect_unredacted_hexpayload_warning(packet_count, &prev_pkt, &emitted_body)
+            {
+                warnings.push(warning);
+                warning_count += 1;
+            }
+            let arrow = match endpoints.dir {
+                Direction::LeftToRight => "->",
+                Direction::RightToLeft => "<-",
+            };
+            line_buf.clear();
+            let _ = writeln!(
+                line_buf,
+                "    {} {arrow} {} {emitted_body}",
+                caller.name, callee.name
+            );
+            out.write_str(&line_buf)?;
+            packet_count += 1;
+        }
+    }
+
+    if let Some((last_pkt, last_comment)) = pending.take() {
+        let endpoints = topology.resolve_packet(&last_pkt);
+        let caller = &topology.hosts[endpoints.caller_idx.min(topology.hosts.len() - 1)];
+        let callee = &topology.hosts[endpoints.callee_idx.min(topology.hosts.len() - 1)];
+        let candidate_body = build_candidate_statement_body(
+            &last_pkt,
+            caller,
+            callee,
+            &endpoints,
+            None,
+            &endpoint_ports,
+            &tcp_connections,
+            &sctp_associations,
+        );
+        let verified = verify_with_oracle_cached(
+            &last_pkt,
+            caller,
+            callee,
+            &endpoints,
+            &candidate_body,
+            &mut oracle_cache,
+        );
+        update_shadow_state_after_statement_bounded(
+            &last_pkt,
+            caller,
+            callee,
+            &endpoints,
+            &verified.statement_body,
+            &mut endpoint_ports,
+            &mut tcp_connections,
+            &mut tcp_order,
+            &mut sctp_associations,
+            &mut sctp_order,
+        );
+        let emitted_body = match last_comment.as_deref().filter(|t| !t.is_empty()) {
+            Some(comment_text) => insert_before_wait(
+                &verified.statement_body,
+                &format!("comment \"{}\"", escape_frasm_string(comment_text)),
+            ),
+            None => verified.statement_body,
+        };
+        if emitted_body.contains(" hexpayload \"") {
+            hexpayload_count += 1;
+        }
+        if warning_count < MAX_STREAM_WARNINGS
+            && let Some(warning) =
+                detect_unredacted_hexpayload_warning(packet_count, &last_pkt, &emitted_body)
+        {
+            warnings.push(warning);
+        }
+        let arrow = match endpoints.dir {
+            Direction::LeftToRight => "->",
+            Direction::RightToLeft => "<-",
+        };
+        line_buf.clear();
+        let _ = writeln!(
+            line_buf,
+            "    {} {arrow} {} {emitted_body}",
+            caller.name, callee.name
+        );
+        out.write_str(&line_buf)?;
+        packet_count += 1;
+    }
+
+    out.write_str("}\n")?;
+    out.commit()?;
+
+    if tx_offload_frames > 0 {
+        warnings.push(format!(
+            "Detected OS NIC TX CHECKSUM_PARTIAL offload checksum seed on {tx_offload_frames} frame(s); normalized without emitting badchecksum"
+        ));
+    }
+    if hexpayload_count > 0 {
+        warnings.push(format!(
+            "{hexpayload_count} reversed packet(s) contain raw 'hexpayload' bytes — inspect hex payloads if redacting confidential data."
+        ));
+    }
+
+    Ok(ReverseOutput {
+        frasm: String::new(),
+        packet_count,
+        host_count: topology.hosts.len(),
+        warnings,
+    })
+}
+
+/// Streaming 2-pass confidential reverse decompiler (`reverse -c`).
+///
+/// Pass 1 dissects each frame into a single reusable scratch line to accumulate finalized
+/// `host` declarations and exact [`ConfidentialInventory`] counts with zero unredacted temp file
+/// written to disk. After `prompt_fn` resolves the key and category toggles, Pass 2 rewinds and
+/// redacts every `host` and packet line directly to `out_path` via atomic rename.
+///
+/// # Errors
+/// Returns an error string if the capture cannot be opened/parsed, `prompt_fn` fails, a redacted
+/// line fails single-line parsing, or writing `out_path` fails.
+pub fn stream_reverse_capture_file_confidential<F>(
+    input_path: &Path,
+    out_path: &Path,
+    prompt_fn: F,
+) -> Result<ReverseOutput, String>
+where
+    F: FnOnce(&ConfidentialInventory) -> Result<ConfidentialOptions, String>,
+{
+    let file = File::open(input_path).map_err(|err| {
+        format!(
+            "Failed to open capture file '{}': {err}",
+            input_path.display()
+        )
+    })?;
+    let mut capture_reader = CaptureStreamReader::new(file)?;
+
+    // Pass 1: discover topology & scan exact confidential counts in O(1) per-packet RAM.
+    let mut topo_pass1 = StreamingTopology::new();
+    let mut host_ipv6s: Vec<core::net::Ipv6Addr> = Vec::new();
+    let mut inventory = ConfidentialInventory::default();
+    let mut snmc_low24: HashMap<[u8; 3], [u8; 3]> = HashMap::new();
+    let mut tx_offload_frames = 0u64;
+
+    // Pass 1a: L2/L3 host scan so `hosts` indices match Pass 2 identically.
+    while let Some(frame) = capture_reader.next_frame()? {
+        let info = inspect_l2_l3_endpoints(&frame);
+        topo_pass1.observe_info(&info);
+    }
+    let mut warnings = capture_reader.finalize_warnings();
+    topo_pass1.finalize_pass1();
+
+    for host in &topo_pass1.hosts {
+        let host_line = format_host_line(host);
+        if let Some(IpAddr::V6(v6)) = host.ip {
+            host_ipv6s.push(v6);
+        }
+        LineRedactor::scan_host_line(&host_line, &mut inventory, &mut snmc_low24)
+            .map_err(|err| format!("confidential scan error: {err}"))?;
+    }
+
+    // Pass 1b: rewind and dissect packet-by-packet into reusable 1-line scratch string for exact counts.
+    capture_reader.rewind()?;
+    let mut topo_scan = topo_pass1;
+    let mut endpoint_ports: HashMap<PortPairKey, EndpointPairPorts> = HashMap::new();
+    let mut tcp_connections: HashMap<Canonical4Tuple, TcpStreamState> = HashMap::new();
+    let mut tcp_order: VecDeque<Canonical4Tuple> = VecDeque::new();
+    let mut sctp_associations: HashMap<Canonical4Tuple, SctpAssocState> = HashMap::new();
+    let mut sctp_order: VecDeque<Canonical4Tuple> = VecDeque::new();
+    let mut oracle_cache = OracleCache::default();
+    let mut scratch_line = String::with_capacity(256);
+    let mut pending: Option<(DissectedPacket, Option<String>)> = None;
+
+    while let Some(mut raw_frame) = capture_reader.next_frame()? {
+        let comment = raw_frame.comment.take();
+        let pkt = l2::dissect_packet(raw_frame);
+        if pkt.tx_offload_checksum {
+            tx_offload_frames += 1;
+        }
+        if let Some((prev_pkt, prev_comment)) = pending.replace((pkt, comment)) {
+            let next_ts = pending.as_ref().map(|(next_pkt, _)| next_pkt.timestamp_ns);
+            let wait_clause = next_ts
+                .and_then(|ts| quantize_wait_delta(ts.saturating_sub(prev_pkt.timestamp_ns)));
+            let endpoints = topo_scan.resolve_packet(&prev_pkt);
+            let caller = &topo_scan.hosts[endpoints.caller_idx.min(topo_scan.hosts.len() - 1)];
+            let callee = &topo_scan.hosts[endpoints.callee_idx.min(topo_scan.hosts.len() - 1)];
+            let candidate_body = build_candidate_statement_body(
+                &prev_pkt,
+                caller,
+                callee,
+                &endpoints,
+                wait_clause.as_deref(),
+                &endpoint_ports,
+                &tcp_connections,
+                &sctp_associations,
+            );
+            let verified = verify_with_oracle_cached(
+                &prev_pkt,
+                caller,
+                callee,
+                &endpoints,
+                &candidate_body,
+                &mut oracle_cache,
+            );
+            update_shadow_state_after_statement_bounded(
+                &prev_pkt,
+                caller,
+                callee,
+                &endpoints,
+                &verified.statement_body,
+                &mut endpoint_ports,
+                &mut tcp_connections,
+                &mut tcp_order,
+                &mut sctp_associations,
+                &mut sctp_order,
+            );
+            let emitted_body = match prev_comment.as_deref().filter(|t| !t.is_empty()) {
+                Some(comment_text) => insert_before_wait(
+                    &verified.statement_body,
+                    &format!("comment \"{}\"", escape_frasm_string(comment_text)),
+                ),
+                None => verified.statement_body,
+            };
+            let arrow = match endpoints.dir {
+                Direction::LeftToRight => "->",
+                Direction::RightToLeft => "<-",
+            };
+            scratch_line.clear();
+            let _ = write!(
+                scratch_line,
+                "    {} {arrow} {} {emitted_body}",
+                caller.name, callee.name
+            );
+            LineRedactor::scan_statement_line(&scratch_line, &mut inventory, &mut snmc_low24)
+                .map_err(|err| format!("confidential scan error: {err}"))?;
+        }
+    }
+    if let Some((last_pkt, last_comment)) = pending.take() {
+        let endpoints = topo_scan.resolve_packet(&last_pkt);
+        let caller = &topo_scan.hosts[endpoints.caller_idx.min(topo_scan.hosts.len() - 1)];
+        let callee = &topo_scan.hosts[endpoints.callee_idx.min(topo_scan.hosts.len() - 1)];
+        let candidate_body = build_candidate_statement_body(
+            &last_pkt,
+            caller,
+            callee,
+            &endpoints,
+            None,
+            &endpoint_ports,
+            &tcp_connections,
+            &sctp_associations,
+        );
+        let verified = verify_with_oracle_cached(
+            &last_pkt,
+            caller,
+            callee,
+            &endpoints,
+            &candidate_body,
+            &mut oracle_cache,
+        );
+        update_shadow_state_after_statement_bounded(
+            &last_pkt,
+            caller,
+            callee,
+            &endpoints,
+            &verified.statement_body,
+            &mut endpoint_ports,
+            &mut tcp_connections,
+            &mut tcp_order,
+            &mut sctp_associations,
+            &mut sctp_order,
+        );
+        let emitted_body = match last_comment.as_deref().filter(|t| !t.is_empty()) {
+            Some(comment_text) => insert_before_wait(
+                &verified.statement_body,
+                &format!("comment \"{}\"", escape_frasm_string(comment_text)),
+            ),
+            None => verified.statement_body,
+        };
+        let arrow = match endpoints.dir {
+            Direction::LeftToRight => "->",
+            Direction::RightToLeft => "<-",
+        };
+        scratch_line.clear();
+        let _ = write!(
+            scratch_line,
+            "    {} {arrow} {} {emitted_body}",
+            caller.name, callee.name
+        );
+        LineRedactor::scan_statement_line(&scratch_line, &mut inventory, &mut snmc_low24)
+            .map_err(|err| format!("confidential scan error: {err}"))?;
+    }
+
+    // Interactive prompt callback runs AFTER inventory scan and BEFORE creating output temp file.
+    let options = prompt_fn(&inventory)?;
+    let mut redactor = LineRedactor::new(options, &host_ipv6s);
+
+    // Pass 2: redact host declarations and each packet line directly into the atomic temp file.
+    capture_reader.rewind()?;
+    let mut out = AtomicFrasmWriter::create(out_path)?;
+    let mut redacted_hosts: Vec<String> = Vec::with_capacity(topo_scan.hosts.len());
+    for host in &topo_scan.hosts {
+        let host_line = format_host_line(host);
+        let redacted_host = redactor
+            .redact_host_line(&host_line)
+            .map_err(|err| format!("confidential redaction error: {err}"))?;
+        out.write_str(&redacted_host)?;
+        out.write_str("\n")?;
+        redacted_hosts.push(redacted_host);
+    }
+    if !redacted_hosts.is_empty() {
+        out.write_str("\n")?;
+    }
+    out.write_str("compile {\n")?;
+
+    endpoint_ports.clear();
+    tcp_connections.clear();
+    tcp_order.clear();
+    sctp_associations.clear();
+    sctp_order.clear();
+    let mut packet_count = 0usize;
+    let mut hexpayload_count = 0usize;
+    let mut warning_count = 0usize;
+    const MAX_STREAM_WARNINGS: usize = 64;
+    let mut pending_emit: Option<(DissectedPacket, Option<String>)> = None;
+
+    while let Some(mut raw_frame) = capture_reader.next_frame()? {
+        let comment = raw_frame.comment.take();
+        let pkt = l2::dissect_packet(raw_frame);
+        if let Some((prev_pkt, prev_comment)) = pending_emit.replace((pkt, comment)) {
+            let next_ts = pending_emit
+                .as_ref()
+                .map(|(next_pkt, _)| next_pkt.timestamp_ns);
+            let wait_clause = next_ts
+                .and_then(|ts| quantize_wait_delta(ts.saturating_sub(prev_pkt.timestamp_ns)));
+            let endpoints = topo_scan.resolve_packet(&prev_pkt);
+            let caller_idx = endpoints.caller_idx.min(topo_scan.hosts.len() - 1);
+            let callee_idx = endpoints.callee_idx.min(topo_scan.hosts.len() - 1);
+            let caller = &topo_scan.hosts[caller_idx];
+            let callee = &topo_scan.hosts[callee_idx];
+            let candidate_body = build_candidate_statement_body(
+                &prev_pkt,
+                caller,
+                callee,
+                &endpoints,
+                wait_clause.as_deref(),
+                &endpoint_ports,
+                &tcp_connections,
+                &sctp_associations,
+            );
+            let verified = verify_with_oracle_cached(
+                &prev_pkt,
+                caller,
+                callee,
+                &endpoints,
+                &candidate_body,
+                &mut oracle_cache,
+            );
+            update_shadow_state_after_statement_bounded(
+                &prev_pkt,
+                caller,
+                callee,
+                &endpoints,
+                &verified.statement_body,
+                &mut endpoint_ports,
+                &mut tcp_connections,
+                &mut tcp_order,
+                &mut sctp_associations,
+                &mut sctp_order,
+            );
+            let emitted_body = match prev_comment.as_deref().filter(|t| !t.is_empty()) {
+                Some(comment_text) => insert_before_wait(
+                    &verified.statement_body,
+                    &format!("comment \"{}\"", escape_frasm_string(comment_text)),
+                ),
+                None => verified.statement_body,
+            };
+            let redacted_body = redactor
+                .redact_statement_line(&emitted_body)
+                .map_err(|err| format!("confidential redaction error: {err}"))?;
+            if !statement_parses_raw_hosts(
+                &redacted_hosts[caller_idx],
+                &redacted_hosts[callee_idx],
+                caller_idx == callee_idx,
+                endpoints.dir,
+                &caller.name,
+                &callee.name,
+                &redacted_body,
+            ) {
+                return Err(format!(
+                    "confidential redaction produced invalid .frasm statement on packet {}",
+                    packet_count + 1
+                ));
+            }
+            if redacted_body.contains(" hexpayload \"") {
+                hexpayload_count += 1;
+            }
+            if warning_count < MAX_STREAM_WARNINGS
+                && let Some(warning) =
+                    detect_unredacted_hexpayload_warning(packet_count, &prev_pkt, &redacted_body)
+            {
+                warnings.push(warning);
+                warning_count += 1;
+            }
+            let arrow = match endpoints.dir {
+                Direction::LeftToRight => "->",
+                Direction::RightToLeft => "<-",
+            };
+            scratch_line.clear();
+            let _ = writeln!(
+                scratch_line,
+                "    {} {arrow} {} {redacted_body}",
+                caller.name, callee.name
+            );
+            out.write_str(&scratch_line)?;
+            packet_count += 1;
+        }
+    }
+
+    if let Some((last_pkt, last_comment)) = pending_emit.take() {
+        let endpoints = topo_scan.resolve_packet(&last_pkt);
+        let caller_idx = endpoints.caller_idx.min(topo_scan.hosts.len() - 1);
+        let callee_idx = endpoints.callee_idx.min(topo_scan.hosts.len() - 1);
+        let caller = &topo_scan.hosts[caller_idx];
+        let callee = &topo_scan.hosts[callee_idx];
+        let candidate_body = build_candidate_statement_body(
+            &last_pkt,
+            caller,
+            callee,
+            &endpoints,
+            None,
+            &endpoint_ports,
+            &tcp_connections,
+            &sctp_associations,
+        );
+        let verified = verify_with_oracle_cached(
+            &last_pkt,
+            caller,
+            callee,
+            &endpoints,
+            &candidate_body,
+            &mut oracle_cache,
+        );
+        update_shadow_state_after_statement_bounded(
+            &last_pkt,
+            caller,
+            callee,
+            &endpoints,
+            &verified.statement_body,
+            &mut endpoint_ports,
+            &mut tcp_connections,
+            &mut tcp_order,
+            &mut sctp_associations,
+            &mut sctp_order,
+        );
+        let emitted_body = match last_comment.as_deref().filter(|t| !t.is_empty()) {
+            Some(comment_text) => insert_before_wait(
+                &verified.statement_body,
+                &format!("comment \"{}\"", escape_frasm_string(comment_text)),
+            ),
+            None => verified.statement_body,
+        };
+        let redacted_body = redactor
+            .redact_statement_line(&emitted_body)
+            .map_err(|err| format!("confidential redaction error: {err}"))?;
+        if !statement_parses_raw_hosts(
+            &redacted_hosts[caller_idx],
+            &redacted_hosts[callee_idx],
+            caller_idx == callee_idx,
+            endpoints.dir,
+            &caller.name,
+            &callee.name,
+            &redacted_body,
+        ) {
+            return Err(format!(
+                "confidential redaction produced invalid .frasm statement on packet {}",
+                packet_count + 1
+            ));
+        }
+        if redacted_body.contains(" hexpayload \"") {
+            hexpayload_count += 1;
+        }
+        if warning_count < MAX_STREAM_WARNINGS
+            && let Some(warning) =
+                detect_unredacted_hexpayload_warning(packet_count, &last_pkt, &redacted_body)
+        {
+            warnings.push(warning);
+        }
+        let arrow = match endpoints.dir {
+            Direction::LeftToRight => "->",
+            Direction::RightToLeft => "<-",
+        };
+        scratch_line.clear();
+        let _ = writeln!(
+            scratch_line,
+            "    {} {arrow} {} {redacted_body}",
+            caller.name, callee.name
+        );
+        out.write_str(&scratch_line)?;
+        packet_count += 1;
+    }
+
+    out.write_str("}\n")?;
+    out.commit()?;
+
+    if tx_offload_frames > 0 {
+        warnings.push(format!(
+            "Detected OS NIC TX CHECKSUM_PARTIAL offload checksum seed on {tx_offload_frames} frame(s); normalized without emitting badchecksum"
+        ));
+    }
+    if hexpayload_count > 0 {
+        warnings.push(format!(
+            "{hexpayload_count} reversed packet(s) contain raw 'hexpayload' bytes — inspect hex payloads if redacting confidential data."
+        ));
+    }
+
+    Ok(ReverseOutput {
+        frasm: String::new(),
+        packet_count,
+        host_count: topo_scan.hosts.len(),
+        warnings,
+    })
+}
+
+/// Updates shadow state tables in `O(1)` and enforces bounded closed-first/FIFO connection eviction.
+#[allow(
+    clippy::too_many_arguments,
+    reason = "tracks shadow port, TCP, and SCTP tables alongside FIFO eviction queues"
+)]
+fn update_shadow_state_after_statement_bounded(
+    packet: &DissectedPacket,
+    caller: &DiscoveredHost,
+    callee: &DiscoveredHost,
+    endpoints: &ResolvedFrameEndpoints,
+    verified_body: &str,
+    endpoint_ports: &mut HashMap<PortPairKey, EndpointPairPorts>,
+    tcp_connections: &mut HashMap<Canonical4Tuple, TcpStreamState>,
+    tcp_order: &mut VecDeque<Canonical4Tuple>,
+    sctp_associations: &mut HashMap<Canonical4Tuple, SctpAssocState>,
+    sctp_order: &mut VecDeque<Canonical4Tuple>,
+) {
+    let mut inserted_tcp = None;
+    let mut inserted_sctp = None;
+    update_shadow_state_after_statement(
+        packet,
+        caller,
+        callee,
+        endpoints,
+        verified_body,
+        endpoint_ports,
+        tcp_connections,
+        sctp_associations,
+        Some(&mut inserted_tcp),
+        Some(&mut inserted_sctp),
+    );
+    if let Some(key) = inserted_tcp {
+        tcp_order.push_back(key);
+        evict_tcp_connections(tcp_connections, tcp_order);
+    }
+    if let Some(key) = inserted_sctp {
+        sctp_order.push_back(key);
+        evict_sctp_associations(sctp_associations, sctp_order);
+    }
+}
 
 /// Default inter-packet wait interval (`10ms` in nanoseconds) used by the forward compiler.
 const DEFAULT_WAIT_NS: u64 = 10_000_000;
@@ -277,6 +1010,8 @@ pub(crate) fn emit_frasm_program(
             &mut endpoint_ports,
             &mut tcp_connections,
             &mut sctp_associations,
+            None,
+            None,
         );
 
         let emitted_body = match comments
@@ -1353,6 +2088,8 @@ fn update_shadow_state_after_statement(
     endpoint_ports: &mut HashMap<PortPairKey, EndpointPairPorts>,
     tcp_connections: &mut HashMap<Canonical4Tuple, TcpStreamState>,
     sctp_associations: &mut HashMap<Canonical4Tuple, SctpAssocState>,
+    inserted_tcp: Option<&mut Option<Canonical4Tuple>>,
+    inserted_sctp: Option<&mut Option<Canonical4Tuple>>,
 ) {
     let scanned = ExistingTokens::scan(verified_body);
     let first_token = crate::lexer::lex_tokens(verified_body).next();
@@ -1483,6 +2220,7 @@ fn update_shadow_state_after_statement(
         }
 
         let (key, is_stream_forward) = canonical_4tuple((src_ip, src_port), (dst_ip, dst_port));
+        let is_new = !tcp_connections.contains_key(&key);
         let stream = tcp_connections.entry(key).or_insert(TcpStreamState {
             seq1: DEFAULT_TCP_ISN,
             seq2: DEFAULT_TCP_ISN,
@@ -1490,6 +2228,9 @@ fn update_shadow_state_after_statement(
             sent2: false,
             closed: false,
         });
+        if is_new && let Some(slot) = inserted_tcp {
+            *slot = Some(key);
+        }
         let (sender_seq, sender_sent) = if is_stream_forward {
             (&mut stream.seq1, &mut stream.sent1)
         } else {
@@ -1531,6 +2272,7 @@ fn update_shadow_state_after_statement(
         };
         let (assoc_key, is_assoc_forward) =
             canonical_4tuple((src_ip, src_port), (dst_ip, dst_port));
+        let is_new = !sctp_associations.contains_key(&assoc_key);
         let association = sctp_associations
             .entry(assoc_key)
             .or_insert(SctpAssocState {
@@ -1540,6 +2282,9 @@ fn update_shadow_state_after_statement(
                 sent1: false,
                 sent2: false,
             });
+        if is_new && let Some(slot) = inserted_sctp {
+            *slot = Some(assoc_key);
+        }
         if let Some(vtag) = packet
             .l4
             .sctp_params

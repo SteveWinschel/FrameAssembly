@@ -1,6 +1,6 @@
 ---
 title: "Containers, Grammars & Dataset"
-description: "PCAP/PCAPNG container rules, 22 normalized reverse linktypes (23 DLT codes), transport override matrix, formal .frasm grammars, and the 55,000-row AI dataset corpus."
+description: "PCAP/PCAPNG container rules, 22 normalized reverse linktypes (23 DLT codes), transport override matrix, formal .frasm grammars, and the 60,000-row AI dataset corpus."
 ---
 
 This page summarizes how FrameAssembly reads and writes packet capture containers, handles transport overrides, publishes formal grammars and AI context bundles, and organizes its in-repo AI dataset corpus.
@@ -15,8 +15,8 @@ This page summarizes how FrameAssembly reads and writes packet capture container
 
 - **Containers:** Reads classic microsecond/nanosecond `libpcap` (both endiannesses) and `PCAPNG` (`SectionHeaderBlock`, `InterfaceDescriptionBlock` decimal/binary `IfTsResol` and signed `IfTsOffset`, `EnhancedPacketBlock`, `SimplePacketBlock`, `PacketBlock`), stripping 60/64-byte Ethernet zero padding and 4-byte FCS trailers.
 - **22 normalized linktypes (`23` DLT codes):** `ETHERNET` (`1`), `RAW` (`101`), `IPV4` (`228`), `IPV6` (`229`), `LINUX_SLL` (`113`), `LINUX_SLL2` (`276`), `NULL` (`0`), `LOOP` (`108`), `PKTAP` (`149`/`258`), `NFLOG` (`239`), `PFLOG` (`117`), `ENC` (`109`), `IPNET` (`226`), `PPP` (`9`), `PPP_HDLC` (`50`), `PPP_ETHER` (`51`), `C_HDLC` (`104`), `IEEE802_11` (`105`), `RADIOTAP` (`127`), `PRISM` (`119`), `AVS` (`163`), and `PPI` (`192`). L3-only linktypes omit synthetic `mac` fields on `host<N>`.
-- **Structural fidelity:** Standalone `eth`/`llc`/`rawip` fallbacks (zero synthetic `vlan 1`/`udp`), true-protocol non-initial IP fragments (`fragoffset > 0`), 32-bit IPv6 Fragment ID (`ipid`), OS NIC TX `CHECKSUM_PARTIAL` offload seed normalization with warning, multi-chunk SCTP unbundling, exact length-delimited coalesced TCP record unbundling (`TLS`, `BGP`, `Diameter`, `OpenFlow`, `TPKT`, `Modbus/TCP`), full `u64` nanosecond `wait` precision, snaplen-truncation & out-of-order timestamp warnings, and `> 64 KiB` TSO/GRO TCP super-frame splitting (`<= 64,000B`, `wait 0ms`).
-- **Resource caps:** Up to `256 MiB` input stream size, `256 KiB` (`262,144` B) per-frame snaplen, and `100,000` frames per capture.
+- **Structural fidelity:** Standalone `eth`/`llc`/`rawip` fallbacks (zero synthetic `vlan 1`/`udp`), true-protocol non-initial IP fragments (`fragoffset > 0`), 32-bit IPv6 Fragment ID (`ipid`), OS NIC TX `CHECKSUM_PARTIAL` offload seed normalization with warning, multi-chunk SCTP unbundling, exact length-delimited coalesced TCP record unbundling (`TLS`, `BGP`, `Diameter`, `OpenFlow`, `TPKT`, `Modbus/TCP`), full `u64` nanosecond `wait` precision, snaplen-truncation & out-of-order timestamp warnings, and `> 64 KiB` TSO/GRO TCP super-frame splitting (`<= 64,000B`, `wait 0ms`). Under `reverse -c` **only**, IPv6 Solicited-Node Multicast (`ff02::1:ffXX:XXXX` / `33:33:ff:XX:XX:XX`) updates its bottom 24 bits to match the anonymized target IPv6; plain `reverse` stays 100% lossless.
+- **Native CLI streaming vs WASM caps:** The native CLI (`compile`, `reverse`, `reverse -c`, `show`) streams directly to/from disk with **no built-in frame or file-size limit**, `256 KiB` (`262,144` B) snaplen, atomic temp-file renames, and shared deterministic LRU eviction across `tcp_connections`, `sctp_associations`, and `perconnection` state. `frameassembly-wasm` retains browser safety guardrails: `4 MiB` `.frasm` source, `64 MiB` `reverse_pcap` input, `100,000` frames, and `256 MiB` wire output ceiling.
 
 ## Transport Override & Port-Selection Matrix
 
@@ -29,15 +29,15 @@ This page summarizes how FrameAssembly reads and writes packet capture container
 
 ## Formal Grammars & AI Context Files
 
-- [ISO/IEC 14977 EBNF (`grammar.ebnf`)](https://raw.githubusercontent.com/SteveWinschel/FrameAssembly/main/grammar.ebnf) — Formal `.frasm` syntax grammar.
-- [GGML BNF (`frameassembly.gbnf`)](https://raw.githubusercontent.com/SteveWinschel/FrameAssembly/main/frameassembly.gbnf) — Constrained-decoding grammar for `llama.cpp` and `XGrammar`.
+- [ISO/IEC 14977 EBNF (`grammar.ebnf`)](https://raw.githubusercontent.com/SteveWinschel/FrameAssembly/main/grammar.ebnf) — Formal `v4.0.0` `.frasm` syntax grammar (`config`, `host`, typed `flow`, `repeat`/`iterate`/`sweep`, `..` ranges, `/` CIDR, `random`, single-dot IPv6 constraint).
+- [GGML BNF (`frameassembly.gbnf`)](https://raw.githubusercontent.com/SteveWinschel/FrameAssembly/main/frameassembly.gbnf) — Constrained-decoding grammar for `llama.cpp` and `XGrammar` (newline-terminated `//` comments).
 - [Lark Earley CFG (`frameassembly.lark`)](https://raw.githubusercontent.com/SteveWinschel/FrameAssembly/main/frameassembly.lark) — Earley context-free grammar for `llguidance` and Lark-based engines.
 - [AI Discovery Index (`llms.txt`)](https://frameassembly-lang.dev/llms.txt), [Compact Vibecoding Prompt (`llms-small.txt`)](https://github.com/SteveWinschel/FrameAssembly/blob/main/llms-small.txt), and [Full Prompt Reference (`llms-full.txt`)](https://frameassembly-lang.dev/llms-full.txt) — 3-tier prompt context from quick index to `~12K–15K`-token core prompt to all `1,175` protocol signatures.
 - [Typed Protocol Catalog (`datasets/protocols.json`)](https://github.com/SteveWinschel/FrameAssembly/blob/main/datasets/protocols.json) — Machine-readable JSON schema for all `1,175` protocols (OSI layer, transport rules, modifier arities/placeholders, and wire defaults).
 
 ## In-Repo Dataset Corpus (`datasets/` & `contrib/datasets/`)
 
-For supervised fine-tuning (SFT), preference optimization (DPO), verifiable reinforcement learning (RLVR), constrained decoding, and evaluation work, the repository tracks a compiler-verified `55,000`-record, `7`-config / `13`-split corpus in `datasets/` (kept separate from the `docs/` Docs7 site and excluded from Crates.io packaging) alongside its deterministic generator, verifier, and reward tooling in `contrib/datasets/` (`1,175/1,175` protocol modifier synthesis and stratified recall in every individual split with `0` cross-split leakage):
+For supervised fine-tuning (SFT), preference optimization (DPO), verifiable reinforcement learning (RLVR), constrained decoding, and evaluation work, the repository tracks a compiler-verified `60,000`-record, `7`-config / `13`-split corpus in `datasets/` (kept separate from the `docs/` Docs7 site and excluded from Crates.io packaging) alongside its deterministic generator, verifier, and reward tooling in `contrib/datasets/` (`1,175/1,175` protocol modifier synthesis and stratified recall in every individual split with `0` cross-split leakage):
 
 - **`datasets/data/text_to_frasm/`** (`train` / `test` JSONL) — Practitioner prompts paired with verified `.frasm` programs, packet ladders, frame hex, and native 3-turn and 5-turn multi-turn ChatML `messages` across all `1,175` protocols.
 - **`datasets/data/pcap_decompile_and_redact/`** (`train` / `test` JSONL) — Reversed captures paired with confidential inventories, redacted `.frasm` output, and native ChatML `messages`.

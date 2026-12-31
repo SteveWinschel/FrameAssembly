@@ -34,6 +34,10 @@ pub(crate) mod oracle;
 pub(crate) mod shadow_emit;
 pub(crate) mod topology;
 
+pub use self::shadow_emit::{
+    stream_reverse_capture_file, stream_reverse_capture_file_confidential,
+};
+
 use alloc::string::String;
 use alloc::vec::Vec;
 use core::fmt::Write as _;

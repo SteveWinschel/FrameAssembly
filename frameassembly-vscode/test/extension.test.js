@@ -103,6 +103,8 @@ function createVscodeMock() {
     definitionProvider: null,
     hoverProvider: null,
     completionProvider: null,
+    openListeners: [],
+    changeListeners: [],
     closeListeners: [],
   };
 
@@ -118,7 +120,7 @@ function createVscodeMock() {
     MarkdownString,
     Hover,
     CompletionItem,
-    DiagnosticSeverity: { Error: 0 },
+    DiagnosticSeverity: { Error: 0, Warning: 1 },
     CodeActionKind: { QuickFix: 'quickfix' },
     SymbolKind: { Module: 1, Function: 11, Variable: 12, Constant: 13 },
     CompletionItemKind: {
@@ -144,10 +146,12 @@ function createVscodeMock() {
           return new Uint8Array([0, 97, 115, 109]);
         },
       },
-      onDidOpenTextDocument() {
+      onDidOpenTextDocument(fn) {
+        state.openListeners.push(fn);
         return { dispose() {} };
       },
-      onDidChangeTextDocument() {
+      onDidChangeTextDocument(fn) {
+        state.changeListeners.push(fn);
         return { dispose() {} };
       },
       onDidCloseTextDocument(fn) {
@@ -386,4 +390,245 @@ test('Hover, Outline, Go-to-Definition, and Completion providers read WASM symbo
   const labels = modCompletions.map((i) => i.label);
   assert.ok(labels.includes('sni'));
   assert.ok(labels.includes('wait'));
+});
+
+test('severity warning maps to DiagnosticSeverity.Warning and retains local Quick Fix', () => {
+  const doc = makeDoc('compile {\n    repeat 2 {\n        a -> b tcp syn\n    }\n}');
+  const built = ext._testing.buildVscodeDiagnostics(
+    doc,
+    [
+      {
+        start_line: 1,
+        start_col: 4,
+        end_line: 1,
+        end_col: 10,
+        severity: 'warning',
+        message: 'repeat now makes exact copies; use iterate to re-run lines',
+        help: "Use replace 'repeat' with 'iterate' to advance TCP/SCTP state.",
+      },
+      {
+        start_line: 2,
+        start_col: 8,
+        end_line: 2,
+        end_col: 9,
+        severity: 'error',
+        message: 'Undefined host a',
+      },
+    ],
+    { entryName: 'main.frasm', entryImports: [] }
+  );
+
+  assert.equal(built.length, 2);
+  assert.equal(built[0].severity, vscode.DiagnosticSeverity.Warning);
+  assert.equal(built[1].severity, vscode.DiagnosticSeverity.Error);
+
+  const actions = vscode._state.codeActionProvider.provideCodeActions(doc, built[0].range, {
+    diagnostics: [built[0]],
+  });
+  assert.equal(actions.length, 1);
+  assert.equal(actions[0].title, "Replace 'repeat' with 'iterate'");
+  assert.equal(actions[0].edit.edits[0].newText, 'iterate');
+});
+
+test('cross-file diagnostics target the import span, prefix file:line:col, and strip Quick Fixes', () => {
+  const entryText = [
+    'config {',
+    '    import "lab/hosts.frasm"',
+    '}',
+    'compile { client -> server icmp }',
+  ].join('\n');
+  const entryDoc = makeDoc(entryText, 'vscode-vfs://repo/main.frasm');
+  const parsed = ext._testing.scanDocumentStructure(entryText);
+  assert.equal(parsed.imports.length, 1);
+  assert.equal(parsed.imports[0].path, 'lab/hosts.frasm');
+  assert.equal(parsed.hasCompile, true);
+
+  const parentImportKey = new Map([['lab/deep.frasm', 'lab/hosts.frasm']]);
+  const built = ext._testing.buildVscodeDiagnostics(
+    entryDoc,
+    [
+      {
+        file: 'lab/hosts.frasm',
+        start_line: 2,
+        start_col: 4,
+        end_line: 2,
+        end_col: 16,
+        severity: 'error',
+        message: 'Unknown keyword ECHO_REQUEST',
+        help: "Try replace 'ECHO_REQUEST' with 'echorequest' instead.",
+      },
+      {
+        file: 'lab/deep.frasm',
+        start_line: 0,
+        start_col: 0,
+        end_line: 0,
+        end_col: 4,
+        severity: 'warning',
+        message: 'repeat now makes exact copies',
+        help: "replace 'repeat' with 'iterate'",
+      },
+    ],
+    { entryName: 'main.frasm', entryImports: parsed.imports, parentImportKey }
+  );
+
+  assert.equal(built.length, 2);
+  assert.equal(built[0].range.start.line, 1);
+  assert.equal(built[0].range.start.character, 4);
+  assert.equal(built[0].range.end.character, 28);
+  assert.match(built[0].message, /^lab\/hosts\.frasm:3:5: /);
+  assert.doesNotMatch(built[0].message, /replace '[^']+' with '[^']+'/i);
+  assert.equal(built[0].code, 'cross-file');
+
+  assert.equal(built[1].range.start.line, 1);
+  assert.equal(built[1].severity, vscode.DiagnosticSeverity.Warning);
+  assert.match(built[1].message, /^lab\/deep\.frasm:1:1: /);
+  assert.doesNotMatch(built[1].message, /replace '[^']+' with '[^']+'/i);
+
+  const actions = vscode._state.codeActionProvider.provideCodeActions(entryDoc, built[0].range, {
+    diagnostics: built,
+  });
+  assert.equal(actions.length, 0);
+});
+
+test('collectVirtualProject prioritizes dirty buffers and reverse-deps re-validate importers', async () => {
+  const mainDoc = makeDoc(
+    'config {\n    import "lab/hosts.frasm"\n}\ncompile { client -> client icmp }',
+    'vscode-vfs://repo/main.frasm'
+  );
+  const dirtyHostsDoc = makeDoc(
+    'host client { ipv4 10.0.0.99 }',
+    'vscode-vfs://repo/lab/hosts.frasm'
+  );
+  const calls = [];
+  const prevReadFile = vscode.workspace.fs.readFile;
+  const prevDocs = vscode.workspace.textDocuments;
+  vscode.workspace.textDocuments = [mainDoc, dirtyHostsDoc];
+  vscode.workspace.fs.readFile = async (uri) => {
+    const uriStr = uri.toString();
+    if (uriStr.endsWith('lab/hosts.frasm')) {
+      return new TextEncoder().encode('host client { ipv4 10.0.0.1 }');
+    }
+    throw new Error(`unexpected read: ${uriStr}`);
+  };
+
+  try {
+    const proj = await ext._testing.collectVirtualProject(mainDoc, vscode.workspace);
+    assert.equal(proj.virtualFiles['lab/hosts.frasm'], 'host client { ipv4 10.0.0.99 }');
+    assert.equal(proj.hasCompile, true);
+
+    ext._testing.__setWasmForTests({
+      validateFrasmProject(entryName, entrySrc, virtualFiles, allowLibrary) {
+        calls.push({ entryName, entrySrc, virtualFiles, allowLibrary });
+        return [];
+      },
+      analyzeFrasmSymbols: () => ({ hosts: [], flows: [] }),
+      getFrasmLanguageData: () => ({
+        protocols: [],
+        universalModifiers: [],
+        structuralKeywords: [],
+        timeUnits: [],
+        snmpValueKeywords: [],
+      }),
+    });
+
+    const ctx = { extensionUri: 'vscode-vfs://ext', subscriptions: [] };
+    ext.activate(ctx);
+    await new Promise((r) => setTimeout(r, 20));
+
+    const libCall = calls.find((c) => c.entryName === 'hosts.frasm');
+    assert.ok(libCall);
+    assert.equal(libCall.allowLibrary, true);
+
+    const mainCall = calls.find((c) => c.entryName === 'main.frasm');
+    assert.ok(mainCall);
+    assert.equal(mainCall.allowLibrary, false);
+    assert.equal(mainCall.virtualFiles['lab/hosts.frasm'], 'host client { ipv4 10.0.0.99 }');
+
+    // Editing/opening the imported library tab triggers re-validation of main.frasm.
+    const beforeCount = calls.filter((c) => c.entryName === 'main.frasm').length;
+    const updatedLib = makeDoc(
+      'host client { ipv4 10.0.0.200 }',
+      'vscode-vfs://repo/lab/hosts.frasm'
+    );
+    vscode.workspace.textDocuments = [mainDoc, updatedLib];
+    for (const listener of vscode._state.openListeners) listener(updatedLib);
+    await new Promise((r) => setTimeout(r, 20));
+    const afterMainCalls = calls.filter((c) => c.entryName === 'main.frasm');
+    assert.ok(afterMainCalls.length > beforeCount);
+    assert.equal(
+      afterMainCalls[afterMainCalls.length - 1].virtualFiles['lab/hosts.frasm'],
+      'host client { ipv4 10.0.0.200 }'
+    );
+  } finally {
+    vscode.workspace.fs.readFile = prevReadFile;
+    vscode.workspace.textDocuments = prevDocs;
+    vscode._state.openListeners.length = 0;
+  }
+});
+
+test('TextMate grammar and snippets support v4.0.0 keywords, stdlib flows, and IPv6 range boundaries', () => {
+  const fs = require('node:fs');
+  const path = require('node:path');
+  const grammar = JSON.parse(
+    fs.readFileSync(path.join(__dirname, '..', 'syntaxes', 'frameassembly.tmLanguage.json'), 'utf8')
+  );
+  const snippets = JSON.parse(
+    fs.readFileSync(path.join(__dirname, '..', 'snippets', 'frameassembly.json'), 'utf8')
+  );
+
+  const ipv6Pat = grammar.repository.numbers.patterns.find(
+    (p) => p.name === 'constant.numeric.ipv6.frameassembly'
+  );
+  assert.ok(ipv6Pat);
+  const ipv6Re = new RegExp(ipv6Pat.match, 'g');
+  assert.deepEqual('2001:db8::1..2001:db8::5'.match(ipv6Re), ['2001:db8::1', '2001:db8::5']);
+  assert.deepEqual('::1..::5'.match(ipv6Re), ['::1', '::5']);
+  assert.deepEqual('::ffff:192.0.2.1'.match(ipv6Re), ['::ffff:192.0.2.1']);
+  assert.deepEqual('2001:db8::/32'.match(ipv6Re), ['2001:db8::']);
+
+  const opRe = new RegExp(grammar.repository.operators.match, 'g');
+  assert.deepEqual('a -> b 1..5 10.0.0.0/24'.match(opRe), ['->', '..', '/']);
+
+  const kwText = grammar.repository.keywords.patterns.map((p) => p.match).join(' ');
+  for (const kw of [
+    'config', 'use', 'std', 'import', 'random', 'randomseed', 'randomip',
+    'randomwait', 'randompayloadlength', 'defaultwait', 'defaultttl',
+    'defaultsrcport', 'defaultwindow', 'defaultipid', 'perhost', 'perconnection',
+    'perpacket', 'capturestart', 'maxmtu', 'typing', 'static', 'implicitsweep',
+    'sweep', 'iterate', 'ipv4', 'ipv6', 'cidr', 'netmask', 'hex',
+  ]) {
+    assert.ok(kwText.includes(kw), `missing keyword in tmLanguage: ${kw}`);
+  }
+
+  for (const fn of [
+    'tcphandshake', 'tcpsend', 'tcpclose', 'sctphandshake', 'sctpclose',
+    'tlshandshake', 'sshhandshake', 'quichandshake', 'arpresolve', 'ndpresolve',
+    'ping4', 'ping6', 'dhcpdora', 'dhcpsarr', 'dnslookup4', 'dnslookup6',
+  ]) {
+    assert.ok(grammar.repository.stdlib.match.includes(fn), `missing stdlib flow: ${fn}`);
+  }
+
+  assert.ok(snippets['Config Block']);
+  assert.ok(snippets['Iterate Loop']);
+  assert.ok(snippets['Sweep Block']);
+  assert.match(snippets['Repeat Copies'].description, /exact byte-identical copies/i);
+});
+
+test('entryNameFromUri preserves stdlib/<name>.frasm only for built-in stdlib modules', () => {
+  assert.equal(
+    ext._testing.entryNameFromUri('file:///workspace/stdlib/tcp.frasm'),
+    'stdlib/tcp.frasm'
+  );
+  assert.equal(
+    ext._testing.entryNameFromUri('vscode-vfs://repo/stdlib/dns.frasm'),
+    'stdlib/dns.frasm'
+  );
+  assert.equal(
+    ext._testing.entryNameFromUri('file:///workspace/app/tcp.frasm'),
+    'tcp.frasm'
+  );
+  assert.equal(
+    ext._testing.entryNameFromUri('file:///workspace/stdlib/custom.frasm'),
+    'custom.frasm'
+  );
 });

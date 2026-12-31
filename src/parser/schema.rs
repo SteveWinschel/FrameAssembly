@@ -40,8 +40,8 @@ pub(crate) enum FieldKind {
     U32,
     /// Unsigned 64-bit integer.
     U64,
-    /// Unsigned 64-bit integer constrained to the inclusive range `(min, max)`.
-    RangeU64(u64, u64),
+    /// Unsigned 16-bit integer constrained to the inclusive range `(min, max)`.
+    RangeU16(u16, u16),
     /// Signed 8-bit integer (`-128..=127`).
     I8,
     /// Signed 16-bit integer (`-32768..=32767`).
@@ -188,13 +188,15 @@ pub(crate) fn parse_schema_field<'i, 'a>(
         | FieldKind::U16
         | FieldKind::U32
         | FieldKind::U64
-        | FieldKind::RangeU64(..) => {
+        | FieldKind::RangeU16(..) => {
             let num = cut_err(parse_u64).parse_next(input)?;
             let valid = match spec.kind {
                 FieldKind::U8 => num <= u64::from(u8::MAX),
                 FieldKind::U16 => num <= u64::from(u16::MAX),
                 FieldKind::U32 => num <= u64::from(u32::MAX),
-                FieldKind::RangeU64(lo, hi) => (lo..=hi).contains(&num),
+                FieldKind::RangeU16(lo, hi) => {
+                    u16::try_from(num).is_ok_and(|value| (lo..=hi).contains(&value))
+                }
                 _ => true,
             };
             if !valid {

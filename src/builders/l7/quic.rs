@@ -77,6 +77,33 @@ fn build_initial_crypto_frame(scid: &[u8], sni: Option<&str>, alpn: Option<&str>
     crypto
 }
 
+/// Builds a default RFC 9000 server QUIC `Initial` payload containing a `CRYPTO` frame with a TLS 1.3 `ServerHello`.
+fn build_initial_server_crypto_frame(alpn: Option<&str>) -> Vec<u8> {
+    let tls_sh =
+        super::tls::build_tls_server_hello_handshake(Some(alpn.unwrap_or("h3")), 0x1301, None);
+    let mut crypto = Vec::with_capacity(6 + tls_sh.len());
+    crypto.push(0x06); // CRYPTO frame
+    crypto.push(0x00); // Offset = 0
+    push_quic_varint_min(&mut crypto, tls_sh.len());
+    crypto.extend_from_slice(&tls_sh);
+    crypto
+}
+
+/// Returns `true` when a QUIC `Initial` packet originates from the server role.
+///
+/// Well-known QUIC UDP ports take priority over `ctx.src_is_server` because reverse-decompiled
+/// `a <- b` client packets (`12345 -> 443`) carry `Direction::RightToLeft` while remaining
+/// client `ClientHello` packets; non-standard ports fall back to `ctx.src_is_server`.
+const fn is_server_quic_packet(ctx: &WireContext) -> bool {
+    let src_known = matches!(ctx.src_port, 443 | 8443 | 6443 | 4433 | 853 | 5684);
+    let dst_known = matches!(ctx.dst_port, 443 | 8443 | 6443 | 4433 | 853 | 5684);
+    if src_known != dst_known {
+        src_known
+    } else {
+        ctx.src_is_server
+    }
+}
+
 /// Builds an RFC 9000 QUIC packet payload.
 /// Syntax mapping: `quic [initial | zerortt | handshake | retry | short] [version <u32>] [dcid <u64|hex>] [scid <u64|hex>] [token <str>] [pktnum <u32>]`
 #[doc(alias = "QUIC")]
@@ -84,7 +111,7 @@ fn build_initial_crypto_frame(scid: &[u8], sni: Option<&str>, alpn: Option<&str>
 #[doc(alias = "RFC9000")]
 #[doc(alias = "DCID")]
 #[doc(alias = "SCID")]
-pub fn build_quic_payload(_ctx: &WireContext, spec: &QuicSpec, payload_bytes: &[u8]) -> Vec<u8> {
+pub fn build_quic_payload(ctx: &WireContext, spec: &QuicSpec, payload_bytes: &[u8]) -> Vec<u8> {
     let mut pkt = Vec::new();
     let dcid = resolve_cid_bytes(spec.dcid_bytes.as_deref(), spec.dcid, 0x0102_0304);
     let (pn_bytes, pn_len) = encode_pkt_num(spec.pkt_num.unwrap_or(1));
@@ -157,12 +184,16 @@ pub fn build_quic_payload(_ctx: &WireContext, spec: &QuicSpec, payload_bytes: &[
     }
 
     let initial_body: Option<Vec<u8>> = if hdr_type == 0 && payload_bytes.is_empty() {
-        let mut frames = build_initial_crypto_frame(&scid, spec.sni, spec.alpn);
-        let min_body_len = 1200usize.saturating_sub(pkt.len() + 2 + pn_len);
-        if frames.len() < min_body_len && pn_len + min_body_len <= 0x3FFF {
-            frames.resize(min_body_len, 0x00); // RFC 9000 §14.1 PADDING frames to >= 1200 bytes
+        if is_server_quic_packet(ctx) {
+            Some(build_initial_server_crypto_frame(spec.alpn))
+        } else {
+            let mut frames = build_initial_crypto_frame(&scid, spec.sni, spec.alpn);
+            let min_body_len = 1200usize.saturating_sub(pkt.len() + 2 + pn_len);
+            if frames.len() < min_body_len && pn_len + min_body_len <= 0x3FFF {
+                frames.resize(min_body_len, 0x00); // RFC 9000 §14.1 PADDING frames to >= 1200 bytes
+            }
+            Some(frames)
         }
-        Some(frames)
     } else {
         None
     };
@@ -180,4 +211,64 @@ pub fn build_quic_payload(_ctx: &WireContext, spec: &QuicSpec, payload_bytes: &[
     pkt.extend_from_slice(&pn_bytes[..pn_len]);
     pkt.extend_from_slice(body);
     pkt
+}
+
+#[cfg(test)]
+#[allow(clippy::unwrap_used, reason = "unit test assertions")]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn test_quic_initial_client_vs_server_hello() {
+        let l2 = L2Modifiers::default();
+        let l3 = L3Modifiers::default();
+        let l4 = L4Modifiers::default();
+        let client_ctx = WireContext {
+            src_ip: "10.0.0.1".parse().unwrap(),
+            dst_ip: "10.0.0.2".parse().unwrap(),
+            src_mac: [0; 6],
+            dst_mac: [0; 6],
+            transport: None,
+            src_port: 50000,
+            dst_port: 443,
+            seq: None,
+            ack: None,
+            l2: &l2,
+            l3: &l3,
+            l4: &l4,
+            src_is_server: false,
+        };
+        let spec = QuicSpec {
+            is_initial: true,
+            dcid: Some(0x0102_0304),
+            scid: Some(0x0506_0708),
+            sni: Some("example.com"),
+            ..QuicSpec::default()
+        };
+        let c_pkt = build_quic_payload(&client_ctx, &spec, &[]);
+        assert!(c_pkt.len() >= 1200);
+        // Header: 1 + 4 + 1 + 4 + 1 + 4 + 1 + 2 + 1 = 19 -> CRYPTO(0x06), offset(0x00), varint len, hs_type=1
+        assert_eq!(c_pkt[19], 0x06);
+        assert_eq!(c_pkt[20], 0x00);
+        let c_hs_off = if (c_pkt[21] & 0xC0) == 0x40 { 23 } else { 22 };
+        assert_eq!(c_pkt[c_hs_off], 1); // ClientHello
+
+        let server_ctx = WireContext {
+            src_port: 443,
+            dst_port: 50000,
+            src_is_server: true,
+            ..client_ctx
+        };
+        let srv_spec = QuicSpec {
+            is_initial: true,
+            dcid: Some(0x0506_0708),
+            scid: Some(0x0102_0304),
+            ..QuicSpec::default()
+        };
+        let s_pkt = build_quic_payload(&server_ctx, &srv_spec, &[]);
+        assert_eq!(s_pkt[19], 0x06);
+        assert_eq!(s_pkt[20], 0x00);
+        let s_hs_off = if (s_pkt[21] & 0xC0) == 0x40 { 23 } else { 22 };
+        assert_eq!(s_pkt[s_hs_off], 2); // ServerHello
+    }
 }

@@ -7,13 +7,23 @@
 //! protocol-assigned client source ports (`dhcp` `68`/`546`, `mdns` `5353`) from leaking across
 //! unrelated UDP protocols, builder port-override writeback helpers, and closed-TCP port rotation.
 
+use core::hash::Hash;
 use core::net::IpAddr;
-use std::collections::HashMap;
+use std::collections::{HashMap, VecDeque};
 
 use crate::ast::{Direction, Protocol, SnmpPduType, TransportProto};
 
 /// Default ephemeral client source port (`12345`) assigned when no port is specified or inherited.
 pub(crate) const DEFAULT_SRC_PORT: u16 = 12345;
+
+/// Maximum tracked connection/association entries retained simultaneously in memory.
+///
+/// Shared between the forward compiler backend and reverse decompiler shadow emitter so both
+/// sides apply identical deterministic bounded eviction during unlimited streaming runs.
+pub(crate) const MAX_TRACKED_CONNECTIONS: usize = 524_288;
+
+/// Fraction denominator controlling batch eviction (`1/16` = 32,768 entries per compaction pass).
+const EVICT_BATCH_DIVISOR: usize = 16;
 
 /// Transport-layer namespace isolating TCP, UDP, and SCTP port inheritance state.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
@@ -113,6 +123,72 @@ pub(crate) fn canonical_4tuple(src: (IpAddr, u16), dst: (IpAddr, u16)) -> (Canon
         ((src, dst), true)
     } else {
         ((dst, src), false)
+    }
+}
+
+/// Evicts tracked TCP streams deterministically when `tcp_connections` reaches
+/// [`MAX_TRACKED_CONNECTIONS`], removing closed (`FIN`/`RST`) streams first in FIFO insertion
+/// order before falling back to oldest open streams.
+pub(crate) fn evict_tcp_connections(
+    tcp_connections: &mut HashMap<Canonical4Tuple, TcpStreamState>,
+    order: &mut VecDeque<Canonical4Tuple>,
+) {
+    if tcp_connections.len() < MAX_TRACKED_CONNECTIONS {
+        return;
+    }
+    let batch = (MAX_TRACKED_CONNECTIONS / EVICT_BATCH_DIVISOR).max(1);
+    let target_len = MAX_TRACKED_CONNECTIONS.saturating_sub(batch);
+
+    // Pass 1: Evict closed streams first in FIFO insertion order.
+    let mut current_len = tcp_connections.len();
+    order.retain(|key| {
+        if current_len <= target_len {
+            return tcp_connections.contains_key(key);
+        }
+        let is_closed = tcp_connections.get(key).is_some_and(|st| st.closed);
+        if is_closed {
+            tcp_connections.remove(key);
+            current_len = current_len.saturating_sub(1);
+            false
+        } else {
+            tcp_connections.contains_key(key)
+        }
+    });
+
+    // Pass 2: Fall back to oldest open entries in FIFO order if still above target.
+    while tcp_connections.len() > target_len {
+        let Some(oldest) = order.pop_front() else {
+            break;
+        };
+        tcp_connections.remove(&oldest);
+    }
+}
+
+/// Evicts tracked SCTP associations deterministically in FIFO order when `sctp_associations`
+/// reaches [`MAX_TRACKED_CONNECTIONS`].
+pub(crate) fn evict_sctp_associations(
+    sctp_associations: &mut HashMap<Canonical4Tuple, SctpAssocState>,
+    order: &mut VecDeque<Canonical4Tuple>,
+) {
+    evict_per_connection_defaults(sctp_associations, order);
+}
+
+/// Evicts generic per-connection state entries deterministically in FIFO order when `map`
+/// reaches [`MAX_TRACKED_CONNECTIONS`].
+pub(crate) fn evict_per_connection_defaults<K, V>(map: &mut HashMap<K, V>, order: &mut VecDeque<K>)
+where
+    K: Eq + Hash,
+{
+    if map.len() < MAX_TRACKED_CONNECTIONS {
+        return;
+    }
+    let batch = (MAX_TRACKED_CONNECTIONS / EVICT_BATCH_DIVISOR).max(1);
+    let target_len = MAX_TRACKED_CONNECTIONS.saturating_sub(batch);
+    while map.len() > target_len {
+        let Some(oldest) = order.pop_front() else {
+            break;
+        };
+        map.remove(&oldest);
     }
 }
 
@@ -571,6 +647,24 @@ pub(crate) fn resolve_and_update_pair_ports(
         query.protocol,
         Protocol::Tcp | Protocol::Udp | Protocol::Sctp | Protocol::Dccp | Protocol::Udplite
     );
+    // On loopback `h1 -> h1`, explicit reversed `(server_port, client_port)` preserves active
+    // client/server roles without swapping `port_a`/`port_b` or wiping pair state.
+    if query.is_loopback
+        && query.dir == Direction::LeftToRight
+        && is_raw_l4
+        && let (Some(exp_src), Some(exp_dst)) = (explicit_src_port, explicit_dst_port)
+        && let Some(server_is_b) = pair_ports.server_is_b
+    {
+        let (stored_client, stored_server) = if server_is_b {
+            (pair_ports.port_a, pair_ports.port_b)
+        } else {
+            (pair_ports.port_b, pair_ports.port_a)
+        };
+        if stored_server == Some(exp_src) && stored_client == Some(exp_dst) {
+            pair_ports.last_protocol = Some(*query.protocol);
+            return (exp_src, exp_dst, true);
+        }
+    }
     let src_is_server = compute_src_is_server(query, Some(pair_ports), is_raw_l4);
     let active_server_is_b = if src_is_server {
         query.src_is_b

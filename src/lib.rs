@@ -23,14 +23,17 @@
 //!
 //! 1. **Compile, Inspect, Decompile & Update (`frameassembly` / `show` / `reverse` / `update`)**: Turn a declarative `.frasm`
 //!    specification into a deterministic `.pcap` / `.pcapng` file with automatic
-//!    RFC defaults, 4-tuple TCP `SEQ`/`ACK` progression, bidirectional port inheritance across
-//!    `->` and `<-`, `repeat <count> { ... }` loops, IPv4/IPv6 dual-stack flow reuse, and full
-//!    SNMPv3 USM (`MD5`/`SHA-1`/`SHA-2` + `DES`/`AES`) cryptography (`frameassembly demo.frasm output.pcap`,
-//!    or `-` for `stdin`/`stdout` PCAPNG streaming)—preview any `.frasm` or `.pcap`/`.pcapng` packet
+//!    RFC defaults, `config { ... }` controls (`randomseed`, `randomip`, `default*`, `capturestart`,
+//!    `maxmtu`, `typing static`, `implicitsweep`, `use`, `import`), 4-tuple TCP `SEQ`/`ACK` progression,
+//!    bidirectional port inheritance across `->` and `<-`, exact-copy `repeat <count> { ... }`,
+//!    stateful `iterate <count> { ... }`, lazy `sweep { ... }` ranges, IPv4/IPv6 dual-stack flow
+//!    reuse, and full SNMPv3 USM (`MD5`/`SHA-1`/`SHA-2` + `DES`/`AES`) cryptography
+//!    (`frameassembly demo.frasm output.pcap`)—preview any `.frasm` or `.pcap`/`.pcapng` packet
 //!    ladder in the terminal with `frameassembly show demo.frasm` (via [`inspect`]), decompile an
 //!    existing `.pcap` / `.pcapng` capture back into canonical `.frasm` code with
-//!    `frameassembly reverse capture.pcap`, or keep the CLI current with `frameassembly update`
-//!    (part of the 5 CLI subcommands: `show`, `reverse`, `update`, `help`, and `version`).
+//!    `frameassembly reverse capture.pcap` (or `-c` with optional `--save-key` / `--key`), or keep
+//!    the CLI current with `frameassembly update` (lean CLI: root default-compile plus 3 action
+//!    subcommands `show`, `reverse`, and `update`, with built-in `-h`/`--help` and `-V`/`--version`).
 //! 2. **Inspect & Dissect (`Wireshark` / `tshark`)**: Open the generated `.pcap` in Wireshark or
 //!    assert protocol fields in automated CI pipelines with `tshark -r output.pcap -V`.
 //! 3. **Replay & Validate (`tcpreplay` / `Suricata` / `Zeek`)**: Inject the synthesized `.pcap`
@@ -322,6 +325,7 @@ pub mod builders;
 pub mod error;
 pub mod inspect;
 pub mod lexer;
+pub mod linker;
 pub mod packet;
 pub mod parser;
 pub mod pcap;

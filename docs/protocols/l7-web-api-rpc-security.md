@@ -1,6 +1,6 @@
 ---
 title: "L7 Web, API, RPC & Security (100)"
-description: "FrameAssembly v3.9.2 field-by-field reference for L7 Web, API, RPC & Security protocols (#395-494)."
+description: "FrameAssembly v4.0.0 field-by-field reference for L7 Web, API, RPC & Security protocols (#395-494)."
 ---
 
 Complete syntax, wire metadata, and optional modifiers for **100 protocols** (`395–494` of `1,175`). Every protocol compiles with zero mandatory modifiers (`a -> b <proto>`).

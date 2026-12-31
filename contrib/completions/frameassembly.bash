@@ -47,7 +47,7 @@ _frameassembly_add_words() {
 }
 
 _frameassembly() {
-    local cur prev subcmd word index pos_count skip_next has_output_flag
+    local cur prev subcmd word index pos_count skip_next has_output_flag has_key_flag has_save_key_flag
     COMPREPLY=()
     cur="${COMP_WORDS[COMP_CWORD]}"
     prev=""
@@ -59,6 +59,8 @@ _frameassembly() {
     pos_count=0
     skip_next=0
     has_output_flag=0
+    has_key_flag=0
+    has_save_key_flag=0
 
     for ((index = 1; index < COMP_CWORD; index++)); do
         word="${COMP_WORDS[index]}"
@@ -74,6 +76,24 @@ _frameassembly() {
                 ;;
             --output=*|-o?*)
                 has_output_flag=1
+                continue
+                ;;
+            --key)
+                has_key_flag=1
+                skip_next=1
+                continue
+                ;;
+            --key=*)
+                has_key_flag=1
+                continue
+                ;;
+            --save-key)
+                has_save_key_flag=1
+                skip_next=1
+                continue
+                ;;
+            --save-key=*)
+                has_save_key_flag=1
                 continue
                 ;;
             -h|--help|-V|--version|-c|--confidential|-?*)
@@ -96,6 +116,13 @@ _frameassembly() {
         fi
         return 0
     fi
+    if [ "$prev" = "--key" ] || [ "$prev" = "--save-key" ]; then
+        compopt -o filenames 2>/dev/null || true
+        while IFS= read -r item; do
+            [ -n "$item" ] && COMPREPLY+=("$item")
+        done < <(compgen -f -- "$cur")
+        return 0
+    fi
 
     case "$cur" in
         --output=*)
@@ -104,6 +131,20 @@ _frameassembly() {
             elif [ -z "$subcmd" ] || { [ "$subcmd" != "show" ] && [ "$subcmd" != "update" ]; }; then
                 _frameassembly_complete_files "${cur#--output=}" "pcap" "--output="
             fi
+            return 0
+            ;;
+        --key=*)
+            compopt -o filenames 2>/dev/null || true
+            while IFS= read -r item; do
+                [ -n "$item" ] && COMPREPLY+=("--key=${item}")
+            done < <(compgen -f -- "${cur#--key=}")
+            return 0
+            ;;
+        --save-key=*)
+            compopt -o filenames 2>/dev/null || true
+            while IFS= read -r item; do
+                [ -n "$item" ] && COMPREPLY+=("--save-key=${item}")
+            done < <(compgen -f -- "${cur#--save-key=}")
             return 0
             ;;
     esac
@@ -148,11 +189,14 @@ _frameassembly() {
             case "$cur" in
                 -?*)
                     compopt +o filenames 2>/dev/null || true
+                    local -a rev_opts=(-h --help -V --version -c --confidential)
                     if [ "$has_output_flag" -eq 0 ]; then
-                        _frameassembly_add_words "$cur" -h --help -V --version -o --output -c --confidential
-                    else
-                        _frameassembly_add_words "$cur" -h --help -V --version -c --confidential
+                        rev_opts+=(-o --output)
                     fi
+                    if [ "$has_key_flag" -eq 0 ] && [ "$has_save_key_flag" -eq 0 ]; then
+                        rev_opts+=(--key --save-key)
+                    fi
+                    _frameassembly_add_words "$cur" "${rev_opts[@]}"
                     ;;
                 *)
                     case "$pos_count" in

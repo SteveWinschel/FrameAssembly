@@ -1,0 +1,29 @@
+// FrameAssembly Standard Library — SSH (`config { use ssh }`)
+// Also included when loading the full standard library via `config { use std }`.
+//
+// RFC 4253 SSH-2.0 transport setup: version identification banners, `SSH_MSG_KEXINIT`,
+// and `SSH_MSG_NEWKEYS` in both directions. Pair with `tcphandshake` and `tcpclose`
+// on the same `(sport, dport)` 4-tuple for complete stateful captures.
+//
+// Example:
+//   config {
+//       use tcp
+//       use ssh
+//   }
+//   host admin   { ipv4 192.0.2.10    mac 00:50:56:10:00:10 }
+//   host bastion { ipv4 198.51.100.22 mac 00:50:56:10:00:22 }
+//   compile {
+//       tcphandshake(admin, bastion, 53022, 22)
+//       sshhandshake(admin, bastion, 53022, 22)
+//       tcpclose(admin, bastion, 53022, 22)
+//   }
+
+// Exchanges SSH-2.0 banners, `KEXINIT`, and `NEWKEYS` frames between `c:sport` and `s:dport`.
+flow sshhandshake(c, s, port sport, port dport) {
+    c -> s ssh srcport sport dstport dport
+    s -> c ssh srcport dport dstport sport
+    c -> s ssh kexinit srcport sport dstport dport
+    s -> c ssh kexinit srcport dport dstport sport
+    c -> s ssh newkeys srcport sport dstport dport
+    s -> c ssh newkeys srcport dport dstport sport
+}

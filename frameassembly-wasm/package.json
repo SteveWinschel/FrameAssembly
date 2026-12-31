@@ -5,7 +5,7 @@
     "Steve Winschel"
   ],
   "description": "Compile FrameAssembly .frasm network traffic code to .pcapng and decompile .pcap/.pcapng packet captures in WebAssembly across 1,175 L2-L7 protocols with live IDE diagnostics and frame inspection.",
-  "version": "3.9.2",
+  "version": "4.0.0",
   "license": "MIT",
   "repository": {
     "type": "git",

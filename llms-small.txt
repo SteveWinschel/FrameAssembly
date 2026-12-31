@@ -1,6 +1,6 @@
-# FrameAssembly v3.9.2 — Compact Vibecoding Prompt Reference (`llms-small.txt`)
+# FrameAssembly v4.0.0 — Compact Vibecoding Prompt Reference (`llms-small.txt`)
 
-> **FrameAssembly** (`frameassembly` v3.9.2, MIT License, [`https://frameassembly-lang.dev/`](https://frameassembly-lang.dev/))
+> **FrameAssembly** (`frameassembly` v4.0.0, MIT License, [`https://frameassembly-lang.dev/`](https://frameassembly-lang.dev/))
 > is an offline, rootless `.frasm` (`text/vnd.frameassembly`) compiler and `.pcap`/`.pcapng` reverse
 > decompiler across **1,175 native Layer 2–7 protocols** (`221` L2 / `138` L3 / `8` L4 / `808` L7) and
 > **22 normalized capture linktypes (`23` DLT codes)**.
@@ -60,7 +60,7 @@ compile {
 | :--- | :--- | :--- |
 | **Bare 0-arg flag given a value** | `http get "/api"`, `tls clienthello 1`, `arp request 1`, `dns edns0 1`, `badchecksum 1` | Bare flags take **0** args: `http get uri "/api"`, `tls clienthello`, `arp request`, `dns query edns0`, `badchecksum` |
 | **Multi-arg modifier collapsed or truncated** | `http header "X-K: 1"`, `snmp2 varbind 1.3.6.1.2.1.1.1.0 "sw1"`, `tcp syn sackblock 2000` | Separate tokens: `http header "X-K" "1"`, `snmp2 varbind 1.3.6.1.2.1.1.1.0 string "sw1"`, `tcp syn sackblock 2000 3000` |
-| **Uppercase, snake_case, or `loop` keywords** | `HOST a { ip = 10.0.0.1/24 }`, `icmp echo_request`, `loop 3 { ... }` | Strict `[a-z0-9]+` lowercase, no `=`/CIDR: `host a { ip 10.0.0.1 }`, `icmp echorequest`, `repeat 3 { ... }` |
+| **Uppercase, snake_case, or `loop` keywords** | `HOST a { ip = 10.0.0.1/24 }`, `icmp echo_request`, `loop 3 { ... }` | Strict `[a-z0-9]+` lowercase, no `=`/CIDR: `host a { ip 10.0.0.1 }`, `icmp echorequest`, `iterate 3 { ... }` (`repeat` makes exact byte+wait copies) |
 | **Parameterless `flow` or wrong L4 aliases** | `flow open { ... }`, `sport 1234 dport 80 ack 100`, `http host "x"` | `flow open(c, s) { ... }`, `srcport 1234 dstport 80 acknum 100`, `http hosthdr "x"` (`rtsp transporthdr "x"`) |
 | **CLI stdin/stdout `-` pipe or dual outputs** | `cat a.frasm \| frameassembly -`, `frameassembly compile a.frasm`, `frameassembly a.frasm b.pcap -o b.pcap` | File paths only; no `compile` subcommand; positional `[OUTPUT]` & `-o` conflict: `frameassembly a.frasm -o b.pcap` |
 | **Mixed Ethernet + MCTP on `.pcap`** | `frameassembly mixed.frasm -o out.pcap` (with `mctp`/`mctpc`/`pldm`/`spdm`/`nvmemi`) | Output to multi-IDB `.pcapng`: `frameassembly mixed.frasm -o out.pcapng` |
@@ -71,18 +71,22 @@ compile {
 
 ## 1. Complete `.frasm` Grammar, CLI & Semantic Validation Rules
 
-### 1.1 Structural Blocks (`host` + optional `flow` + `repeat` + `compile`)
+### 1.1 Structural Blocks (`config` + `host` + optional typed `flow` + `repeat`/`iterate`/`sweep` + `compile`)
 
-1. **`host <id> { [ip <ipv4_or_ipv6>] [mac <mac>] }` (One or more)**:
-   - Requires `ip`, `mac`, or both. Never write `=`, `:`, `,`, CIDR `/24`, `ipv4`, `ipv6`, or `mask` inside `host { ... }`.
-   - `mac` accepts `00:11:22:33:44:55`, `00-11-22-33-44-55`, or `0011.2233.4455` (auto-assigned from `00:00:00:00:00:01` when omitted; multicast `224.0.0.0/4` -> `01:00:5e:xx:xx:xx`, `ff00::/8` -> `33:33:xx:xx:xx:xx`).
+1. **`config { ... }` (Optional)**: `use <tcp|sctp|arp|ndp|icmp|tls|dns|dhcp|ssh|quic|std>`, `import "<path.frasm>"`, `randomseed <u64>`, `randomip <cidr>`, `randomwait <time>`, `randompayloadlength <bytes>`, `defaultwait|defaultttl|defaultsrcport|defaultwindow|defaultipid [<proto>] <val | random perhost|perconnection|perpacket>`, `capturestart <u64>`, `maxmtu <n>`, `typing static`, `implicitsweep`.
+2. **`host <id> { (ip <v4|v6> | ipv4 <v4|random> | ipv6 <v6|random>) [mac <mac|random|other_host>] }` (One or more)**:
+   - Strictly 1 IP per host (no `=`, `:`, `,`, CIDR `/24`, or `mask`; reserve `ip`/`ipv4`/`ipv6`/`mac`/`random` from host names).
+   - `mac` accepts `00:11:22:33:44:55`, `00-11-22-33-44-55`, `0011.2233.4455`, `random`, or another host name (main-file hosts numbered first from `00:00:00:00:00:01`; multicast `224.0.0.0/4` -> `01:00:5e:xx:xx:xx`, `ff00::/8` -> `33:33:xx:xx:xx:xx`).
    - **MAC-only hosts** are valid by default on **`221` protocols**: `217` L2 protocols (all except IP-encapsulated `hperm`, `llcudp`, `pwcesopsn`, `pwsatopcw`) plus `sixlowpaneth`, `xip`, `ipxspx`, and `xnsspp` (`profinet`, `ethercat`, `ipx`, `ecpri`, and `slmp` require `ip` with `transport udp`).
-2. **`flow <id>(<p1>, <p2>, ...) { ... }` (Optional, zero or more)**:
-   - Parentheses and `>= 1` parameter are mandatory. Supports acyclic nested `flow` calls (depth `<= 64`), `repeat`, and global `host` identifiers.
-3. **`repeat <u64> { ... }` (Optional loop inside `flow` or `compile`)**:
-   - Nesting depth `<= 64`; program budget `<= 100,000` emitted frames and `<= 300 MiB` cumulative bytes. Never use `loop`.
-4. **`compile { ... }` (Exactly one required)**:
-   - Contains `flow` calls, `repeat` blocks, and inline frame statements `<h1> -> <h2> <proto> ...` or `<h1> <- <h2> <proto> ...` (`<-` reverses IPs, MACs, and inherited L4 ports). Every protocol compiles bare (`a -> b <proto>`).
+3. **`flow <id>([<type>] <p1>, ...) { ... }` (Optional, zero or more)**:
+   - Parentheses and `>= 1` parameter are mandatory. Optional `14` types: `host`, `ip`, `ipv4`, `ipv6`, `cidr`, `netmask`, `mac`, `port`, `vlan`, `time`, `int`, `text`, `hex`, `oid` (`typing static` requires all types per file). Call args accept host refs, literals, `random` (picked once per call), or a range inside `sweep`.
+   - **16 explicit zero-underscore stdlib flows** (globally reserved; `use std` loads all `10` modules): `tcp` (`tcphandshake`, `tcpsend`, `tcpclose`), `sctp` (`sctphandshake`, `sctpclose`), `tls` (`tlshandshake`), `ssh` (`sshhandshake`), `quic` (`quichandshake`), `arp` (`arpresolve`), `ndp` (`ndpresolve`), `icmp` (`ping4`, `ping6`), `dhcp` (`dhcpdora`, `dhcpsarr`), `dns` (`dnslookup4`, `dnslookup6`).
+4. **`repeat <u64> { ... }`, `iterate <u64> { ... }`, and `sweep { <stmt> }`**:
+   - **`repeat N`**: Exact byte + `wait` cadence copies (`<= 16 MiB` pass-1 cache + snapshot re-streaming); warns when `N > 1` wraps TCP/SCTP (`Warning: repeat now makes exact copies; use iterate to re-run lines`).
+   - **`iterate N`**: Stateful re-execution (`seq`/TSN advance, fresh `random`). **Unlimited streaming on native CLI** (`u64::checked_mul` overflow still errors); **`frameassembly-wasm` caps at `100,000` frames / `256 MiB`**. Never use `loop`, `repeat random`, or `iterate random`.
+   - **`sweep { <single_stmt> }`**: `1` frame stmt or `1` flow call, `<= 1` inclusive `a..b` range on **ints, ports, VLANs, or IPs only** (ascending or descending; no MAC/OID/duration ranges or `random..random`).
+5. **`compile { ... }` (One required in entry files; imported libraries may omit it)**:
+   - Contains `flow` calls, `repeat`, `iterate`, `sweep`, and inline frame statements `<h1> -> <h2> <proto> ...` or `<h1> <- <h2> <proto> ...`. Supports `wait random` and `payload random`. Every protocol compiles bare (`a -> b <proto>`).
 
 ### 1.2 Lexical Rules & `u64` Nanosecond `wait` Timing
 
@@ -110,11 +114,11 @@ compile {
 | **L4 & Options** | `srcport <u16>`, `dstport <u16>`, `transport <tcp\|udp\|sctp\|dccp\|udplite>`, `seq <u32\|u48>`, `acknum <u32\|u48>`, `win\|window <u16>`, `urgent <u16>`, `mss <u16>`, `wscale <u8>`, `sackperm`, repeatable `sackblock <u32> <u32>`, `tsval <u32>`, `tsecr <u32>`, `tcpmd5 "<hex>"`, `tfo "<hex>"`, `tcpao "<hex>"`, `mptcp "<hex>"`, `vtag <u32>`, `stream <u16>`, `ssn <u16>`, `ppid <u32>`, `tsn <u32>`, `coverage <0\|8..65535>`, `ccval <0..15>`, `cscov <0..15>`, `badchecksum`, `nochecksum`, bare `syn ack fin rst psh urg ece cwr` | TCP flags/options/`win` require TCP; SCTP fields require SCTP; `udplite` rejects `coverage` `1..7` and `nochecksum`; `nochecksum` is UDP-only; `badchecksum` corrupts L4/ICMP checksum. |
 | **Payloads** | `payload "<str>"`, `hexpayload "<hex>"` | Mutually exclusive raw string (`\xNN` valid) or even-length hex octets. |
 
-### 1.5 Lean File-Based CLI Rules (`v3.9.2`)
+### 1.5 Lean File-Based CLI Rules (`v4.0.0`)
 
-- `frameassembly <INPUT.frasm> [OUTPUT.pcap] [-o|--output <FILE>]` — Compile `.frasm` (`<stem>.pcap` default, or `.pcapng`). Positional `[OUTPUT]` and `-o`/`--output` conflict.
-- `frameassembly show <INPUT>` — Print packet ladder for `.frasm`, `.pcap`, or `.pcapng` with zero disk writes.
-- `frameassembly reverse [-c|--confidential] <INPUT.pcap> [OUTPUT.frasm] [-o|--output <FILE>]` — Decompile capture into `host1`/`host2` + flat `compile { ... }` (`-c` requires interactive `stdin` + `stderr` TTY).
+- `frameassembly <INPUT.frasm> [OUTPUT.pcap] [-o|--output <FILE>]` — Streaming compile (`<stem>.pcap` default, or `.pcapng`; **unlimited** on native CLI with atomic temp rename; WASM capped at `100,000` frames / `256 MiB`). Positional `[OUTPUT]` and `-o`/`--output` conflict.
+- `frameassembly show <INPUT>` — Streaming row-by-row packet ladder for `.frasm`, `.pcap`, or `.pcapng` (`BrokenPipe` exits `0`).
+- `frameassembly reverse [-c|--confidential [--save-key <FILE> | --key <FILE>]] <INPUT.pcap> [OUTPUT.frasm] [-o|--output <FILE>]` — 2-pass streaming decompile into `host1`/`host2` + flat `compile { ... }` (`-c` requires interactive `stdin` + `stderr` TTY; `--save-key` writes `0600` 64-hex keyfile; `-c`-only Solicited-Node Multicast redaction).
 - `frameassembly update`, `frameassembly -h|--help`, `frameassembly -V|--version`.
 - **Non-Existent CLI Surface**: Zero stdin/stdout `-` streaming pipes (`|` / `-o -`), zero `compile`/`confidential`/`help`/`version` subcommands, zero `-q`/`-v`/`--color`/`--json` flags.
 
@@ -283,7 +287,7 @@ compile {
 }
 ```
 
-**Recipe 3 — Parameterized `flow`, `repeat`, TCP Options & Universal `sctp|dccp|udplite` Carriers**:
+**Recipe 3 — Parameterized `flow`, `iterate`, TCP Options & Universal `sctp|dccp|udplite` Carriers**:
 
 ```frameassembly
 host cli { ip 10.50.0.11 }
@@ -297,7 +301,7 @@ flow tcp_open(c, s) {
 
 compile {
     tcp_open(cli, srv)
-    repeat 2 {
+    iterate 2 {
         cli -> srv dns query txid 0x1001 qname "svc.example.com" qtype "a" transport udplite wait 1ms
         cli -> srv ntp vn 4 mode 3 transport dccp wait 1ms
     }
@@ -331,7 +335,7 @@ compile {
 
 ### 3.3 Capture Containers, Linktypes & Transport Summary
 
-- **22 Linktypes (`23` DLTs; `256 MiB` file / `256 KiB` snaplen / `100,000` frames)**: `ETHERNET` (`1`), `RAW` (`101`), `IPV4` (`228`), `IPV6` (`229`), `LINUX_SLL` (`113`), `LINUX_SLL2` (`276`), `NULL` (`0`), `LOOP` (`108`), `PKTAP` (`149`/`258`), `NFLOG` (`239`), `PFLOG` (`117`), `ENC` (`109`), `IPNET` (`226`), `PPP` (`9`), `PPP_HDLC` (`50`), `PPP_ETHER` (`51`), `C_HDLC` (`104`), `IEEE802_11` (`105`), `RADIOTAP` (`127`), `PRISM` (`119`), `AVS` (`163`), `PPI` (`192`).
+- **22 Linktypes (`23` DLTs; unlimited streaming native CLI / `256 KiB` snaplen; WASM `100,000` frames / `256 MiB`)**: `ETHERNET` (`1`), `RAW` (`101`), `IPV4` (`228`), `IPV6` (`229`), `LINUX_SLL` (`113`), `LINUX_SLL2` (`276`), `NULL` (`0`), `LOOP` (`108`), `PKTAP` (`149`/`258`), `NFLOG` (`239`), `PFLOG` (`117`), `ENC` (`109`), `IPNET` (`226`), `PPP` (`9`), `PPP_HDLC` (`50`), `PPP_ETHER` (`51`), `C_HDLC` (`104`), `IEEE802_11` (`105`), `RADIOTAP` (`127`), `PRISM` (`119`), `AVS` (`163`), `PPI` (`192`).
 - **Dual `transport tcp|udp` (`98`)**: `agentx`, `ajns`, `ams`, `ardp`, `asterix`, `ax4000`, `bfcp`, `bsap`, `c1222`, `chargen`, `coap`, `daytime`, `discard`, `dlep`, `dlms`, `dlsw`, `dlt`, `dnp3`, `dns`, `doip`, `doirp`, `dsmcc`, `echoproto`, `ecmp`, `edonkey`, `epicsca`, `ethernetip`, `ff`, `fins`, `fivecolegacy`, `graphite`, `gtpprime`, `h245`, `h248`, `h323`, `h501`, `hartip`, `hiqnet`, `hsfz`, `icep`, `influxline`, `iperf2`, `iperf3`, `isns`, `iso15118`, `kafka`, `kerberos`, `knet`, `kpasswd`, `laplink`, `ldap`, `ldp`, `li5g`, `llmnr`, `lsc`, `masque`, `matter`, `mbrtu`, `megaco`, `melsec`, `memcached`, `mgcp`, `mikey`, `modbus`, `mp2t`, `mqtt`, `msmms`, `msp`, `mssql`, `nano`, `nfs`, `ntp`, `ocp1`, `openvpn`, `portmap`, `qotd`, `radius`, `realmrsip`, `rocplus`, `rtpproxy`, `rtsp`, `sigcomp`, `sip`, `slp`, `snmp1`, `snmp2`, `snmp3`, `someip`, `synchrophasor`, `syslog`, `systat`, `timeproto`, `turn`, `twamp`, `uds`, `ulp`, `xcp`, `zenoh`.
 - **Native-SCTP L7 (`26`) & Non-Zero Default PPIDs (`26`, excl. `sgsap` `0` + incl. `diameter` `46`)**: `ngap` (`60`), `s1ap` (`18`), `diameter` (`46`), `m3ua` (`3`), `xnap` (`61`), `f1ap` (`62`), `e1ap` (`64`), `x2ap` (`27`), `m2pa` (`5`), `m2ua` (`2`), `sua` (`4`), `iua` (`1`), `v5ua` (`6`), `dua` (`10`), `bicc` (`8`), `hnbap` (`20`), `rua` (`19`), `sbcap` (`24`), `m2ap` (`43`), `m3ap` (`44`), `lcsap` (`29`), `nbap` (`25`), `e2ap` (`70`), `q931` (`13`), `rtcdc` (`50`), `w1ap` (`73`).
 - **IPv4-Only (`28`)**: `arp`, `igmp`, `dvmrp`, `rgmp`, `cbt`, `chaos`, `egp`, `ggp`, `hmp`, `idpr`, `idprcmtp`, `ifmp`, `igap`, `il`, `irtp`, `isisipv4`, `isotp4`, `mobile`, `msnip`, `mux`, `netblt`, `nvp2`, `pup`, `rfc1241encap`, `rfc908rdp`, `st2`, `vmtp`, `xnet`.
@@ -341,12 +345,12 @@ compile {
 
 1. **Top-Level Blocks**: `>= 1` `host <id> { ... }` (`ip` and/or `mac`) and `1` `compile { ... }`.
 2. **Strict-Lowercase `[a-z0-9]+` Built-Ins**: Zero `_`, `-`, `:`, `;`, or `=` on built-ins; double-quoted `"..."` strings; `//` comments only.
-3. **Parameterized `flow` & `repeat`**: `flow <id>(<p1>, ...)` has parentheses + parameters; loops use `repeat <u64> { ... }` (`<= 100,000` frames); `wait <dur>` sits at statement end.
+3. **Parameterized `flow`, `repeat`, `iterate` & `sweep`**: `flow <id>([<type>] <p1>, ...)` has parentheses + parameters; use `repeat <u64>` for exact byte+wait copies, `iterate <u64>` for stateful re-execution (unlimited on native CLI; `100,000` frames on WASM), and `sweep { <stmt> }` for `a..b` ranges; `wait <dur|random>` sits at statement end.
 4. **Exact Modifier Arities**: Bare flags take `0` args; multi-arg modifiers use separate tokens; use `hosthdr`, `transporthdr`, `acknum`, and verified protocol modifiers only.
 5. **Endpoint Address Family**: Pair IPv4-with-IPv4 or IPv6-with-IPv6 (`ndp`/`mld`/`srv6` IPv6-only; MAC-only hosts on `221` L2/non-IP protocols unless `transport udp` is set).
 6. **Lean File-Based CLI**: File paths only (`frameassembly <in.frasm> [out.pcap] [-o <FILE>]`, `show <INPUT>`, `reverse [-c] <in.pcap> [out.frasm] [-o <FILE>]`, `update`, `-h`, `-V`); zero `-` pipes; positional `[OUTPUT]` and `-o` mutually exclusive; `.pcapng` for mixed Ethernet + `LINUX_SLL2` MCTP.
 
 ### 3.5 Programmatic Embedding API (`frameassembly-wasm` & Rust Crate)
 
-- **`frameassembly-wasm` (`v3.9.2`, `--target web` ES Module; `4 MiB` `.frasm` / `64 MiB` PCAP cap)**: `await init({ module_or_path: wasmUrl })`, then call `validate_frasm`/`validateFrasm` (`IdeDiagnostic[]`), `inspect_frasm`/`inspectFrasm` (`PacketPreview[]`), `compile_frasm_to_pcap`/`compileFrasmToPcap` (`Uint8Array`), `compile_frasm_to_pcapng`/`compileFrasm` (`Uint8Array`), `reverse_pcap`/`reversePcap` (`ReversePcapResult`), `analyzeFrasmSymbols`, and `getFrasmLanguageData`.
-- **Rust Crate (`frameassembly = "3.9.2"`)**: `parser::{parse_program, validate_semantics}`, `backend::{compile_program, compile_program_with_metadata}`, `pcap::{serialize_classic_pcap, serialize_pcapng, serialize_pcapng_with_metadata}`, `inspect::{format_packet_ladder, summarize_frame}`, `reverse::{reverse_pcap_bytes, ReverseOutput}`, and `reverse::confidential::{scan_confidential_inventory, apply_confidential_redaction, ConfidentialInventory, ConfidentialOptions}`.
+- **`frameassembly-wasm` (`v4.0.0`, `--target web` ES Module; `4 MiB` `.frasm` / `64 MiB` PCAP / `100,000` frames / `256 MiB` wire cap)**: `await init({ module_or_path: wasmUrl })`, then call `validate_frasm`/`validateFrasm` (`IdeDiagnostic[]` incl. `severity: "error" | "warning"`), `inspect_frasm`/`inspectFrasm` (`PacketPreview[]`), `inspectFrasmPaged` (lazy hex + optional WebCrypto `seed`), `compile_frasm_to_pcap`/`compileFrasmToPcap` (`Uint8Array`), `compile_frasm_to_pcapng`/`compileFrasm` (`Uint8Array`), `reverse_pcap`/`reversePcap` (`ReversePcapResult`), `analyzeFrasmSymbols`, and `getFrasmLanguageData`.
+- **Rust Crate (`frameassembly = "4.0.0"`, `#[non_exhaustive]` AST/error types)**: `parser::{parse_program, parse_program_with_limits, parse_module_file, validate_semantics, CompileLimits}`, `backend::{compile_program, compile_program_with_metadata}`, `pcap::{serialize_classic_pcap, serialize_pcapng, serialize_pcapng_with_metadata}`, `inspect::{format_packet_ladder, summarize_frame}`, `reverse::{reverse_pcap_bytes, ReverseOutput}`, and `reverse::confidential::{scan_confidential_inventory, apply_confidential_redaction, ConfidentialInventory, ConfidentialOptions}`.

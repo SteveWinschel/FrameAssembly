@@ -1,0 +1,36 @@
+// FrameAssembly Standard Library — TCP (`config { use tcp }`)
+// Also included when loading the full standard library via `config { use std }`.
+//
+// RFC 9293 stateful TCP helpers with explicit `->` directions and 4-tuple `SEQ`/`ACK`
+// tracking. Ports are passed explicitly so multiple concurrent flows never collide
+// and loopback calls (`a == b`) preserve client/server direction cleanly.
+//
+// Example:
+//   config { use tcp }
+//   host client { ipv4 192.0.2.10    mac 00:50:56:10:00:10 }
+//   host web    { ipv4 198.51.100.80 mac 00:50:56:10:00:80 }
+//   compile {
+//       tcphandshake(client, web, 51234, 80)
+//       tcpsend(client, web, 51234, 80, "GET /healthz HTTP/1.1\r\nHost: example.com\r\n\r\n")
+//       tcpclose(client, web, 51234, 80)
+//   }
+
+// Performs a 3-way TCP handshake (`SYN`, `SYN-ACK`, `ACK`) from `c:sport` to `s:dport`.
+flow tcphandshake(c, s, port sport, port dport) {
+    c -> s tcp syn srcport sport dstport dport
+    s -> c tcp syn ack srcport dport dstport sport
+    c -> s tcp ack srcport sport dstport dport
+}
+
+// Sends `data` in a TCP `PSH-ACK` segment from `a:sport` to `b:dport` and acknowledges it.
+flow tcpsend(a, b, port sport, port dport, text data) {
+    a -> b tcp psh ack srcport sport dstport dport payload data
+    b -> a tcp ack srcport dport dstport sport
+}
+
+// Performs a graceful TCP close (`FIN-ACK`, `FIN-ACK`, `ACK`) from `a:sport` to `b:dport`.
+flow tcpclose(a, b, port sport, port dport) {
+    a -> b tcp fin ack srcport sport dstport dport
+    b -> a tcp fin ack srcport dport dstport sport
+    a -> b tcp ack srcport sport dstport dport
+}

@@ -24,6 +24,7 @@ use crate::error::CompilerError;
 use crate::lexer::Token;
 
 pub(crate) mod apply;
+pub(crate) mod config;
 pub(crate) mod fields;
 pub(crate) mod ident;
 pub(crate) mod l2;
@@ -37,11 +38,14 @@ pub(crate) mod validation;
 #[cfg(test)]
 mod tests;
 
+pub use config::{RESERVED_STDLIB_FLOWS, is_reserved_stdlib_flow};
 pub(crate) use fields::ParsedField;
 pub use ident::unescape_string;
 pub(crate) use ident::{parse_any_str, parse_ident, parse_spanned_ident};
-pub(crate) use statement::parse_frame_statement;
-pub use validation::{protocol_requires_ip, validate_semantics};
+pub(crate) use statement::parse_frame_statement_with_context;
+pub use validation::{
+    CompileLimits, protocol_requires_ip, validate_semantics, validate_semantics_with_limits,
+};
 
 /// A stream of lexical tokens mapped to their source spans and zero-copy source slices.
 ///
@@ -266,66 +270,38 @@ pub(crate) fn parse_u32<'i, 'a>(input: &mut Stream<'i, 'a>) -> PResult<u32> {
     parse_spanned_u32.map(|(v, _)| v).parse_next(input)
 }
 
-/// Parses an `i8` signed integer (`-128..=127`).
+/// Parses an `i8` signed integer (`-128..=127`), supporting decimal and signed hex literals.
 pub(crate) fn parse_i8<'i, 'a>(input: &mut Stream<'i, 'a>) -> PResult<i8> {
-    any.verify_map(|(t, _, _)| {
-        if let Token::Number(s) = t {
-            if let Some(hex) = s.strip_prefix("0x").or_else(|| s.strip_prefix("0X")) {
-                i8::from_str_radix(hex, 16).ok()
-            } else {
-                i8::from_str(s).ok()
-            }
-        } else {
-            None
-        }
+    any.verify_map(|(t, _, _)| match t {
+        Token::Number(s) => config::parse_i128_str(s).and_then(|v| i8::try_from(v).ok()),
+        _ => None,
     })
     .parse_next(input)
 }
 
-/// Parses an `i16` signed integer (`-32768..=32767`), supporting decimal and hex.
+/// Parses an `i16` signed integer (`-32768..=32767`), supporting decimal and signed hex literals.
 pub(crate) fn parse_i16<'i, 'a>(input: &mut Stream<'i, 'a>) -> PResult<i16> {
-    any.verify_map(|(t, _, _)| {
-        if let Token::Number(s) = t {
-            if let Some(hex) = s.strip_prefix("0x").or_else(|| s.strip_prefix("0X")) {
-                i16::from_str_radix(hex, 16).ok()
-            } else {
-                i16::from_str(s).ok()
-            }
-        } else {
-            None
-        }
+    any.verify_map(|(t, _, _)| match t {
+        Token::Number(s) => config::parse_i128_str(s).and_then(|v| i16::try_from(v).ok()),
+        _ => None,
     })
     .parse_next(input)
 }
 
-/// Parses an `i32` signed integer.
+/// Parses an `i32` signed integer, supporting decimal and signed hex literals.
 pub(crate) fn parse_i32<'i, 'a>(input: &mut Stream<'i, 'a>) -> PResult<i32> {
-    any.verify_map(|(t, _, _)| {
-        if let Token::Number(s) = t {
-            if let Some(hex) = s.strip_prefix("0x").or_else(|| s.strip_prefix("0X")) {
-                i32::from_str_radix(hex, 16).ok()
-            } else {
-                i32::from_str(s).ok()
-            }
-        } else {
-            None
-        }
+    any.verify_map(|(t, _, _)| match t {
+        Token::Number(s) => config::parse_i128_str(s).and_then(|v| i32::try_from(v).ok()),
+        _ => None,
     })
     .parse_next(input)
 }
 
-/// Parses an `i64` signed integer.
+/// Parses an `i64` signed integer, supporting decimal and signed hex literals.
 pub(crate) fn parse_i64<'i, 'a>(input: &mut Stream<'i, 'a>) -> PResult<i64> {
-    any.verify_map(|(t, _, _)| {
-        if let Token::Number(s) = t {
-            if let Some(hex) = s.strip_prefix("0x").or_else(|| s.strip_prefix("0X")) {
-                i64::from_str_radix(hex, 16).ok()
-            } else {
-                i64::from_str(s).ok()
-            }
-        } else {
-            None
-        }
+    any.verify_map(|(t, _, _)| match t {
+        Token::Number(s) => config::parse_i128_str(s).and_then(|v| i64::try_from(v).ok()),
+        _ => None,
     })
     .parse_next(input)
 }
@@ -346,33 +322,99 @@ pub(crate) fn parse_u64<'i, 'a>(input: &mut Stream<'i, 'a>) -> PResult<u64> {
     .parse_next(input)
 }
 
-/// Parses a `HOST` block definition with precision `cut_err` and duplicate `ip`/`mac` rejection.
+/// Parses a `host` block definition supporting `ip`, `ipv4 <v4|random>`, `ipv6 <v6|random>`,
+/// and `mac <literal|random|other_host>` while rejecting reserved host names and duplicates.
 pub(crate) fn parse_host_def<'i, 'a>(input: &mut Stream<'i, 'a>) -> PResult<HostDef<'a>> {
     let (_, host_kw_span) = tag(Token::Host).parse_next(input)?;
+    let name_saved = *input;
     let name_spanned = cut_err(parse_spanned_ident).parse_next(input)?;
+    if config::is_reserved_host_name(name_spanned.node) {
+        *input = name_saved;
+        return Err(ErrMode::Cut(ContextError::new()));
+    }
     let _ = cut_err(tag(Token::LBrace)).parse_next(input)?;
 
     let mut ip = None;
+    let mut ip_spec = None;
     let mut mac = None;
+    let mut mac_spec = None;
 
     loop {
         let saved = *input;
         match input.first().map(|(t, _, _)| t) {
             Some(Token::Ip) => {
-                if ip.is_some() {
+                if ip_spec.is_some() {
                     *input = saved;
-                    return Err(winnow::error::ErrMode::Cut(ContextError::new()));
+                    return Err(ErrMode::Cut(ContextError::new()));
                 }
                 let (_, parsed_ip) = (tag(Token::Ip), cut_err(parse_ip)).parse_next(input)?;
                 ip = Some(parsed_ip);
+                ip_spec = Some(HostIpSpec::Literal(parsed_ip));
+            }
+            Some(Token::Kw("ipv4")) => {
+                if ip_spec.is_some() {
+                    *input = saved;
+                    return Err(ErrMode::Cut(ContextError::new()));
+                }
+                *input = &input[1..];
+                let val_saved = *input;
+                if matches!(input.first().map(|(t, _, _)| t), Some(Token::Kw("random"))) {
+                    *input = &input[1..];
+                    ip_spec = Some(HostIpSpec::RandomV4);
+                } else {
+                    let parsed_ip = cut_err(parse_ip).parse_next(input)?;
+                    if !parsed_ip.is_ipv4() {
+                        *input = val_saved;
+                        return Err(ErrMode::Cut(ContextError::new()));
+                    }
+                    ip = Some(parsed_ip);
+                    ip_spec = Some(HostIpSpec::Literal(parsed_ip));
+                }
+            }
+            Some(Token::Kw("ipv6")) => {
+                if ip_spec.is_some() {
+                    *input = saved;
+                    return Err(ErrMode::Cut(ContextError::new()));
+                }
+                *input = &input[1..];
+                let val_saved = *input;
+                if matches!(input.first().map(|(t, _, _)| t), Some(Token::Kw("random"))) {
+                    *input = &input[1..];
+                    ip_spec = Some(HostIpSpec::RandomV6);
+                } else {
+                    let parsed_ip = cut_err(parse_ip).parse_next(input)?;
+                    if !parsed_ip.is_ipv6() {
+                        *input = val_saved;
+                        return Err(ErrMode::Cut(ContextError::new()));
+                    }
+                    ip = Some(parsed_ip);
+                    ip_spec = Some(HostIpSpec::Literal(parsed_ip));
+                }
             }
             Some(Token::Mac) => {
-                if mac.is_some() {
+                if mac_spec.is_some() {
                     *input = saved;
-                    return Err(winnow::error::ErrMode::Cut(ContextError::new()));
+                    return Err(ErrMode::Cut(ContextError::new()));
                 }
-                let (_, parsed_mac) = (tag(Token::Mac), cut_err(parse_mac)).parse_next(input)?;
-                mac = Some(parsed_mac);
+                *input = &input[1..];
+                let val_saved = *input;
+                if matches!(input.first().map(|(t, _, _)| t), Some(Token::Kw("random"))) {
+                    *input = &input[1..];
+                    mac_spec = Some(HostMacSpec::Random);
+                } else if matches!(input.first().map(|(t, _, _)| t), Some(Token::MacAddress(_))) {
+                    let parsed_mac = cut_err(parse_mac).parse_next(input)?;
+                    mac = Some(parsed_mac);
+                    mac_spec = Some(HostMacSpec::Literal(parsed_mac));
+                } else if let Ok(alias) = parse_spanned_ident(input) {
+                    if config::is_reserved_host_name(alias.node) {
+                        *input = val_saved;
+                        return Err(ErrMode::Cut(ContextError::new()));
+                    }
+                    mac_spec = Some(HostMacSpec::Alias(alias.node, alias.span));
+                } else {
+                    *input = val_saved;
+                    return Err(ErrMode::Cut(ContextError::new()));
+                }
             }
             _ => break,
         }
@@ -381,16 +423,19 @@ pub(crate) fn parse_host_def<'i, 'a>(input: &mut Stream<'i, 'a>) -> PResult<Host
     let saved_before_rbrace = *input;
     let (_, rbrace_span) = cut_err(tag(Token::RBrace)).parse_next(input)?;
 
-    if ip.is_some() || mac.is_some() {
+    if ip_spec.is_some() || mac_spec.is_some() {
         Ok(HostDef {
             name: name_spanned.node,
             ip,
             mac,
+            ip_spec,
+            mac_spec,
+            host_order_index: None,
             span: (host_kw_span.start, rbrace_span.end - host_kw_span.start),
         })
     } else {
         *input = saved_before_rbrace;
-        Err(winnow::error::ErrMode::Cut(ContextError::new()))
+        Err(ErrMode::Cut(ContextError::new()))
     }
 }
 
@@ -403,56 +448,159 @@ pub(crate) fn parse_direction<'i, 'a>(input: &mut Stream<'i, 'a>) -> PResult<Dir
     .parse_next(input)
 }
 
-/// Parses a statement inside a `flow` body (packet frame statement, nested flow call, or `repeat` block).
+/// Parses a statement inside a `flow` body (`frame`, `invocation`, `repeat`, `iterate`, or `sweep`).
+#[allow(
+    dead_code,
+    reason = "retained for unit tests without raw source context"
+)]
 pub(crate) fn parse_flow_statement<'i, 'a>(
     input: &mut Stream<'i, 'a>,
 ) -> PResult<FlowStatement<'a>> {
-    parse_flow_statement_depth(input, 0)
+    parse_flow_statement_depth(input, 0, "", &[])
 }
 
-/// Depth-bounded recursive parser for [`FlowStatement`] items (`<= 64` nested `repeat` levels).
+/// Depth-bounded recursive parser for [`FlowStatement`] items (`<= 64` nested block levels).
 fn parse_flow_statement_depth<'i, 'a>(
     input: &mut Stream<'i, 'a>,
     depth: usize,
+    full_src: &'a str,
+    flow_params: &[&'a str],
 ) -> PResult<FlowStatement<'a>> {
-    if matches!(input.first().map(|(t, _, _)| t), Some(Token::Repeat)) {
-        if depth >= MAX_REPEAT_NESTING_DEPTH {
-            return Err(ErrMode::Cut(ContextError::new()));
+    match input.first().map(|(t, _, _)| t) {
+        Some(Token::Repeat) => {
+            if depth >= MAX_REPEAT_NESTING_DEPTH {
+                return Err(ErrMode::Cut(ContextError::new()));
+            }
+            let (_, rep_span) = tag(Token::Repeat).parse_next(input)?;
+            if matches!(input.first().map(|(t, _, _)| t), Some(Token::Kw("random"))) {
+                return Err(ErrMode::Cut(ContextError::new()));
+            }
+            let count = cut_err(parse_u64).parse_next(input)?;
+            let _ = cut_err(tag(Token::LBrace)).parse_next(input)?;
+            let body: Vec<FlowStatement<'a>> =
+                cut_err(repeat(0.., move |i: &mut Stream<'i, 'a>| {
+                    parse_flow_statement_depth(i, depth + 1, full_src, flow_params)
+                }))
+                .parse_next(input)?;
+            let (_, rbrace_span) = cut_err(tag(Token::RBrace)).parse_next(input)?;
+            Ok(FlowStatement::Repeat {
+                count,
+                body,
+                span: (rep_span.start, rbrace_span.end - rep_span.start),
+            })
         }
-        let (_, rep_span) = tag(Token::Repeat).parse_next(input)?;
-        let count = cut_err(parse_u64).parse_next(input)?;
-        let _ = cut_err(tag(Token::LBrace)).parse_next(input)?;
-        let body: Vec<FlowStatement<'a>> = cut_err(repeat(0.., move |i: &mut Stream<'i, 'a>| {
-            parse_flow_statement_depth(i, depth + 1)
-        }))
-        .parse_next(input)?;
-        let (_, rbrace_span) = cut_err(tag(Token::RBrace)).parse_next(input)?;
-        Ok(FlowStatement::Repeat {
-            count,
-            body,
-            span: (rep_span.start, rbrace_span.end - rep_span.start),
-        })
-    } else if input.len() >= 2 && matches!(input[1].0, Token::RightArrow | Token::LeftArrow) {
-        parse_frame_statement(input).map(|f| FlowStatement::Frame(alloc::boxed::Box::new(f)))
-    } else {
-        parse_template_invocation(input).map(FlowStatement::Invocation)
+        Some(Token::Kw("iterate")) => {
+            if depth >= MAX_REPEAT_NESTING_DEPTH {
+                return Err(ErrMode::Cut(ContextError::new()));
+            }
+            let (_, it_span) = tag(Token::Kw("iterate")).parse_next(input)?;
+            if matches!(input.first().map(|(t, _, _)| t), Some(Token::Kw("random"))) {
+                return Err(ErrMode::Cut(ContextError::new()));
+            }
+            let count = cut_err(parse_u64).parse_next(input)?;
+            let _ = cut_err(tag(Token::LBrace)).parse_next(input)?;
+            let body: Vec<FlowStatement<'a>> =
+                cut_err(repeat(0.., move |i: &mut Stream<'i, 'a>| {
+                    parse_flow_statement_depth(i, depth + 1, full_src, flow_params)
+                }))
+                .parse_next(input)?;
+            let (_, rbrace_span) = cut_err(tag(Token::RBrace)).parse_next(input)?;
+            Ok(FlowStatement::Iterate {
+                count,
+                body,
+                span: (it_span.start, rbrace_span.end - it_span.start),
+            })
+        }
+        Some(Token::Kw("sweep")) => {
+            let (_, sw_span) = tag(Token::Kw("sweep")).parse_next(input)?;
+            let _ = cut_err(tag(Token::LBrace)).parse_next(input)?;
+            let inner =
+                if input.len() >= 2 && matches!(input[1].0, Token::RightArrow | Token::LeftArrow) {
+                    parse_frame_statement_with_context(input, full_src, flow_params)
+                        .map(|f| FlowStatement::Frame(alloc::boxed::Box::new(f)))?
+                } else {
+                    cut_err(parse_template_invocation)
+                        .map(FlowStatement::Invocation)
+                        .parse_next(input)?
+                };
+            let (_, rbrace_span) = cut_err(tag(Token::RBrace)).parse_next(input)?;
+            Ok(FlowStatement::Sweep {
+                body: alloc::boxed::Box::new(inner),
+                span: (sw_span.start, rbrace_span.end - sw_span.start),
+            })
+        }
+        _ if input.len() >= 2 && matches!(input[1].0, Token::RightArrow | Token::LeftArrow) => {
+            parse_frame_statement_with_context(input, full_src, flow_params)
+                .map(|f| FlowStatement::Frame(alloc::boxed::Box::new(f)))
+        }
+        _ => parse_template_invocation(input).map(FlowStatement::Invocation),
     }
 }
 
-/// Parses a `FLOW` block definition with precision `cut_err`.
-pub(crate) fn parse_flow_def<'i, 'a>(input: &mut Stream<'i, 'a>) -> PResult<FlowDef<'a>> {
+/// Parses a single `flow` parameter declaration (`[type] name`), keeping bare type keywords
+/// usable as untyped parameter names when followed immediately by `,` or `)`.
+fn parse_flow_param<'i, 'a>(input: &mut Stream<'i, 'a>) -> PResult<FlowParam<'a>> {
+    if input.len() >= 2
+        && let Some(kw) = input[0].0.as_keyword()
+        && let Some(param_ty) = config::param_type_from_kw(kw)
+        && !matches!(
+            input[1].0,
+            Token::Comma
+                | Token::RParen
+                | Token::LBrace
+                | Token::RBrace
+                | Token::LParen
+                | Token::RightArrow
+                | Token::LeftArrow
+                | Token::DotDot
+                | Token::Slash
+                | Token::StringLit(_)
+                | Token::IpAddress(_)
+                | Token::MacAddress(_)
+                | Token::OidStr(_)
+                | Token::Number(_)
+        )
+    {
+        let ty_start = input[0].1.start;
+        *input = &input[1..];
+        let name = cut_err(parse_spanned_ident).parse_next(input)?;
+        return Ok(FlowParam {
+            ty: Some(param_ty),
+            name: name.node,
+            span: (
+                ty_start,
+                (name.span.0 + name.span.1).saturating_sub(ty_start),
+            ),
+        });
+    }
+    let name = parse_spanned_ident(input)?;
+    Ok(FlowParam {
+        ty: None,
+        name: name.node,
+        span: name.span,
+    })
+}
+
+/// Parses a `flow` block definition with optional parameter type prefixes and precision `cut_err`.
+pub(crate) fn parse_flow_def_with_src<'i, 'a>(
+    input: &mut Stream<'i, 'a>,
+    full_src: &'a str,
+) -> PResult<FlowDef<'a>> {
     let (_, flow_kw_span) = tag(Token::Flow).parse_next(input)?;
     let name = cut_err(parse_spanned_ident).parse_next(input)?;
     let _ = cut_err(tag(Token::LParen)).parse_next(input)?;
 
-    let params: Vec<&'a str> =
-        cut_err(separated(0.., parse_ident, tag(Token::Comma))).parse_next(input)?;
+    let typed_params: Vec<FlowParam<'a>> =
+        cut_err(separated(0.., parse_flow_param, tag(Token::Comma))).parse_next(input)?;
+    let params: Vec<&'a str> = typed_params.iter().map(|p| p.name).collect();
 
     let _ = cut_err(tag(Token::RParen)).parse_next(input)?;
     let _ = cut_err(tag(Token::LBrace)).parse_next(input)?;
 
-    let body: Vec<FlowStatement<'a>> =
-        cut_err(repeat(0.., parse_flow_statement)).parse_next(input)?;
+    let body: Vec<FlowStatement<'a>> = cut_err(repeat(0.., |i: &mut Stream<'i, 'a>| {
+        parse_flow_statement_depth(i, 0, full_src, &params)
+    }))
+    .parse_next(input)?;
 
     let (_, rbrace_span) = cut_err(tag(Token::RBrace)).parse_next(input)?;
 
@@ -467,16 +615,128 @@ pub(crate) fn parse_flow_def<'i, 'a>(input: &mut Stream<'i, 'a>) -> PResult<Flow
     Ok(FlowDef {
         name: name.node,
         params,
+        typed_params,
         statements,
         body,
+        implicit_sweep: false,
         span: (flow_kw_span.start, rbrace_span.end - flow_kw_span.start),
     })
 }
 
-/// Parses a single argument passed to a flow invocation.
+/// Parses a `flow` block definition without raw source slicing context.
+#[allow(dead_code, reason = "retained for direct parser unit tests")]
+pub(crate) fn parse_flow_def<'i, 'a>(input: &mut Stream<'i, 'a>) -> PResult<FlowDef<'a>> {
+    parse_flow_def_with_src(input, "")
+}
+
+/// Parses a single argument passed to a flow invocation (variable, literal, `random`, or `a..b` range).
 pub(crate) fn parse_argument<'i, 'a>(input: &mut Stream<'i, 'a>) -> PResult<Argument<'a>> {
-    let var = parse_ident(input)?;
-    Ok(Argument::Variable(var))
+    let Some((tok, span0, slice)) = input.first().cloned() else {
+        return Err(ErrMode::Backtrack(ContextError::new()));
+    };
+
+    // `random` (forbid `random..*`)
+    if tok == Token::Kw("random") {
+        if input.get(1).is_some_and(|(t, _, _)| *t == Token::DotDot) {
+            return Err(ErrMode::Cut(ContextError::new()));
+        }
+        *input = &input[1..];
+        return Ok(Argument::Random);
+    }
+
+    // Reject duration ranges (`1ms..10ms`)
+    if input.len() >= 4
+        && matches!(tok, Token::Number(_))
+        && matches!(
+            input[1].0,
+            Token::Ns | Token::Us | Token::Ms | Token::S | Token::M
+        )
+        && input[2].0 == Token::DotDot
+    {
+        return Err(ErrMode::Cut(ContextError::new()));
+    }
+
+    // Inclusive `start..end` range argument
+    if input.len() >= 3 && input[1].0 == Token::DotDot {
+        let mut cursor = *input;
+        let Ok(start) = config::parse_range_bound(&mut cursor) else {
+            return Err(ErrMode::Cut(ContextError::new()));
+        };
+        if !matches!(cursor.first().map(|(t, _, _)| t), Some(Token::DotDot)) {
+            *input = cursor;
+            return Err(ErrMode::Cut(ContextError::new()));
+        }
+        cursor = &cursor[1..];
+        let end_before = cursor;
+        let Ok(end) = config::parse_range_bound(&mut cursor) else {
+            *input = end_before;
+            return Err(ErrMode::Cut(ContextError::new()));
+        };
+        let span = (span0.start, end_before[0].1.end.saturating_sub(span0.start));
+        *input = cursor;
+        return Ok(Argument::Range {
+            start: alloc::boxed::Box::new(start),
+            end: alloc::boxed::Box::new(end),
+            span,
+        });
+    }
+
+    // CIDR literal (`<ip>/<len>`)
+    if config::is_cidr_triple(input) {
+        let cidr = config::parse_cidr_strict(input)?;
+        return Ok(Argument::Cidr(cidr));
+    }
+
+    // Duration literal (`5ms`)
+    if matches!(tok, Token::Number(_))
+        && input.get(1).is_some_and(|(next, _, _)| {
+            matches!(
+                next,
+                Token::Ns | Token::Us | Token::Ms | Token::S | Token::M
+            )
+        })
+    {
+        let ns = cut_err(config::parse_duration_ns).parse_next(input)?;
+        return Ok(Argument::DurationNs(ns));
+    }
+
+    match tok {
+        Token::Number(_) => {
+            let val =
+                config::parse_i128_str(slice).ok_or_else(|| ErrMode::Cut(ContextError::new()))?;
+            *input = &input[1..];
+            Ok(Argument::Int(val))
+        }
+        Token::IpAddress(_) => {
+            let ip = IpAddr::from_str(slice).map_err(|_| ErrMode::Cut(ContextError::new()))?;
+            *input = &input[1..];
+            Ok(Argument::Ip(ip))
+        }
+        Token::MacAddress(_) => {
+            let mac = parse_mac_bytes(slice).ok_or_else(|| ErrMode::Cut(ContextError::new()))?;
+            *input = &input[1..];
+            Ok(Argument::Mac(mac))
+        }
+        Token::OidStr(_) => {
+            *input = &input[1..];
+            Ok(Argument::Oid(slice))
+        }
+        Token::StringLit(_) => {
+            let raw = parse_raw_string_lit(input)?;
+            let text = unescape_string(raw).map_err(|_| ErrMode::Cut(ContextError::new()))?;
+            Ok(Argument::Text(text))
+        }
+        Token::Kw("hex")
+            if input
+                .get(1)
+                .is_some_and(|(next, _, _)| matches!(next, Token::StringLit(_))) =>
+        {
+            *input = &input[1..];
+            let bytes = cut_err(parse_hex_payload).parse_next(input)?;
+            Ok(Argument::Hex(bytes))
+        }
+        _ => parse_ident(input).map(Argument::Variable),
+    }
 }
 
 /// Parses a flow invocation (e.g. `tcp_handshake(client, server)`).
@@ -497,54 +757,108 @@ pub(crate) fn parse_template_invocation<'i, 'a>(
     })
 }
 
-/// Parses a statement inside the `compile` block (inline frame statement, flow invocation, or `repeat` block) with precision `cut_err`.
+/// Parses a statement inside the `compile` block (`invocation`, `frame`, `repeat`, `iterate`, or `sweep`).
+#[allow(dead_code, reason = "retained for direct parser unit tests")]
 pub(crate) fn parse_run_statement<'i, 'a>(input: &mut Stream<'i, 'a>) -> PResult<RunStatement<'a>> {
-    parse_run_statement_depth(input, 0)
+    parse_run_statement_depth(input, 0, "")
 }
 
-/// Depth-bounded recursive parser for [`RunStatement`] items (`<= 64` nested `repeat` levels).
+/// Depth-bounded recursive parser for [`RunStatement`] items (`<= 64` nested block levels).
 fn parse_run_statement_depth<'i, 'a>(
     input: &mut Stream<'i, 'a>,
     depth: usize,
+    full_src: &'a str,
 ) -> PResult<RunStatement<'a>> {
-    if matches!(input.first().map(|(t, _, _)| t), Some(Token::Repeat)) {
-        if depth >= MAX_REPEAT_NESTING_DEPTH {
-            return Err(ErrMode::Cut(ContextError::new()));
+    match input.first().map(|(t, _, _)| t) {
+        Some(Token::Repeat) => {
+            if depth >= MAX_REPEAT_NESTING_DEPTH {
+                return Err(ErrMode::Cut(ContextError::new()));
+            }
+            let (_, rep_span) = tag(Token::Repeat).parse_next(input)?;
+            if matches!(input.first().map(|(t, _, _)| t), Some(Token::Kw("random"))) {
+                return Err(ErrMode::Cut(ContextError::new()));
+            }
+            let count = cut_err(parse_u64).parse_next(input)?;
+            let _ = cut_err(tag(Token::LBrace)).parse_next(input)?;
+            let body: Vec<RunStatement<'a>> =
+                cut_err(repeat(0.., move |i: &mut Stream<'i, 'a>| {
+                    parse_run_statement_depth(i, depth + 1, full_src)
+                }))
+                .parse_next(input)?;
+            let (_, rbrace_span) = cut_err(tag(Token::RBrace)).parse_next(input)?;
+            Ok(RunStatement::Repeat {
+                count,
+                body,
+                span: (rep_span.start, rbrace_span.end - rep_span.start),
+            })
         }
-        let (_, rep_span) = tag(Token::Repeat).parse_next(input)?;
-        let count = cut_err(parse_u64).parse_next(input)?;
-        let _ = cut_err(tag(Token::LBrace)).parse_next(input)?;
-        let body: Vec<RunStatement<'a>> = cut_err(repeat(0.., move |i: &mut Stream<'i, 'a>| {
-            parse_run_statement_depth(i, depth + 1)
-        }))
-        .parse_next(input)?;
-        let (_, rbrace_span) = cut_err(tag(Token::RBrace)).parse_next(input)?;
-        Ok(RunStatement::Repeat {
-            count,
-            body,
-            span: (rep_span.start, rbrace_span.end - rep_span.start),
-        })
-    } else if input.len() >= 2 && matches!(input[1].0, Token::RightArrow | Token::LeftArrow) {
-        parse_frame_statement(input).map(|f| RunStatement::Frame(alloc::boxed::Box::new(f)))
-    } else {
-        parse_template_invocation(input).map(RunStatement::Invocation)
+        Some(Token::Kw("iterate")) => {
+            if depth >= MAX_REPEAT_NESTING_DEPTH {
+                return Err(ErrMode::Cut(ContextError::new()));
+            }
+            let (_, it_span) = tag(Token::Kw("iterate")).parse_next(input)?;
+            if matches!(input.first().map(|(t, _, _)| t), Some(Token::Kw("random"))) {
+                return Err(ErrMode::Cut(ContextError::new()));
+            }
+            let count = cut_err(parse_u64).parse_next(input)?;
+            let _ = cut_err(tag(Token::LBrace)).parse_next(input)?;
+            let body: Vec<RunStatement<'a>> =
+                cut_err(repeat(0.., move |i: &mut Stream<'i, 'a>| {
+                    parse_run_statement_depth(i, depth + 1, full_src)
+                }))
+                .parse_next(input)?;
+            let (_, rbrace_span) = cut_err(tag(Token::RBrace)).parse_next(input)?;
+            Ok(RunStatement::Iterate {
+                count,
+                body,
+                span: (it_span.start, rbrace_span.end - it_span.start),
+            })
+        }
+        Some(Token::Kw("sweep")) => {
+            let (_, sw_span) = tag(Token::Kw("sweep")).parse_next(input)?;
+            let _ = cut_err(tag(Token::LBrace)).parse_next(input)?;
+            let inner =
+                if input.len() >= 2 && matches!(input[1].0, Token::RightArrow | Token::LeftArrow) {
+                    parse_frame_statement_with_context(input, full_src, &[])
+                        .map(|f| RunStatement::Frame(alloc::boxed::Box::new(f)))?
+                } else {
+                    cut_err(parse_template_invocation)
+                        .map(RunStatement::Invocation)
+                        .parse_next(input)?
+                };
+            let (_, rbrace_span) = cut_err(tag(Token::RBrace)).parse_next(input)?;
+            Ok(RunStatement::Sweep {
+                body: alloc::boxed::Box::new(inner),
+                span: (sw_span.start, rbrace_span.end - sw_span.start),
+            })
+        }
+        _ if input.len() >= 2 && matches!(input[1].0, Token::RightArrow | Token::LeftArrow) => {
+            parse_frame_statement_with_context(input, full_src, &[])
+                .map(|f| RunStatement::Frame(alloc::boxed::Box::new(f)))
+        }
+        _ => parse_template_invocation(input).map(RunStatement::Invocation),
     }
 }
 
 /// Parses the entire `compile` block with precision `cut_err`.
-pub(crate) fn parse_compile_block<'i, 'a>(
+pub(crate) fn parse_compile_block_with_src<'i, 'a>(
     input: &mut Stream<'i, 'a>,
+    full_src: &'a str,
 ) -> PResult<Vec<RunStatement<'a>>> {
     let _ = tag(Token::Compile).parse_next(input)?;
     let _ = cut_err(tag(Token::LBrace)).parse_next(input)?;
-    let statements: Vec<RunStatement<'a>> =
-        cut_err(repeat(0.., parse_run_statement)).parse_next(input)?;
+    let statements: Vec<RunStatement<'a>> = cut_err(repeat(0.., |i: &mut Stream<'i, 'a>| {
+        parse_run_statement_depth(i, 0, full_src)
+    }))
+    .parse_next(input)?;
     let _ = cut_err(tag(Token::RBrace)).parse_next(input)?;
     Ok(statements)
 }
 
 /// Represents a top-level construct parsed from the file.
 pub(crate) enum TopLevel<'a> {
+    /// An optional `config { ... }` block.
+    Config(ConfigBlock<'a>),
     /// A host definition.
     Host(HostDef<'a>),
     /// A flow definition.
@@ -553,47 +867,73 @@ pub(crate) enum TopLevel<'a> {
     Compile(Vec<RunStatement<'a>>),
 }
 
-/// Parses a single top-level construct (`HOST`, `FLOW`, or `COMPILE`).
-pub(crate) fn parse_top_level<'i, 'a>(input: &mut Stream<'i, 'a>) -> PResult<TopLevel<'a>> {
-    alt((
-        parse_host_def.map(TopLevel::Host),
-        parse_flow_def.map(TopLevel::Flow),
-        parse_compile_block.map(TopLevel::Compile),
-    ))
-    .parse_next(input)
+/// Parses a single top-level construct (`config`, `host`, `flow`, or `compile`).
+fn parse_top_level_with_src<'i, 'a>(
+    input: &mut Stream<'i, 'a>,
+    full_src: &'a str,
+) -> PResult<TopLevel<'a>> {
+    match input.first().map(|(t, _, _)| t) {
+        Some(Token::Kw("config")) => config::parse_config_block(input).map(TopLevel::Config),
+        Some(Token::Host) => parse_host_def(input).map(TopLevel::Host),
+        Some(Token::Flow) => parse_flow_def_with_src(input, full_src).map(TopLevel::Flow),
+        Some(Token::Compile) => {
+            parse_compile_block_with_src(input, full_src).map(TopLevel::Compile)
+        }
+        _ => Err(ErrMode::Backtrack(ContextError::new())),
+    }
 }
 
-/// Parses all top level constructs and constructs the [`Program`].
-pub(crate) fn parse_all<'i, 'a>(input: &mut Stream<'i, 'a>) -> PResult<Program<'a>> {
+/// Parses all top-level constructs and constructs a [`Program`] (optionally allowing library files).
+pub(crate) fn parse_all_with_mode<'i, 'a>(
+    input: &mut Stream<'i, 'a>,
+    full_src: &'a str,
+    allow_library: bool,
+) -> PResult<Program<'a>> {
+    let mut cfg: Option<ConfigBlock<'a>> = None;
     let mut hosts = Vec::new();
     let mut flows = Vec::new();
     let mut compile_block = None;
 
     while !input.is_empty() {
         let saved = *input;
-        let tl = cut_err(parse_top_level).parse_next(input)?;
+        let tl = cut_err(|i: &mut Stream<'i, 'a>| parse_top_level_with_src(i, full_src))
+            .parse_next(input)?;
         match tl {
-            TopLevel::Host(h) => hosts.push(h),
+            TopLevel::Config(c) => {
+                if cfg.is_some() {
+                    *input = saved;
+                    return Err(ErrMode::Cut(ContextError::new()));
+                }
+                cfg = Some(c);
+            }
+            TopLevel::Host(mut h) => {
+                h.host_order_index = Some(hosts.len());
+                hosts.push(h);
+            }
             TopLevel::Flow(f) => flows.push(f),
             TopLevel::Compile(c) => {
                 if compile_block.is_some() {
                     *input = saved;
-                    return Err(winnow::error::ErrMode::Cut(ContextError::new()));
+                    return Err(ErrMode::Cut(ContextError::new()));
                 }
                 compile_block = Some(c);
             }
         }
     }
 
-    if let Some(compile_block) = compile_block {
-        Ok(Program {
-            hosts,
-            flows,
-            compile_block,
-        })
-    } else {
-        Err(winnow::error::ErrMode::Cut(ContextError::new()))
+    let is_library = compile_block.is_none();
+    if is_library && !allow_library {
+        return Err(ErrMode::Cut(ContextError::new()));
     }
+
+    Ok(Program {
+        config: cfg.unwrap_or_default(),
+        hosts,
+        flows,
+        compile_block: compile_block.unwrap_or_default(),
+        is_library,
+        warnings: Vec::new(),
+    })
 }
 
 /// Tracks which top-level block the parser was inside when a syntax error occurred.
@@ -601,11 +941,13 @@ pub(crate) fn parse_all<'i, 'a>(input: &mut Stream<'i, 'a>) -> PResult<Program<'
 enum EnclosingBlock<'a> {
     /// Outside any top-level block.
     None,
+    /// Inside `config { ... }`.
+    Config,
     /// Inside `host <name> { ... }`.
     Host {
         /// Declared host name.
         name: &'a str,
-        /// Whether an `ip` or `mac` field has been seen inside this `host` block.
+        /// Whether an `ip`/`ipv4`/`ipv6` or `mac` field has been seen inside this `host` block.
         has_ip_or_mac: bool,
     },
     /// Inside `flow <name>(...) { ... }`.
@@ -814,6 +1156,10 @@ fn diagnose_parse_error<'a>(
     for i in 0..limit {
         let (t, _, slice) = &tokens[i];
         match t {
+            Token::Kw("config") if brace_depth == 0 => {
+                enclosing = EnclosingBlock::Config;
+                pending_repeat = false;
+            }
             Token::Host if brace_depth == 0 => {
                 let name = tokens.get(i + 1).map_or("<host>", |n| n.2);
                 enclosing = EnclosingBlock::Host {
@@ -830,10 +1176,10 @@ fn diagnose_parse_error<'a>(
                 enclosing = EnclosingBlock::Compile;
                 pending_repeat = false;
             }
-            Token::Repeat if brace_depth >= 1 => {
+            Token::Repeat | Token::Kw("iterate") if brace_depth >= 1 => {
                 pending_repeat = true;
             }
-            Token::Ip | Token::Mac => {
+            Token::Ip | Token::Kw("ipv4") | Token::Kw("ipv6") | Token::Mac => {
                 if let EnclosingBlock::Host { name, .. } = enclosing {
                     enclosing = EnclosingBlock::Host {
                         name,
@@ -894,14 +1240,208 @@ fn diagnose_parse_error<'a>(
         }
     }
 
-    // 0b. Deeply nested `repeat` block exceeding `MAX_REPEAT_NESTING_DEPTH`
-    if *tok == Token::Repeat
+    // 0b. Deeply nested `repeat` / `iterate` block exceeding `MAX_REPEAT_NESTING_DEPTH`
+    if matches!(*tok, Token::Repeat | Token::Kw("iterate"))
         && repeat_brace_stack.iter().filter(|&&is_rep| is_rep).count() >= MAX_REPEAT_NESTING_DEPTH
     {
         return (
-            "Syntax error: repeat nesting depth exceeds maximum limit of 64 levels".to_string(),
+            "Syntax error: repeat/iterate nesting depth exceeds maximum limit of 64 levels"
+                .to_string(),
             span,
         );
+    }
+
+    // 0c. Forbidden `repeat random` / `iterate random` or `random..*` ranges
+    if *tok == Token::Kw("random")
+        && err_idx >= 1
+        && matches!(tokens[err_idx - 1].0, Token::Repeat | Token::Kw("iterate"))
+    {
+        let kw = tokens[err_idx - 1].2;
+        return (
+            alloc::format!(
+                "Syntax error: '{kw} random' is not allowed; provide a fixed non-negative integer count"
+            ),
+            span,
+        );
+    }
+    if *tok == Token::Kw("random")
+        && (tokens
+            .get(err_idx + 1)
+            .is_some_and(|t| t.0 == Token::DotDot)
+            || (err_idx >= 1 && tokens[err_idx - 1].0 == Token::DotDot))
+    {
+        return (
+            "Syntax error: 'random' cannot be used as a range bound in 'a..b'".to_string(),
+            span,
+        );
+    }
+
+    // 0d. Disallowed range bounds (MAC, OID, duration)
+    if matches!(tok, Token::MacAddress(_))
+        && (tokens
+            .get(err_idx + 1)
+            .is_some_and(|t| t.0 == Token::DotDot)
+            || (err_idx >= 1 && tokens[err_idx - 1].0 == Token::DotDot))
+    {
+        return (
+            "Syntax error: MAC address ranges are not supported; ranges allow only integers, ports, VLANs, and IPs".to_string(),
+            span,
+        );
+    }
+    if matches!(tok, Token::OidStr(_))
+        && (tokens
+            .get(err_idx + 1)
+            .is_some_and(|t| t.0 == Token::DotDot)
+            || (err_idx >= 1 && tokens[err_idx - 1].0 == Token::DotDot))
+    {
+        return (
+            "Syntax error: OID ranges are not supported; ranges allow only integers, ports, VLANs, and IPs".to_string(),
+            span,
+        );
+    }
+    if matches!(tok, Token::Number(_))
+        && tokens
+            .get(err_idx + 1)
+            .is_some_and(|t| matches!(t.0, Token::Ns | Token::Us | Token::Ms | Token::S | Token::M))
+        && tokens
+            .get(err_idx + 2)
+            .is_some_and(|t| t.0 == Token::DotDot)
+    {
+        return (
+            "Syntax error: duration ranges are not supported; ranges allow only integers, ports, VLANs, and IPs".to_string(),
+            span,
+        );
+    }
+
+    // 0e. Reserved host names (`ip`, `ipv4`, `ipv6`, `mac`, `random`)
+    if err_idx >= 1
+        && tokens[err_idx - 1].0 == Token::Host
+        && config::is_reserved_host_name(raw_slice)
+    {
+        return (
+            alloc::format!(
+                "Syntax error: '{raw_slice}' is reserved and cannot be used as a host name"
+            ),
+            span,
+        );
+    }
+
+    // 0f. Diagnostics inside `config { ... }`
+    if enclosing == EnclosingBlock::Config {
+        if raw_slice.eq_ignore_ascii_case("randompayloadlenght") {
+            return (
+                alloc::format!(
+                    "Syntax error: unknown config directive '{raw_slice}': replace '{raw_slice}' with 'randompayloadlength'."
+                ),
+                span,
+            );
+        }
+        if matches!(tok, Token::IpAddress(_))
+            && tokens.get(err_idx + 1).is_some_and(|t| t.0 == Token::Slash)
+            && let Some((_, _, len_slice)) = tokens.get(err_idx + 2)
+            && let (Ok(addr), Ok(prefix_len)) =
+                (IpAddr::from_str(raw_slice), len_slice.parse::<u8>())
+            && let Some(masked) = config::mask_cidr(addr, prefix_len)
+            && masked != addr
+        {
+            let full_end = tokens[err_idx + 2].1.end;
+            let full_span = (span_range.start, full_end.saturating_sub(span_range.start));
+            return (
+                alloc::format!(
+                    "Syntax error: CIDR '{raw_slice}/{prefix_len}' has non-zero host bits: replace '{raw_slice}/{prefix_len}' with '{masked}/{prefix_len}'"
+                ),
+                full_span,
+            );
+        }
+        if *tok == Token::Kw("random")
+            && err_idx >= 1
+            && (matches!(
+                tokens[err_idx - 1].0,
+                Token::Kw(
+                    "defaultwait"
+                        | "defaultttl"
+                        | "defaultsrcport"
+                        | "defaultwindow"
+                        | "defaultipid"
+                )
+            ) || (err_idx >= 2
+                && registry::protocol_by_keyword(tokens[err_idx - 1].2).is_some()
+                && matches!(
+                    tokens[err_idx - 2].0,
+                    Token::Kw(
+                        "defaultwait"
+                            | "defaultttl"
+                            | "defaultsrcport"
+                            | "defaultwindow"
+                            | "defaultipid"
+                    )
+                )))
+        {
+            return (
+                "Syntax error: missing random granularity after default directive; expected 'perhost', 'perconnection', or 'perpacket'".to_string(),
+                span,
+            );
+        }
+        if err_idx >= 2
+            && tokens[err_idx - 1].0 == Token::Kw("random")
+            && matches!(
+                tokens[err_idx - 2].0,
+                Token::Kw(
+                    "defaultwait"
+                        | "defaultttl"
+                        | "defaultsrcport"
+                        | "defaultwindow"
+                        | "defaultipid"
+                )
+            )
+        {
+            return (
+                "Syntax error: missing random granularity after default directive; expected 'perhost', 'perconnection', or 'perpacket'".to_string(),
+                span,
+            );
+        }
+        if err_idx >= 1
+            && tokens[err_idx - 1].0 == Token::Kw("random")
+            && tokens.get(err_idx - 2).is_some_and(|t| {
+                matches!(
+                    t.0,
+                    Token::Kw(
+                        "defaultwait"
+                            | "defaultttl"
+                            | "defaultsrcport"
+                            | "defaultwindow"
+                            | "defaultipid"
+                    )
+                ) || registry::protocol_by_keyword(t.2).is_some()
+            })
+        {
+            return (
+                "Syntax error: missing random granularity after default directive; expected 'perhost', 'perconnection', or 'perpacket'".to_string(),
+                span,
+            );
+        }
+        if err_idx >= 1
+            && tokens[err_idx - 1].0 == Token::Kw("capturestart")
+            && let Token::Number(_) = tok
+        {
+            return (
+                alloc::format!(
+                    "Syntax error: invalid capturestart value '{raw_slice}'; expected bare Unix seconds in 0..=4294967295 (do not pass 13-digit milliseconds or nanoseconds)"
+                ),
+                span,
+            );
+        }
+        if err_idx >= 1
+            && tokens[err_idx - 1].0 == Token::Kw("maxmtu")
+            && let Token::Number(_) = tok
+        {
+            return (
+                alloc::format!(
+                    "Syntax error: invalid maxmtu value '{raw_slice}'; expected an integer in 68..=65535"
+                ),
+                span,
+            );
+        }
     }
 
     // 1. Duplicate compile block
@@ -948,21 +1488,40 @@ fn diagnose_parse_error<'a>(
         has_ip_or_mac,
     } = enclosing
     {
-        if *tok == Token::Ip || *tok == Token::Mac {
+        if *tok == Token::Slash {
+            return (
+                alloc::format!(
+                    "Syntax error: subnet masks (CIDR notation) are not used in host '{}' (use 'randomip <cidr>' inside config {{ ... }} instead)",
+                    name
+                ),
+                span,
+            );
+        }
+        if matches!(
+            *tok,
+            Token::Ip | Token::Kw("ipv4") | Token::Kw("ipv6") | Token::Mac
+        ) {
             let mut scan_idx = err_idx;
             let mut found_dup = false;
             while scan_idx > 0 {
                 scan_idx -= 1;
-                if tokens[scan_idx].0 == Token::LBrace {
+                let prev = &tokens[scan_idx].0;
+                if *prev == Token::LBrace {
                     break;
                 }
-                if tokens[scan_idx].0 == *tok {
+                let both_ip = matches!(*tok, Token::Ip | Token::Kw("ipv4") | Token::Kw("ipv6"))
+                    && matches!(*prev, Token::Ip | Token::Kw("ipv4") | Token::Kw("ipv6"));
+                if both_ip || (*tok == Token::Mac && *prev == Token::Mac) {
                     found_dup = true;
                     break;
                 }
             }
             if found_dup {
-                let field_kw = if *tok == Token::Ip { "ip" } else { "mac" };
+                let field_kw = if *tok == Token::Mac {
+                    "mac"
+                } else {
+                    "ip/ipv4/ipv6"
+                };
                 return (
                     alloc::format!(
                         "Syntax error: duplicate '{}' declaration inside host '{}'. Each host block allows at most one '{}' field",
@@ -977,7 +1536,7 @@ fn diagnose_parse_error<'a>(
         if *tok == Token::RBrace && !has_ip_or_mac {
             return (
                 alloc::format!(
-                    "Syntax error: host '{}' must specify at least an 'ip <address>' or 'mac <address>' field. Example: host {} {{ ip 10.0.0.1 }} or host {} {{ mac 00:11:22:33:44:55 }}",
+                    "Syntax error: host '{}' must specify at least an 'ip'/'ipv4'/'ipv6' or 'mac' field. Example: host {} {{ ipv4 10.0.0.1 }} or host {} {{ mac random }}",
                     name,
                     name,
                     name
@@ -985,13 +1544,10 @@ fn diagnose_parse_error<'a>(
                 span,
             );
         }
-        if matches!(
-            lower.as_str(),
-            "ipv4" | "ipv6" | "ip4" | "ip6" | "addr" | "address"
-        ) {
+        if matches!(lower.as_str(), "ip4" | "ip6" | "addr" | "address") {
             return (
                 alloc::format!(
-                    "Syntax error: unexpected '{}' in host '{}'. FrameAssembly uses 'ip' for both IPv4 and IPv6 addresses (for example: ip 10.0.0.1 or ip 2001:db8::1)",
+                    "Syntax error: unexpected '{}' in host '{}'. Use 'ip', 'ipv4', or 'ipv6' (for example: ipv4 10.0.0.1 or ipv6 2001:db8::1)",
                     raw_slice,
                     name
                 ),
@@ -1004,9 +1560,27 @@ fn diagnose_parse_error<'a>(
         ) {
             return (
                 alloc::format!(
-                    "Syntax error: unexpected '{}' in host '{}'. Subnet masks are not used in host blocks (only 'ip <address>' and optional 'mac <address>')",
+                    "Syntax error: unexpected '{}' in host '{}'. Subnet masks are not used in host blocks (use 'randomip <cidr>' inside config {{ ... }} instead)",
                     raw_slice,
                     name
+                ),
+                span,
+            );
+        }
+        if err_idx >= 1 && tokens[err_idx - 1].0 == Token::Kw("ipv4") {
+            return (
+                alloc::format!(
+                    "Syntax error: invalid IPv4 value '{}' after 'ipv4'. Expected an IPv4 address (e.g. 10.0.0.1) or 'random'",
+                    raw_slice
+                ),
+                span,
+            );
+        }
+        if err_idx >= 1 && tokens[err_idx - 1].0 == Token::Kw("ipv6") {
+            return (
+                alloc::format!(
+                    "Syntax error: invalid IPv6 value '{}' after 'ipv6'. Expected an IPv6 address (e.g. 2001:db8::1) or 'random'",
+                    raw_slice
                 ),
                 span,
             );
@@ -1023,7 +1597,7 @@ fn diagnose_parse_error<'a>(
         if err_idx >= 1 && tokens[err_idx - 1].0 == Token::Mac {
             return (
                 alloc::format!(
-                    "Syntax error: invalid MAC address '{}' after 'mac'. Expected colon (00:1a:2b:3c:4d:5e), hyphen (00-1A-2B-3C-4D-5E), or Cisco dotted (001a.2b3c.4d5e) format",
+                    "Syntax error: invalid MAC value '{}' after 'mac'. Expected a MAC address, 'random', or another host name",
                     raw_slice
                 ),
                 span,
@@ -1031,14 +1605,28 @@ fn diagnose_parse_error<'a>(
         }
     }
 
-    // 5. Direct typo diagnostics for 'loop' and non-lowercase / '_' / '-' keywords
+    // 5. Direct typo diagnostics for 'loop', 'swoop', 'randompayloadlenght', and non-lowercase / '_' / '-' keywords
     if matches!(tok, Token::Ident(_)) {
         if raw_slice.eq_ignore_ascii_case("loop") {
             return (
                 alloc::format!(
-                    "Syntax error: unexpected '{}': replace '{}' with 'repeat'.",
-                    raw_slice,
-                    raw_slice
+                    "Syntax error: unexpected '{raw_slice}': replace '{raw_slice}' with 'iterate'."
+                ),
+                span,
+            );
+        }
+        if raw_slice.eq_ignore_ascii_case("swoop") {
+            return (
+                alloc::format!(
+                    "Syntax error: unexpected '{raw_slice}': replace '{raw_slice}' with 'sweep'."
+                ),
+                span,
+            );
+        }
+        if raw_slice.eq_ignore_ascii_case("randompayloadlenght") {
+            return (
+                alloc::format!(
+                    "Syntax error: unexpected '{raw_slice}': replace '{raw_slice}' with 'randompayloadlength'."
                 ),
                 span,
             );
@@ -1563,7 +2151,7 @@ fn diagnose_parse_error<'a>(
                 | Token::MacAddress(_)
                 | Token::OidStr(_)
                 | Token::Number(_) => None,
-                Token::Repeat => {
+                Token::Repeat | Token::Kw("iterate") => {
                     let parsed_u64 = if let Some(h) = num_str
                         .strip_prefix("0x")
                         .or_else(|| num_str.strip_prefix("0X"))
@@ -1574,7 +2162,8 @@ fn diagnose_parse_error<'a>(
                     };
                     if parsed_u64.is_none() {
                         Some(alloc::format!(
-                            "repeat count {raw_slice} out of range (0..={})",
+                            "{} count {raw_slice} out of range (0..={})",
+                            prev_kw,
                             u64::MAX
                         ))
                     } else {
@@ -1617,6 +2206,8 @@ fn diagnose_parse_error<'a>(
                 | Token::LParen
                 | Token::RParen
                 | Token::Repeat
+                | Token::Kw("iterate")
+                | Token::Kw("sweep")
         )
     {
         let mut active_proto: Option<&str> = None;
@@ -1780,7 +2371,123 @@ fn diagnose_parse_error<'a>(
     )
 }
 
-/// Parses a complete FrameAssembly program from a source string and validates semantic invariants.
+/// Rejects any user-declared `flow` whose name collides with [`RESERVED_STDLIB_FLOWS`].
+fn check_reserved_stdlib_flows(program: &Program<'_>, src: &str) -> Result<(), CompilerError> {
+    for flow in &program.flows {
+        if config::is_reserved_stdlib_flow(flow.name) {
+            return Err(CompilerError::SemanticError {
+                message: alloc::format!(
+                    "Cannot redefine reserved standard-library flow '{}'",
+                    flow.name
+                ),
+                src: src.to_string(),
+                span: flow.span,
+            });
+        }
+    }
+    Ok(())
+}
+
+/// Checks file-local `typing static` requirements on all flows declared in this file.
+fn check_typing_static(program: &Program<'_>, src: &str) -> Result<(), CompilerError> {
+    if !program.config.typing_static {
+        return Ok(());
+    }
+    for flow in &program.flows {
+        for param in &flow.typed_params {
+            if param.ty.is_none() {
+                return Err(CompilerError::SemanticError {
+                    message: alloc::format!(
+                        "Flow '{}' parameter '{}' requires an explicit type under 'typing static'",
+                        flow.name,
+                        param.name
+                    ),
+                    src: src.to_string(),
+                    span: param.span,
+                });
+            }
+        }
+    }
+    Ok(())
+}
+
+/// Internal parser helper used by `linker.rs` for embedded stdlib `.frasm` modules (skips the
+/// reserved-stdlib-flow name check while preserving full syntax diagnostics).
+pub(crate) fn parse_raw_module<'a>(input_str: &'a str) -> Result<Program<'a>, CompilerError> {
+    let tokens = crate::lexer::lex_with_slices(input_str)?;
+    let mut stream: Stream<'_, 'a> = &tokens;
+
+    match parse_all_with_mode(&mut stream, input_str, true) {
+        Ok(program) if stream.is_empty() => Ok(program),
+        _ => {
+            let err_idx = tokens.len() - stream.len();
+            let (message, span) = diagnose_parse_error(&tokens, err_idx, input_str);
+            Err(CompilerError::ParseError {
+                message,
+                src: input_str.to_string(),
+                span,
+            })
+        }
+    }
+}
+
+/// Parses a single `.frasm` entry or standalone library file (`0` `compile { ... }` blocks allowed).
+///
+/// Sets [`Program::is_library`] to `true` when `compile { ... }` is omitted, enforces
+/// [`RESERVED_STDLIB_FLOWS`] and file-local `typing static`, and runs full semantic validation
+/// immediately for standalone single-file entry programs without `use`/`import`.
+///
+/// # Errors
+/// Returns [`CompilerError`] on lexical, syntax, reserved-name, typing, or semantic failures.
+pub fn parse_module_file<'a>(
+    input_str: &'a str,
+    limits: CompileLimits,
+) -> Result<Program<'a>, CompilerError> {
+    let mut program = parse_raw_module(input_str)?;
+    check_reserved_stdlib_flows(&program, input_str)?;
+    check_typing_static(&program, input_str)?;
+
+    if !program.is_library && program.config.uses.is_empty() && program.config.imports.is_empty() {
+        validate_semantics_with_limits(&mut program, input_str, limits)?;
+    } else {
+        validation::validate_module_local(&mut program, input_str)?;
+    }
+
+    Ok(program)
+}
+
+/// Parses a complete FrameAssembly entry program using explicit [`CompileLimits`].
+///
+/// # Errors
+/// Returns [`CompilerError`] on lexical, syntax, reserved-name, typing, or semantic failures.
+pub fn parse_program_with_limits<'a>(
+    input_str: &'a str,
+    limits: CompileLimits,
+) -> Result<Program<'a>, CompilerError> {
+    let tokens = crate::lexer::lex_with_slices(input_str)?;
+    let mut stream: Stream<'_, 'a> = &tokens;
+
+    let mut program = match parse_all_with_mode(&mut stream, input_str, false) {
+        Ok(program) if stream.is_empty() => program,
+        _ => {
+            let err_idx = tokens.len() - stream.len();
+            let (message, span) = diagnose_parse_error(&tokens, err_idx, input_str);
+            return Err(CompilerError::ParseError {
+                message,
+                src: input_str.to_string(),
+                span,
+            });
+        }
+    };
+
+    check_reserved_stdlib_flows(&program, input_str)?;
+    check_typing_static(&program, input_str)?;
+    validate_semantics_with_limits(&mut program, input_str, limits)?;
+
+    Ok(program)
+}
+
+/// Parses a complete FrameAssembly program using [`CompileLimits::WASM`] safety ceilings.
 ///
 /// # Examples
 /// ```
@@ -1798,34 +2505,5 @@ fn diagnose_parse_error<'a>(
 /// * There are unexpected trailing tokens after the program block.
 /// * Semantic rules (ranges, mixed IP versions, duplicate declarations) are violated.
 pub fn parse_program<'a>(input_str: &'a str) -> Result<Program<'a>, CompilerError> {
-    let tokens = crate::lexer::lex_with_slices(input_str)?;
-    let mut stream: Stream<'_, 'a> = &tokens;
-
-    let program = match parse_all.parse_next(&mut stream) {
-        Ok(program) => {
-            if !stream.is_empty() {
-                let err_idx = tokens.len() - stream.len();
-                let (message, span) = diagnose_parse_error(&tokens, err_idx, input_str);
-                return Err(CompilerError::ParseError {
-                    message,
-                    src: input_str.to_string(),
-                    span,
-                });
-            }
-            program
-        }
-        Err(_) => {
-            let err_idx = tokens.len() - stream.len();
-            let (message, span) = diagnose_parse_error(&tokens, err_idx, input_str);
-            return Err(CompilerError::ParseError {
-                message,
-                src: input_str.to_string(),
-                span,
-            });
-        }
-    };
-
-    validate_semantics(&program, input_str)?;
-
-    Ok(program)
+    parse_program_with_limits(input_str, CompileLimits::WASM)
 }

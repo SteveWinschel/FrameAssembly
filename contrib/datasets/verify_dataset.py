@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Stdlib-only validator for the 55,000-row FrameAssembly AI Dataset (7 configs / 13 splits)."""
+"""Stdlib-only validator for the 60,000-row FrameAssembly AI Dataset (7 configs / 13 splits)."""
 
 from __future__ import annotations
 
@@ -92,12 +92,12 @@ EXPECTED_RLVR_FAMILIES = {
     "mctp_multi_linktype",
 }
 
-EXPECTED_RELEASE_DATE = "2026-12-28"
+EXPECTED_RELEASE_DATE = "2026-12-31"
 EXPECTED_PROTOCOL_COUNT = 1175
 EXPECTED_CONFIG_COUNT = 7
 EXPECTED_SPLIT_COUNT = 13
 EXPECTED_FILESET_COUNT = 6
-EXPECTED_TOTAL_RECORDS = 55_000
+EXPECTED_TOTAL_RECORDS = 60_000
 MAX_JSONL_BYTES = 35 * 1024 * 1024
 
 REPO_ROOT = Path(__file__).resolve().parents[2]
@@ -121,7 +121,7 @@ SPLIT_SPECS: dict[str, dict[str, Any]] = {
         ],
         "config": "text_to_frasm",
         "split": "train",
-        "expected_count": 12_000,
+        "expected_count": 14_000,
     },
     "data/text_to_frasm/test.jsonl": {
         "required": [
@@ -139,7 +139,7 @@ SPLIT_SPECS: dict[str, dict[str, Any]] = {
         ],
         "config": "text_to_frasm",
         "split": "test",
-        "expected_count": 2_500,
+        "expected_count": 3_000,
     },
     "data/pcap_decompile_and_redact/train.jsonl": {
         "required": [
@@ -228,7 +228,7 @@ SPLIT_SPECS: dict[str, dict[str, Any]] = {
         ],
         "config": "frasm_edit_and_refactor",
         "split": "train",
-        "expected_count": 5_500,
+        "expected_count": 6_500,
     },
     "data/frasm_edit_and_refactor/test.jsonl": {
         "required": [
@@ -249,7 +249,7 @@ SPLIT_SPECS: dict[str, dict[str, Any]] = {
         ],
         "config": "frasm_edit_and_refactor",
         "split": "test",
-        "expected_count": 2_000,
+        "expected_count": 2_500,
     },
     "data/wire_hex_to_frasm_and_summary/train.jsonl": {
         "required": [
@@ -305,7 +305,7 @@ SPLIT_SPECS: dict[str, dict[str, Any]] = {
         ],
         "config": "rlvr_verifiable_tasks",
         "split": "train",
-        "expected_count": 5_000,
+        "expected_count": 5_500,
     },
     "data/rlvr_verifiable_tasks/test.jsonl": {
         "required": [
@@ -325,7 +325,7 @@ SPLIT_SPECS: dict[str, dict[str, Any]] = {
         ],
         "config": "rlvr_verifiable_tasks",
         "split": "test",
-        "expected_count": 2_000,
+        "expected_count": 2_500,
     },
     "data/eval_benchmark/test.jsonl": {
         "required": [
@@ -861,9 +861,9 @@ def validate_metadata(file_stats: dict[str, tuple[int, int, str]]) -> None:
     protocols_catalog = json.loads((DATASETS_ROOT / "protocols.json").read_text(encoding="utf-8"))
     if not isinstance(protocols_catalog, dict):
         raise AssertionError("datasets/protocols.json root must be a JSON object")
-    if protocols_catalog.get("frameassembly_version") != "3.9.2":
+    if protocols_catalog.get("frameassembly_version") != "4.0.0":
         raise AssertionError(
-            f"datasets/protocols.json frameassembly_version != '3.9.2': "
+            f"datasets/protocols.json frameassembly_version != '4.0.0': "
             f"{protocols_catalog.get('frameassembly_version')!r}"
         )
     if protocols_catalog.get("protocol_count") != EXPECTED_PROTOCOL_COUNT:
@@ -1018,7 +1018,7 @@ def validate_metadata(file_stats: dict[str, tuple[int, int, str]]) -> None:
         raise AssertionError("Invalid .zenodo.json upload_type or license")
     if zenodo.get("access_right") != "open":
         raise AssertionError("Invalid .zenodo.json access_right (expected 'open')")
-    if zenodo.get("version") != "3.9.2":
+    if zenodo.get("version") != "4.0.0":
         raise AssertionError("Invalid .zenodo.json version")
     if zenodo.get("publication_date") != EXPECTED_RELEASE_DATE:
         raise AssertionError(
@@ -1031,7 +1031,7 @@ def validate_metadata(file_stats: dict[str, tuple[int, int, str]]) -> None:
     for needle in (
         "cff-version: 1.2.0",
         "type: dataset",
-        'version: "3.9.2"',
+        'version: "4.0.0"',
         f'date-released: "{EXPECTED_RELEASE_DATE}"',
         "license: MIT",
     ):

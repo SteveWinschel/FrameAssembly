@@ -1,9 +1,9 @@
 ---
 title: "Recipes"
-description: "Standalone-compilable .frasm v3.9.2 recipes for SNMPv3 USM, Shadow IT/NDR, VLAN/QinQ, routing/SRv6, universal L4 carriers, OT/SCADA, and 5G RAN/core."
+description: "Standalone-compilable .frasm v4.0.0 recipes for SNMPv3 USM, Shadow IT/NDR, VLAN/QinQ, routing/SRv6, config/iterate/sweep/stdlib, universal L4 carriers, OT/SCADA, and 5G RAN/core."
 ---
 
-Every `.frasm` snippet on this page compiles standalone under `v3.9.2` (preview first with `frameassembly show <file>.frasm`, then compile with `frameassembly <file>.frasm -o <out.pcap>`).
+Every `.frasm` snippet on this page compiles standalone under `v4.0.0` (preview first with `frameassembly show <file>.frasm`, then compile with `frameassembly <file>.frasm -o <out.pcap>`).
 
 ## 1. SNMPv3 `authPriv` Trap & Syslog Alert (Checkmk, Zabbix)
 
@@ -90,7 +90,7 @@ compile {
 }
 ```
 
-## 5. Nested `flow`, `repeat`, TCP Options & Universal L4 Carriers
+## 5. Nested `flow`, `iterate`, TCP Options & Universal L4 Carriers
 
 ```frameassembly
 host cli { ip 10.50.0.11 }
@@ -105,7 +105,7 @@ flow tcp_open(c, s) {
 
 flow carrier_probe(c, s) {
     tcp_open(c, s)
-    repeat 2 {
+    iterate 2 {
         c -> s dns query txid 0x1001 qname "svc.example.com" qtype "a" transport udplite wait 1ms
         c -> s ntp vn 4 mode 3 transport dccp wait 1ms
     }

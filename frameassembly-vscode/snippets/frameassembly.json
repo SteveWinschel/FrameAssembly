@@ -1,9 +1,18 @@
 {
+  "Config Block": {
+    "prefix": "config",
+    "body": [
+      "config {",
+      "\t$0",
+      "}"
+    ],
+    "description": "Configure imports, stdlib modules, random seeds, defaults, MTU, typing mode, and capture start"
+  },
   "Host Declaration": {
     "prefix": "host",
     "body": [
       "host ${1:client} {",
-      "\tip ${2:10.0.0.10}",
+      "\tipv4 ${2:10.0.0.10}",
       "\tmac ${3:00:11:22:33:44:55}",
       "}"
     ],
@@ -27,13 +36,31 @@
     ],
     "description": "Emit packet frames and flow invocations into the output capture"
   },
-  "Repeat Loop": {
+  "Repeat Copies": {
     "prefix": "repeat",
     "body": [
       "repeat ${1:3} {",
       "\t$0",
       "}"
     ],
-    "description": "Repeat nested packet statements or flow calls N times"
+    "description": "Emit N exact byte-identical copies with identical wait cadence (use iterate to re-run lines and advance state)"
+  },
+  "Iterate Loop": {
+    "prefix": "iterate",
+    "body": [
+      "iterate ${1:3} {",
+      "\t$0",
+      "}"
+    ],
+    "description": "Re-execute nested packet statements or flow calls N times (advancing TCP/SCTP state and drawing fresh random values)"
+  },
+  "Sweep Block": {
+    "prefix": "sweep",
+    "body": [
+      "sweep {",
+      "\t${1:client} -> ${2:server} ${3:tcp syn dstport 80..85}",
+      "}"
+    ],
+    "description": "Expand a single packet line or flow call across one inclusive a..b range"
   }
 }

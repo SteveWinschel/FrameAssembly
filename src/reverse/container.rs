@@ -12,6 +12,7 @@
 //! length fields (`IPv4`, `IPv6`, `ARP`, `EAPOL`, `LLDP`, and IEEE 802.3 LLC length).
 
 use alloc::borrow::Cow;
+use alloc::collections::VecDeque;
 use alloc::string::{String, ToString};
 use alloc::vec::Vec;
 use pcap_file::DataLink;
@@ -21,6 +22,7 @@ use pcap_file::pcapng::blocks::interface_description::InterfaceDescriptionOption
 use pcap_file::pcapng::blocks::opt_common::CommonOption;
 use pcap_file::pcapng::blocks::packet::PacketOption;
 use pcap_file::pcapng::{Block, PcapNgParser};
+use std::io::{BufReader, Read as _, Seek, SeekFrom};
 
 /// Maximum capture byte size accepted from any capture file or stream (`256 MiB`).
 pub(crate) const MAX_CAPTURE_BYTES: u64 = 256 * 1024 * 1024;
@@ -184,6 +186,729 @@ pub(crate) fn read_capture_slice_with_warnings(buf: &[u8]) -> Result<CaptureRead
             magic[2],
             magic[3]
         )),
+    }
+}
+
+/// Maximum PCAPNG non-packet metadata block size accepted by the streaming reader (`16 MiB`).
+const MAX_PCAPNG_META_BLOCK_BYTES: usize = 16 * 1024 * 1024;
+
+/// Maximum single PCAPNG packet block size accepted by the streaming reader (`MAX_SNAPLEN + 64 KiB`).
+const MAX_PCAPNG_PACKET_BLOCK_BYTES: usize = (MAX_SNAPLEN as usize) + 65_536;
+
+/// Active container format for [`CaptureStreamReader`].
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum StreamFormat {
+    /// Classic libpcap container (`microsecond` or `nanosecond`, LE or BE).
+    LegacyPcap {
+        /// Whether header and packet timestamps are big-endian.
+        is_be: bool,
+        /// Multiplier converting `ts_subsec` into nanoseconds (`1_000` for µs, `1` for ns).
+        subsec_to_ns: u64,
+        /// Global link-layer header type.
+        linktype: DataLink,
+    },
+    /// Next-Generation Packet Capture (`PCAPNG`) container.
+    PcapNg,
+}
+
+/// Rolling-chunk seekable `.pcap` / `.pcapng` reader with zero total frame or file-size caps.
+///
+/// Retains per-packet [`MAX_SNAPLEN`] allocation bounds, patches PCAPNG IDB `opt_code == 10`
+/// in-place inside a single reusable block buffer (never copying the whole file), and supports
+/// [`Self::rewind`] for 2-pass streaming `reverse` and `reverse -c`.
+pub(crate) struct CaptureStreamReader<R: std::io::Read + Seek> {
+    /// Buffered seekable underlying capture stream.
+    reader: BufReader<R>,
+    /// Detected container format and header parameters.
+    format: StreamFormat,
+    /// Active PCAPNG section parser (present after reading an `SHB`).
+    ng_parser: Option<PcapNgParser>,
+    /// Active PCAPNG byte order for the current section.
+    ng_is_be: bool,
+    /// Reusable single-block read buffer (keeps memory bounded to one packet/metadata block).
+    block_buf: Vec<u8>,
+    /// Active PCAPNG interface metadata table (cleared on each new `SHB`).
+    interfaces: Vec<InterfaceMeta>,
+    /// Per-interface count of skipped packets on unsupported linktypes.
+    skipped_per_iface: Vec<usize>,
+    /// Whether at least one supported interface was seen in the PCAPNG stream.
+    any_supported_iface: bool,
+    /// Last timestamp seen in nanoseconds (used for `SimplePacketBlock`).
+    last_timestamp_ns: u64,
+    /// Previous emitted frame timestamp for out-of-order detection.
+    prev_ts_ns: Option<u64>,
+    /// Count of out-of-order frames (`ts < prev_ts`).
+    out_of_order_count: usize,
+    /// Count of snaplen-truncated frames (`caplen < orig_len`).
+    truncated_count: usize,
+    /// Count of PCAPNG packet blocks referencing out-of-range interface IDs.
+    bad_iface_count: usize,
+    /// Whether at least one normalized frame has been returned so far.
+    emitted_any: bool,
+    /// Pending expanded frames produced from the most recent record (e.g., multi-packet encapsulations).
+    pending: VecDeque<NormalizedFrame>,
+    /// Accumulated non-fatal container warnings.
+    warnings: Vec<String>,
+    /// Whether EOF or a fatal trailing truncation has ended the stream.
+    done: bool,
+    /// Whether summary warnings have already been finalized into [`Self::warnings`].
+    warnings_finalized: bool,
+}
+
+impl<R: std::io::Read + Seek> CaptureStreamReader<R> {
+    /// Opens a seekable capture stream, inspecting its 4-byte magic and container header.
+    ///
+    /// # Errors
+    /// Returns an error string if the stream is unreadable, too short, uses an unknown magic, or
+    /// specifies an unsupported linktype / oversized `snaplen`.
+    pub(crate) fn new(inner: R) -> Result<Self, String> {
+        let mut reader = BufReader::with_capacity(64 * 1024, inner);
+        let mut magic = [0u8; 4];
+        reader
+            .read_exact(&mut magic)
+            .map_err(|error| alloc::format!("Capture input is too short or unreadable: {error}"))?;
+        let format = match magic {
+            [0x0A, 0x0D, 0x0D, 0x0A] => {
+                reader
+                    .seek(SeekFrom::Start(0))
+                    .map_err(|error| alloc::format!("Failed to rewind PCAPNG stream: {error}"))?;
+                StreamFormat::PcapNg
+            }
+            [0xa1, 0xb2, 0xc3, 0xd4]
+            | [0xd4, 0xc3, 0xb2, 0xa1]
+            | [0xa1, 0xb2, 0x3c, 0x4d]
+            | [0x4d, 0x3c, 0xb2, 0xa1] => Self::parse_legacy_header(&mut reader, magic)?,
+            _ => {
+                return Err(alloc::format!(
+                    "Unrecognized capture magic bytes {:02x}{:02x}{:02x}{:02x} (expected PCAPNG 0a0d0d0a or legacy PCAP a1b2c3d4/a1b23c4d)",
+                    magic[0],
+                    magic[1],
+                    magic[2],
+                    magic[3]
+                ));
+            }
+        };
+        Ok(Self {
+            reader,
+            format,
+            ng_parser: None,
+            ng_is_be: false,
+            block_buf: Vec::with_capacity(4096),
+            interfaces: Vec::new(),
+            skipped_per_iface: Vec::new(),
+            any_supported_iface: false,
+            last_timestamp_ns: 1_700_000_000_000_000_000,
+            prev_ts_ns: None,
+            out_of_order_count: 0,
+            truncated_count: 0,
+            bad_iface_count: 0,
+            emitted_any: false,
+            pending: VecDeque::new(),
+            warnings: Vec::new(),
+            done: false,
+            warnings_finalized: false,
+        })
+    }
+
+    /// Parses the remaining 20 bytes of a 24-byte classic `.pcap` global header.
+    fn parse_legacy_header(
+        reader: &mut BufReader<R>,
+        magic: [u8; 4],
+    ) -> Result<StreamFormat, String> {
+        let mut rest = [0u8; 20];
+        reader
+            .read_exact(&mut rest)
+            .map_err(|error| alloc::format!("Truncated legacy PCAP global header: {error}"))?;
+        let (is_be, subsec_to_ns) = match magic {
+            [0xa1, 0xb2, 0xc3, 0xd4] => (true, 1_000u64),
+            [0xd4, 0xc3, 0xb2, 0xa1] => (false, 1_000u64),
+            [0xa1, 0xb2, 0x3c, 0x4d] => (true, 1u64),
+            [0x4d, 0x3c, 0xb2, 0xa1] => (false, 1u64),
+            _ => unreachable!(),
+        };
+        let read_u32 = |slice: &[u8]| -> u32 {
+            let quad = [slice[0], slice[1], slice[2], slice[3]];
+            if is_be {
+                u32::from_be_bytes(quad)
+            } else {
+                u32::from_le_bytes(quad)
+            }
+        };
+        let snaplen = read_u32(&rest[12..16]);
+        if snaplen > MAX_SNAPLEN {
+            return Err(alloc::format!(
+                "PCAP header snaplen {} exceeds maximum allowed {} bytes",
+                snaplen,
+                MAX_SNAPLEN
+            ));
+        }
+        let linktype = DataLink::from(read_u32(&rest[16..20]));
+        if !is_supported_linktype(linktype) {
+            return Err(alloc::format!(
+                "Unsupported capture linktype {:?} (supported: ETHERNET, RAW, IPV4, IPV6, LINUX_SLL, LINUX_SLL2, NULL, LOOP, PKTAP, NFLOG, PFLOG, ENC, IPNET, PPP, PPP_HDLC, PPP_ETHER, C_HDLC, IEEE802_11, RADIOTAP, PRISM, AVS, PPI)",
+                linktype
+            ));
+        }
+        Ok(StreamFormat::LegacyPcap {
+            is_be,
+            subsec_to_ns,
+            linktype,
+        })
+    }
+
+    /// Rewinds the capture stream back to packet 1 for Pass 2.
+    ///
+    /// # Errors
+    /// Returns an error string if seeking fails or the header cannot be re-read.
+    pub(crate) fn rewind(&mut self) -> Result<(), String> {
+        let start_offset = match self.format {
+            StreamFormat::LegacyPcap { .. } => 24u64,
+            StreamFormat::PcapNg => 0u64,
+        };
+        self.reader
+            .seek(SeekFrom::Start(start_offset))
+            .map_err(|error| alloc::format!("Failed to rewind capture stream: {error}"))?;
+        self.ng_parser = None;
+        self.ng_is_be = false;
+        self.interfaces.clear();
+        self.skipped_per_iface.clear();
+        self.any_supported_iface = false;
+        self.last_timestamp_ns = 1_700_000_000_000_000_000;
+        self.prev_ts_ns = None;
+        self.out_of_order_count = 0;
+        self.truncated_count = 0;
+        self.bad_iface_count = 0;
+        self.emitted_any = false;
+        self.pending.clear();
+        self.warnings.clear();
+        self.done = false;
+        self.warnings_finalized = false;
+        Ok(())
+    }
+
+    /// Finalizes and returns non-fatal container warnings accumulated while reading the stream.
+    pub(crate) fn finalize_warnings(&mut self) -> Vec<String> {
+        if !self.warnings_finalized {
+            self.warnings_finalized = true;
+            if self.bad_iface_count > 0 {
+                self.warnings.push(alloc::format!(
+                    "Skipped {} packet(s) referencing out-of-range PCAPNG interface IDs",
+                    self.bad_iface_count
+                ));
+            }
+            if self.truncated_count > 0 {
+                self.warnings.push(alloc::format!(
+                    "Detected {} snaplen-truncated frame(s) (caplen < orig_len); suppressed false checksum errors",
+                    self.truncated_count
+                ));
+            }
+            if self.out_of_order_count > 0 {
+                self.warnings.push(alloc::format!(
+                    "Detected {} out-of-order timestamp(s) (ts < prev_ts); inter-packet wait deltas clamped to 0ms",
+                    self.out_of_order_count
+                ));
+            }
+            for (idx, &count) in self.skipped_per_iface.iter().enumerate() {
+                if count > 0
+                    && let Some(meta) = self.interfaces.get(idx)
+                {
+                    self.warnings.push(alloc::format!(
+                        "Skipped {} packet(s) on unsupported PCAPNG interface #{} ({:?})",
+                        count,
+                        idx,
+                        meta.linktype
+                    ));
+                }
+            }
+        }
+        self.warnings.clone()
+    }
+
+    /// Reads the next normalized frame from the stream, returning `Ok(None)` cleanly at EOF.
+    ///
+    /// # Errors
+    /// Returns an error string on corrupt headers, oversized records (`> MAX_SNAPLEN`), or I/O errors.
+    pub(crate) fn next_frame(&mut self) -> Result<Option<NormalizedFrame>, String> {
+        if let Some(frame) = self.pending.pop_front() {
+            return Ok(Some(frame));
+        }
+        if self.done {
+            return Ok(None);
+        }
+        match self.format {
+            StreamFormat::LegacyPcap {
+                is_be,
+                subsec_to_ns,
+                linktype,
+            } => self.next_legacy_frame(is_be, subsec_to_ns, linktype),
+            StreamFormat::PcapNg => self.next_pcapng_frame(),
+        }
+    }
+
+    /// Reads exact `len` bytes from `reader`, returning `Ok(false)` on clean EOF before byte 0.
+    fn read_exact_or_eof(reader: &mut BufReader<R>, buf: &mut [u8]) -> Result<bool, String> {
+        let mut filled = 0usize;
+        while filled < buf.len() {
+            match reader.read(&mut buf[filled..]) {
+                Ok(0) => {
+                    if filled == 0 {
+                        return Ok(false);
+                    }
+                    return Err(alloc::format!(
+                        "Unexpected EOF after {} of {} bytes",
+                        filled,
+                        buf.len()
+                    ));
+                }
+                Ok(n) => filled += n,
+                Err(error) if error.kind() == std::io::ErrorKind::Interrupted => continue,
+                Err(error) => {
+                    return Err(alloc::format!("Failed to read capture stream: {error}"));
+                }
+            }
+        }
+        Ok(true)
+    }
+
+    /// Reads the next classic `.pcap` packet record into `block_buf` and normalizes it.
+    fn next_legacy_frame(
+        &mut self,
+        is_be: bool,
+        subsec_to_ns: u64,
+        linktype: DataLink,
+    ) -> Result<Option<NormalizedFrame>, String> {
+        loop {
+            let mut hdr = [0u8; 16];
+            match Self::read_exact_or_eof(&mut self.reader, &mut hdr) {
+                Ok(true) => {}
+                Ok(false) => {
+                    self.done = true;
+                    return Ok(None);
+                }
+                Err(err) => {
+                    self.done = true;
+                    if self.emitted_any {
+                        self.warnings.push(alloc::format!(
+                            "Capture ended with a truncated trailing PCAP record ({err})"
+                        ));
+                        return Ok(None);
+                    }
+                    return Err(alloc::format!("Failed to parse PCAP packet: {err}"));
+                }
+            }
+            let read_u32 = |slice: &[u8]| -> u32 {
+                let quad = [slice[0], slice[1], slice[2], slice[3]];
+                if is_be {
+                    u32::from_be_bytes(quad)
+                } else {
+                    u32::from_le_bytes(quad)
+                }
+            };
+            let ts_sec = u64::from(read_u32(&hdr[0..4]));
+            let ts_subsec = u64::from(read_u32(&hdr[4..8]));
+            let incl_len = read_u32(&hdr[8..12]);
+            let orig_len = read_u32(&hdr[12..16]);
+            if incl_len > MAX_SNAPLEN {
+                return Err(alloc::format!(
+                    "PCAP packet captured length {} exceeds maximum allowed {} bytes",
+                    incl_len,
+                    MAX_SNAPLEN
+                ));
+            }
+            let incl_usize = incl_len as usize;
+            self.block_buf.clear();
+            self.block_buf.resize(incl_usize, 0);
+            if let Err(err) = self.reader.read_exact(&mut self.block_buf) {
+                self.done = true;
+                if self.emitted_any {
+                    self.warnings.push(alloc::format!(
+                        "Capture ended with a truncated trailing PCAP record ({err})"
+                    ));
+                    return Ok(None);
+                }
+                return Err(alloc::format!("Failed to parse PCAP packet: {err}"));
+            }
+            let timestamp_ns = ts_sec
+                .saturating_mul(1_000_000_000)
+                .saturating_add(ts_subsec.saturating_mul(subsec_to_ns));
+            let is_truncated = incl_len < orig_len;
+            if is_truncated {
+                self.truncated_count += 1;
+            }
+            if self.prev_ts_ns.is_some_and(|p| timestamp_ns < p) {
+                self.out_of_order_count += 1;
+            }
+            self.prev_ts_ns = Some(timestamp_ns);
+            if let Some(frame) =
+                normalize_frame(&self.block_buf, linktype, timestamp_ns, is_truncated, None)?
+            {
+                for expanded in super::linktypes::expand_normalized_frame(frame) {
+                    self.pending.push_back(expanded);
+                }
+                if let Some(first) = self.pending.pop_front() {
+                    self.emitted_any = true;
+                    return Ok(Some(first));
+                }
+            }
+        }
+    }
+
+    /// Reads the next PCAPNG block into `block_buf`, patching IDB `opt_code 10` in-place,
+    /// and yields the next normalized frame.
+    fn next_pcapng_frame(&mut self) -> Result<Option<NormalizedFrame>, String> {
+        loop {
+            let mut prefix = [0u8; 12];
+            match Self::read_exact_or_eof(&mut self.reader, &mut prefix) {
+                Ok(true) => {}
+                Ok(false) => {
+                    self.done = true;
+                    if !self.emitted_any
+                        && !self.any_supported_iface
+                        && let Some(first_iface) = self.interfaces.first()
+                    {
+                        return Err(alloc::format!(
+                            "Unsupported capture linktype {:?} (supported: ETHERNET, RAW, IPV4, IPV6, LINUX_SLL, LINUX_SLL2, NULL, LOOP, PKTAP, NFLOG, PFLOG, ENC, IPNET, PPP, PPP_HDLC, PPP_ETHER, C_HDLC, IEEE802_11, RADIOTAP, PRISM, AVS, PPI)",
+                            first_iface.linktype
+                        ));
+                    }
+                    return Ok(None);
+                }
+                Err(err) => {
+                    self.done = true;
+                    if self.emitted_any {
+                        self.warnings.push(alloc::format!(
+                            "Capture ended with a truncated trailing PCAPNG block ({err})"
+                        ));
+                        return Ok(None);
+                    }
+                    return Err(alloc::format!("Failed to parse PCAPNG block: {err}"));
+                }
+            }
+
+            let is_shb = prefix[0..4] == [0x0A, 0x0D, 0x0D, 0x0A];
+            if is_shb {
+                let bom = [prefix[8], prefix[9], prefix[10], prefix[11]];
+                if bom == [0x1A, 0x2B, 0x3C, 0x4D] {
+                    self.ng_is_be = true;
+                } else if bom == [0x4D, 0x3C, 0x2B, 0x1A] {
+                    self.ng_is_be = false;
+                }
+            }
+            let read_u32 = |bytes: &[u8], offset: usize, big_endian: bool| -> u32 {
+                let quad = [
+                    bytes[offset],
+                    bytes[offset + 1],
+                    bytes[offset + 2],
+                    bytes[offset + 3],
+                ];
+                if big_endian {
+                    u32::from_be_bytes(quad)
+                } else {
+                    u32::from_le_bytes(quad)
+                }
+            };
+            let block_type = read_u32(&prefix, 0, self.ng_is_be);
+            let total_len = read_u32(&prefix, 4, self.ng_is_be) as usize;
+            let max_block = if matches!(block_type, 1 | 2 | 3 | 6) {
+                MAX_PCAPNG_PACKET_BLOCK_BYTES
+            } else {
+                MAX_PCAPNG_META_BLOCK_BYTES
+            };
+            if total_len < 12 || total_len > max_block {
+                self.done = true;
+                if self.emitted_any {
+                    self.warnings.push(alloc::format!(
+                        "Capture ended with invalid trailing PCAPNG block length ({total_len})"
+                    ));
+                    return Ok(None);
+                }
+                return Err(alloc::format!(
+                    "PCAPNG block length {total_len} outside supported bounds (12..={max_block})"
+                ));
+            }
+            self.block_buf.clear();
+            self.block_buf.resize(total_len, 0);
+            self.block_buf[0..12].copy_from_slice(&prefix);
+            if total_len > 12
+                && let Err(err) = self.reader.read_exact(&mut self.block_buf[12..total_len])
+            {
+                self.done = true;
+                if self.emitted_any {
+                    self.warnings.push(alloc::format!(
+                        "Capture ended with a truncated trailing PCAPNG block ({err})"
+                    ));
+                    return Ok(None);
+                }
+                return Err(alloc::format!("Failed to parse PCAPNG block: {err}"));
+            }
+
+            // Guard IDB snaplen & packet captured lengths and patch `opt_code 10 -> 0x7FFF` in-place.
+            if block_type == 1 && total_len >= 20 {
+                let snaplen = read_u32(&self.block_buf, 12, self.ng_is_be);
+                if snaplen > MAX_SNAPLEN {
+                    return Err(alloc::format!(
+                        "PCAPNG interface snaplen {} exceeds maximum allowed {} bytes",
+                        snaplen,
+                        MAX_SNAPLEN
+                    ));
+                }
+                let mut opt_pos = 16usize;
+                let opts_end = total_len - 4;
+                while opt_pos.saturating_add(4) <= opts_end {
+                    let pair_code = [self.block_buf[opt_pos], self.block_buf[opt_pos + 1]];
+                    let pair_len = [self.block_buf[opt_pos + 2], self.block_buf[opt_pos + 3]];
+                    let opt_code = if self.ng_is_be {
+                        u16::from_be_bytes(pair_code)
+                    } else {
+                        u16::from_le_bytes(pair_code)
+                    };
+                    let opt_len = if self.ng_is_be {
+                        u16::from_be_bytes(pair_len)
+                    } else {
+                        u16::from_le_bytes(pair_len)
+                    } as usize;
+                    if opt_code == 0 && opt_len == 0 {
+                        break;
+                    }
+                    if opt_code == 10 && opt_len != 1 {
+                        let repl = if self.ng_is_be {
+                            0x7FFFu16.to_be_bytes()
+                        } else {
+                            0x7FFFu16.to_le_bytes()
+                        };
+                        self.block_buf[opt_pos..opt_pos + 2].copy_from_slice(&repl);
+                    }
+                    let padded = (opt_len + 3) & !3;
+                    let Some(next_opt) = opt_pos.checked_add(4).and_then(|v| v.checked_add(padded))
+                    else {
+                        break;
+                    };
+                    if next_opt > opts_end {
+                        break;
+                    }
+                    opt_pos = next_opt;
+                }
+            } else if matches!(block_type, 2 | 6) && total_len >= 24 {
+                let captured_len = read_u32(&self.block_buf, 20, self.ng_is_be);
+                if captured_len > MAX_SNAPLEN {
+                    return Err(alloc::format!(
+                        "PCAPNG packet captured length {} exceeds maximum allowed {} bytes",
+                        captured_len,
+                        MAX_SNAPLEN
+                    ));
+                }
+            } else if block_type == 3 && total_len >= 16 && (total_len - 16) > MAX_SNAPLEN as usize
+            {
+                return Err(alloc::format!(
+                    "PCAPNG simple packet length {} exceeds maximum allowed {} bytes",
+                    total_len - 16,
+                    MAX_SNAPLEN
+                ));
+            }
+
+            if is_shb {
+                for (idx, &count) in self.skipped_per_iface.iter().enumerate() {
+                    if count > 0
+                        && let Some(meta) = self.interfaces.get(idx)
+                    {
+                        self.warnings.push(alloc::format!(
+                            "Skipped {} packet(s) on unsupported PCAPNG interface #{} ({:?})",
+                            count,
+                            idx,
+                            meta.linktype
+                        ));
+                    }
+                }
+                self.interfaces.clear();
+                self.skipped_per_iface.clear();
+                let (_, parser) = PcapNgParser::new(&self.block_buf)
+                    .map_err(|e| alloc::format!("Failed to initialize PCAPNG parser: {e}"))?;
+                self.ng_parser = Some(parser);
+                continue;
+            }
+
+            let Some(parser) = self.ng_parser.as_mut() else {
+                return Err("PCAPNG capture missing initial Section Header Block".to_string());
+            };
+            let (_, block) = match parser.next_block(&self.block_buf) {
+                Ok(pair) => pair,
+                Err(err) => {
+                    self.done = true;
+                    if self.emitted_any {
+                        self.warnings.push(alloc::format!(
+                            "Capture ended with a truncated trailing PCAPNG block ({err})"
+                        ));
+                        return Ok(None);
+                    }
+                    return Err(alloc::format!("Failed to parse PCAPNG block: {err}"));
+                }
+            };
+
+            match block {
+                Block::InterfaceDescription(idb) => {
+                    if is_supported_linktype(idb.linktype) {
+                        self.any_supported_iface = true;
+                    }
+                    let fcs_bytes = idb.options.iter().find_map(|opt| match opt {
+                        InterfaceDescriptionOption::IfFcsLen(bits)
+                            if *bits > 0 && bits.is_multiple_of(8) =>
+                        {
+                            Some(usize::from(*bits / 8))
+                        }
+                        _ => None,
+                    });
+                    self.interfaces.push(InterfaceMeta {
+                        linktype: idb.linktype,
+                        snaplen: idb.snaplen,
+                        fcs_bytes,
+                    });
+                    self.skipped_per_iface.push(0);
+                }
+                Block::EnhancedPacket(epb) => {
+                    let iface_idx = epb.interface_id as usize;
+                    let meta = match self.interfaces.get(iface_idx).copied() {
+                        Some(found) => found,
+                        None if !self.interfaces.is_empty() => {
+                            self.bad_iface_count += 1;
+                            continue;
+                        }
+                        None => InterfaceMeta::default(),
+                    };
+                    let ts_ns = epb.timestamp.as_nanos().min(u128::from(u64::MAX)) as u64;
+                    self.last_timestamp_ns = ts_ns;
+                    if !is_supported_linktype(meta.linktype) {
+                        if let Some(slot) = self.skipped_per_iface.get_mut(iface_idx) {
+                            *slot += 1;
+                        }
+                        continue;
+                    }
+                    let epb_fcs_bytes = epb.options.iter().find_map(|opt| match opt {
+                        EnhancedPacketOption::Flags(flags) => {
+                            let octets = ((flags >> 5) & 0x0F) as usize;
+                            (octets > 0).then_some(octets)
+                        }
+                        _ => None,
+                    });
+                    let declared_fcs_bytes = epb_fcs_bytes.or(meta.fcs_bytes);
+                    let comment =
+                        join_non_empty_comments(epb.options.iter().filter_map(|opt| match opt {
+                            EnhancedPacketOption::Common(CommonOption::Comment(c)) => {
+                                Some(c.as_ref())
+                            }
+                            _ => None,
+                        }));
+                    let is_truncated = epb.data.len() < (epb.original_len as usize);
+                    if is_truncated {
+                        self.truncated_count += 1;
+                    }
+                    if self.prev_ts_ns.is_some_and(|p| ts_ns < p) {
+                        self.out_of_order_count += 1;
+                    }
+                    self.prev_ts_ns = Some(ts_ns);
+                    if let Some(mut frame) = normalize_frame(
+                        &epb.data,
+                        meta.linktype,
+                        ts_ns,
+                        is_truncated,
+                        declared_fcs_bytes,
+                    )? {
+                        frame.comment = comment;
+                        for expanded in super::linktypes::expand_normalized_frame(frame) {
+                            self.pending.push_back(expanded);
+                        }
+                        if let Some(first) = self.pending.pop_front() {
+                            self.emitted_any = true;
+                            return Ok(Some(first));
+                        }
+                    }
+                }
+                Block::SimplePacket(spb) => {
+                    let meta = self.interfaces.first().copied().unwrap_or_default();
+                    let ts_ns = self.last_timestamp_ns;
+                    if !is_supported_linktype(meta.linktype) {
+                        if let Some(slot) = self.skipped_per_iface.first_mut() {
+                            *slot += 1;
+                        }
+                        continue;
+                    }
+                    let eff_snaplen = if meta.snaplen == 0 {
+                        u32::MAX
+                    } else {
+                        meta.snaplen
+                    };
+                    let actual_len =
+                        (spb.original_len.min(eff_snaplen) as usize).min(spb.data.len());
+                    let is_truncated = actual_len < (spb.original_len as usize);
+                    if is_truncated {
+                        self.truncated_count += 1;
+                    }
+                    if let Some(frame) = normalize_frame(
+                        &spb.data[..actual_len],
+                        meta.linktype,
+                        ts_ns,
+                        is_truncated,
+                        meta.fcs_bytes,
+                    )? {
+                        for expanded in super::linktypes::expand_normalized_frame(frame) {
+                            self.pending.push_back(expanded);
+                        }
+                        if let Some(first) = self.pending.pop_front() {
+                            self.emitted_any = true;
+                            return Ok(Some(first));
+                        }
+                    }
+                }
+                Block::Packet(pb) => {
+                    let iface_idx = pb.interface_id as usize;
+                    let meta = match self.interfaces.get(iface_idx).copied() {
+                        Some(found) => found,
+                        None if !self.interfaces.is_empty() => {
+                            self.bad_iface_count += 1;
+                            continue;
+                        }
+                        None => InterfaceMeta::default(),
+                    };
+                    let ts_ns = pb.timestamp.as_nanos().min(u128::from(u64::MAX)) as u64;
+                    self.last_timestamp_ns = ts_ns;
+                    if !is_supported_linktype(meta.linktype) {
+                        if let Some(slot) = self.skipped_per_iface.get_mut(iface_idx) {
+                            *slot += 1;
+                        }
+                        continue;
+                    }
+                    let comment =
+                        join_non_empty_comments(pb.options.iter().filter_map(|opt| match opt {
+                            PacketOption::Common(CommonOption::Comment(c)) => Some(c.as_ref()),
+                            _ => None,
+                        }));
+                    let is_truncated = pb.data.len() < (pb.original_len as usize);
+                    if is_truncated {
+                        self.truncated_count += 1;
+                    }
+                    if self.prev_ts_ns.is_some_and(|p| ts_ns < p) {
+                        self.out_of_order_count += 1;
+                    }
+                    self.prev_ts_ns = Some(ts_ns);
+                    if let Some(mut frame) = normalize_frame(
+                        &pb.data,
+                        meta.linktype,
+                        ts_ns,
+                        is_truncated,
+                        meta.fcs_bytes,
+                    )? {
+                        frame.comment = comment;
+                        for expanded in super::linktypes::expand_normalized_frame(frame) {
+                            self.pending.push_back(expanded);
+                        }
+                        if let Some(first) = self.pending.pop_front() {
+                            self.emitted_any = true;
+                            return Ok(Some(first));
+                        }
+                    }
+                }
+                _ => {}
+            }
+        }
     }
 }
 

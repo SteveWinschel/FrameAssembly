@@ -40,9 +40,9 @@
   "conformsTo": "http://mlcommons.org/croissant/1.0",
   "name": "frameassembly-ai-dataset",
   "alternateName": "FrameAssembly AI Dataset",
-  "description": "55,000 compiler-verified records across 7 configurations and 13 splits covering ChatML text-to-.frasm, multi-linktype PCAPNG decompilation and five-category confidential redaction, expanded DPO compiler repair, .frasm editing/refactoring, bounded wire-hex decoding, RLVR (GRPOTrainer) verifiable tasks, and FrameAssembly-Eval across all 1,175 native L2-L7 protocols in FrameAssembly v3.9.2.",
-  "version": "3.9.2",
-  "datePublished": "2026-12-28",
+  "description": "60,000 compiler-verified records across 7 configurations and 13 splits covering ChatML text-to-.frasm (incl. v4.0.0 config, random, sweep, iterate, typed flows, mac aliases, and stdlib modules), multi-linktype PCAPNG decompilation and five-category confidential redaction, expanded DPO compiler repair, .frasm editing/refactoring, bounded wire-hex decoding, RLVR (GRPOTrainer) verifiable tasks, and FrameAssembly-Eval across all 1,175 native L2-L7 protocols in FrameAssembly v4.0.0.",
+  "version": "4.0.0",
+  "datePublished": "2026-12-31",
   "license": "https://opensource.org/licenses/MIT",
   "url": "https://huggingface.co/datasets/SteveWinschel/frameassembly-ai-dataset",
   "sameAs": "https://frameassembly-lang.dev/",
@@ -50,7 +50,7 @@
     "@type": "Person",
     "name": "Steve Winschel"
   },
-  "rai:dataCollection": "Deterministically synthesized offline from a fixed 64-bit PRNG seed using the FrameAssembly v3.9.2 Rust compiler, multi-linktype PCAPNG serializer, five-category confidentiality scanner/redactor, and reverse decompiler across all 1,175 native L2-L7 protocols using strictly RFC 1918, RFC 5737, and RFC 3849 private/documentation address ranges with zero live network captures or personal data.",
+  "rai:dataCollection": "Deterministically synthesized offline from a fixed 64-bit PRNG seed using the FrameAssembly v4.0.0 Rust compiler, multi-linktype PCAPNG serializer, five-category confidentiality scanner/redactor, and reverse decompiler across all 1,175 native L2-L7 protocols using strictly RFC 1918, RFC 5737, and RFC 3849 private/documentation address ranges with zero live network captures or personal data.",
   "rai:dataUseCases": [
     "Supervised fine-tuning (SFTTrainer) via native ChatML messages",
     "Direct Preference Optimization (DPOTrainer) on real miette compiler diagnostics and help hints",
@@ -80,8 +80,8 @@
       "description": "JSONL split train for configuration text_to_frasm.",
       "contentUrl": "data/text_to_frasm/train.jsonl",
       "encodingFormat": "application/jsonlines",
-      "contentSize": "22167758 B",
-      "sha256": "612dc58f114e9dc5bed6367738d65400987d0c6d4a442651edad1a3f3eaf579e"
+      "contentSize": "26765472 B",
+      "sha256": "b63fb94054c813ee9fc3389b35fb0499510eb7c0242b7b9fd855972e47efba9f"
     },
     {
       "@type": "cr:FileObject",
@@ -90,8 +90,8 @@
       "description": "JSONL split test for configuration text_to_frasm.",
       "contentUrl": "data/text_to_frasm/test.jsonl",
       "encodingFormat": "application/jsonlines",
-      "contentSize": "4492291 B",
-      "sha256": "88375668cbd0f33681d88b617e308a9c6e373cc4d680f949f0e15e4f29f0dfe6"
+      "contentSize": "5664725 B",
+      "sha256": "d834e3ad7b48c31609f3e545b1765a70021df6db149447fed354adc02b89d8e5"
     },
     {
       "@type": "cr:FileObject",
@@ -100,8 +100,8 @@
       "description": "JSONL split train for configuration pcap_decompile_and_redact.",
       "contentUrl": "data/pcap_decompile_and_redact/train.jsonl",
       "encodingFormat": "application/jsonlines",
-      "contentSize": "21728536 B",
-      "sha256": "97b297a9d08ab5c8945d8a043f415c301f76799241b25dfa246e662397403fcf"
+      "contentSize": "21703894 B",
+      "sha256": "b1239bb861875530719acde1676bc1db2511cdd20691c81f62ea143c2a5ba94b"
     },
     {
       "@type": "cr:FileObject",
@@ -110,8 +110,8 @@
       "description": "JSONL split test for configuration pcap_decompile_and_redact.",
       "contentUrl": "data/pcap_decompile_and_redact/test.jsonl",
       "encodingFormat": "application/jsonlines",
-      "contentSize": "6244867 B",
-      "sha256": "aa1206a16c1f44470baf930211eeec3392d22c2b8a6450d55e353867731f8cd0"
+      "contentSize": "6239700 B",
+      "sha256": "3cb4406ad83bcd565db139651028d7192a4d300e786e3a08a7d9a8a6fe060f9e"
     },
     {
       "@type": "cr:FileObject",
@@ -120,8 +120,8 @@
       "description": "JSONL split train for configuration compiler_dpo_repair.",
       "contentUrl": "data/compiler_dpo_repair/train.jsonl",
       "encodingFormat": "application/jsonlines",
-      "contentSize": "7786138 B",
-      "sha256": "b3e38a37208187bbce5d899a129e5be74a0b2e3f46f2fb36f3ec7a63b1832389"
+      "contentSize": "7801678 B",
+      "sha256": "cb2ed2b2419e410aa0b079a44755a573eed9e44dc5f9aad92fa9a0060ca12e72"
     },
     {
       "@type": "cr:FileObject",
@@ -130,8 +130,8 @@
       "description": "JSONL split test for configuration compiler_dpo_repair.",
       "contentUrl": "data/compiler_dpo_repair/test.jsonl",
       "encodingFormat": "application/jsonlines",
-      "contentSize": "2398816 B",
-      "sha256": "4d5c277b0ed4f0dc0eaa2c87ec57ef8533147f76b9c316e6e66bfe6da235bca6"
+      "contentSize": "2405000 B",
+      "sha256": "f1a2196190b43cbd34e65d749cf930e0d24cd53e9f3a31d59709af17dedc8e08"
     },
     {
       "@type": "cr:FileObject",
@@ -140,8 +140,8 @@
       "description": "JSONL split train for configuration frasm_edit_and_refactor.",
       "contentUrl": "data/frasm_edit_and_refactor/train.jsonl",
       "encodingFormat": "application/jsonlines",
-      "contentSize": "8876934 B",
-      "sha256": "b1a116bf04d84a9a19826e3b62bb3c3704ccbbcf76ac869acd5822c93dab3a36"
+      "contentSize": "10702704 B",
+      "sha256": "9251df41c2b9369102b03270387527c1e207fd915d0046069fc1ef39d3da3ef4"
     },
     {
       "@type": "cr:FileObject",
@@ -150,8 +150,8 @@
       "description": "JSONL split test for configuration frasm_edit_and_refactor.",
       "contentUrl": "data/frasm_edit_and_refactor/test.jsonl",
       "encodingFormat": "application/jsonlines",
-      "contentSize": "3254899 B",
-      "sha256": "257e5a500ebbb3c0ab54ddc9e978555616d89071441835c094ed6999f0bd6ce4"
+      "contentSize": "4176242 B",
+      "sha256": "7b410f3e99455e410761a584fb944ec02d3e6e2db528ab4281d9687fdc0f5ef4"
     },
     {
       "@type": "cr:FileObject",
@@ -160,8 +160,8 @@
       "description": "JSONL split train for configuration wire_hex_to_frasm_and_summary.",
       "contentUrl": "data/wire_hex_to_frasm_and_summary/train.jsonl",
       "encodingFormat": "application/jsonlines",
-      "contentSize": "9315461 B",
-      "sha256": "128a5d4cf8085d8cdda63d52535c4dc208cfc43778881143d1d610e499735926"
+      "contentSize": "8835019 B",
+      "sha256": "93b86bd90d382b58fbe3d7c5e47968c9475981682241942c32de750f3e7f46c0"
     },
     {
       "@type": "cr:FileObject",
@@ -170,8 +170,8 @@
       "description": "JSONL split test for configuration wire_hex_to_frasm_and_summary.",
       "contentUrl": "data/wire_hex_to_frasm_and_summary/test.jsonl",
       "encodingFormat": "application/jsonlines",
-      "contentSize": "3508886 B",
-      "sha256": "dbd8d91efd3c812c83563dcb5100d054f5b27023e59f3c04f7146f23a6743072"
+      "contentSize": "3597780 B",
+      "sha256": "41da0eabc4b2996f9bf703f78cf659efe88aa0bcd75a282d2e86c0f3d594eb32"
     },
     {
       "@type": "cr:FileObject",
@@ -180,8 +180,8 @@
       "description": "JSONL split train for configuration rlvr_verifiable_tasks.",
       "contentUrl": "data/rlvr_verifiable_tasks/train.jsonl",
       "encodingFormat": "application/jsonlines",
-      "contentSize": "8412420 B",
-      "sha256": "42ca343ebac29207b2fcdd9b626eaaf64a471216088786360e627bdfec3f5250"
+      "contentSize": "9170451 B",
+      "sha256": "6305acd192f97963cd72776571fb29320e2cb3f1c8983be8009909e581ae08f5"
     },
     {
       "@type": "cr:FileObject",
@@ -190,8 +190,8 @@
       "description": "JSONL split test for configuration rlvr_verifiable_tasks.",
       "contentUrl": "data/rlvr_verifiable_tasks/test.jsonl",
       "encodingFormat": "application/jsonlines",
-      "contentSize": "3322353 B",
-      "sha256": "0bb5559e386c93338e0b701a0c2815acc9dd3c9a7a853e1d48c1d915ab3c1df7"
+      "contentSize": "4085219 B",
+      "sha256": "8cec8029e8fccf7bc809af2e9ca010204f986ab30ae429993c277adbfca31504"
     },
     {
       "@type": "cr:FileObject",
@@ -200,8 +200,8 @@
       "description": "JSONL split test for configuration eval_benchmark.",
       "contentUrl": "data/eval_benchmark/test.jsonl",
       "encodingFormat": "application/jsonlines",
-      "contentSize": "2432695 B",
-      "sha256": "113392ebcc03d244a34a5ad5ec960e1589803ee4b1216fcb11a22e9893b41fdd"
+      "contentSize": "2441047 B",
+      "sha256": "bdbdb530b7c34968f89b33f21e86089c00993c299cd9bf92779a6c2aea0bd5bb"
     },
     {
       "@type": "cr:FileSet",

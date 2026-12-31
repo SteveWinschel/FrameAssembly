@@ -2,7 +2,7 @@
 
 [![Try in Browser](https://img.shields.io/badge/Try%20in%20Browser-frameassembly--lang.dev-0ea5e9.svg)](https://frameassembly-lang.dev/)
 [![Learn FrameAssembly](https://img.shields.io/badge/Learn-frameassembly--lang.dev%2Flearn-8b5cf6.svg)](https://frameassembly-lang.dev/learn)
-[![VS Code Extension](https://img.shields.io/badge/VS%20Code-Extension%20v3.9.2-007ACC.svg)](https://marketplace.visualstudio.com/items?itemName=SteveWinschel.frameassembly-vscode)
+[![VS Code Extension](https://img.shields.io/badge/VS%20Code-Extension%20v4.0.0-007ACC.svg)](https://marketplace.visualstudio.com/items?itemName=SteveWinschel.frameassembly-vscode)
 [![Crates.io](https://img.shields.io/crates/v/frameassembly.svg)](https://crates.io/crates/frameassembly)
 [![Download for Windows, macOS and Linux](https://img.shields.io/badge/Download-Windows%20%C2%B7%20macOS%20%C2%B7%20Linux-16a34a.svg)](https://github.com/SteveWinschel/FrameAssembly/releases/latest)
 [![MIT License](https://img.shields.io/badge/License-MIT-blue.svg)](https://github.com/SteveWinschel/FrameAssembly/blob/main/LICENSE)
@@ -53,8 +53,9 @@ $ frameassembly test.frasm && sudo tcpreplay -i eth0 test.pcap
 $ frameassembly reverse test.pcap edited.frasm
 ```
 
-- **Offline & rootless:** Single native binary and WebAssembly engine — writes `.pcap` and nanosecond `.pcapng` without `libpcap`, raw sockets, or `sudo`.
-- **Bidirectional & redaction-ready:** `frameassembly reverse` decompiles `.pcap`/`.pcapng` traces back into editable `.frasm` code, with interactive `-c` `[Y/n]` redaction across 5 categories (Crypto-PAn IPs/subnets, HMAC MACs, L7 hostnames/IDs, credentials, and payloads).
+- **Offline, rootless & streaming:** Single native binary streams unlimited capture sizes directly to/from disk (no `libpcap`, raw sockets, or `sudo`), while the WebAssembly engine enforces `100,000`-frame / `256 MiB` browser guardrails.
+- **Modular `v4.0.0` language:** Optional `config { ... }` (`use tcp|sctp|arp|ndp|icmp|tls|dns|dhcp|ssh|quic|std` for `16` explicit stdlib flows across `10` `.frasm` modules in [`stdlib/`](https://github.com/SteveWinschel/FrameAssembly/tree/main/stdlib), flat `import`, `randomseed`, `default*`, `maxmtu`, `typing static`), `random` values, `repeat` (exact byte+wait copies), `iterate` (stateful re-execution), `sweep { ... }` ranges, and `14` optional flow parameter types.
+- **Bidirectional & redaction-ready:** `frameassembly reverse` decompiles `.pcap`/`.pcapng` traces back into editable `.frasm` code, with interactive `-c` `[Y/n]` redaction across 5 categories (Crypto-PAn IPs/subnets with reusable `--save-key`/`--key` keyfiles, `-c`-only IPv6 Solicited-Node Multicast redaction, HMAC MACs, L7 hostnames/IDs, credentials, and payloads).
 - **Automatic wire math & fault injection:** Computes L2–L7 lengths, checksums, and 4-tuple TCP `SEQ`/`ACK` numbers automatically, or corrupts them intentionally with `badfcs`, `badipchecksum`, and `badchecksum`.
 - **22 linktypes & multi-IDB `.pcapng`:** Reverses `22` normalized linktypes (`23` DLT codes) and emits Ethernet II plus multi-IDB `.pcapng` `LINUX_SLL2` (`276`) DMTF MCTP captures (`mctp`, `mctpc`, `pldm`, `spdm`, `nvmemi`).
 - **Browser playground & VS Code linter:** Compile and reverse captures in memory at [**frameassembly-lang.dev**](https://frameassembly-lang.dev/) or lint `.frasm` code live in VS Code with 1-click Quick Fixes.
@@ -77,7 +78,7 @@ frameassembly demo.frasm                     # writes classic libpcap demo.pcap
 frameassembly demo.frasm -o custom.pcapng    # writes nanosecond PCAPNG (or positional custom.pcapng)
 frameassembly show demo.frasm                # prints packet ladder (also accepts .pcap/.pcapng)
 frameassembly reverse trace.pcap             # decompiles capture to trace.frasm (supports -o or positional output)
-frameassembly reverse -c trace.pcap          # interactive [Y/n] redaction to auditable .frasm (TTY required)
+frameassembly reverse -c trace.pcap          # interactive [Y/n] redaction to auditable .frasm (TTY required; supports --save-key/--key)
 frameassembly update                         # updates installed binary to latest release
 frameassembly -V && frameassembly -h         # version / help (--version / --help)
 ```
@@ -155,7 +156,7 @@ flow acl_audit(c, srv, plc) {
     c -> plc vlan 110 tcp syn srcport 52002 dstport 502 win 64240 mss 1460 wait 1ms
     c <- plc vlan 110 tcp syn ack win 64240 mss 1460 wait 1ms
     c -> plc vlan 110 tcp ack wait 1ms
-    repeat 2 {
+    iterate 2 {
         c -> plc vlan 110 modbus readholdingregisters txid 1 unitid 1 addr 0 count 2 wait 5ms
     }
     c -> plc vlan 110 tcp psh ack badchecksum wait 2ms
@@ -225,7 +226,7 @@ More recipes live at [**frameassembly-lang.dev/use-cases**](https://frameassembl
 | **Layer 4** | 8 | `tcp`, `udp`, `sctp`, `dccp`, `udplite`, `cltp`, `ipxspx`, `xnsspp` |
 | **Layer 7** | 808 | `snmp3`, `dns`, `http`, `tls` (PQC `keyshare`), `quic`, `syslog`, `modbus`, `ngap`, `ntske`, `ohttp`, `uds`, `mavlink`, `derp` ... |
 
-Complete 1,175-protocol reference at [**frameassembly-lang.dev/docs**](https://frameassembly-lang.dev/docs). Using an LLM or coding agent to generate or sanitize `.frasm` captures? Point your prompt at [**llms.txt**](https://frameassembly-lang.dev/llms.txt), [**llms-small.txt**](https://github.com/SteveWinschel/FrameAssembly/blob/main/llms-small.txt), [**llms-full.txt**](https://frameassembly-lang.dev/llms-full.txt), or [**datasets/protocols.json**](https://github.com/SteveWinschel/FrameAssembly/blob/main/datasets/protocols.json), or train/evaluate on the 55,000-row, 7-config ChatML/DPO/RLVR [**FrameAssembly AI Dataset**](https://huggingface.co/datasets/SteveWinschel/frameassembly-ai-dataset) on Hugging Face.
+Complete 1,175-protocol reference at [**frameassembly-lang.dev/docs**](https://frameassembly-lang.dev/docs). Using an LLM or coding agent to generate or sanitize `.frasm` captures? Point your prompt at [**`stdlib/`**](https://github.com/SteveWinschel/FrameAssembly/tree/main/stdlib), [**llms.txt**](https://frameassembly-lang.dev/llms.txt), [**llms-small.txt**](https://github.com/SteveWinschel/FrameAssembly/blob/main/llms-small.txt), [**llms-full.txt**](https://frameassembly-lang.dev/llms-full.txt), or [**datasets/protocols.json**](https://github.com/SteveWinschel/FrameAssembly/blob/main/datasets/protocols.json), or train/evaluate on the 60,000-row, 7-config ChatML/DPO/RLVR [**FrameAssembly AI Dataset**](https://huggingface.co/datasets/SteveWinschel/frameassembly-ai-dataset) on Hugging Face.
 
 ## License
 

@@ -18,6 +18,639 @@ use std::collections::HashMap;
 use crate::ast::{Direction, Protocol};
 
 use super::DissectedPacket;
+use super::container::NormalizedFrame;
+
+/// Lightweight L2/L3-only endpoint metadata extracted in `O(1)` without L7 dissection.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) struct L2L3EndpointInfo {
+    /// Whether the frame participates in IP-based host topology (`IPv4`/`IPv6`/`ARP`/`VTP` with IP).
+    pub is_ip_domain: bool,
+    /// Whether the frame is an IPv6 packet (when `is_ip_domain` is `true`).
+    pub is_ipv6: bool,
+    /// Whether the frame is an IPv6 NDP message (`ICMPv6` `133..=137`).
+    pub is_ndp: bool,
+    /// Whether the capture linktype was L3-only (`RAW`/`IPV4`/`IPV6`/`NULL`/`LOOP`).
+    pub is_l3_only: bool,
+    /// Whether the capture linktype carried a real destination MAC (`true` only on `ETHERNET`).
+    pub has_dst_mac: bool,
+    /// Source MAC address.
+    pub src_mac: [u8; 6],
+    /// Destination MAC address.
+    pub dst_mac: [u8; 6],
+    /// Source IP address if present (IPv4/IPv6 header, ARP SPA, or VTP updater IP).
+    pub src_ip: Option<IpAddr>,
+    /// Destination IP address if present (IPv4/IPv6 header or ARP TPA).
+    pub dst_ip: Option<IpAddr>,
+}
+
+/// Extracts L2/L3 host-discovery metadata directly from a [`NormalizedFrame`] in `O(1)` time
+/// without allocating payloads or running L7 protocol dissectors.
+pub(crate) fn inspect_l2_l3_endpoints(frame: &NormalizedFrame) -> L2L3EndpointInfo {
+    let bytes = frame.eth_bytes.as_slice();
+    if frame.linktype == crate::pcap::LINKTYPE_LINUX_SLL2
+        && bytes.len() >= 25
+        && super::be_u16(bytes, 0) == 0x00FA
+        && super::be_u16(bytes, 8) == 290
+    {
+        return L2L3EndpointInfo {
+            is_ip_domain: false,
+            is_ipv6: false,
+            is_ndp: false,
+            is_l3_only: false,
+            has_dst_mac: false,
+            src_mac: [0, 0, 0, 0, 0, 1],
+            dst_mac: [0, 0, 0, 0, 0, 2],
+            src_ip: None,
+            dst_ip: None,
+        };
+    }
+
+    let dst_mac = if bytes.len() >= 6 {
+        super::mac_at(bytes, 0)
+    } else {
+        [0; 6]
+    };
+    let src_mac = if bytes.len() >= 12 {
+        super::mac_at(bytes, 6)
+    } else {
+        [0; 6]
+    };
+    let mut ethertype = if bytes.len() >= 14 {
+        super::be_u16(bytes, 12)
+    } else {
+        0x88B5
+    };
+    let mut offset = 14usize.min(bytes.len());
+
+    // Peel up to 16 stacked IEEE 802.1Q / 802.1ad VLAN tags.
+    let mut vlan_tags = 0usize;
+    while matches!(ethertype, 0x8100 | 0x88A8 | 0x9100)
+        && vlan_tags < 16
+        && offset + 4 <= bytes.len()
+    {
+        ethertype = super::be_u16(bytes, offset + 2);
+        offset += 4;
+        vlan_tags += 1;
+    }
+
+    // Peel MPLS shim stack (0x8847/0x8848) and optional EoMPLS 4B control word.
+    if matches!(ethertype, 0x8847 | 0x8848) {
+        while offset + 4 <= bytes.len() {
+            let bos = (bytes[offset + 2] & 0x01) != 0;
+            offset += 4;
+            if bos {
+                break;
+            }
+        }
+        if let Some(&first_byte) = bytes.get(offset) {
+            match first_byte >> 4 {
+                4 => ethertype = 0x0800,
+                6 => ethertype = 0x86DD,
+                _ => {
+                    if let Some(cw_end) = offset.checked_add(18)
+                        && cw_end <= bytes.len()
+                        && bytes[offset..offset + 4] == [0, 0, 0, 0]
+                    {
+                        let inner_et = super::be_u16(bytes, offset + 16);
+                        if matches!(
+                            inner_et,
+                            0x0800 | 0x86DD | 0x0806 | 0x888E | 0x88CC | 0x8809 | 1..=1500
+                        ) {
+                            ethertype = inner_et;
+                            offset = cw_end;
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    let mut l2_end = bytes.len();
+    let mut cisco_pid = None;
+    if ethertype <= 1500 {
+        l2_end = offset
+            .saturating_add(usize::from(ethertype))
+            .min(bytes.len());
+        if l2_end >= offset + 8
+            && bytes.get(offset..offset + 6) == Some(&[0xAA, 0xAA, 0x03, 0x00, 0x00, 0x0C])
+        {
+            cisco_pid = Some(super::be_u16(bytes, offset + 6));
+            offset += 8;
+        } else if l2_end >= offset + 8
+            && bytes.get(offset..offset + 6) == Some(&[0xAA, 0xAA, 0x03, 0x00, 0x00, 0x00])
+        {
+            ethertype = super::be_u16(bytes, offset + 6);
+            offset += 8;
+        }
+    }
+
+    let slice = bytes.get(offset.min(l2_end)..l2_end).unwrap_or(&[]);
+    if ethertype == 0x0800 && slice.len() >= 20 && (slice[0] >> 4) == 4 {
+        return L2L3EndpointInfo {
+            is_ip_domain: true,
+            is_ipv6: false,
+            is_ndp: false,
+            is_l3_only: frame.is_l3_only,
+            has_dst_mac: frame.has_dst_mac,
+            src_mac,
+            dst_mac,
+            src_ip: Some(IpAddr::V4(super::ipv4_at(slice, 12))),
+            dst_ip: Some(IpAddr::V4(super::ipv4_at(slice, 16))),
+        };
+    }
+    if ethertype == 0x86DD && slice.len() >= 40 && (slice[0] >> 4) == 6 {
+        let mut next_hdr = slice[6];
+        let mut pos = 40usize;
+        for _ in 0..8 {
+            if matches!(next_hdr, 0 | 43 | 60) && pos + 2 <= slice.len() {
+                if next_hdr == 43 && slice.get(pos + 2) == Some(&4) {
+                    break;
+                }
+                let ext_len = (usize::from(slice[pos + 1]) + 1) * 8;
+                if pos + ext_len > slice.len() {
+                    break;
+                }
+                next_hdr = slice[pos];
+                pos += ext_len;
+            } else if next_hdr == 44 && pos + 8 <= slice.len() {
+                next_hdr = slice[pos];
+                pos += 8;
+            } else {
+                break;
+            }
+        }
+        let is_ndp = next_hdr == 58
+            && slice
+                .get(pos)
+                .is_some_and(|&icmp_type| (133..=137).contains(&icmp_type));
+        return L2L3EndpointInfo {
+            is_ip_domain: true,
+            is_ipv6: true,
+            is_ndp,
+            is_l3_only: frame.is_l3_only,
+            has_dst_mac: frame.has_dst_mac,
+            src_mac,
+            dst_mac,
+            src_ip: Some(IpAddr::V6(super::ipv6_at(slice, 8))),
+            dst_ip: Some(IpAddr::V6(super::ipv6_at(slice, 24))),
+        };
+    }
+    if ethertype == 0x0806 && slice.len() >= 28 {
+        return L2L3EndpointInfo {
+            is_ip_domain: true,
+            is_ipv6: false,
+            is_ndp: false,
+            is_l3_only: frame.is_l3_only,
+            has_dst_mac: frame.has_dst_mac,
+            src_mac,
+            dst_mac,
+            src_ip: Some(IpAddr::V4(super::ipv4_at(slice, 14))),
+            dst_ip: Some(IpAddr::V4(super::ipv4_at(slice, 24))),
+        };
+    }
+    if cisco_pid == Some(0x2003) && slice.len() >= 72 && slice[1] == 0x01 {
+        let ip_slice = &slice[40..44];
+        if ip_slice != [10, 0, 0, 1] {
+            let v4 = Ipv4Addr::new(ip_slice[0], ip_slice[1], ip_slice[2], ip_slice[3]);
+            if !v4.is_unspecified() && !v4.is_multicast() && !v4.is_broadcast() {
+                return L2L3EndpointInfo {
+                    is_ip_domain: true,
+                    is_ipv6: false,
+                    is_ndp: false,
+                    is_l3_only: frame.is_l3_only,
+                    has_dst_mac: frame.has_dst_mac,
+                    src_mac,
+                    dst_mac,
+                    src_ip: Some(IpAddr::V4(v4)),
+                    dst_ip: None,
+                };
+            }
+        }
+    }
+
+    L2L3EndpointInfo {
+        is_ip_domain: false,
+        is_ipv6: false,
+        is_ndp: false,
+        is_l3_only: frame.is_l3_only,
+        has_dst_mac: frame.has_dst_mac,
+        src_mac,
+        dst_mac,
+        src_ip: None,
+        dst_ip: None,
+    }
+}
+
+/// Incremental 2-pass topology builder for unlimited streaming `reverse` and `reverse -c`.
+///
+/// Pass 1 calls [`Self::observe_info`] followed by
+/// [`Self::finalize_pass1`] to finalize all `host1..hostN` declarations (including broadcast/multicast
+/// fallback peers) without storing a per-packet endpoint array. Pass 2 calls
+/// [`Self::resolve_packet`] to compute directional arrows and MAC overrides on the fly.
+#[derive(Debug, Default)]
+pub(crate) struct StreamingTopology {
+    /// Ordered discovered `host1..hostN` definitions.
+    pub hosts: Vec<DiscoveredHost>,
+    /// Index table keyed by `(ip, unicast_mac)`.
+    ip_mac_to_host: HashMap<(IpAddr, [u8; 6]), usize>,
+    /// Primary host index per IP address.
+    ip_primary_host: HashMap<IpAddr, usize>,
+    /// Index table keyed by pure-L2 unicast MAC.
+    mac_to_l2_host: HashMap<[u8; 6], usize>,
+    /// Locked `(caller_idx, callee_idx)` initiator orientation per unordered host pair.
+    pair_initiators: HashMap<(usize, usize), (usize, usize)>,
+    /// Observed fallback peer hints for IPv4 broadcast/multicast/unspecified frames.
+    v4_fallback_mac: Option<[u8; 6]>,
+    /// Whether an IPv4 frame lacked both unicast endpoints.
+    v4_saw_neither: bool,
+    /// Observed second-side MAC hint when an IPv4 frame lacked both unicast endpoints.
+    v4_second_mac: Option<[u8; 6]>,
+    /// Whether an IPv4 frame lacked one unicast endpoint.
+    v4_saw_one_missing: bool,
+    /// Observed fallback peer hints for IPv6 frames.
+    v6_fallback_mac: Option<[u8; 6]>,
+    /// Whether an IPv6 frame lacked both unicast endpoints.
+    v6_saw_neither: bool,
+    /// Whether an IPv6 frame lacked one unicast endpoint.
+    v6_saw_one_missing: bool,
+    /// Whether an IPv6/IPv4 frame saw an L3-only linktype during fallback synthesis.
+    v4_fallback_l3_only: bool,
+    /// Whether an IPv6 frame saw an L3-only linktype during fallback synthesis.
+    v6_fallback_l3_only: bool,
+    /// Whether a pure-L2 frame lacked both unicast MAC endpoints.
+    l2_saw_neither: bool,
+    /// Whether a pure-L2 frame lacked one unicast MAC endpoint.
+    l2_saw_one_missing: bool,
+}
+
+impl StreamingTopology {
+    /// Creates an empty streaming topology tracker.
+    pub(crate) fn new() -> Self {
+        Self::default()
+    }
+
+    /// Observes one frame's L2/L3 endpoint metadata during Pass 1.
+    pub(crate) fn observe_info(&mut self, info: &L2L3EndpointInfo) {
+        if info.is_ip_domain {
+            let src_unicast = info.src_ip.filter(|&ip| is_unicast_ip(ip));
+            let dst_unicast = info.dst_ip.filter(|&ip| is_unicast_ip(ip));
+            if let Some(src_ip) = src_unicast {
+                register_ip_host(
+                    &mut self.hosts,
+                    &mut self.ip_mac_to_host,
+                    &mut self.ip_primary_host,
+                    src_ip,
+                    info.src_mac,
+                    info.is_l3_only,
+                );
+            }
+            if let Some(dst_ip) = dst_unicast {
+                let effective_dst_mac =
+                    if !info.has_dst_mac || (info.is_ndp && info.dst_mac == [0, 0, 0, 0, 0, 2]) {
+                        [0; 6]
+                    } else {
+                        info.dst_mac
+                    };
+                register_ip_host(
+                    &mut self.hosts,
+                    &mut self.ip_mac_to_host,
+                    &mut self.ip_primary_host,
+                    dst_ip,
+                    effective_dst_mac,
+                    info.is_l3_only,
+                );
+            }
+            match (src_unicast, dst_unicast) {
+                (Some(_), Some(_)) => {}
+                (Some(_), None) => {
+                    if info.is_ipv6 {
+                        self.v6_saw_one_missing = true;
+                        self.v6_fallback_l3_only |= info.is_l3_only;
+                        if is_unicast_mac(info.dst_mac) && self.v6_fallback_mac.is_none() {
+                            self.v6_fallback_mac = Some(info.dst_mac);
+                        }
+                    } else {
+                        self.v4_saw_one_missing = true;
+                        self.v4_fallback_l3_only |= info.is_l3_only;
+                        if is_unicast_mac(info.dst_mac) && self.v4_fallback_mac.is_none() {
+                            self.v4_fallback_mac = Some(info.dst_mac);
+                        }
+                    }
+                }
+                (None, Some(_)) => {
+                    if info.is_ipv6 {
+                        self.v6_saw_one_missing = true;
+                        self.v6_fallback_l3_only |= info.is_l3_only;
+                        if is_unicast_mac(info.src_mac) && self.v6_fallback_mac.is_none() {
+                            self.v6_fallback_mac = Some(info.src_mac);
+                        }
+                    } else {
+                        self.v4_saw_one_missing = true;
+                        self.v4_fallback_l3_only |= info.is_l3_only;
+                        if is_unicast_mac(info.src_mac) && self.v4_fallback_mac.is_none() {
+                            self.v4_fallback_mac = Some(info.src_mac);
+                        }
+                    }
+                }
+                (None, None) => {
+                    if info.is_ipv6 {
+                        self.v6_saw_neither = true;
+                        self.v6_fallback_l3_only |= info.is_l3_only;
+                        if is_unicast_mac(info.src_mac) && self.v6_fallback_mac.is_none() {
+                            self.v6_fallback_mac = Some(info.src_mac);
+                        }
+                    } else {
+                        self.v4_saw_neither = true;
+                        self.v4_fallback_l3_only |= info.is_l3_only;
+                        if is_unicast_mac(info.src_mac) && self.v4_fallback_mac.is_none() {
+                            self.v4_fallback_mac = Some(info.src_mac);
+                        }
+                        if is_unicast_mac(info.dst_mac) && self.v4_second_mac.is_none() {
+                            self.v4_second_mac = Some(info.dst_mac);
+                        }
+                    }
+                }
+            }
+        } else {
+            let src_ok = is_unicast_mac(info.src_mac);
+            let dst_ok = info.has_dst_mac && is_unicast_mac(info.dst_mac);
+            if src_ok {
+                self.mac_to_l2_host.entry(info.src_mac).or_insert_with(|| {
+                    let new_idx = self.hosts.len();
+                    self.hosts.push(DiscoveredHost {
+                        name: format!("host{}", new_idx + 1),
+                        ip: None,
+                        mac: Some(info.src_mac),
+                    });
+                    new_idx
+                });
+            }
+            if dst_ok {
+                self.mac_to_l2_host.entry(info.dst_mac).or_insert_with(|| {
+                    let new_idx = self.hosts.len();
+                    self.hosts.push(DiscoveredHost {
+                        name: format!("host{}", new_idx + 1),
+                        ip: None,
+                        mac: Some(info.dst_mac),
+                    });
+                    new_idx
+                });
+            }
+            match (src_ok, dst_ok) {
+                (true, true) => {}
+                (true, false) | (false, true) => self.l2_saw_one_missing = true,
+                (false, false) => self.l2_saw_neither = true,
+            }
+        }
+    }
+
+    /// Synthesizes deterministic fallback peer hosts at the end of Pass 1 so `self.hosts`
+    /// is complete before Pass 2 writes the first `host` block.
+    pub(crate) fn finalize_pass1(&mut self) {
+        let v4_count = self
+            .hosts
+            .iter()
+            .filter(|h| matches!(h.ip, Some(IpAddr::V4(_))))
+            .count();
+        if self.v4_saw_neither && v4_count == 0 {
+            let first = find_or_create_ip_peer(
+                &mut self.hosts,
+                &mut self.ip_primary_host,
+                None,
+                false,
+                self.v4_fallback_mac.unwrap_or([0; 6]),
+                self.v4_fallback_l3_only,
+            );
+            let _ = find_or_create_ip_peer(
+                &mut self.hosts,
+                &mut self.ip_primary_host,
+                Some(first),
+                false,
+                self.v4_second_mac.unwrap_or([0; 6]),
+                self.v4_fallback_l3_only,
+            );
+        } else if (self.v4_saw_one_missing || self.v4_saw_neither) && v4_count < 2 {
+            let exclude = (v4_count == 1)
+                .then(|| {
+                    self.hosts
+                        .iter()
+                        .position(|h| matches!(h.ip, Some(IpAddr::V4(_))))
+                })
+                .flatten();
+            let _ = find_or_create_ip_peer(
+                &mut self.hosts,
+                &mut self.ip_primary_host,
+                exclude,
+                false,
+                self.v4_fallback_mac.unwrap_or([0; 6]),
+                self.v4_fallback_l3_only,
+            );
+        }
+
+        let v6_count = self
+            .hosts
+            .iter()
+            .filter(|h| matches!(h.ip, Some(IpAddr::V6(_))))
+            .count();
+        if self.v6_saw_neither && v6_count == 0 {
+            let first = find_or_create_ip_peer(
+                &mut self.hosts,
+                &mut self.ip_primary_host,
+                None,
+                true,
+                self.v6_fallback_mac.unwrap_or([0; 6]),
+                self.v6_fallback_l3_only,
+            );
+            let _ = find_or_create_ip_peer(
+                &mut self.hosts,
+                &mut self.ip_primary_host,
+                Some(first),
+                true,
+                [0; 6],
+                self.v6_fallback_l3_only,
+            );
+        } else if (self.v6_saw_one_missing || self.v6_saw_neither) && v6_count < 2 {
+            let exclude = (v6_count == 1)
+                .then(|| {
+                    self.hosts
+                        .iter()
+                        .position(|h| matches!(h.ip, Some(IpAddr::V6(_))))
+                })
+                .flatten();
+            let _ = find_or_create_ip_peer(
+                &mut self.hosts,
+                &mut self.ip_primary_host,
+                exclude,
+                true,
+                self.v6_fallback_mac.unwrap_or([0; 6]),
+                self.v6_fallback_l3_only,
+            );
+        }
+
+        let l2_count = self.hosts.iter().filter(|h| h.ip.is_none()).count();
+        if self.l2_saw_neither && l2_count == 0 {
+            let first = find_or_create_l2_peer(&mut self.hosts, &mut self.mac_to_l2_host, None);
+            let _ = find_or_create_l2_peer(&mut self.hosts, &mut self.mac_to_l2_host, Some(first));
+        } else if (self.l2_saw_one_missing || self.l2_saw_neither) && l2_count < 2 {
+            let exclude = (l2_count == 1)
+                .then(|| self.hosts.iter().position(|h| h.ip.is_none()))
+                .flatten();
+            let _ = find_or_create_l2_peer(&mut self.hosts, &mut self.mac_to_l2_host, exclude);
+        }
+    }
+
+    /// Resolves caller/callee indices, direction arrow, and explicit MAC overrides for one packet in Pass 2.
+    pub(crate) fn resolve_packet(&mut self, packet: &DissectedPacket) -> ResolvedFrameEndpoints {
+        let is_ip_domain = packet.has_ip_header
+            || packet.dissection.protocol == Protocol::Arp
+            || (packet.dissection.protocol == Protocol::Vtp && packet.src_ip.is_some());
+        let (src_idx, dst_idx) = if is_ip_domain {
+            let is_v6 = matches!(packet.src_ip, Some(IpAddr::V6(_)))
+                || matches!(packet.dst_ip, Some(IpAddr::V6(_)));
+            let src_index_opt = packet
+                .src_ip
+                .filter(|&ip| is_unicast_ip(ip))
+                .and_then(|ip| {
+                    (!packet.is_l3_only && is_unicast_mac(packet.src_mac))
+                        .then(|| self.ip_mac_to_host.get(&(ip, packet.src_mac)).copied())
+                        .flatten()
+                        .or_else(|| self.ip_primary_host.get(&ip).copied())
+                });
+            let dst_index_opt = packet
+                .dst_ip
+                .filter(|&ip| is_unicast_ip(ip))
+                .and_then(|ip| {
+                    (!packet.is_l3_only && packet.has_dst_mac && is_unicast_mac(packet.dst_mac))
+                        .then(|| self.ip_mac_to_host.get(&(ip, packet.dst_mac)).copied())
+                        .flatten()
+                        .or_else(|| self.ip_primary_host.get(&ip).copied())
+                });
+            match (src_index_opt, dst_index_opt) {
+                (Some(source_index), Some(destination_index))
+                    if source_index != destination_index =>
+                {
+                    (source_index, destination_index)
+                }
+                (Some(source_index), _) => {
+                    let destination_index = find_or_create_ip_peer(
+                        &mut self.hosts,
+                        &mut self.ip_primary_host,
+                        Some(source_index),
+                        is_v6,
+                        packet.dst_mac,
+                        packet.is_l3_only,
+                    );
+                    (source_index, destination_index)
+                }
+                (None, Some(destination_index)) => {
+                    let source_index = find_or_create_ip_peer(
+                        &mut self.hosts,
+                        &mut self.ip_primary_host,
+                        Some(destination_index),
+                        is_v6,
+                        packet.src_mac,
+                        packet.is_l3_only,
+                    );
+                    (source_index, destination_index)
+                }
+                (None, None) => {
+                    let source_index = find_or_create_ip_peer(
+                        &mut self.hosts,
+                        &mut self.ip_primary_host,
+                        None,
+                        is_v6,
+                        packet.src_mac,
+                        packet.is_l3_only,
+                    );
+                    let destination_index = find_or_create_ip_peer(
+                        &mut self.hosts,
+                        &mut self.ip_primary_host,
+                        Some(source_index),
+                        is_v6,
+                        packet.dst_mac,
+                        packet.is_l3_only,
+                    );
+                    (source_index, destination_index)
+                }
+            }
+        } else {
+            let src_index_opt = is_unicast_mac(packet.src_mac)
+                .then(|| self.mac_to_l2_host.get(&packet.src_mac).copied())
+                .flatten();
+            let dst_index_opt = (packet.has_dst_mac && is_unicast_mac(packet.dst_mac))
+                .then(|| self.mac_to_l2_host.get(&packet.dst_mac).copied())
+                .flatten();
+            match (src_index_opt, dst_index_opt) {
+                (Some(source_index), Some(destination_index))
+                    if source_index != destination_index =>
+                {
+                    (source_index, destination_index)
+                }
+                (Some(source_index), _) => {
+                    let destination_index = find_or_create_l2_peer(
+                        &mut self.hosts,
+                        &mut self.mac_to_l2_host,
+                        Some(source_index),
+                    );
+                    (source_index, destination_index)
+                }
+                (None, Some(destination_index)) => {
+                    let source_index = find_or_create_l2_peer(
+                        &mut self.hosts,
+                        &mut self.mac_to_l2_host,
+                        Some(destination_index),
+                    );
+                    (source_index, destination_index)
+                }
+                (None, None) => {
+                    let source_index =
+                        find_or_create_l2_peer(&mut self.hosts, &mut self.mac_to_l2_host, None);
+                    let destination_index = find_or_create_l2_peer(
+                        &mut self.hosts,
+                        &mut self.mac_to_l2_host,
+                        Some(source_index),
+                    );
+                    (source_index, destination_index)
+                }
+            }
+        };
+
+        let unordered_key = if src_idx <= dst_idx {
+            (src_idx, dst_idx)
+        } else {
+            (dst_idx, src_idx)
+        };
+        let &mut (caller_idx, callee_idx) = self
+            .pair_initiators
+            .entry(unordered_key)
+            .or_insert((src_idx, dst_idx));
+        let direction = if src_idx == caller_idx {
+            Direction::LeftToRight
+        } else {
+            Direction::RightToLeft
+        };
+        let (synth_src, synth_dst) = predict_synthesized_macs(
+            packet,
+            caller_idx,
+            callee_idx,
+            &self.hosts[caller_idx],
+            &self.hosts[callee_idx],
+            direction,
+        );
+        let emit_src_mac =
+            (!packet.is_l3_only && packet.src_mac != synth_src).then_some(packet.src_mac);
+        let emit_dst_mac =
+            (!packet.is_l3_only && packet.has_dst_mac && packet.dst_mac != synth_dst)
+                .then_some(packet.dst_mac);
+        ResolvedFrameEndpoints {
+            caller_idx,
+            callee_idx,
+            dir: direction,
+            emit_src_mac,
+            emit_dst_mac,
+        }
+    }
+}
 
 /// A single network endpoint discovered from the packet capture and emitted as a `host` block.
 #[derive(Debug, Clone, PartialEq, Eq)]

@@ -5,7 +5,7 @@
 //! `-V`/`--version` flags:
 //! - `frameassembly <INPUT.frasm> [OUTPUT.pcap] [-o|--output <FILE>]`
 //! - `frameassembly show <INPUT>`
-//! - `frameassembly reverse [-c|--confidential] <INPUT.pcap> [OUTPUT.frasm] [-o|--output <FILE>]`
+//! - `frameassembly reverse [-c|--confidential] [--key <FILE>|--save-key <FILE>] <INPUT.pcap> [OUTPUT.frasm] [-o|--output <FILE>]`
 //! - `frameassembly update`
 
 mod updater;
@@ -13,26 +13,30 @@ mod updater;
 use clap::builder::PathBufValueParser;
 use clap::builder::styling::{AnsiColor, Effects, Styles};
 use clap::{Arg, ArgAction, Command, ValueHint};
-use frameassembly::backend::{CompiledFrame, compile_program_with_metadata};
-use frameassembly::inspect::format_packet_ladder_with_linktypes;
-use frameassembly::parser::parse_program;
-use frameassembly::pcap::write_capture_file_with_linktypes;
-use frameassembly::reverse::confidential::{
-    ConfidentialInventory, ConfidentialOptions, apply_confidential_redaction,
-    scan_confidential_inventory,
+use frameassembly::backend::{
+    CompileOptions, CompiledFrame, FrameSink, stream_program_to_capture_file,
+    stream_program_with_sink,
 };
-use frameassembly::reverse::{read_capture_bytes_for_show, reverse_pcap_file};
-use miette::{IntoDiagnostic, NamedSource, Result};
+use frameassembly::error::CompilerWarning;
+use frameassembly::inspect::{
+    format_show_row_with_linktype, stream_show_capture_file, write_packet_ladder_header,
+};
+use frameassembly::linker::{load_native_project, load_native_project_with_mode};
+use frameassembly::parser::CompileLimits;
+use frameassembly::reverse::confidential::{
+    ConfidentialInventory, ConfidentialKeyMode, ConfidentialOptions,
+};
+use frameassembly::reverse::{
+    stream_reverse_capture_file, stream_reverse_capture_file_confidential,
+};
+use miette::{IntoDiagnostic, Result};
 use std::ffi::OsString;
-use std::fs::{self, File};
-use std::io::{self, IsTerminal as _, Read as _, Write as _};
+use std::fs::{self, File, OpenOptions};
+use std::io::{self, BufWriter, IsTerminal as _, Read as _, Write as _};
 use std::path::{Path, PathBuf};
 
-/// Maximum `.frasm` source file size read by the CLI (`64 MiB`).
-const MAX_CLI_FRASM_BYTES: u64 = 64 * 1024 * 1024;
-
-/// Maximum `.frasm` or capture file size read by `frameassembly show` (`256 MiB`).
-const MAX_CLI_SHOW_BYTES: u64 = 256 * 1024 * 1024;
+/// Maximum keyfile byte size accepted by `reverse -c --key` (`4 KiB`).
+const MAX_KEYFILE_BYTES: u64 = 4096;
 
 /// Flag instructing Windows `BCryptGenRandom` to use the system-preferred CSPRNG.
 #[cfg(windows)]
@@ -62,6 +66,21 @@ fn is_capture_magic(bytes: &[u8]) -> bool {
                 | [0x4D, 0x3C, 0xB2, 0xA1]
         )
     )
+}
+
+/// Reads up to the first 4 bytes of `path` to sniff capture magic without buffering the whole file.
+fn peek_file_magic(path: &Path) -> Result<[u8; 4]> {
+    let mut file = File::open(path).into_diagnostic()?;
+    let mut buf = [0u8; 4];
+    let mut filled = 0usize;
+    while filled < buf.len() {
+        let n = file.read(&mut buf[filled..]).into_diagnostic()?;
+        if n == 0 {
+            break;
+        }
+        filled += n;
+    }
+    Ok(buf)
 }
 
 /// Returns `true` when `path` has a `.pcap` or `.pcapng` extension (case-insensitive).
@@ -102,6 +121,82 @@ fn read_bounded_file(path: &Path, max_bytes: u64) -> Result<Vec<u8>> {
     Ok(buffer)
 }
 
+/// Parses a `64`-hex Crypto-PAn keyfile, trimming outer whitespace and optional UTF-8 BOM,
+/// rejecting internal whitespace, and never echoing secret bytes inside error messages.
+fn parse_keyfile_hex(raw_bytes: &[u8]) -> Result<[u8; 32]> {
+    let text = core::str::from_utf8(raw_bytes)
+        .map_err(|_| miette::miette!("Invalid key file: expected UTF-8 64-character hex key"))?;
+    let trimmed = text.strip_prefix('\u{FEFF}').unwrap_or(text).trim();
+    if trimmed.len() != 64 {
+        return Err(miette::miette!(
+            "Invalid key file: expected 64 hexadecimal characters (got {})",
+            trimmed.len()
+        ));
+    }
+    if !trimmed.bytes().all(|b| b.is_ascii_hexdigit()) {
+        return Err(miette::miette!(
+            "Invalid key file: expected 64 hexadecimal characters with no internal whitespace or prefix"
+        ));
+    }
+    let mut key = [0u8; 32];
+    for (slot, pair) in key.iter_mut().zip(trimmed.as_bytes().as_chunks::<2>().0) {
+        let pair_str = core::str::from_utf8(pair)
+            .map_err(|_| miette::miette!("Invalid key file: expected hexadecimal digits"))?;
+        *slot = u8::from_str_radix(pair_str, 16)
+            .map_err(|_| miette::miette!("Invalid key file: expected hexadecimal digits"))?;
+    }
+    Ok(key)
+}
+
+/// Formats a 32-byte key as `64` lowercase hexadecimal characters followed by `\n` (`65` bytes).
+fn format_keyfile_hex(key: &[u8; 32]) -> String {
+    let mut out = String::with_capacity(65);
+    for &byte_val in key {
+        use core::fmt::Write as _;
+        let _ = write!(out, "{byte_val:02x}");
+    }
+    out.push('\n');
+    out
+}
+
+/// Loads and validates a `64`-hex Crypto-PAn keyfile capped at [`MAX_KEYFILE_BYTES`].
+///
+/// On Unix, warns on `stderr` if group or world permission bits (`mode & 0o077 != 0`) are set.
+fn load_keyfile(path: &Path) -> Result<[u8; 32]> {
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::PermissionsExt as _;
+        if let Ok(meta) = fs::metadata(path)
+            && (meta.permissions().mode() & 0o077) != 0
+        {
+            let safe_path = sanitize_terminal_text(&path.display().to_string());
+            eprintln!(
+                "Warning: key file '{safe_path}' is accessible by group or others (recommended permissions: 0600)."
+            );
+        }
+    }
+    let raw_bytes = read_bounded_file(path, MAX_KEYFILE_BYTES)?;
+    parse_keyfile_hex(&raw_bytes)
+}
+
+/// Atomically creates a new keyfile (`mode 0o600` on Unix) containing `64` lowercase hex + `\n`.
+fn write_keyfile(path: &Path, key: &[u8; 32]) -> Result<()> {
+    let encoded = format_keyfile_hex(key);
+    let mut opts = OpenOptions::new();
+    opts.write(true).create_new(true);
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::OpenOptionsExt as _;
+        opts.mode(0o600);
+    }
+    let mut file = opts.open(path).map_err(|err| {
+        let safe_path = sanitize_terminal_text(&path.display().to_string());
+        miette::miette!("Failed to create key file '{safe_path}': {err}")
+    })?;
+    file.write_all(encoded.as_bytes()).into_diagnostic()?;
+    file.flush().into_diagnostic()
+}
+
 /// Writes `text` to `stdout`, exiting `0` cleanly when the downstream reader closes (`BrokenPipe`).
 fn write_stdout_text(text: &str) -> Result<()> {
     let mut stdout = io::stdout().lock();
@@ -115,13 +210,21 @@ fn write_stdout_text(text: &str) -> Result<()> {
     }
 }
 
-/// Counts reversed packet statements inside `frasm` that carry an opaque `hexpayload "..."` modifier.
-fn count_hexpayload_frames(frasm: &str) -> usize {
-    frasm
-        .lines()
-        .map(str::trim_start)
-        .filter(|line| !line.starts_with("//") && line.contains(" hexpayload \""))
-        .count()
+/// Prints compiler warnings and optional help hints to `stderr` without aborting compilation.
+fn emit_compiler_warnings(warnings: &[CompilerWarning]) {
+    for warning in warnings {
+        let safe_msg = sanitize_terminal_text(&warning.message);
+        if let Some(ref file) = warning.file {
+            let safe_file = sanitize_terminal_text(file);
+            eprintln!("Warning ({safe_file}): {safe_msg}");
+        } else {
+            eprintln!("Warning: {safe_msg}");
+        }
+        if let Some(ref help) = warning.help {
+            let safe_help = sanitize_terminal_text(help);
+            eprintln!("  help: {safe_help}");
+        }
+    }
 }
 
 /// Returns `true` when `left` and `right` refer to the same regular file on disk.
@@ -210,6 +313,13 @@ pub(crate) fn generate_os_random_key() -> Result<[u8; 32]> {
             "No supported OS CSPRNG available on this platform."
         ))
     }
+}
+
+/// Generates a fresh `u64` seed from the OS CSPRNG for unseeded `.frasm` compilations.
+fn generate_os_random_seed() -> Result<u64> {
+    let key = generate_os_random_key()?;
+    let bytes: [u8; 8] = core::array::from_fn(|i| key[i]);
+    Ok(u64::from_le_bytes(bytes))
 }
 
 /// Prompts a single `[Y/n]` question when `item_count > 0`, defaulting empty replies to `true`.
@@ -305,6 +415,59 @@ fn prompt_confidential_options<R: io::BufRead, W: io::Write>(
     })
 }
 
+/// Streaming [`FrameSink`] emitting packet-ladder rows directly to a buffered writer.
+struct ShowLadderSink<W: io::Write> {
+    /// Buffered destination writer (`StdoutLock`).
+    writer: W,
+    /// Timestamp of packet 0 (used to compute relative millisecond deltas).
+    base_ts: Option<u64>,
+    /// Number of rows written so far.
+    count: u64,
+    /// Set to `true` once downstream closes stdout (`BrokenPipe`).
+    broken_pipe: bool,
+}
+
+impl<W: io::Write> ShowLadderSink<W> {
+    /// Creates a new streaming packet-ladder sink wrapping `writer`.
+    fn new(writer: W) -> Self {
+        Self {
+            writer,
+            base_ts: None,
+            count: 0,
+            broken_pipe: false,
+        }
+    }
+}
+
+impl<W: io::Write> FrameSink for ShowLadderSink<W> {
+    /// Formats and writes one compiled frame row directly to stdout, ignoring `BrokenPipe`.
+    fn emit_frame(&mut self, frame: CompiledFrame) -> core::result::Result<(), String> {
+        if self.broken_pipe {
+            return Ok(());
+        }
+        let base = *self.base_ts.get_or_insert(frame.timestamp_ns);
+        let row = format_show_row_with_linktype(
+            self.count as usize,
+            frame.timestamp_ns,
+            base,
+            &frame.data,
+            frame.linktype,
+            Some(frame.protocol.display_label()),
+        );
+        match writeln!(self.writer, "{row}") {
+            Ok(()) => {
+                self.count += 1;
+                Ok(())
+            }
+            Err(err) if err.kind() == io::ErrorKind::BrokenPipe => {
+                self.broken_pipe = true;
+                Ok(())
+            }
+            Err(err) => Err(format!("Failed writing packet ladder row: {err}")),
+        }
+    }
+}
+
 /// Constructs the `clap::Command` definition for the `frameassembly` CLI.
 fn build_cli() -> Command {
     Command::new("frameassembly")
@@ -395,12 +558,80 @@ fn build_cli() -> Command {
                         .long("confidential")
                         .help("Interactively select confidential categories to obfuscate or cut [Y/n]")
                         .action(ArgAction::SetTrue),
+                )
+                .arg(
+                    Arg::new("key")
+                        .long("key")
+                        .value_name("FILE")
+                        .help("Load an existing 64-hex Crypto-PAn keyfile (requires -c)")
+                        .requires("confidential")
+                        .conflicts_with("save_key")
+                        .value_hint(ValueHint::FilePath)
+                        .value_parser(PathBufValueParser::new()),
+                )
+                .arg(
+                    Arg::new("save_key")
+                        .long("save-key")
+                        .value_name("FILE")
+                        .help("Save the generated 64-hex Crypto-PAn keyfile with mode 0600 (requires -c)")
+                        .requires("confidential")
+                        .value_hint(ValueHint::FilePath)
+                        .value_parser(PathBufValueParser::new()),
                 ),
         )
         .subcommand(Command::new("update").about("Update frameassembly to the newest release"))
 }
 
-/// Runs the `frameassembly reverse` subcommand.
+/// Validates keyfile paths against `<INPUT.pcap>`, `<OUTPUT.frasm>`, and capture/source extensions.
+fn resolve_key_mode(
+    key_path: Option<PathBuf>,
+    save_key_path: Option<PathBuf>,
+    input_path: &Path,
+    out_file: &Path,
+) -> Result<(ConfidentialKeyMode, Option<[u8; 32]>)> {
+    match (key_path, save_key_path) {
+        (Some(path), None) => {
+            if paths_refer_to_same_file(&path, out_file) {
+                return Err(miette::miette!(
+                    "Key file '{}' must be distinct from output '{}'",
+                    sanitize_terminal_text(&path.display().to_string()),
+                    sanitize_terminal_text(&out_file.display().to_string()),
+                ));
+            }
+            let key = load_keyfile(&path)?;
+            Ok((ConfidentialKeyMode::LoadKey(path), Some(key)))
+        }
+        (None, Some(path)) => {
+            if is_capture_extension(&path) || is_frasm_extension(&path) {
+                return Err(miette::miette!(
+                    "Refusing to write key file to capture or .frasm path '{}'",
+                    sanitize_terminal_text(&path.display().to_string()),
+                ));
+            }
+            if paths_refer_to_same_file(&path, input_path)
+                || paths_refer_to_same_file(&path, out_file)
+            {
+                return Err(miette::miette!(
+                    "Refusing to overwrite input or output file with '--save-key {}'",
+                    sanitize_terminal_text(&path.display().to_string()),
+                ));
+            }
+            if path.exists() {
+                return Err(miette::miette!(
+                    "Refusing to overwrite existing key file '{}'",
+                    sanitize_terminal_text(&path.display().to_string()),
+                ));
+            }
+            Ok((ConfidentialKeyMode::SaveKey(path), None))
+        }
+        (None, None) => Ok((ConfidentialKeyMode::Ephemeral, None)),
+        (Some(_), Some(_)) => Err(miette::miette!(
+            "Flags '--key' and '--save-key' cannot be used together"
+        )),
+    }
+}
+
+/// Runs the `frameassembly reverse` subcommand using unlimited 2-pass streaming.
 fn run_reverse(subcommand_matches: &mut clap::ArgMatches) -> Result<()> {
     let input_path = subcommand_matches
         .remove_one::<PathBuf>("input")
@@ -411,6 +642,8 @@ fn run_reverse(subcommand_matches: &mut clap::ArgMatches) -> Result<()> {
         .or(positional_output)
         .unwrap_or_else(|| derive_default_output_path(&input_path, "frasm"));
     let confidential_mode = subcommand_matches.get_flag("confidential");
+    let key_path = subcommand_matches.remove_one::<PathBuf>("key");
+    let save_key_path = subcommand_matches.remove_one::<PathBuf>("save_key");
 
     if is_capture_extension(&out_file) {
         return Err(miette::miette!(
@@ -430,47 +663,48 @@ fn run_reverse(subcommand_matches: &mut clap::ArgMatches) -> Result<()> {
         ));
     }
 
-    let reverse_output = reverse_pcap_file(&input_path)
-        .map_err(|reverse_error| miette::miette!("reverse error: {reverse_error}"))?;
+    let reverse_output = if confidential_mode {
+        let (key_mode, preloaded_key) =
+            resolve_key_mode(key_path, save_key_path, &input_path, &out_file)?;
+        stream_reverse_capture_file_confidential(&input_path, &out_file, |inventory| {
+            let key = match preloaded_key {
+                Some(loaded) => loaded,
+                None => generate_os_random_key().map_err(|err| err.to_string())?,
+            };
+            let options = if !inventory.has_any() {
+                eprintln!(
+                    "Note: 0 confidential address, identity, credential, or payload items detected."
+                );
+                ConfidentialOptions {
+                    key,
+                    obfuscate_ips: false,
+                    obfuscate_macs_and_l2: false,
+                    obfuscate_names_and_ids: false,
+                    redact_credentials: false,
+                    cut_payloads_and_bodies: false,
+                }
+            } else {
+                let mut stdin_reader = io::stdin().lock();
+                let mut stderr_writer = io::stderr().lock();
+                prompt_confidential_options(inventory, key, &mut stdin_reader, &mut stderr_writer)
+                    .map_err(|err| err.to_string())?
+            };
+            // Save keyfile AFTER prompt completion, even when 0 confidential items were detected.
+            if let ConfidentialKeyMode::SaveKey(ref save_path) = key_mode {
+                write_keyfile(save_path, &options.key).map_err(|err| err.to_string())?;
+            }
+            Ok(options)
+        })
+        .map_err(|reverse_error| miette::miette!("reverse error: {reverse_error}"))?
+    } else {
+        stream_reverse_capture_file(&input_path, &out_file)
+            .map_err(|reverse_error| miette::miette!("reverse error: {reverse_error}"))?
+    };
+
     for warning in &reverse_output.warnings {
         eprintln!("Warning: {}", sanitize_terminal_text(warning));
     }
 
-    let frasm_output = if confidential_mode {
-        let inventory = scan_confidential_inventory(&reverse_output.frasm)
-            .map_err(|scan_error| miette::miette!("confidential scan error: {scan_error}"))?;
-        if !inventory.has_any() {
-            eprintln!(
-                "Note: 0 confidential address, identity, credential, or payload items detected."
-            );
-            reverse_output.frasm
-        } else {
-            let key = generate_os_random_key()?;
-            let mut stdin_reader = io::stdin().lock();
-            let mut stderr_writer = io::stderr().lock();
-            let options = prompt_confidential_options(
-                &inventory,
-                key,
-                &mut stdin_reader,
-                &mut stderr_writer,
-            )?;
-            drop(stderr_writer);
-            drop(stdin_reader);
-            apply_confidential_redaction(&reverse_output.frasm, &options).map_err(
-                |redact_error| miette::miette!("confidential redaction error: {redact_error}"),
-            )?
-        }
-    } else {
-        reverse_output.frasm
-    };
-
-    let hexpayload_frames = count_hexpayload_frames(&frasm_output);
-    if hexpayload_frames > 0 {
-        eprintln!(
-            "Note: {hexpayload_frames} reversed packet(s) contain raw 'hexpayload' bytes — inspect hex payloads if redacting confidential data."
-        );
-    }
-    fs::write(&out_file, &frasm_output).into_diagnostic()?;
     write_stdout_text(&format!(
         "Wrote {} ({} host(s), {} packet(s) reversed from {})\n",
         sanitize_terminal_text(&out_file.display().to_string()),
@@ -480,58 +714,67 @@ fn run_reverse(subcommand_matches: &mut clap::ArgMatches) -> Result<()> {
     ))
 }
 
-/// Runs the `frameassembly show` subcommand.
+/// Runs the `frameassembly show` subcommand using unlimited streaming with clean `BrokenPipe` exit.
 fn run_show(subcommand_matches: &mut clap::ArgMatches) -> Result<()> {
     let file_path = subcommand_matches
         .remove_one::<PathBuf>("input")
         .ok_or_else(|| miette::miette!("Missing input .frasm or capture file"))?;
-    let raw_bytes = read_bounded_file(&file_path, MAX_CLI_SHOW_BYTES)?;
-    if is_capture_extension(&file_path) || is_capture_magic(&raw_bytes) {
-        let (packets, warnings) = read_capture_bytes_for_show(&raw_bytes)
+    let magic = peek_file_magic(&file_path)?;
+    if is_capture_extension(&file_path) || is_capture_magic(&magic) {
+        let stdout = io::stdout();
+        let mut writer = BufWriter::with_capacity(64 * 1024, stdout.lock());
+        let (packet_count, warnings) = stream_show_capture_file(&file_path, &mut writer)
             .map_err(|show_error| miette::miette!("show error: {show_error}"))?;
+        drop(writer);
         for warning in &warnings {
             eprintln!("Warning: {}", sanitize_terminal_text(warning));
         }
-        if packets.is_empty() {
+        if packet_count == 0 {
             eprintln!("Warning: capture contains 0 frames.");
         }
-        let frames: Vec<(Vec<u8>, u64, u32)> = packets
-            .into_iter()
-            .map(|packet| (packet.raw_eth_frame, packet.timestamp_ns, packet.linktype))
-            .collect();
-        let ladder = sanitize_terminal_text(&format_packet_ladder_with_linktypes(&frames, &[]));
-        return write_stdout_text(&ladder);
+        return Ok(());
     }
 
-    let file_display = file_path.display().to_string();
-    if (raw_bytes.len() as u64) > MAX_CLI_FRASM_BYTES {
-        let safe_display = sanitize_terminal_text(&file_display);
-        return Err(miette::miette!(
-            "Input '{safe_display}' exceeds maximum supported .frasm size of {MAX_CLI_FRASM_BYTES} bytes"
-        ));
-    }
-    let source_code = String::from_utf8(raw_bytes).into_diagnostic()?;
-    let program = parse_program(&source_code).map_err(|parse_error| {
-        miette::Report::new(parse_error)
-            .with_source_code(NamedSource::new(file_display, source_code.clone()))
-    })?;
-    let ast_protocols = program.emitted_protocols();
-    let (compiled_frames, _) = compile_program_with_metadata(&program)
-        .map_err(|compile_error| miette::miette!("compile error: {compile_error}"))?;
-    let frames: Vec<(Vec<u8>, u64, u32)> = compiled_frames
-        .into_iter()
-        .map(|frame| (frame.data, frame.timestamp_ns, frame.linktype))
-        .collect();
-    if frames.is_empty() {
-        eprintln!(
-            "Warning: 0 packets emitted — check that 'compile {{ ... }}' invokes a flow or packet statement."
-        );
-    }
-    let ladder = sanitize_terminal_text(&format_packet_ladder_with_linktypes(
-        &frames,
-        &ast_protocols,
-    ));
-    write_stdout_text(&ladder)
+    let project = load_native_project_with_mode(&file_path, true, CompileLimits::UNLIMITED)?;
+    let seed_override = generate_os_random_seed()?;
+    project.with_program(|program| {
+        emit_compiler_warnings(&program.warnings);
+        if program.is_library {
+            let safe_input = sanitize_terminal_text(&file_path.display().to_string());
+            return write_stdout_text(&format!(
+                "Validated library {safe_input} ({} host(s), {} flow(s))\n",
+                program.hosts.len(),
+                program.flows.len(),
+            ));
+        }
+        let stdout = io::stdout();
+        let mut writer = BufWriter::with_capacity(64 * 1024, stdout.lock());
+        if let Err(err) = write_packet_ladder_header(&mut writer) {
+            if err.kind() == io::ErrorKind::BrokenPipe {
+                return Ok(());
+            }
+            return Err(err).into_diagnostic();
+        }
+        let mut sink = ShowLadderSink::new(writer);
+        let options = CompileOptions {
+            seed_override: program.config.random_seed.is_none().then_some(seed_override),
+            limits: CompileLimits::UNLIMITED,
+        };
+        let (stats, _hosts) = stream_program_with_sink(program, options, &mut sink)
+            .map_err(|compile_error| miette::miette!("compile error: {compile_error}"))?;
+        if !sink.broken_pipe
+            && let Err(err) = sink.writer.flush()
+            && err.kind() != io::ErrorKind::BrokenPipe
+        {
+            return Err(err).into_diagnostic();
+        }
+        if stats.packet_count == 0 && !sink.broken_pipe {
+            eprintln!(
+                "Warning: 0 packets emitted — check that 'compile {{ ... }}' invokes a flow or packet statement."
+            );
+        }
+        Ok(())
+    })?
 }
 
 /// Runs the default root compile command (`frameassembly <INPUT.frasm> [OUTPUT.pcap] [-o <FILE>]`).
@@ -565,63 +808,50 @@ fn run_compile(matches: &mut clap::ArgMatches) -> Result<()> {
         ));
     }
 
-    let file_display = file_path.display().to_string();
-    let raw_bytes = read_bounded_file(&file_path, MAX_CLI_FRASM_BYTES)?;
-    if is_capture_magic(&raw_bytes) {
-        let safe_display = sanitize_terminal_text(&file_display);
+    let magic = peek_file_magic(&file_path)?;
+    if is_capture_magic(&magic) {
+        let safe_display = sanitize_terminal_text(&file_path.display().to_string());
         return Err(miette::miette!(
             "Direct capture invocation is not supported for binary capture '{safe_display}'; use 'frameassembly reverse {safe_display}' or 'frameassembly show {safe_display}' instead"
         ));
     }
 
-    let source_code = String::from_utf8(raw_bytes).into_diagnostic()?;
-    let program = parse_program(&source_code).map_err(|parse_error| {
-        miette::Report::new(parse_error)
-            .with_source_code(NamedSource::new(file_display, source_code.clone()))
-    })?;
-    let (compiled_frames, hosts) = compile_program_with_metadata(&program)
-        .map_err(|compile_error| miette::miette!("compile error: {compile_error}"))?;
-    let packet_count = compiled_frames.len();
-    let frame_records: Vec<(Vec<u8>, u64, Option<String>, u32)> = compiled_frames
-        .into_iter()
-        .map(|frame: CompiledFrame| {
-            (
-                frame.data,
-                frame.timestamp_ns,
-                frame.comment,
-                frame.linktype,
-            )
-        })
-        .collect();
-
-    let output_pcap_str = output_pcap.to_string_lossy();
-    let format_label = if output_pcap
+    let is_classic_pcap = output_pcap
         .extension()
         .and_then(|ext| ext.to_str())
-        .is_some_and(|ext| ext.eq_ignore_ascii_case("pcap"))
-    {
+        .is_some_and(|ext| ext.eq_ignore_ascii_case("pcap"));
+    let format_label = if is_classic_pcap {
         "classic pcap"
     } else {
         "pcapng"
     };
-    write_capture_file_with_linktypes(&frame_records, &hosts, &output_pcap_str)
-        .map_err(|compile_error| miette::miette!("compile error: {compile_error}"))?;
-    if packet_count == 0 {
-        eprintln!("Warning: 0 packets emitted — capture contains header only.");
-    }
-    let parsed_banner = if program.flows.is_empty() {
-        format!("Successfully parsed {} hosts", program.hosts.len())
-    } else {
-        format!(
-            "Successfully parsed {} hosts, {} flows",
-            program.hosts.len(),
-            program.flows.len(),
-        )
-    };
-    let safe_output = sanitize_terminal_text(&output_pcap_str);
-    write_stdout_text(&format!(
-        "{parsed_banner}\nWrote {safe_output} ({packet_count} packet(s), {format_label})\n"
-    ))
+
+    let project = load_native_project(&file_path, CompileLimits::UNLIMITED)?;
+    let os_seed = generate_os_random_seed()?;
+    project.with_program(|program| {
+        emit_compiler_warnings(&program.warnings);
+        let seed_override = program.config.random_seed.is_none().then_some(os_seed);
+        let stats =
+            stream_program_to_capture_file(program, &output_pcap, is_classic_pcap, seed_override)
+                .map_err(|compile_error| miette::miette!("compile error: {compile_error}"))?;
+        if stats.packet_count == 0 {
+            eprintln!("Warning: 0 packets emitted — capture contains header only.");
+        }
+        let parsed_banner = if program.flows.is_empty() {
+            format!("Successfully parsed {} hosts", program.hosts.len())
+        } else {
+            format!(
+                "Successfully parsed {} hosts, {} flows",
+                program.hosts.len(),
+                program.flows.len(),
+            )
+        };
+        let safe_output = sanitize_terminal_text(&output_pcap.display().to_string());
+        write_stdout_text(&format!(
+            "{parsed_banner}\nWrote {safe_output} ({} packet(s), {format_label})\n",
+            stats.packet_count
+        ))
+    })?
 }
 
 /// Parses and dispatches `raw_args` through `clap`.
@@ -648,7 +878,7 @@ fn main() -> Result<()> {
     run_cli(std::env::args_os().collect())
 }
 
-/// Unit tests for the lean file-based CLI contract and interactive prompt helpers.
+/// Unit tests for the lean file-based CLI contract, keyfiles, and interactive prompt helpers.
 #[cfg(test)]
 #[allow(
     clippy::unwrap_used,
@@ -687,8 +917,8 @@ mod tests {
     }
 
     /// Verifies root compile, the 3 action subcommands (`show`, `reverse`, `update`), built-in
-    /// `-h`/`--help` and `-V`/`--version`, disabled `help`/`version` subcommands, and
-    /// `conflicts_with("output")`.
+    /// `-h`/`--help` and `-V`/`--version`, disabled `help`/`version` subcommands,
+    /// `conflicts_with("output")`, and `--key`/`--save-key` constraints.
     #[test]
     fn test_cli_structure_and_flags() {
         let command = build_cli();
@@ -737,11 +967,39 @@ mod tests {
                 "--output=flag.frasm",
             ]
             .as_slice(),
+            [
+                "frameassembly",
+                "reverse",
+                "-c",
+                "--key",
+                "a.key",
+                "--save-key",
+                "b.key",
+                "cap.pcap",
+            ]
+            .as_slice(),
         ] {
             let err = build_cli()
                 .try_get_matches_from(conflict_argv.iter().copied())
-                .expect_err("positional output and -o/--output must conflict");
+                .expect_err("conflicting options must fail");
             assert_eq!(err.kind(), ErrorKind::ArgumentConflict);
+        }
+
+        for req_argv in [
+            ["frameassembly", "reverse", "--key", "a.key", "cap.pcap"].as_slice(),
+            [
+                "frameassembly",
+                "reverse",
+                "--save-key",
+                "a.key",
+                "cap.pcap",
+            ]
+            .as_slice(),
+        ] {
+            let err = build_cli()
+                .try_get_matches_from(req_argv.iter().copied())
+                .expect_err("--key and --save-key must require -c");
+            assert_eq!(err.kind(), ErrorKind::MissingRequiredArgument);
         }
 
         assert_eq!(
@@ -758,6 +1016,57 @@ mod tests {
                 .get_one::<PathBuf>("input"),
             Some(&PathBuf::from("version"))
         );
+    }
+
+    /// Verifies `64`-hex keyfile parsing trims outer whitespace/BOM, rejects internal whitespace,
+    /// and never echoes secret bytes in error messages.
+    #[test]
+    fn test_parse_and_write_keyfile() {
+        let key: [u8; 32] = core::array::from_fn(|i| i as u8);
+        let formatted = format_keyfile_hex(&key);
+        assert_eq!(formatted.len(), 65);
+        assert!(formatted.ends_with('\n'));
+        assert_eq!(parse_keyfile_hex(formatted.as_bytes()).unwrap(), key);
+
+        let with_bom_crlf = format!("\u{FEFF}  {}\r\n", formatted.trim().to_ascii_uppercase());
+        assert_eq!(parse_keyfile_hex(with_bom_crlf.as_bytes()).unwrap(), key);
+
+        let bad_internal_ws = "00000000000000000000000000000000 0000000000000000000000000000000";
+        let err_msg = parse_keyfile_hex(bad_internal_ws.as_bytes())
+            .expect_err("internal whitespace rejected")
+            .to_string();
+        assert!(!err_msg.contains("00000000"));
+
+        let secret_short = "deadbeefcafebabe0123456789abcdef0123456789abcdef0123456789abcde";
+        let short_err = parse_keyfile_hex(secret_short.as_bytes())
+            .expect_err("63 chars rejected")
+            .to_string();
+        assert!(!short_err.contains("deadbeef"));
+
+        let temp_path = std::env::temp_dir().join(format!(
+            "frasm_test_key_{}_{}.key",
+            std::process::id(),
+            std::time::SystemTime::now()
+                .duration_since(std::time::UNIX_EPOCH)
+                .unwrap()
+                .as_nanos()
+        ));
+        struct RemoveOnDrop(PathBuf);
+        impl Drop for RemoveOnDrop {
+            fn drop(&mut self) {
+                let _ = fs::remove_file(&self.0);
+            }
+        }
+        let _guard = RemoveOnDrop(temp_path.clone());
+        write_keyfile(&temp_path, &key).unwrap();
+        assert!(write_keyfile(&temp_path, &key).is_err());
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::PermissionsExt as _;
+            let mode = fs::metadata(&temp_path).unwrap().permissions().mode() & 0o777;
+            assert_eq!(mode, 0o600);
+        }
+        assert_eq!(load_keyfile(&temp_path).unwrap(), key);
     }
 
     /// Verifies control-character stripping preserves `\n` and `\t` while removing C0/C1 controls.

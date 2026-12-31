@@ -1,38 +1,71 @@
 // ============================================================================
-// FrameAssembly Lark Grammar (Outlines / vLLM / Guidance / XGrammar / llguidance)
-// Strict-lowercase [a-z0-9]+ built-in keywords, optional flow blocks
-// (2-block host + compile or reusable flow templates), and all 1,175 native
-// Layer 2 through Layer 7 protocols, modifiers, and literals.
+// FrameAssembly v4.0.0 Lark Grammar (Outlines / vLLM / Guidance / XGrammar / llguidance)
+// Strict-lowercase [a-z0-9]+ built-in keywords, config { ... }, host,
+// optional typed flow templates, repeat/iterate/sweep blocks, .. ranges,
+// CIDR literals, random values, and all 1,175 native L2-L7 protocols.
 // ============================================================================
 
-start: top_level_decl* compile_block top_level_decl*
+start: top_level_decl*
 
-top_level_decl: host_decl
+top_level_decl: config_block
+              | host_decl
               | flow_decl
+              | compile_block
 
-// 1. Host Declarations (at least one ip or mac property in any order)
+// 0. Optional Config Block (entry files have one compile block; imported libraries may omit it)
+config_block: "config" "{" config_directive* "}"
+config_directive: "use" stdlib_module
+                | "import" string_lit
+                | "randomseed" UINT_LIT
+                | "randomip" cidr_lit
+                | "randomwait" duration_lit
+                | "randompayloadlength" UINT_LIT
+                | "defaultwait" protocol_kw? (duration_lit | "random" random_granularity)
+                | ("defaultttl" | "defaultsrcport" | "defaultwindow" | "defaultipid") protocol_kw? (UINT_LIT | "random" random_granularity)
+                | "capturestart" UINT_LIT
+                | "maxmtu" UINT_LIT
+                | "typing" "static"
+                | "implicitsweep"
+stdlib_module: "tcp" | "sctp" | "arp" | "ndp" | "icmp" | "tls" | "dns" | "dhcp" | "ssh" | "quic" | "std"
+random_granularity: "perhost" | "perconnection" | "perpacket"
+
+// 1. Host Declarations (strictly 1 IP per host: ip, ipv4, or ipv6; mac accepts literal, random, or host ref)
 host_decl: "host" ident_or_kw "{" host_prop+ "}"
 host_prop: "ip" ip_addr
-         | "mac" MAC_ADDR
+         | "ipv4" (IPV4_ADDR | "random")
+         | "ipv6" (IPV6_ADDR | "random")
+         | "mac" (MAC_ADDR | "random" | ident_or_kw)
 
 // 2. Optional Flow Declarations & Statements
-//    Minimal 2-block programs use only host + compile; flow blocks are optional.
+//    Optional parameter types across 14 domain types; typing static enforces explicit types per file.
 flow_decl: "flow" ident_or_kw "(" param_list? ")" "{" flow_stmt* "}"
-param_list: ident_or_kw ("," ident_or_kw)*
+param_list: flow_param ("," flow_param)*
+flow_param: param_type? ident_or_kw
+param_type: "host" | "ip" | "ipv4" | "ipv6" | "cidr" | "netmask" | "mac"
+          | "port" | "vlan" | "time" | "int" | "text" | "hex" | "oid"
 flow_stmt: flow_repeat
+         | flow_iterate
+         | sweep_block
          | flow_call
          | frame_stmt
 flow_repeat: "repeat" UINT_LIT "{" flow_stmt* "}"
+flow_iterate: "iterate" UINT_LIT "{" flow_stmt* "}"
+sweep_block: "sweep" "{" (flow_call | frame_stmt) "}"
 frame_stmt: ident_or_kw direction ident_or_kw frame_field*
 direction: "->" | "<-"
 
 // 3. Compile Block & Inline Frame Statements
 compile_block: "compile" "{" run_stmt* "}"
 run_stmt: run_repeat
+        | run_iterate
+        | sweep_block
         | flow_call
         | frame_stmt
 run_repeat: "repeat" UINT_LIT "{" run_stmt* "}"
-flow_call: ident_or_kw "(" param_list? ")"
+run_iterate: "iterate" UINT_LIT "{" run_stmt* "}"
+flow_call: ident_or_kw "(" arg_list? ")"
+arg_list: flow_arg ("," flow_arg)*
+flow_arg: range_expr | "random" | cidr_lit | duration_lit | ip_addr | MAC_ADDR | oid_lit | int_lit | string_lit | ident_or_kw
 
 // 4. Frame Fields (Protocols, Modifiers & Protocol Attributes)
 frame_field: protocol_kw
@@ -89,67 +122,67 @@ l7_ot_proto: "modbus" | "bacnet" | "dnp3" | "s7comm" | "s7commplus" | "etherneti
              | "acap" | "ardp" | "beep" | "bjnp" | "cldap" | "cmpp" | "cvspserver" | "artemis" | "atmtcp" | "ff" | "egd" | "esio" | "sbus" | "elcom" | "trdp" | "opensafetyudp" | "ecmp" | "dof" | "gryphon" | "h1" | "dlsw" | "enrp" | "dlm3" | "gdsdb" | "elasticsearch" | "epmd" | "dpp" | "gadugadu" | "gnutella" | "m2pa" | "m2ua" | "sua" | "iua" | "v5ua" | "dua" | "bicc" | "hnbap" | "rua" | "sbcap" | "sabp" | "m2ap" | "m3ap" | "lcsap" | "nbap" | "e2ap" | "sgsap" | "gtpprime" | "gprsns" | "gsmipa" | "gsmtap" | "cbsp" | "uma" | "a11" | "a21" | "wimaxasncp" | "dectmitelrfp" | "ulp" | "ilp" | "sigcomp" | "ucp" | "cimd" | "acdr" | "wsp" | "wtp" | "megaco" | "h248" | "iax2" | "cops" | "msrp" | "mrcpv2" | "rtpproxy" | "ipdc" | "ipdr" | "lmp" | "iapp" | "lwapp" | "pktc" | "pktcmtafqdn" | "q931" | "rtcdc" | "realmrsip" | "hiqnet" | "icp" | "iperf3" | "ipvs" | "jdwp" | "kdp" | "kink" | "kismet" | "knet" | "krb4" | "kt" | "llrp" | "lls" | "lwres" | "artnet" | "sickcolaa" | "sickcolab" | "djiuav" | "dis" | "gvcp" | "hislip" | "s101" | "s5066sis" | "bpv6" | "bpv7" | "ltp" | "sap" | "dmp" | "fmtp" | "rtmp" | "enttec" | "ocp1" | "applemidi" | "dvbipdc" | "lsdp" | "mp2t" | "dsmcc" | "ptpip" | "mikey" | "mint" | "msmms" | "msnms" | "nano" | "nmf" | "njack" | "omapi" | "packetbb" | "pana" | "pmcd" | "pmproxy" | "pptp" | "fix" | "xti" | "sapni" | "sapdiag" | "sapigs" | "saprfc" | "saphdb" | "ndmp" | "nbd" | "dsi" | "afp" | "ncp" | "rsync" | "git" | "distcc" | "bzr" | "rx" | "afs" | "uftp4" | "uftp5" | "dblsp" | "opafe" | "dicom" | "hl7" | "ipp" | "cups" | "lpd" | "ndps" | "sane" | "rdpudp" | "rdt" | "reloadframing" | "smux" | "spdy" | "tapa" | "tipc" | "tivoconnect" | "tpcp" | "tpm" | "tzsp" | "gearman" | "couchbase" | "rmi" | "xmcp" | "zebra" | "thrift" | "ath" | "cmp" | "pkixtsp" | "xmpp" | "nntp" | "roughtime" | "sebek" | "idmp" | "winsrepl" | "dcc" | "icq" | "sametime" | "ymsg" | "tplinksmarthome" | "tfp" | "slimp3" | "z21" | "xdmcp" | "x11" | "rlogin" | "rsh" | "who" | "z3950" | "xot" | "raknet" | "quake" | "quake2" | "quake3" | "quakeworld" | "steamihsdiscovery" | "tibia" | "ts2" | "synergy" | "tetra" | "edonkey" | "slsk" | "a2s" | "acme" | "acn" | "acse" | "adb" | "adbcs" | "adwin" | "aeron" | "aerospike" | "aim" | "ajns" | "ajp13" | "alc" | "amp" | "ardrone" | "armagetronad" | "arubaerm" | "atnbp" | "atsvc" | "autosarnm" | "ax4000" | "banana" | "beanstalkd" | "beegfs" | "bfcp" | "bitcoin" | "bolt" | "bootparams" | "brp" | "btdht" | "bttracker" | "btutp" | "busmirroring" | "caldav" | "caneth" | "cannelloni" | "capnp" | "carddav" | "cast" | "cattp" | "cboeboe" | "ccsds" | "cdsclerk" | "cdssolicit" | "ceph" | "cfdp" | "chargen" | "cia3093" | "cigi" | "clickhouse" | "clusapi" | "cmip" | "compstatus" | "comsat" | "conv" | "corosync" | "cotp" | "cp2179" | "crl" | "csta" | "ctdb" | "cwids" | "dap" | "daytime" | "dblspdisc" | "dbus" | "dcomoxid" | "ddtp" | "dectnr" | "devp2p" | "dhcpv6bulk" | "dictp" | "discard" | "disp" | "dlt" | "dlt645" | "dmrd" | "dnp3sa" | "dnscrypt" | "dnsserverrpc" | "doirp" | "dop" | "doq" | "dot" | "dpnet" | "drb" | "drsuapi" | "dsp" | "dssetup" | "dstar" | "dtcpip" | "dtps" | "dtpt" | "dubbo" | "dvcs" | "echonetlite" | "echoproto" | "efsrpc" | "ehs" | "emsmdb" | "epicsca" | "epm" | "epm4" | "erldp" | "erspanmarker" | "escpos" | "est" | "etch" | "ethdiscv4" | "ethdiscv5" | "eventlog" | "eventlog6" | "fc00" | "fcgi" | "fhir" | "findnd" | "finger" | "fivecolegacy" | "fixsbe" | "fluentd" | "fmp" | "forces" | "fortinetsso" | "fpmux" | "frsapi" | "frsrpc" | "frstrans" | "fsrvp" | "ftam" | "gdb" | "ged125" | "gemini" | "gift" | "giop" | "glustercbk" | "glusterdump" | "glusterfs" | "glusterhnd" | "glustermgmt" | "glusterpmap" | "gmr1bcch" | "gnmi" | "gopher" | "gopherplus" | "gprsllc" | "gprssndcp" | "gquic" | "graphite" | "graphql" | "gsmrlp" | "gsmsim" | "gsmtaplapd" | "gsmtaplog" | "gsup" | "gvsp" | "h223" | "h245" | "h501" | "haystack" | "hcrt" | "hdfs" | "hdfsdata" | "hessian" | "hkp" | "hpfeeds" | "hpjpl" | "hsfz" | "hsms" | "hzlcst" | "icep" | "icpr" | "idispatch" | "idn" | "iec101" | "iec103" | "iec61162450" | "ieee20305" | "ieee802154" | "iexdeep" | "ifcp" | "ignite" | "influxline" | "initshutdown" | "interlink" | "iperf2" | "iprovclass" | "iremotewinspool" | "iremunknown" | "iremunknown2" | "iso15118" | "iso8583" | "isystemactivator" | "itypeinfo" | "iwarpmpa" | "iwbem" | "iwbemcid" | "iwbemcidx" | "iwbemservices" | "jgroups" | "jmap" | "jsonrpc" | "jxta" | "kdsp" | "kermit" | "klm" | "lapd" | "lapdm" | "laplink" | "lbmr" | "lbmsrs" | "lbtrm" | "lbtru" | "lct" | "lg8979" | "li5g" | "libp2p" | "lifx" | "linxtcp" | "lmtp" | "loki" | "lorapktfwd" | "lsarpc" | "lsc" | "lsd" | "ltenas" | "lterrc" | "lterrcudp" | "m17" | "manolito" | "mapi" | "mausb" | "mbmssync" | "mbrtu" | "mbus" | "mdssvc" | "messenger" | "mgmt" | "miop" | "mle" | "moldudp" | "moldudp64" | "monero" | "mq" | "mqttsn" | "msp" | "msproxy" | "mtconnect" | "nameserver" | "nasdaqsoup" | "nats" | "nbrtpmux" | "nebula" | "netdfs" | "netdump" | "netlogon" | "netstat" | "netsync" | "nex" | "nfsacl" | "nfsauth" | "nfsmount" | "nisplus" | "nispluscb" | "nlm" | "nmea0183" | "nng" | "nostr" | "nsm" | "nspi" | "ntalk" | "ntrip" | "nxp802154sniffer" | "obex" | "ocfs2" | "ocpi" | "ocpp" | "odmr" | "odoh" | "oicq" | "openadr" | "opentsdb" | "openwire" | "opsi" | "optommp" | "osc" | "osdp" | "osipres" | "osises" | "osmux" | "otlp" | "ouch" | "ovsdb" | "p772" | "pathport" | "pcli" | "pcnfsd" | "pdc" | "pdutransport" | "peekremote" | "pktccc" | "pmul" | "pnp" | "poppassd" | "prometheus" | "proxy" | "pulsar" | "qotd" | "radsec" | "rdaclif" | "redbackli" | "remact" | "restconf" | "rethinkdb" | "rexd" | "rexec" | "rfc1413" | "rfr" | "rftap" | "riemann" | "rje" | "ros" | "rpcap" | "rpcecho" | "rquota" | "rras" | "rsacct" | "rsmisc" | "rsp" | "rspgo" | "rsplcy" | "rstat" | "rsv" | "rtls" | "rtse" | "rudp" | "rusers" | "rwall" | "rwhois" | "sadmind" | "samr" | "scep" | "scim" | "scop" | "scvp" | "scylla" | "seedlink" | "selfm" | "serf" | "sgimount" | "sieve" | "simple" | "simulcrypt" | "sixlowpan" | "skype" | "slurm" | "sml" | "snpp" | "soap" | "socketcand" | "solr" | "soupbintcp" | "spartan" | "spice" | "spoolss" | "spray" | "sprt" | "srtcp" | "srvsvc" | "sscop" | "statnotify" | "statsd" | "stomp" | "stratumv1" | "svcctl" | "syncthing" | "syslogtls" | "systat" | "t124" | "t125" | "tacacsudp" | "tali" | "talk" | "tapi" | "tarantool" | "tcpcl" | "tcpros" | "timeproto" | "tor" | "tpkt" | "trel" | "trksvr" | "tsch" | "tsdisco" | "tsdns" | "tsp" | "turnchannel" | "tuxedo" | "uaudp" | "ubdp" | "udt" | "uhd" | "umtsrrc" | "unistim" | "usbip" | "userlog" | "uucp" | "vban" | "vicp" | "vmwarehb" | "vrt" | "vsip" | "vsomeip" | "vxi11async" | "vxi11core" | "vxi11intr" | "w1ap" | "wassp" | "webdav" | "wimaxmacphy" | "winreg" | "witness" | "wkssvc" | "wlan" | "wow" | "wtls" | "x400p1" | "x400p22" | "x400p3" | "x400p7" | "xmlrpc" | "xyplex" | "yami" | "ypbind" | "yppasswd" | "ypserv" | "ypxfr" | "zbeeaps" | "zbeebeacon" | "zbeegp" | "zbeenwk" | "zbeezcl" | "zbeezdp" | "zbipbeacon" | "zenoh" | "ziop" | "zipkin" | "zmtp" | "zookeeper" | "zpl" | "zrtp" | "zvt" | "ntske" | "bhttp" | "ohttp" | "masque" | "edhoc" | "oscore" | "cose" | "rdmap" | "someipsd" | "uds" | "xcp" | "sgp22" | "sgp32" | "mavlink" | "derp"
 
 // 6. Universal & Layer 2-4 Modifiers
-universal_mod: "wait" duration_lit
-             | "payload" string_lit
+universal_mod: "wait" (duration_lit | "random")
+             | "payload" (string_lit | "random")
              | "hexpayload" HEX_STRING_LIT
              | "comment" string_lit
 
-l2_mod: "srcmac" MAC_ADDR
-      | "dstmac" MAC_ADDR
-      | "ethertype" UINT_LIT
-      | "vlan" UINT_LIT?
-      | "pcp" UINT_LIT
-      | "dei" UINT_LIT
-      | "qinq" UINT_LIT?
-      | "innervlan" UINT_LIT
-      | "mpls" UINT_LIT?
-      | "label" UINT_LIT
-      | ("exp" | "tc") UINT_LIT
-      | "bos" UINT_LIT
-      | "mplsttl" UINT_LIT
+l2_mod: "srcmac" field_mac
+      | "dstmac" field_mac
+      | "ethertype" field_uint
+      | "vlan" field_uint?
+      | "pcp" field_uint
+      | "dei" field_uint
+      | "qinq" field_uint?
+      | "innervlan" field_uint
+      | "mpls" field_uint?
+      | "label" field_uint
+      | ("exp" | "tc") field_uint
+      | "bos" field_uint
+      | "mplsttl" field_uint
       | "fcs"
       | "badfcs"
 
-l3_mod: "ttl" UINT_LIT
-      | "dscp" UINT_LIT
-      | "ecn" UINT_LIT
-      | "flowlabel" UINT_LIT
-      | "ipid" UINT_LIT
+l3_mod: "ttl" field_uint
+      | "dscp" field_uint
+      | "ecn" field_uint
+      | "flowlabel" field_uint
+      | "ipid" field_uint
       | "df"
       | "mf"
-      | "fragoffset" UINT_LIT
+      | "fragoffset" field_uint
       | "routeralert"
       | "badipchecksum"
-      | "nextheader" UINT_LIT
+      | "nextheader" field_uint
 
-l4_mod: "srcport" UINT_LIT
-      | "dstport" UINT_LIT
+l4_mod: "srcport" field_uint
+      | "dstport" field_uint
       | "transport" ("tcp" | "udp" | "sctp" | "dccp" | "udplite")
       | "badchecksum"
       | "nochecksum"
       | tcp_flag
-      | "seq" UINT_LIT
-      | "acknum" UINT_LIT
-      | ("win" | "window") UINT_LIT
-      | "urgent" UINT_LIT
-      | "mss" UINT_LIT
-      | "wscale" UINT_LIT
+      | "seq" field_uint
+      | "acknum" field_uint
+      | ("win" | "window") field_uint
+      | "urgent" field_uint
+      | "mss" field_uint
+      | "wscale" field_uint
       | "sackperm"
-      | "sackblock" UINT_LIT UINT_LIT
-      | "tsval" UINT_LIT
-      | "tsecr" UINT_LIT
+      | "sackblock" field_uint field_uint
+      | "tsval" field_uint
+      | "tsecr" field_uint
       | "tcpmd5" HEX_STRING_LIT
       | "tfo" HEX_STRING_LIT
       | "tcpao" HEX_STRING_LIT
       | "mptcp" HEX_STRING_LIT
-      | "vtag" UINT_LIT
-      | "stream" UINT_LIT
-      | "ssn" UINT_LIT
-      | "ppid" UINT_LIT
-      | "tsn" UINT_LIT
-      | "coverage" UINT_LIT
-      | "ccval" UINT_LIT
-      | "cscov" UINT_LIT
+      | "vtag" field_uint
+      | "stream" field_uint
+      | "ssn" field_uint
+      | "ppid" field_uint
+      | "tsn" field_uint
+      | "coverage" field_uint
+      | "ccval" field_uint
+      | "cscov" field_uint
 
 tcp_flag: "syn" | "ack" | "fin" | "rst" | "psh" | "urg" | "ece" | "cwr"
 
@@ -1723,6 +1756,10 @@ ident_or_kw: IDENT | "a11" | "a21" | "a21ack" | "a2s" | "aaf" | "aare" | "aarp" 
                     | "zbeezdp" | "zbipbeacon" | "zclcmd" | "zcldata" | "zclfc" | "zclseq" | "zdpdata" | "zdpseq"
                     | "zebra" | "zenoh" | "zep" | "zeroes" | "zerortt" | "zid" | "zincbody" | "ziop"
                     | "zip" | "zipkin" | "zmtp" | "zone" | "zookeeper" | "zpl" | "zrtp" | "zvt"
+                    | "capturestart" | "cidr" | "defaultipid" | "defaultsrcport" | "defaultttl" | "defaultwait" | "defaultwindow"
+                    | "hex" | "implicitsweep" | "import" | "ipv4" | "ipv6" | "iterate" | "maxmtu"
+                    | "perconnection" | "perhost" | "perpacket" | "random" | "randomip" | "randompayloadlength" | "randomseed"
+                    | "randomwait" | "static" | "std" | "sweep" | "typing" | "use"
 
 ext_proto_field: "ipcp" UINT_LIT | "idei" (UINT_LIT | str_or_ident)? | "uca" (UINT_LIT | str_or_ident)? | "res1" (UINT_LIT | str_or_ident)? | "res2" UINT_LIT | "isid" UINT_LIT | "bvid" UINT_LIT | "bsrcmac" MAC_ADDR | "bdstmac" MAC_ADDR | "innersrcmac" MAC_ADDR | "innerdstmac" MAC_ADDR | "innerethertype" UINT_LIT | "cvlan" UINT_LIT
                 | "epcp" UINT_LIT | "edei" (UINT_LIT | str_or_ident)? | "ingressecidbase" UINT_LIT | "reserved" UINT_LIT | "grp" UINT_LIT | "ecidbase" UINT_LIT | "ingressecidext" UINT_LIT | "ecidext" UINT_LIT | "innerethertype" UINT_LIT | "innersrcip" ip_addr | "innerdstip" ip_addr | "innersport" UINT_LIT | "innerdport" UINT_LIT
@@ -2698,6 +2735,15 @@ ext_proto_field: "ipcp" UINT_LIT | "idei" (UINT_LIT | str_or_ident)? | "uca" (UI
 tls_keyshare_group: "x25519" | "x25519mlkem768" | "secp256r1mlkem768" | "secp384r1mlkem1024" | "mlkem768" | "mlkem1024"
 duration_lit: DURATION_LIT | UINT_LIT time_unit
 time_unit: "ns" | "us" | "ms" | "s" | "m"
+str_or_ident: string_lit | ident_or_kw
+any_str: str_or_ident | int_lit | cidr_lit | ip_addr | MAC_ADDR | oid_lit
+string_lit: STRING_LIT | HEX_STRING_LIT
+int_lit: UINT_LIT | NEG_INT_LIT
+range_bound: ip_addr | int_lit | ident_or_kw
+range_expr: range_bound DOTDOT range_bound
+field_uint: "random" | range_expr | UINT_LIT | ident_or_kw
+field_mac: "random" | MAC_ADDR | ident_or_kw
+cidr_lit: ip_addr SLASH UINT_LIT
 ip_addr: IPV4_ADDR | IPV6_ADDR
 oid_lit: OID_LIT | IPV4_ADDR | string_lit
 real_lit: int_lit | OID_LIT | NEG_FLOAT_LIT | string_lit
@@ -2705,15 +2751,17 @@ real_lit: int_lit | OID_LIT | NEG_FLOAT_LIT | string_lit
 // 6-tier terminal priority ladder (zero regex overlap):
 // 6: MAC_ADDR (. : - dotted) > 5: DURATION_LIT, IPV4_ADDR > 4: UINT_LIT, NEG_INT_LIT,
 // NEG_FLOAT_LIT > 3: OID_LIT, HEX_STRING_LIT > 2: IPV6_ADDR, STRING_LIT > 0: IDENT
+DOTDOT: ".."
+SLASH: "/"
 MAC_ADDR.6: /[0-9a-fA-F]{2}(?::[0-9a-fA-F]{2}){5}|[0-9a-fA-F]{2}(?:-[0-9a-fA-F]{2}){5}|[0-9a-fA-F]{4}(?:\.[0-9a-fA-F]{4}){2}/
 DURATION_LIT.5: /(?:0[xX][0-9a-fA-F]+|[0-9]+)(?:ns|us|ms|s|m)/
 IPV4_ADDR.5: /[0-9]+\.[0-9]+\.[0-9]+\.[0-9]+/
 UINT_LIT.4: /0[xX][0-9a-fA-F]+|[0-9]+/
-NEG_INT_LIT.4: /-[0-9]+/
+NEG_INT_LIT.4: /-(?:[0-9]+|0[xX][0-9a-fA-F]+)/
 NEG_FLOAT_LIT.4: /-[0-9]+\.[0-9]+/
 OID_LIT.3: /\.?[0-9]+(?:\.[0-9]+)+/
 HEX_STRING_LIT.3: /"[0-9a-fA-F: \t]*"/
-IPV6_ADDR.2: /::[0-9a-fA-F:.]*|[0-9a-fA-F]{1,4}:[0-9a-fA-F.]*:[0-9a-fA-F:.]*/
+IPV6_ADDR.2: /::[0-9a-fA-F:]*(\.[0-9a-fA-F:]+)*|[0-9a-fA-F]{1,4}:[0-9a-fA-F]*:[0-9a-fA-F:]*(\.[0-9a-fA-F:]+)*/
 STRING_LIT.2: /"(?:[^"\\\r\n]|\\[^\r\n])*"/
 IDENT.0: /[a-zA-Z_][a-zA-Z0-9_]*(-[a-zA-Z0-9_]+)*/
 

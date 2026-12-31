@@ -52,6 +52,16 @@ pub(crate) struct FrameBuilder<'a> {
     pub(crate) comment: Option<String>,
     /// Inter-packet delay in nanoseconds.
     pub(crate) wait: Option<u64>,
+    /// Optional packet-level source IP override (distinct from payload `srcip` modifiers).
+    pub(crate) src_ip_override: Option<IpAddr>,
+    /// Optional packet-level destination IP override (distinct from payload `dstip` modifiers).
+    pub(crate) dst_ip_override: Option<IpAddr>,
+    /// Whether `wait random` was specified on this statement.
+    pub(crate) wait_random: bool,
+    /// Whether `payload random` was specified on this statement.
+    pub(crate) payload_random: bool,
+    /// Symbolic parameter, `random`, and inclusive range bindings attached to modifier slots.
+    pub(crate) bindings: Vec<FieldBinding<'a>>,
     /// Source port override.
     pub(crate) src_port: Option<u16>,
     /// Destination port override.
@@ -807,6 +817,11 @@ impl<'a> FrameBuilder<'a> {
             hex_payload: None,
             comment: None,
             wait: None,
+            src_ip_override: None,
+            dst_ip_override: None,
+            wait_random: false,
+            payload_random: false,
+            bindings: Vec::new(),
             src_port: None,
             dst_port: None,
             community: None,
@@ -1211,6 +1226,10 @@ impl<'a> FrameBuilder<'a> {
             || self.vlan_val.is_some()
             || self.qinq_val.is_some()
             || !self.mpls_entries.is_empty()
+            || self
+                .bindings
+                .iter()
+                .any(|binding| matches!(binding.slot, "vlan" | "qinq" | "mpls"))
     }
 
     /// Finalizes the [`FrameBuilder`] and produces a complete [`FrameStatement`] AST node.
@@ -1265,7 +1284,10 @@ impl<'a> FrameBuilder<'a> {
         }
 
         if protocol == Protocol::Tcp && self.flags.is_empty() {
-            if self.payload.is_some() || self.payload_bytes.is_some() || self.hex_payload.is_some()
+            if self.payload.is_some()
+                || self.payload_bytes.is_some()
+                || self.hex_payload.is_some()
+                || self.payload_random
             {
                 self.flags.push(TcpFlag::Psh);
                 self.flags.push(TcpFlag::Ack);
@@ -2085,6 +2107,11 @@ impl<'a> FrameBuilder<'a> {
             hex_payload: self.hex_payload,
             comment: self.comment,
             wait: self.wait,
+            src_ip_override: self.src_ip_override,
+            dst_ip_override: self.dst_ip_override,
+            wait_random: self.wait_random,
+            payload_random: self.payload_random,
+            bindings: self.bindings,
             span: statement_span,
             raw_vlan: self.vlan_val,
             raw_qinq_span: self.raw_qinq_span,
@@ -2141,13 +2168,15 @@ impl<'a> FrameBuilder<'a> {
 fn statement_has_transport_dccp(tokens: Stream<'_, '_>) -> bool {
     let mut index = 0usize;
     while index < tokens.len() {
-        if matches!(tokens[index].0, Token::RBrace | Token::Repeat)
-            || (index > 0
-                && index + 1 < tokens.len()
-                && matches!(
-                    tokens[index + 1].0,
-                    Token::RightArrow | Token::LeftArrow | Token::LParen
-                ))
+        if matches!(
+            tokens[index].0,
+            Token::RBrace | Token::Repeat | Token::Kw("iterate") | Token::Kw("sweep")
+        ) || (index > 0
+            && index + 1 < tokens.len()
+            && matches!(
+                tokens[index + 1].0,
+                Token::RightArrow | Token::LeftArrow | Token::LParen
+            ))
         {
             break;
         }
@@ -2161,9 +2190,194 @@ fn statement_has_transport_dccp(tokens: Stream<'_, '_>) -> bool {
     false
 }
 
-/// Parses a single frame statement within a flow using protocol-scoped field dispatch.
-pub(crate) fn parse_frame_statement<'i, 'a>(
+/// Attempts to parse an unquoted CIDR literal (`<ip>/<len>`) for `bgp`/`ldp`/`rpkirtr` prefix slots.
+fn try_parse_prefix_cidr<'i, 'a>(
+    current_protocol: Option<&Protocol>,
+    full_src: &'a str,
     input: &mut Stream<'i, 'a>,
+) -> PResult<Option<ParsedField<'a>>> {
+    let Some(proto) = current_protocol else {
+        return Ok(None);
+    };
+    if !matches!(proto, Protocol::Bgp | Protocol::Ldp | Protocol::Rpkirtr) || input.len() < 4 {
+        return Ok(None);
+    }
+    let (kw_tok, kw_span, _) = &input[0];
+    let is_prefix = *kw_tok == Token::Kw("prefix")
+        || (*proto == Protocol::Bgp && matches!(kw_tok, Token::Kw("nlri") | Token::Kw("withdraw")));
+    if !is_prefix || !super::config::is_cidr_triple(&input[1..]) {
+        return Ok(None);
+    }
+    let (_, ip_span, ip_slice) = &input[1];
+    let (_, _, len_slice) = &input[3];
+    let len_end = input[3].1.end;
+    let Ok(addr) = ip_slice.parse::<IpAddr>() else {
+        return Ok(None);
+    };
+    let Ok(prefix_len) = len_slice.parse::<u8>() else {
+        return Err(ErrMode::Cut(winnow::error::ContextError::new()));
+    };
+    if super::config::mask_cidr(addr, prefix_len).is_none() {
+        *input = &input[1..];
+        return Err(ErrMode::Cut(winnow::error::ContextError::new()));
+    }
+    let Some(cidr_slice) = full_src.get(ip_span.start..len_end) else {
+        return Ok(None);
+    };
+    let span = (kw_span.start, len_end.saturating_sub(kw_span.start));
+    let field = if *proto == Protocol::Bgp && *kw_tok == Token::Kw("withdraw") {
+        ParsedField::L7StringField("BGP_WITHDRAW", cidr_slice, span)
+    } else if *proto == Protocol::Ldp {
+        ParsedField::L7StringField("LDP_PREFIX", cidr_slice, span)
+    } else {
+        ParsedField::PrefixVal(None, Some(cidr_slice), span)
+    };
+    *input = &input[4..];
+    Ok(Some(field))
+}
+
+/// Attempts to parse `wait random`, `payload random`, or a bindable modifier (`random`, `a..b`,
+/// or a reference to an enclosing `flow` parameter).
+fn try_parse_dynamic_binding<'i, 'a>(
+    current_protocol: Option<&Protocol>,
+    flow_params: &[&'a str],
+    input: &mut Stream<'i, 'a>,
+) -> PResult<Option<(Option<ParsedField<'a>>, FieldBinding<'a>)>> {
+    if input.len() < 2 {
+        return Ok(None);
+    }
+    let (tok0, span0, slice0) = input[0].clone();
+    // Reject duration ranges such as `wait 1ms..10ms`.
+    if input.len() >= 5
+        && matches!(input[1].0, Token::Number(_))
+        && matches!(
+            input[2].0,
+            Token::Ns | Token::Us | Token::Ms | Token::S | Token::M
+        )
+        && input[3].0 == Token::DotDot
+    {
+        *input = &input[1..];
+        return Err(ErrMode::Cut(winnow::error::ContextError::new()));
+    }
+    // `wait random` and `payload random`
+    if matches!(tok0, Token::Wait | Token::Payload) && input[1].0 == Token::Kw("random") {
+        if input.get(2).is_some_and(|(t, _, _)| *t == Token::DotDot) {
+            *input = &input[1..];
+            return Err(ErrMode::Cut(winnow::error::ContextError::new()));
+        }
+        let span = (span0.start, input[1].1.end.saturating_sub(span0.start));
+        let (slot, marker) = if tok0 == Token::Wait {
+            ("wait", ParsedField::WaitRandom(span))
+        } else {
+            ("payload", ParsedField::PayloadRandom(span))
+        };
+        *input = &input[2..];
+        return Ok(Some((
+            Some(marker),
+            FieldBinding {
+                slot,
+                value: FieldBindingValue::Random,
+                span,
+            },
+        )));
+    }
+
+    let Some(kw) = tok0.as_keyword() else {
+        let _ = slice0;
+        return Ok(None);
+    };
+    if matches!(kw, "srcip" | "dstip")
+        && super::config::is_srcip_dstip_payload_protocol(current_protocol, kw)
+    {
+        return Ok(None);
+    }
+    let Some(slot) = super::config::canonical_bindable_slot(kw) else {
+        return Ok(None);
+    };
+
+    // `<modifier> random` (rejecting `random..*`)
+    if input[1].0 == Token::Kw("random") {
+        if input.get(2).is_some_and(|(t, _, _)| *t == Token::DotDot) {
+            *input = &input[1..];
+            return Err(ErrMode::Cut(winnow::error::ContextError::new()));
+        }
+        let span = (span0.start, input[1].1.end.saturating_sub(span0.start));
+        *input = &input[2..];
+        return Ok(Some((
+            None,
+            FieldBinding {
+                slot,
+                value: FieldBindingValue::Random,
+                span,
+            },
+        )));
+    }
+
+    // `<modifier> <start>..<end>` inclusive sweep range
+    if input.len() >= 4 && input[2].0 == Token::DotDot {
+        let after_kw = &input[1..];
+        let mut cursor = after_kw;
+        let Ok(start) = super::config::parse_range_bound(&mut cursor) else {
+            *input = &input[1..];
+            return Err(ErrMode::Cut(winnow::error::ContextError::new()));
+        };
+        if !matches!(cursor.first().map(|(t, _, _)| t), Some(Token::DotDot)) {
+            *input = cursor;
+            return Err(ErrMode::Cut(winnow::error::ContextError::new()));
+        }
+        cursor = &cursor[1..];
+        let end_before = cursor;
+        let Ok(end) = super::config::parse_range_bound(&mut cursor) else {
+            *input = end_before;
+            return Err(ErrMode::Cut(winnow::error::ContextError::new()));
+        };
+        let end_offset = end_before[0].1.end;
+        let span = (span0.start, end_offset.saturating_sub(span0.start));
+        *input = cursor;
+        return Ok(Some((
+            None,
+            FieldBinding {
+                slot,
+                value: FieldBindingValue::Range {
+                    start: alloc::boxed::Box::new(start),
+                    end: alloc::boxed::Box::new(end),
+                },
+                span,
+            },
+        )));
+    }
+
+    // `<modifier> <flow_param>` reference (guarded so `mpls y\n y -> x` is never swallowed).
+    let (arg_tok, arg_span, arg_slice) = input[1].clone();
+    if matches!(arg_tok, Token::Ident(_) | Token::Kw(_))
+        && !input.get(2).is_some_and(|(next, _, _)| {
+            matches!(next, Token::RightArrow | Token::LeftArrow | Token::LParen)
+        })
+        && flow_params
+            .iter()
+            .any(|param| param.eq_ignore_ascii_case(arg_slice))
+    {
+        let span = (span0.start, arg_span.end.saturating_sub(span0.start));
+        *input = &input[2..];
+        return Ok(Some((
+            None,
+            FieldBinding {
+                slot,
+                value: FieldBindingValue::Param(arg_slice),
+                span,
+            },
+        )));
+    }
+
+    Ok(None)
+}
+
+/// Parses a single frame statement within a flow or compile block using the full source slice
+/// (for unquoted CIDR slices) and enclosing flow parameter names (for symbolic bindings).
+pub(crate) fn parse_frame_statement_with_context<'i, 'a>(
+    input: &mut Stream<'i, 'a>,
+    full_src: &'a str,
+    flow_params: &[&'a str],
 ) -> PResult<FrameStatement<'a>> {
     let stmt_start_input = *input;
     let caller = parse_spanned_ident(input)?;
@@ -2178,11 +2392,8 @@ pub(crate) fn parse_frame_statement<'i, 'a>(
     let mut last_end: usize = callee.span.0 + callee.span.1;
 
     while !input.is_empty() {
-        // Stop if we reached the closing brace of the flow/compile/repeat block or the start of the next statement
-        if matches!(input[0].0, Token::RBrace | Token::Repeat)
-            || (input.len() >= 2 && matches!(input[1].0, Token::RightArrow | Token::LeftArrow))
-            || (input.len() >= 2 && matches!(input[1].0, Token::LParen))
-        {
+        // Stop if we reached the closing brace of the flow/compile/repeat/iterate/sweep block or the next statement
+        if super::config::is_stmt_boundary(input) {
             break;
         }
 
@@ -2193,6 +2404,37 @@ pub(crate) fn parse_frame_statement<'i, 'a>(
                 *end_ref = (*end_ref).max(before[consumed - 1].1.end);
             }
         };
+
+        // 0. Check `wait random`, `payload random`, and bindable modifier slots (`random`, `a..b`, params)
+        match try_parse_dynamic_binding(current_protocol.as_ref(), flow_params, input) {
+            Ok(Some((opt_marker, binding))) => {
+                advance_end(&saved, input, &mut last_end);
+                if let Some(marker) = opt_marker {
+                    parsed_fields.push(marker);
+                }
+                parsed_fields.push(ParsedField::Binding(binding));
+                continue;
+            }
+            Ok(None) => {}
+            Err(ErrMode::Cut(e)) => return Err(ErrMode::Cut(e)),
+            Err(_) => {
+                *input = saved;
+            }
+        }
+
+        // 0b. Accept unquoted CIDR literals (`<ip>/<len>`) for `bgp`/`ldp`/`rpkirtr` prefix fields
+        match try_parse_prefix_cidr(current_protocol.as_ref(), full_src, input) {
+            Ok(Some(field)) => {
+                advance_end(&saved, input, &mut last_end);
+                parsed_fields.push(field);
+                continue;
+            }
+            Ok(None) => {}
+            Err(ErrMode::Cut(e)) => return Err(ErrMode::Cut(e)),
+            Err(_) => {
+                *input = saved;
+            }
+        }
 
         // 1. Try universal modifiers (wait, payload, hexpayload, comment, L2/L3/L4 header fields)
         match parse_universal_field(input, current_protocol.as_ref(), transport_dccp) {
@@ -2289,13 +2531,7 @@ pub(crate) fn parse_frame_statement<'i, 'a>(
         builder.apply_field(f);
     }
 
-    let stopped_at_stmt_boundary = input.is_empty()
-        || matches!(input[0].0, Token::RBrace | Token::Repeat)
-        || (input.len() >= 2
-            && matches!(
-                input[1].0,
-                Token::RightArrow | Token::LeftArrow | Token::LParen
-            ));
+    let stopped_at_stmt_boundary = super::config::is_stmt_boundary(input);
     if !stopped_at_stmt_boundary {
         return Err(ErrMode::Cut(winnow::error::ContextError::new()));
     }
@@ -2305,4 +2541,15 @@ pub(crate) fn parse_frame_statement<'i, 'a>(
     }
 
     Ok(builder.finish(caller, dir, callee))
+}
+
+/// Parses a single frame statement without flow parameter context or raw source slicing.
+#[allow(
+    dead_code,
+    reason = "retained for direct parser unit tests and internal callers"
+)]
+pub(crate) fn parse_frame_statement<'i, 'a>(
+    input: &mut Stream<'i, 'a>,
+) -> PResult<FrameStatement<'a>> {
+    parse_frame_statement_with_context(input, "", &[])
 }

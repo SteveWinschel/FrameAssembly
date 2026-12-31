@@ -12,10 +12,10 @@ function __fish_frameassembly_positionals
             continue
         end
         switch "$token"
-            case -o --output
+            case -o --output --key --save-key
                 set skip_next 1
                 continue
-            case '--output=*' '-o?*' -h --help -V --version -c --confidential
+            case '--output=*' '-o?*' '--key=*' '--save-key=*' -h --help -V --version -c --confidential
                 continue
             case '-?*'
                 continue
@@ -36,14 +36,36 @@ function __fish_frameassembly_has_output_flag
     return 1
 end
 
+function __fish_frameassembly_has_key_flag
+    set -l tokens (commandline -opc)
+    for token in $tokens[2..-1]
+        switch "$token"
+            case --key '--key=*' --save-key '--save-key=*'
+                return 0
+        end
+    end
+    return 1
+end
+
 function __fish_frameassembly_expect_output_value
     set -l tokens (commandline -opc)
     test (count $tokens) -ge 2
     and contains -- "$tokens[-1]" -o --output
 end
 
+function __fish_frameassembly_expect_key_value
+    set -l tokens (commandline -opc)
+    test (count $tokens) -ge 2
+    and contains -- "$tokens[-1]" --key --save-key
+end
+
+function __fish_frameassembly_expect_value
+    __fish_frameassembly_expect_output_value
+    or __fish_frameassembly_expect_key_value
+end
+
 function __fish_frameassembly_pos1
-    not __fish_frameassembly_expect_output_value
+    not __fish_frameassembly_expect_value
     and test (count (__fish_frameassembly_positionals)) -eq 0
 end
 
@@ -52,7 +74,7 @@ function __fish_frameassembly_subcmd_arg
     set -l expected_arg_idx $argv[2]
     set -l positionals (__fish_frameassembly_positionals)
     set -l expected_count (math 1 + $expected_arg_idx)
-    not __fish_frameassembly_expect_output_value
+    not __fish_frameassembly_expect_value
     and test (count $positionals) -eq $expected_count
     and test "$positionals[1]" = "$expected_sub"
 end
@@ -113,8 +135,11 @@ complete -c frameassembly -n "__fish_frameassembly_default_output_arg" -a "(__fi
 # show <input.frasm|capture.pcap|capture.pcapng>
 complete -c frameassembly -n "__fish_frameassembly_subcmd_arg show 1" -a "(__fish_frameassembly_show_inputs)"
 
-# reverse [-c|--confidential] [-o|--output <FILE>] <input.pcap> [output.frasm]
+# reverse [-c|--confidential] [--key <FILE>|--save-key <FILE>] [-o|--output <FILE>] <input.pcap> [output.frasm]
 complete -c frameassembly -n "__fish_frameassembly_in_subcmd reverse" -s c -l confidential -d "Interactively select confidential categories to obfuscate or cut [Y/n]"
+complete -c frameassembly -n "__fish_frameassembly_in_subcmd reverse; and not __fish_frameassembly_has_key_flag" -l key -rF -d "Load a 64-hex Crypto-PAn keyfile (requires -c)"
+complete -c frameassembly -n "__fish_frameassembly_in_subcmd reverse; and not __fish_frameassembly_has_key_flag" -l save-key -rF -d "Save a newly generated 64-hex Crypto-PAn keyfile (requires -c)"
+complete -c frameassembly -n "__fish_frameassembly_expect_key_value; and __fish_frameassembly_in_subcmd reverse" -F
 complete -c frameassembly -n "__fish_frameassembly_in_subcmd reverse; and not __fish_frameassembly_has_output_flag" -s o -l output -r -d "Output .frasm path"
 complete -c frameassembly -n "__fish_frameassembly_expect_output_value; and __fish_frameassembly_in_subcmd reverse" -a "(__fish_frameassembly_frasm_files)"
 complete -c frameassembly -n "__fish_frameassembly_subcmd_arg reverse 1" -a "(__fish_frameassembly_pcap_files)"

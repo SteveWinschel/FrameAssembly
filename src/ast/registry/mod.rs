@@ -225,8 +225,44 @@ impl ProtocolMeta {
     }
 }
 
-/// Top-level structural keywords of the `.frasm` language.
-pub const STRUCTURAL_KEYWORDS: &[&str] = &["host", "ip", "mac", "flow", "compile", "repeat"];
+/// Top-level structural, configuration, and control-flow keywords of the `.frasm` language.
+pub const STRUCTURAL_KEYWORDS: &[&str] = &[
+    "host",
+    "ip",
+    "ipv4",
+    "ipv6",
+    "mac",
+    "flow",
+    "compile",
+    "repeat",
+    "iterate",
+    "sweep",
+    "config",
+    "use",
+    "std",
+    "import",
+    "typing",
+    "static",
+    "implicitsweep",
+    "random",
+    "randomseed",
+    "randomip",
+    "randomwait",
+    "randompayloadlength",
+    "defaultwait",
+    "defaultttl",
+    "defaultsrcport",
+    "defaultwindow",
+    "defaultipid",
+    "perhost",
+    "perconnection",
+    "perpacket",
+    "capturestart",
+    "maxmtu",
+    "cidr",
+    "netmask",
+    "hex",
+];
 
 /// Duration unit suffixes accepted after `wait <u64>`.
 pub const TIME_UNITS: &[&str] = &["ns", "us", "ms", "s", "m"];

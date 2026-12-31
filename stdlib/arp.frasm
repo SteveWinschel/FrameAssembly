@@ -1,0 +1,19 @@
+// FrameAssembly Standard Library — ARP (`config { use arp }`)
+// Also included when loading the full standard library via `config { use std }`.
+//
+// RFC 826 IPv4 Address Resolution Protocol request/reply exchange.
+// Both host arguments must be IPv4 hosts (IPv6 hosts fail statically at compile time).
+//
+// Example:
+//   config { use arp }
+//   host client  { ipv4 192.0.2.10 mac 00:50:56:10:00:10 }
+//   host gateway { ipv4 192.0.2.1  mac 00:50:56:10:00:01 }
+//   compile {
+//       arpresolve(client, gateway)
+//   }
+
+// Sends an ARP Request from `c` to `s` followed by an ARP Reply from `s` to `c`.
+flow arpresolve(c, s) {
+    c -> s arp request
+    s -> c arp reply
+}

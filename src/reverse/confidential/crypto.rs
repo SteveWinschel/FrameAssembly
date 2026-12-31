@@ -20,23 +20,40 @@ pub(super) const MAX_DNS_DOMAIN_BYTES: usize = 253;
 /// ISO 3779-safe uppercase alphanumeric alphabet (excludes `I`, `O`, and `Q`) for redacted VINs.
 const VIN_ALPHABET: &[u8] = b"0123456789ABCDEFGHJKLMNPRSTUVWXYZ";
 
-/// Cryptographic state encapsulating the Crypto-PAn AES-128 cipher, pad block, and HMAC-SHA256 key.
+/// Cryptographic state encapsulating domain-separated Crypto-PAn AES-128, pad block, and HMAC-SHA256 subkeys.
 pub(super) struct CryptoEngine {
-    /// AES-128 block cipher initialized with `key[0..16]`.
+    /// AES-128 block cipher initialized with an independent `HMAC-SHA256(master, "frasm-subkey-aes-v4")[..16]` subkey.
     aes_cipher: Aes128,
-    /// Secret 128-bit padding block produced by encrypting `key[16..32]` with `aes_cipher`.
+    /// Secret 128-bit padding block produced by encrypting an independent pad subkey with `aes_cipher`.
     pad_block: [u8; 16],
-    /// Full 256-bit secret key used for domain-separated HMAC-SHA256 pseudonyms.
+    /// Independent 256-bit HMAC subkey derived via `HMAC-SHA256(master, "frasm-subkey-hmac-v4")`.
     hmac_key: [u8; 32],
 }
 
+/// Derives a domain-separated 32-byte subkey from `master_key` via `HMAC-SHA256(master_key, label)`.
+fn derive_subkey(master_key: &[u8; 32], label: &[u8]) -> [u8; 32] {
+    let mut mac = match HmacSha256::new_from_slice(master_key) {
+        Ok(instance) => instance,
+        Err(_) => return [0u8; 32],
+    };
+    mac.update(label);
+    let tag = mac.finalize().into_bytes();
+    let tag_slice = tag.as_slice();
+    core::array::from_fn(|i| tag_slice[i])
+}
+
 impl CryptoEngine {
-    /// Initializes a Crypto-PAn AES-128 engine and HMAC-SHA256 key from a 32-byte secret key.
+    /// Initializes a Crypto-PAn AES-128 engine and HMAC-SHA256 key from a 32-byte master key
+    /// using independent domain-separated `HMAC-SHA256` subkeys.
     pub(super) fn new(key: [u8; 32]) -> Self {
-        let cipher_key_bytes: [u8; 16] = core::array::from_fn(|i| key[i]);
+        let aes_subkey = derive_subkey(&key, b"frasm-subkey-aes-v4");
+        let pad_subkey = derive_subkey(&key, b"frasm-subkey-pad-v4");
+        let hmac_key = derive_subkey(&key, b"frasm-subkey-hmac-v4");
+
+        let cipher_key_bytes: [u8; 16] = core::array::from_fn(|i| aes_subkey[i]);
         let aes_cipher = Aes128::new(&Array::from(cipher_key_bytes));
 
-        let pad_seed_bytes: [u8; 16] = core::array::from_fn(|i| key[i + 16]);
+        let pad_seed_bytes: [u8; 16] = core::array::from_fn(|i| pad_subkey[i]);
         let mut pad_array = Array::from(pad_seed_bytes);
         aes_cipher.encrypt_block(&mut pad_array);
 
@@ -46,7 +63,7 @@ impl CryptoEngine {
         Self {
             aes_cipher,
             pad_block,
-            hmac_key: key,
+            hmac_key,
         }
     }
 
@@ -85,13 +102,18 @@ impl CryptoEngine {
         bytes_to_hex_lower(&output_bytes)
     }
 
-    /// Computes the bit-by-bit Crypto-PAn XOR mask for an IPv4 or IPv6 address byte slice.
-    fn cryptopan_transform(&self, input_bytes: &[u8], output_bytes: &mut [u8]) {
-        let bit_count = input_bytes.len() * 8;
+    /// Computes the bit-by-bit Crypto-PAn XOR permutation over the leading `bit_count` bits.
+    fn cryptopan_transform_bits(
+        &self,
+        input_bytes: &[u8],
+        output_bytes: &mut [u8],
+        bit_count: usize,
+    ) {
+        let clamped_bits = bit_count.min(input_bytes.len() * 8);
         let mut working_input = self.pad_block;
         output_bytes.fill(0);
 
-        for bit_index in 0..bit_count {
+        for bit_index in 0..clamped_bits {
             let byte_index = bit_index / 8;
             let bit_shift = 7 - (bit_index % 8);
             let input_bit = (input_bytes[byte_index] >> bit_shift) & 1;
@@ -108,30 +130,78 @@ impl CryptoEngine {
         }
     }
 
-    /// Anonymizes an IPv4 address using prefix-preserving Crypto-PAn, preserving reserved ranges
-    /// and clamping unicast outputs out of `0.0.0.0/8`, `127.0.0.0/8`, and `224.0.0.0/3`.
+    /// Anonymizes an IPv4 address using lossless cycle-walking prefix-preserving Crypto-PAn over
+    /// the exact complement `S_v4 = U_v4 \ (0/8 ∪ 127/8 ∪ 224/3)`.
     pub(super) fn anonymize_ipv4(&self, address: Ipv4Addr) -> Ipv4Addr {
         if is_preserved_ipv4(address) {
             return address;
         }
-        let input_octets = address.octets();
-        let mut output_octets = [0u8; 4];
-        self.cryptopan_transform(&input_octets, &mut output_octets);
-        clamp_ipv4_unicast(&mut output_octets);
-        Ipv4Addr::from(output_octets)
+        let mut current = address.octets();
+        let mut next = [0u8; 4];
+        loop {
+            self.cryptopan_transform_bits(&current, &mut next, 32);
+            current = next;
+            if !is_preserved_ipv4(Ipv4Addr::from(current)) {
+                return Ipv4Addr::from(current);
+            }
+        }
     }
 
-    /// Anonymizes an IPv6 address using prefix-preserving Crypto-PAn, preserving reserved ranges
-    /// and clamping unicast outputs out of `::/16` and `ff00::/8`.
+    /// Anonymizes an IPv4 canonical `prefix_len`-bit supernet (`1..=7`) using `k`-bit prefix
+    /// cycle-walking so masked host bits never fall into `0/8`, `127/8`, or `224/3`.
+    fn anonymize_ipv4_supernet(&self, address: Ipv4Addr, prefix_len: u8) -> Ipv4Addr {
+        let mut current = address.octets();
+        mask_ipv4_host_bits(&mut current, prefix_len);
+        if is_preserved_ipv4(Ipv4Addr::from(current)) {
+            return Ipv4Addr::from(current);
+        }
+        let mut next = [0u8; 4];
+        loop {
+            self.cryptopan_transform_bits(&current, &mut next, usize::from(prefix_len));
+            current = next;
+            if !is_preserved_ipv4(Ipv4Addr::from(current)) {
+                return Ipv4Addr::from(current);
+            }
+        }
+    }
+
+    /// Anonymizes an IPv6 address using lossless cycle-walking prefix-preserving Crypto-PAn over
+    /// `S_v6 = U_v6 \ (0000::/16 ∪ ff00::/8)`, delegating IPv4-mapped `::ffff:a.b.c.d` low 32 bits
+    /// to [`Self::anonymize_ipv4`].
     pub(super) fn anonymize_ipv6(&self, address: Ipv6Addr) -> Ipv6Addr {
+        if let Some(mapped_v4) = address.to_ipv4_mapped() {
+            return self.anonymize_ipv4(mapped_v4).to_ipv6_mapped();
+        }
         if is_preserved_ipv6(address) {
             return address;
         }
-        let input_octets = address.octets();
-        let mut output_octets = [0u8; 16];
-        self.cryptopan_transform(&input_octets, &mut output_octets);
-        clamp_ipv6_unicast(&mut output_octets);
-        Ipv6Addr::from(output_octets)
+        let mut current = address.octets();
+        let mut next = [0u8; 16];
+        loop {
+            self.cryptopan_transform_bits(&current, &mut next, 128);
+            current = next;
+            if !is_preserved_ipv6(Ipv6Addr::from(current)) {
+                return Ipv6Addr::from(current);
+            }
+        }
+    }
+
+    /// Anonymizes an IPv6 canonical `prefix_len`-bit supernet (`1..=15`) using `k`-bit prefix
+    /// cycle-walking so masked host bits never fall into `0000::/16` or `ff00::/8`.
+    fn anonymize_ipv6_supernet(&self, address: Ipv6Addr, prefix_len: u8) -> Ipv6Addr {
+        let mut current = address.octets();
+        mask_ipv6_host_bits(&mut current, prefix_len);
+        if is_preserved_ipv6(Ipv6Addr::from(current)) {
+            return Ipv6Addr::from(current);
+        }
+        let mut next = [0u8; 16];
+        loop {
+            self.cryptopan_transform_bits(&current, &mut next, usize::from(prefix_len));
+            current = next;
+            if !is_preserved_ipv6(Ipv6Addr::from(current)) {
+                return Ipv6Addr::from(current);
+            }
+        }
     }
 
     /// Anonymizes an IPv4 or IPv6 address via Crypto-PAn while preserving reserved special ranges.
@@ -207,8 +277,9 @@ impl CryptoEngine {
             return format_mac_lower(self.anonymize_unicast_mac(mac));
         }
         if is_even_hex(value) {
-            let byte_len = (value.len() / 2).min(max_bytes / 2).max(1);
-            return self.hmac_hex(b"frasm-l2-hex-v1", value.as_bytes(), byte_len);
+            let lowered = value.to_ascii_lowercase();
+            let byte_len = (lowered.len() / 2).min(max_bytes / 2).max(1);
+            return self.hmac_hex(b"frasm-l2-hex-v1", lowered.as_bytes(), byte_len);
         }
         let digest = self.hmac_bytes(b"frasm-l2-v1", value.as_bytes());
         let candidate = format!("l2-{}", bytes_to_hex_lower(&digest[..5]));
@@ -258,31 +329,88 @@ impl CryptoEngine {
         format!("{prefix}-{}", bytes_to_hex_lower(&digest[..4]))
     }
 
-    /// Derives a deterministic non-zero `u16` pseudonym for numeric auth keys (e.g., `rrcp`/`rldp authkey`).
+    /// Derives a deterministic `u16` pseudonym for numeric auth keys (e.g., `rrcp`/`rldp authkey`)
+    /// after normalizing the literal to canonical big-endian `u32::to_be_bytes()`.
     pub(super) fn anonymize_u16(&self, domain: &[u8], raw: &str) -> u16 {
-        let digest = self.hmac_bytes(domain, raw.as_bytes());
+        let canonical = parse_frasm_u32(raw).map(u32::to_be_bytes);
+        let digest = match canonical.as_ref() {
+            Some(bytes) => self.hmac_bytes(domain, bytes),
+            None => self.hmac_bytes(domain, raw.as_bytes()),
+        };
         u16::from_be_bytes([digest[0], digest[1]])
     }
 
-    /// Derives a deterministic `u32` pseudonym for numeric secret words (e.g., `ts2 privkey`, `foe password`).
+    /// Derives a deterministic `u32` pseudonym for numeric secret words (e.g., `ts2 privkey`, `foe password`)
+    /// after normalizing the literal to canonical big-endian `u32::to_be_bytes()`.
     pub(super) fn anonymize_u32(&self, domain: &[u8], raw: &str) -> u32 {
-        let digest = self.hmac_bytes(domain, raw.as_bytes());
+        let canonical = parse_frasm_u32(raw).map(u32::to_be_bytes);
+        let digest = match canonical.as_ref() {
+            Some(bytes) => self.hmac_bytes(domain, bytes),
+            None => self.hmac_bytes(domain, raw.as_bytes()),
+        };
         u32::from_be_bytes([digest[0], digest[1], digest[2], digest[3]])
     }
 }
 
-/// Returns `true` when an IPv4 address must remain verbatim (`0.0.0.0`, `255.255.255.255`, `127.0.0.0/8`, `224.0.0.0/4`).
-pub(super) fn is_preserved_ipv4(address: Ipv4Addr) -> bool {
-    let octets = address.octets();
-    address.is_unspecified()
-        || address.is_broadcast()
-        || address.is_loopback()
-        || (224..=239).contains(&octets[0])
+/// Parses a decimal or `0x`/`0X`-prefixed hexadecimal `.frasm` integer token into a `u32`.
+fn parse_frasm_u32(raw: &str) -> Option<u32> {
+    if let Some(hex_body) = raw.strip_prefix("0x").or_else(|| raw.strip_prefix("0X")) {
+        u32::from_str_radix(hex_body, 16).ok()
+    } else {
+        raw.parse::<u32>().ok()
+    }
 }
 
-/// Returns `true` when an IPv6 address must remain verbatim (`::`, `::1`, `ff00::/8`).
+/// Returns `true` when an IPv4 address belongs to the exact preserved partition `P_v4 = 0/8 ∪ 127/8 ∪ 224/3`.
+pub(super) fn is_preserved_ipv4(address: Ipv4Addr) -> bool {
+    let first = address.octets()[0];
+    first == 0 || first == 127 || first >= 224
+}
+
+/// Returns `true` when an IPv6 address belongs to the exact preserved partition
+/// `P_v6 = (0000::/16 \ mapped_non_preserved) ∪ ff00::/8`, delegating IPv4-mapped `::ffff:a.b.c.d`
+/// to [`is_preserved_ipv4`].
 pub(super) fn is_preserved_ipv6(address: Ipv6Addr) -> bool {
-    address.is_unspecified() || address.is_loopback() || address.octets()[0] == 0xff
+    if let Some(mapped_v4) = address.to_ipv4_mapped() {
+        return is_preserved_ipv4(mapped_v4);
+    }
+    let octets = address.octets();
+    (octets[0] == 0x00 && octets[1] == 0x00) || octets[0] == 0xff
+}
+
+/// Extracts the bottom 24 bits when `address` is an RFC 4291 Solicited-Node Multicast address (`ff02::1:ff00:0/104`).
+pub(super) fn snmc_ipv6_low24(address: Ipv6Addr) -> Option<[u8; 3]> {
+    let o = address.octets();
+    (o[..13] == [0xff, 0x02, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0x01, 0xff])
+        .then_some([o[13], o[14], o[15]])
+}
+
+/// Constructs an RFC 4291 Solicited-Node Multicast IPv6 address (`ff02::1:ffXX:XXXX`) from its low 24 bits.
+pub(super) const fn make_snmc_ipv6(low24: [u8; 3]) -> Ipv6Addr {
+    Ipv6Addr::new(
+        0xff02,
+        0,
+        0,
+        0,
+        0,
+        0x0001,
+        0xff00 | (low24[0] as u16),
+        ((low24[1] as u16) << 8) | (low24[2] as u16),
+    )
+}
+
+/// Extracts the bottom 24 bits when `mac` is an RFC 2464 Solicited-Node Multicast MAC (`33:33:ff:XX:XX:XX`).
+pub(super) const fn snmc_mac_low24(mac: [u8; 6]) -> Option<[u8; 3]> {
+    if mac[0] == 0x33 && mac[1] == 0x33 && mac[2] == 0xff {
+        Some([mac[3], mac[4], mac[5]])
+    } else {
+        None
+    }
+}
+
+/// Constructs an RFC 2464 Solicited-Node Multicast MAC (`33:33:ff:XX:XX:XX`) from its low 24 bits.
+pub(super) const fn make_snmc_mac(low24: [u8; 3]) -> [u8; 6] {
+    [0x33, 0x33, 0xff, low24[0], low24[1], low24[2]]
 }
 
 /// Returns `true` when an IP address belongs to a preserved special-purpose range.
@@ -290,30 +418,6 @@ pub(super) fn is_preserved_ip(address: IpAddr) -> bool {
     match address {
         IpAddr::V4(ipv4) => is_preserved_ipv4(ipv4),
         IpAddr::V6(ipv6) => is_preserved_ipv6(ipv6),
-    }
-}
-
-/// Clamps anonymized unicast IPv4 outputs out of `0.0.0.0/8`, `127.0.0.0/8`, and `224.0.0.0/3`.
-///
-/// Adjusting only the top 4 MSBs of octet 0 guarantees `/8..=/32` subnet prefixes remain preserved.
-pub(super) fn clamp_ipv4_unicast(octets: &mut [u8; 4]) {
-    if octets[0] == 0 {
-        octets[0] = 0x10;
-    } else if octets[0] == 127 {
-        octets[0] = 0x6f;
-    } else if octets[0] >= 224 {
-        octets[0] &= 0xbf;
-    }
-}
-
-/// Clamps anonymized unicast IPv6 outputs out of `::/16` and `ff00::/8`.
-///
-/// Adjusting only the top 8 bits keeps every `/8..=/128` subnet prefix consistent.
-pub(super) fn clamp_ipv6_unicast(octets: &mut [u8; 16]) {
-    if octets[0] == 0x00 && octets[1] == 0x00 {
-        octets[0] = 0x20;
-    } else if octets[0] == 0xff {
-        octets[0] = 0x3f;
     }
 }
 
@@ -422,18 +526,29 @@ pub(super) fn try_anonymize_cidr(
     };
     let mapped = match address {
         IpAddr::V4(ipv4) => {
-            let mut octets = crypto.anonymize_ipv4(ipv4).octets();
-            if ipv4_host_bits_are_zero(ipv4, prefix_len) {
-                mask_ipv4_host_bits(&mut octets, prefix_len);
+            if ipv4_host_bits_are_zero(ipv4, prefix_len) && (1..=7).contains(&prefix_len) {
+                IpAddr::V4(crypto.anonymize_ipv4_supernet(ipv4, prefix_len))
+            } else {
+                let mut octets = crypto.anonymize_ipv4(ipv4).octets();
+                if ipv4_host_bits_are_zero(ipv4, prefix_len) {
+                    mask_ipv4_host_bits(&mut octets, prefix_len);
+                }
+                IpAddr::V4(Ipv4Addr::from(octets))
             }
-            IpAddr::V4(Ipv4Addr::from(octets))
         }
         IpAddr::V6(ipv6) => {
-            let mut octets = crypto.anonymize_ipv6(ipv6).octets();
-            if ipv6_host_bits_are_zero(ipv6, prefix_len) {
-                mask_ipv6_host_bits(&mut octets, prefix_len);
+            if ipv6_host_bits_are_zero(ipv6, prefix_len)
+                && (1..=15).contains(&prefix_len)
+                && ipv6.to_ipv4_mapped().is_none()
+            {
+                IpAddr::V6(crypto.anonymize_ipv6_supernet(ipv6, prefix_len))
+            } else {
+                let mut octets = crypto.anonymize_ipv6(ipv6).octets();
+                if ipv6_host_bits_are_zero(ipv6, prefix_len) {
+                    mask_ipv6_host_bits(&mut octets, prefix_len);
+                }
+                IpAddr::V6(Ipv6Addr::from(octets))
             }
-            IpAddr::V6(Ipv6Addr::from(octets))
         }
     };
     Some(Some(format!("{mapped}/{prefix_len}")))

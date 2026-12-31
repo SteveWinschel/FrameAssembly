@@ -11,8 +11,8 @@
 #   contrib/packaging/apt/build-deb.sh [VERSION] [BINARY_PATH] [ARCH] [OUTPUT_DIR]
 #
 # Examples:
-#   contrib/packaging/apt/build-deb.sh 3.8.0 target/release/frameassembly amd64 dist
-#   contrib/packaging/apt/build-deb.sh 3.8.0 target/aarch64-unknown-linux-musl/release/frameassembly arm64 dist
+#   contrib/packaging/apt/build-deb.sh 4.0.0 target/release/frameassembly amd64 dist
+#   contrib/packaging/apt/build-deb.sh 4.0.0 target/aarch64-unknown-linux-musl/release/frameassembly arm64 dist
 # ==============================================================================
 
 set -euo pipefail

@@ -9,6 +9,10 @@
 //! with `IfTsResol(9)` nanosecond resolution via [`serialize_pcapng`] and
 //! [`serialize_pcapng_with_metadata`].
 
+use crate::ast::{
+    DefaultValueSpec, FlowStatement, FrameStatement, Program, Protocol, RunStatement,
+    TemplateInvocation,
+};
 use pcap_file::pcap::{PcapHeader, PcapPacket, PcapTsResolution, PcapWriter as ClassicPcapWriter};
 use pcap_file::pcapng::PcapNgBlock;
 use pcap_file::pcapng::PcapNgWriter;
@@ -22,11 +26,22 @@ use pcap_file::pcapng::blocks::name_resolution::{
 use pcap_file::pcapng::blocks::opt_common::CommonOption;
 use pcap_file::{DataLink, Endianness};
 use std::borrow::Cow;
+use std::collections::HashSet;
+use std::fs::{File, OpenOptions};
+use std::io::{BufWriter, Write};
 use std::net::IpAddr;
-use std::time::Duration;
+use std::path::{Path, PathBuf};
+use std::sync::atomic::{AtomicU64, Ordering};
+use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
 /// Default capture snapshot length (256 KiB, matching modern Wireshark/dumpcap defaults).
 const DEFAULT_SNAPLEN: u32 = 262_144;
+
+/// Default buffered writer capacity (64 KiB) for streaming capture output.
+const STREAM_BUF_CAPACITY: usize = 64 * 1024;
+
+/// Monotonic counter keeping sibling temporary capture filenames unique within a process.
+static TEMP_FILE_COUNTER: AtomicU64 = AtomicU64::new(0);
 
 /// Standard libpcap/PCAPNG link-layer header type for Ethernet II (`LINKTYPE_ETHERNET = 1`).
 pub const LINKTYPE_ETHERNET: u32 = 1;
@@ -118,6 +133,563 @@ fn checked_snaplen(packet_len: usize, container: &str) -> Result<u32, String> {
         .map_err(|_| alloc::format!("Frame exceeds maximum 32-bit {container} packet length"))
 }
 
+/// Pre-analyzed capture header parameters derived statically from a [`Program`] AST before
+/// streaming frame #1 to disk.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct CaptureHeaderPlan {
+    /// Timestamp resolution selected for classic `.pcap` output (`MicroSecond` or `NanoSecond`).
+    pub classic_ts_resolution: PcapTsResolution,
+    /// Single linktype required for classic `.pcap` output (defaults to [`LINKTYPE_ETHERNET`]).
+    pub classic_linktype: u32,
+    /// Distinct ordered linktypes discovered across reachable statements for `PCAPNG` IDB emission.
+    pub pcapng_linktypes: Vec<u32>,
+    /// Populated when reachable statements mix incompatible linktypes for classic `.pcap` output.
+    pub classic_linktype_error: Option<String>,
+}
+
+/// Returns `true` when `protocol` emits `LINUX_SLL2` (`276`) frames rather than Ethernet II.
+const fn protocol_linktype(protocol: Protocol) -> u32 {
+    match protocol {
+        Protocol::Mctp | Protocol::Mctpc | Protocol::Pldm | Protocol::Spdm | Protocol::Nvmemi => {
+            LINKTYPE_LINUX_SLL2
+        }
+        _ => LINKTYPE_ETHERNET,
+    }
+}
+
+/// Checks whether the resolved `defaultwait` rule for `protocol` requires nanosecond timestamps.
+fn default_wait_needs_nanos(program: &Program<'_>, protocol: Protocol) -> bool {
+    let per_proto = program
+        .config
+        .default_wait
+        .iter()
+        .rev()
+        .find(|rule| rule.protocol == Some(protocol));
+    let selected = per_proto.or_else(|| {
+        program
+            .config
+            .default_wait
+            .iter()
+            .rev()
+            .find(|rule| rule.protocol.is_none())
+    });
+    match selected.map(|rule| &rule.value) {
+        Some(DefaultValueSpec::Fixed(ns)) => *ns % 1_000 != 0,
+        Some(DefaultValueSpec::Random(_)) => true,
+        None => false,
+    }
+}
+
+/// Mutable state walked by [`analyze_capture_header`] across reachable AST statements.
+struct HeaderPlanScan<'a> {
+    /// Whether any reachable frame or `wait` expression requires nanosecond classic `.pcap` magic.
+    needs_nanos: bool,
+    /// Distinct raw linktypes observed in traversal order.
+    linktypes: Vec<u32>,
+    /// Active flow-call stack preventing infinite recursion on programmatic cyclic ASTs.
+    visiting: HashSet<&'a str>,
+}
+
+impl<'a> HeaderPlanScan<'a> {
+    /// Records one reachable [`FrameStatement`]'s linktype and timestamp-resolution requirement.
+    fn inspect_frame(&mut self, program: &Program<'a>, stmt: &FrameStatement<'a>) {
+        let lt = protocol_linktype(stmt.protocol);
+        if !self.linktypes.contains(&lt) {
+            self.linktypes.push(lt);
+        }
+        let needs_nanos = stmt.wait_random
+            || stmt.wait.is_some_and(|wait_ns| wait_ns % 1_000 != 0)
+            || (stmt.wait.is_none()
+                && (stmt.bindings.iter().any(|b| {
+                    b.slot == "wait" && matches!(b.value, crate::ast::FieldBindingValue::Random)
+                }) || default_wait_needs_nanos(program, stmt.protocol)));
+        if needs_nanos {
+            self.needs_nanos = true;
+        }
+    }
+
+    /// Scans a [`TemplateInvocation`]'s arguments for sub-microsecond durations and enters the flow.
+    fn inspect_invocation(&mut self, program: &Program<'a>, inv: &TemplateInvocation<'a>) {
+        for arg in &inv.args {
+            if let crate::ast::Argument::DurationNs(ns) = arg
+                && *ns % 1_000 != 0
+            {
+                self.needs_nanos = true;
+            }
+        }
+        let Some(flow) = program
+            .flows
+            .iter()
+            .find(|candidate| candidate.name.eq_ignore_ascii_case(inv.name))
+        else {
+            return;
+        };
+        if !self.visiting.insert(flow.name) {
+            return;
+        }
+        if inv
+            .args
+            .iter()
+            .any(|arg| matches!(arg, crate::ast::Argument::Random))
+            && flow_has_param_wait(flow)
+        {
+            self.needs_nanos = true;
+        }
+        if flow.body.is_empty() && !flow.statements.is_empty() {
+            for stmt in &flow.statements {
+                self.inspect_frame(program, stmt);
+            }
+        } else {
+            self.inspect_flow_stmts(program, &flow.body);
+        }
+        self.visiting.remove(flow.name);
+    }
+
+    /// Recursively walks reachable [`FlowStatement`] items inside a flow definition.
+    fn inspect_flow_stmts(&mut self, program: &Program<'a>, stmts: &[FlowStatement<'a>]) {
+        for item in stmts {
+            match item {
+                FlowStatement::Frame(stmt) => self.inspect_frame(program, stmt),
+                FlowStatement::Invocation(inv) => self.inspect_invocation(program, inv),
+                FlowStatement::Repeat { count, body, .. }
+                | FlowStatement::Iterate { count, body, .. } => {
+                    if *count > 0 {
+                        self.inspect_flow_stmts(program, body);
+                    }
+                }
+                FlowStatement::Sweep { body, .. } => {
+                    self.inspect_flow_stmts(program, core::slice::from_ref(body.as_ref()));
+                }
+            }
+        }
+    }
+
+    /// Recursively walks reachable [`RunStatement`] items inside `program.compile_block`.
+    fn inspect_run_stmts(&mut self, program: &Program<'a>, stmts: &[RunStatement<'a>]) {
+        for item in stmts {
+            match item {
+                RunStatement::Frame(stmt) => self.inspect_frame(program, stmt),
+                RunStatement::Invocation(inv) => self.inspect_invocation(program, inv),
+                RunStatement::Repeat { count, body, .. }
+                | RunStatement::Iterate { count, body, .. } => {
+                    if *count > 0 {
+                        self.inspect_run_stmts(program, body);
+                    }
+                }
+                RunStatement::Sweep { body, .. } => {
+                    self.inspect_run_stmts(program, core::slice::from_ref(body.as_ref()));
+                }
+            }
+        }
+    }
+}
+
+/// Returns `true` when any frame inside `flow` binds its `wait` slot to a parameter.
+fn flow_has_param_wait(flow: &crate::ast::FlowDef<'_>) -> bool {
+    let stmt_has = |stmt: &FrameStatement<'_>| {
+        stmt.bindings
+            .iter()
+            .any(|b| b.slot == "wait" && matches!(b.value, crate::ast::FieldBindingValue::Param(_)))
+    };
+    fn walk_body(
+        stmts: &[FlowStatement<'_>],
+        stmt_has: &dyn Fn(&FrameStatement<'_>) -> bool,
+    ) -> bool {
+        stmts.iter().any(|item| match item {
+            FlowStatement::Frame(stmt) => stmt_has(stmt),
+            FlowStatement::Repeat { body, .. } | FlowStatement::Iterate { body, .. } => {
+                walk_body(body, stmt_has)
+            }
+            FlowStatement::Sweep { body, .. } => {
+                walk_body(core::slice::from_ref(body.as_ref()), stmt_has)
+            }
+            FlowStatement::Invocation(_) => false,
+        })
+    }
+    if flow.body.is_empty() {
+        flow.statements.iter().any(stmt_has)
+    } else {
+        walk_body(&flow.body, &stmt_has)
+    }
+}
+
+/// Statically analyzes a [`Program`] AST to pick classic `.pcap` timestamp resolution (`µs`/`ns`)
+/// and discover linktypes for both single-linktype classic `.pcap` and multi-IDB `PCAPNG` output.
+///
+/// Any reachable `wait random` or `defaultwait random` chooses `PcapTsResolution::NanoSecond`
+/// so random nanosecond waits remain lossless across both `.pcap` and `.pcapng` containers.
+///
+/// # Errors
+/// Reserved for future header-plan validation errors; mixed linktypes are recorded in
+/// [`CaptureHeaderPlan::classic_linktype_error`] so `PCAPNG` streaming remains valid.
+pub fn analyze_capture_header(program: &Program<'_>) -> Result<CaptureHeaderPlan, String> {
+    let mut scan = HeaderPlanScan {
+        needs_nanos: false,
+        linktypes: Vec::new(),
+        visiting: HashSet::new(),
+    };
+    scan.inspect_run_stmts(program, &program.compile_block);
+
+    let classic_ts_resolution = if scan.needs_nanos {
+        PcapTsResolution::NanoSecond
+    } else {
+        PcapTsResolution::MicroSecond
+    };
+    let first_linktype = scan.linktypes.first().copied().unwrap_or(LINKTYPE_ETHERNET);
+    let (classic_linktype, classic_linktype_error) =
+        match resolve_single_classic_linktype(scan.linktypes.iter().copied()) {
+            Ok(_) => (first_linktype, None),
+            Err(err) => (LINKTYPE_ETHERNET, Some(err)),
+        };
+    let pcapng_linktypes = if scan.linktypes.is_empty() {
+        vec![LINKTYPE_ETHERNET]
+    } else {
+        scan.linktypes
+    };
+    Ok(CaptureHeaderPlan {
+        classic_ts_resolution,
+        classic_linktype,
+        pcapng_linktypes,
+        classic_linktype_error,
+    })
+}
+
+/// Returns `true` when `path` refers to the OS null sink (`/dev/null` on Unix or `NUL` on Windows).
+#[must_use]
+pub fn is_null_device(path: &Path) -> bool {
+    #[cfg(unix)]
+    {
+        path == Path::new("/dev/null")
+    }
+    #[cfg(windows)]
+    {
+        let raw = path.to_string_lossy();
+        raw.eq_ignore_ascii_case("NUL") || raw.eq_ignore_ascii_case(r"\\.\NUL")
+    }
+    #[cfg(not(any(unix, windows)))]
+    {
+        let _ = path;
+        false
+    }
+}
+
+/// Atomic same-directory temporary capture file that cleans up automatically on [`Drop`] unless
+/// [`Self::commit`] renames it into place.
+///
+/// Writes directly to `/dev/null` (Unix) or `NUL` (Windows) without creating a temporary sibling
+/// file or performing a rename.
+pub struct AtomicOutputFile {
+    /// Final destination path requested by the caller.
+    target_path: PathBuf,
+    /// Sibling temporary file path (`None` when writing directly to a null device).
+    temp_path: Option<PathBuf>,
+    /// Tracks whether ownership transitioned via [`Self::commit`].
+    committed: bool,
+}
+
+impl AtomicOutputFile {
+    /// Opens a writable temporary file in `target_path`'s directory (or `target_path` itself when
+    /// it is `/dev/null` or `NUL`) and returns `(guard, file)`.
+    ///
+    /// # Errors
+    /// Returns a descriptive `String` error if creating the destination or temporary file fails.
+    pub fn open(target_path: &Path) -> Result<(Self, File), String> {
+        if is_null_device(target_path) {
+            let file = OpenOptions::new()
+                .write(true)
+                .open(target_path)
+                .map_err(|error| {
+                    alloc::format!(
+                        "Failed to open output sink '{}': {}",
+                        target_path.display(),
+                        error
+                    )
+                })?;
+            return Ok((
+                Self {
+                    target_path: target_path.to_path_buf(),
+                    temp_path: None,
+                    committed: true,
+                },
+                file,
+            ));
+        }
+
+        let parent = target_path
+            .parent()
+            .filter(|dir| !dir.as_os_str().is_empty())
+            .unwrap_or_else(|| Path::new("."));
+        let file_stem = target_path
+            .file_name()
+            .and_then(|name| name.to_str())
+            .unwrap_or("capture");
+        let pid = std::process::id();
+        let nanos = SystemTime::now()
+            .duration_since(UNIX_EPOCH)
+            .map_or(0u128, |dur| dur.as_nanos());
+
+        for attempt in 0u32..32 {
+            let seq = TEMP_FILE_COUNTER.fetch_add(1, Ordering::Relaxed);
+            let temp_name = alloc::format!(".{file_stem}.frasm-tmp-{pid}-{nanos}-{seq}-{attempt}");
+            let candidate = parent.join(temp_name);
+            match OpenOptions::new()
+                .write(true)
+                .create_new(true)
+                .open(&candidate)
+            {
+                Ok(file) => {
+                    return Ok((
+                        Self {
+                            target_path: target_path.to_path_buf(),
+                            temp_path: Some(candidate),
+                            committed: false,
+                        },
+                        file,
+                    ));
+                }
+                Err(error) if error.kind() == std::io::ErrorKind::AlreadyExists => continue,
+                Err(error) => {
+                    return Err(alloc::format!(
+                        "Failed to create temporary output file in '{}': {}",
+                        parent.display(),
+                        error
+                    ));
+                }
+            }
+        }
+        Err(alloc::format!(
+            "Failed to allocate a unique temporary file in '{}' after 32 attempts",
+            parent.display()
+        ))
+    }
+
+    /// Atomically renames the closed temporary file over the final target path.
+    ///
+    /// Callers must finish and drop the paired [`File`] before invoking `commit`.
+    ///
+    /// # Errors
+    /// Returns a descriptive `String` error if renaming fails; the temporary file is removed.
+    pub fn commit(mut self) -> Result<(), String> {
+        let Some(temp_path) = self.temp_path.take() else {
+            self.committed = true;
+            return Ok(());
+        };
+        if let Err(error) = std::fs::rename(&temp_path, &self.target_path) {
+            let _ = std::fs::remove_file(&temp_path);
+            self.committed = true;
+            return Err(alloc::format!(
+                "Failed to finalize output file '{}': {}",
+                self.target_path.display(),
+                error
+            ));
+        }
+        self.committed = true;
+        Ok(())
+    }
+}
+
+impl Drop for AtomicOutputFile {
+    fn drop(&mut self) {
+        if !self.committed
+            && let Some(ref temp_path) = self.temp_path
+        {
+            let _ = std::fs::remove_file(temp_path);
+        }
+    }
+}
+
+/// Streaming classic libpcap (`.pcap`) sink writing frames directly through a 64 KiB `BufWriter`.
+pub struct StreamingClassicPcapSink<W: Write> {
+    /// Underlying buffered classic libpcap writer.
+    writer: ClassicPcapWriter<BufWriter<W>>,
+    /// Single enforced link-layer header type (`LINKTYPE_*`).
+    expected_linktype: u32,
+}
+
+impl<W: Write> StreamingClassicPcapSink<W> {
+    /// Initializes a streaming classic libpcap writer header on `inner`.
+    ///
+    /// # Errors
+    /// Returns a `String` error if writing the 24-byte global header fails.
+    pub fn new(inner: W, linktype: u32, ts_resolution: PcapTsResolution) -> Result<Self, String> {
+        let header = PcapHeader {
+            datalink: datalink_from_u32(linktype),
+            snaplen: DEFAULT_SNAPLEN,
+            ts_resolution,
+            endianness: Endianness::Little,
+            ..PcapHeader::default()
+        };
+        let buf = BufWriter::with_capacity(STREAM_BUF_CAPACITY, inner);
+        let writer = ClassicPcapWriter::with_header(buf, header).map_err(|error| {
+            alloc::format!("Failed to initialize classic PCAP writer: {}", error)
+        })?;
+        Ok(Self {
+            writer,
+            expected_linktype: linktype,
+        })
+    }
+
+    /// Flushes all buffered bytes and returns the underlying writer `W`.
+    ///
+    /// # Errors
+    /// Returns a descriptive `String` error if flushing fails.
+    pub fn finish(self) -> Result<W, String> {
+        let mut buf = self.writer.into_inner();
+        buf.flush()
+            .map_err(|error| alloc::format!("Failed to flush classic PCAP output: {}", error))?;
+        buf.into_inner()
+            .map_err(|error| alloc::format!("Failed to finalize classic PCAP buffer: {}", error))
+    }
+}
+
+impl<W: Write> crate::backend::FrameSink for StreamingClassicPcapSink<W> {
+    fn emit_frame(&mut self, frame: crate::backend::CompiledFrame) -> Result<(), String> {
+        if frame.linktype != self.expected_linktype {
+            return Err(alloc::format!(
+                "Classic PCAP (.pcap) supports only a single linktype per file (found mixed linktypes {} and {}); emit a .pcapng file instead",
+                self.expected_linktype,
+                frame.linktype
+            ));
+        }
+        let ts_sec = frame.timestamp_ns / 1_000_000_000;
+        if ts_sec > u64::from(u32::MAX) {
+            return Err(alloc::format!(
+                "Classic PCAP timestamp ({ts_sec}s) exceeds the 32-bit unsigned Unix seconds limit ({}); emit a .pcapng file or lower capturestart",
+                u32::MAX
+            ));
+        }
+        let orig_len = checked_snaplen(frame.data.len(), "PCAP")?;
+        let packet = PcapPacket::new(
+            Duration::from_nanos(frame.timestamp_ns),
+            orig_len,
+            Cow::Borrowed(frame.data.as_slice()),
+        )
+        .map_err(|error| alloc::format!("Invalid classic PCAP packet: {}", error))?;
+        self.writer
+            .write_packet(&packet)
+            .map(|_| ())
+            .map_err(|error| alloc::format!("Failed to write classic PCAP packet: {}", error))
+    }
+}
+
+/// Streaming multi-IDB `PCAPNG` sink writing Enhanced Packet Blocks directly through a 64 KiB `BufWriter`.
+pub struct StreamingPcapNgSink<W: Write> {
+    /// Underlying buffered `PCAPNG` writer.
+    writer: PcapNgWriter<BufWriter<W>>,
+    /// Mapping from raw `LINKTYPE_*` values to emitted `interface_id` indices.
+    iface_map: Vec<(u32, u32)>,
+}
+
+impl<W: Write> StreamingPcapNgSink<W> {
+    /// Initializes a streaming `PCAPNG` writer emitting `SHB`, ordered `IDB`s, and optional `NRB`.
+    ///
+    /// # Errors
+    /// Returns a `String` error if writing header blocks fails.
+    pub fn new(
+        inner: W,
+        hosts: &[(String, IpAddr)],
+        raw_linktypes: &[u32],
+    ) -> Result<Self, String> {
+        let buf = BufWriter::with_capacity(STREAM_BUF_CAPACITY, inner);
+        let mut writer = PcapNgWriter::with_endianness(buf, Endianness::Little)
+            .map_err(|error| alloc::format!("Failed to initialize PCAPNG writer: {}", error))?;
+        let (interfaces, iface_map) = build_pcapng_interfaces(raw_linktypes);
+        for linktype in interfaces {
+            let interface = InterfaceDescriptionBlock {
+                linktype,
+                snaplen: DEFAULT_SNAPLEN,
+                options: vec![InterfaceDescriptionOption::IfTsResol(
+                    InterfaceTsResolution::NANO,
+                )],
+            };
+            writer
+                .write_block(&interface.into_block())
+                .map_err(|error| {
+                    alloc::format!("Failed to write PCAPNG interface block: {}", error)
+                })?;
+        }
+        write_pcapng_nrb(&mut writer, hosts)?;
+        Ok(Self { writer, iface_map })
+    }
+
+    /// Flushes all buffered bytes and returns the underlying writer `W`.
+    ///
+    /// # Errors
+    /// Returns a descriptive `String` error if flushing fails.
+    pub fn finish(self) -> Result<W, String> {
+        let mut buf = self.writer.into_inner();
+        buf.flush()
+            .map_err(|error| alloc::format!("Failed to flush PCAPNG output: {}", error))?;
+        buf.into_inner()
+            .map_err(|error| alloc::format!("Failed to finalize PCAPNG buffer: {}", error))
+    }
+}
+
+impl<W: Write> crate::backend::FrameSink for StreamingPcapNgSink<W> {
+    fn emit_frame(&mut self, frame: crate::backend::CompiledFrame) -> Result<(), String> {
+        let original_len = checked_snaplen(frame.data.len(), "PCAPNG")?;
+        let options = match frame.comment.as_deref() {
+            Some(text) if !text.is_empty() => {
+                vec![EnhancedPacketOption::Common(CommonOption::Comment(
+                    Cow::Borrowed(text),
+                ))]
+            }
+            _ => vec![],
+        };
+        let interface_id = lookup_interface_id(&self.iface_map, frame.linktype);
+        let packet_block = EnhancedPacketBlock {
+            interface_id,
+            timestamp: Duration::from_nanos(frame.timestamp_ns),
+            original_len,
+            data: Cow::Borrowed(frame.data.as_slice()),
+            options,
+        };
+        self.writer
+            .write_block(&packet_block.into_block())
+            .map(|_| ())
+            .map_err(|error| alloc::format!("Failed to write PCAPNG packet block: {}", error))
+    }
+}
+
+/// Writes a `PCAPNG` `NameResolutionBlock` skipping synthetic `reverse` `host<N>` identifiers.
+fn write_pcapng_nrb<W: Write>(
+    writer: &mut PcapNgWriter<W>,
+    hosts: &[(String, IpAddr)],
+) -> Result<(), String> {
+    if hosts.is_empty() {
+        return Ok(());
+    }
+    let mut records = Vec::with_capacity(hosts.len());
+    for (name, ip) in hosts {
+        if name.is_empty() || is_synthetic_reverse_host_name(name) {
+            continue;
+        }
+        let record = match ip {
+            IpAddr::V4(ipv4) => Record::Ipv4(Ipv4Record {
+                ip_addr: *ipv4,
+                names: vec![Cow::Borrowed(name.as_str())],
+            }),
+            IpAddr::V6(ipv6) => Record::Ipv6(Ipv6Record {
+                ip_addr: *ipv6,
+                names: vec![Cow::Borrowed(name.as_str())],
+            }),
+        };
+        records.push(record);
+    }
+    if !records.is_empty() {
+        let name_resolution_block = NameResolutionBlock {
+            records,
+            options: vec![],
+        };
+        writer
+            .write_block(&name_resolution_block.into_block())
+            .map_err(|error| {
+                alloc::format!("Failed to write PCAPNG name resolution block: {}", error)
+            })?;
+    }
+    Ok(())
+}
+
 /// Serializes `(frame_bytes, timestamp_ns)` items into an in-memory classic libpcap (`.pcap`) buffer.
 fn serialize_classic_pcap_slice<'a, I>(
     frames: I,
@@ -148,6 +720,13 @@ where
         .map_err(|error| alloc::format!("Failed to initialize classic PCAP writer: {}", error))?;
 
     for (packet_data, ts_nanos_total) in frames {
+        let ts_sec = ts_nanos_total / 1_000_000_000;
+        if ts_sec > u64::from(u32::MAX) {
+            return Err(alloc::format!(
+                "Classic PCAP timestamp ({ts_sec}s) exceeds the 32-bit unsigned Unix seconds limit ({}); emit a .pcapng file or lower capturestart",
+                u32::MAX
+            ));
+        }
         let orig_len = checked_snaplen(packet_data.len(), "PCAP")?;
         let packet = PcapPacket::new(
             Duration::from_nanos(ts_nanos_total),
@@ -244,36 +823,7 @@ where
             .map_err(|error| alloc::format!("Failed to write PCAPNG interface block: {}", error))?;
     }
 
-    if !hosts.is_empty() {
-        let mut records = Vec::with_capacity(hosts.len());
-        for (name, ip) in hosts {
-            if name.is_empty() || is_synthetic_reverse_host_name(name) {
-                continue;
-            }
-            let record = match ip {
-                IpAddr::V4(ipv4) => Record::Ipv4(Ipv4Record {
-                    ip_addr: *ipv4,
-                    names: vec![Cow::Borrowed(name.as_str())],
-                }),
-                IpAddr::V6(ipv6) => Record::Ipv6(Ipv6Record {
-                    ip_addr: *ipv6,
-                    names: vec![Cow::Borrowed(name.as_str())],
-                }),
-            };
-            records.push(record);
-        }
-        if !records.is_empty() {
-            let name_resolution_block = NameResolutionBlock {
-                records,
-                options: vec![],
-            };
-            writer
-                .write_block(&name_resolution_block.into_block())
-                .map_err(|error| {
-                    alloc::format!("Failed to write PCAPNG name resolution block: {}", error)
-                })?;
-        }
-    }
+    write_pcapng_nrb(&mut writer, hosts)?;
 
     for (packet_data, ts_nanos_total, comment, linktype) in frames {
         let original_len = checked_snaplen(packet_data.len(), "PCAPNG")?;

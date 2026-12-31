@@ -142,8 +142,13 @@ pub fn build_sctp_payload(
 ) -> Result<(Vec<u8>, u8), CompilerError> {
     let src_port = ctx.src_port;
     let dst_port = ctx.dst_port;
-    let vtag = params.vtag.unwrap_or(0);
     let tsn = ctx.seq.unwrap_or(1000);
+
+    // Resolve chunk type first so RFC 9260 verification tag defaults align with INIT/INIT_ACK.
+    let raw_chunk = params.chunk.as_deref().unwrap_or("init");
+    let chunk_type = raw_chunk.to_ascii_uppercase().replace(['_', '-'], "");
+    let default_vtag = if chunk_type == "INIT" { 0 } else { 0x1234_5678 };
+    let vtag = params.vtag.unwrap_or(default_vtag);
 
     // 12-byte SCTP Common Header
     let mut sctp_packet = Vec::with_capacity(64 + payload.len());
@@ -153,8 +158,6 @@ pub fn build_sctp_payload(
     sctp_packet.extend_from_slice(&0_u32.to_be_bytes()); // Checksum placeholder
 
     // Build Chunk
-    let raw_chunk = params.chunk.as_deref().unwrap_or("init");
-    let chunk_type = raw_chunk.to_ascii_uppercase().replace(['_', '-'], "");
     match chunk_type.as_str() {
         "DATA" => {
             let stream = params.stream.unwrap_or(0);
@@ -272,11 +275,16 @@ pub fn build_sctp_payload(
             sctp_packet.extend_from_slice(&4_u16.to_be_bytes());
         }
         "COOKIEECHO" => {
-            let chunk_len = checked_sctp_u16(4usize.saturating_add(payload.len()), "COOKIE_ECHO")?;
+            let cookie: &[u8] = if payload.is_empty() {
+                b"FACOOKIE"
+            } else {
+                payload
+            };
+            let chunk_len = checked_sctp_u16(4usize.saturating_add(cookie.len()), "COOKIE_ECHO")?;
             sctp_packet.push(10);
             sctp_packet.push(0);
             sctp_packet.extend_from_slice(&chunk_len.to_be_bytes());
-            sctp_packet.extend_from_slice(payload);
+            sctp_packet.extend_from_slice(cookie);
             pad_sctp_4(&mut sctp_packet);
         }
         "COOKIEACK" => {
@@ -343,6 +351,7 @@ mod tests {
             l2: &l2,
             l3: &l3,
             l4: &l4,
+            src_is_server: false,
         };
         let (pkt, proto) = build_sctp_payload(&ctx, &SctpParams::default(), &[]).unwrap();
         assert_eq!(proto, 132);
@@ -369,6 +378,7 @@ mod tests {
             l2: &l2,
             l3: &l3,
             l4: &l4,
+            src_is_server: false,
         };
         let p_v2 = SctpParams {
             chunk: Some(alloc::string::String::from("shutdownack")),
@@ -425,6 +435,7 @@ mod tests {
             l2: &l2,
             l3: &l3,
             l4: &l4,
+            src_is_server: false,
         };
         let data_p = SctpParams {
             chunk: Some(alloc::string::String::from("data")),
@@ -465,5 +476,47 @@ mod tests {
         .unwrap();
         assert_eq!(l7_sctp[12], 0);
         assert_eq!(&l7_sctp[16..20], &777_u32.to_be_bytes());
+    }
+
+    #[test]
+    fn test_sctp_default_vtag_and_cookie_alignment() {
+        let l2 = L2Modifiers::default();
+        let l3 = L3Modifiers::default();
+        let l4 = L4Modifiers::default();
+        let ctx = WireContext {
+            src_ip: "10.0.0.1".parse().unwrap(),
+            dst_ip: "10.0.0.2".parse().unwrap(),
+            src_mac: [0; 6],
+            dst_mac: [0; 6],
+            transport: None,
+            src_port: 38412,
+            dst_port: 38412,
+            seq: None,
+            ack: None,
+            l2: &l2,
+            l3: &l3,
+            l4: &l4,
+            src_is_server: false,
+        };
+        let (init_pkt, _) = build_sctp_payload(&ctx, &SctpParams::default(), &[]).unwrap();
+        assert_eq!(&init_pkt[4..8], &0_u32.to_be_bytes());
+        assert_eq!(&init_pkt[16..20], &0x1234_5678_u32.to_be_bytes());
+
+        let initack_p = SctpParams {
+            chunk: Some(alloc::string::String::from("initack")),
+            ..SctpParams::default()
+        };
+        let (initack_pkt, _) = build_sctp_payload(&ctx, &initack_p, &[]).unwrap();
+        assert_eq!(&initack_pkt[4..8], &0x1234_5678_u32.to_be_bytes());
+        assert_eq!(&initack_pkt[16..20], &0x1234_5678_u32.to_be_bytes());
+        assert_eq!(&initack_pkt[36..44], b"FACOOKIE");
+
+        let ce_p = SctpParams {
+            chunk: Some(alloc::string::String::from("cookieecho")),
+            ..SctpParams::default()
+        };
+        let (ce_pkt, _) = build_sctp_payload(&ctx, &ce_p, &[]).unwrap();
+        assert_eq!(&ce_pkt[4..8], &0x1234_5678_u32.to_be_bytes());
+        assert_eq!(&ce_pkt[16..24], b"FACOOKIE");
     }
 }

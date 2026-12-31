@@ -23,6 +23,8 @@ Register-ArgumentCompleter -Native -CommandName frameassembly -ScriptBlock {
     $reverseFlags = @(
         @{ Name = '-c';             Description = 'Interactively select confidential categories to obfuscate or cut [Y/n]' }
         @{ Name = '--confidential'; Description = 'Interactively select confidential categories to obfuscate or cut [Y/n]' }
+        @{ Name = '--key';          Description = 'Load a 64-hex Crypto-PAn keyfile (requires -c)' }
+        @{ Name = '--save-key';     Description = 'Save a newly generated 64-hex Crypto-PAn keyfile (requires -c)' }
     )
 
     $elements = $commandAst.CommandElements
@@ -81,6 +83,7 @@ Register-ArgumentCompleter -Native -CommandName frameassembly -ScriptBlock {
     $posCount = 0
     $skipNext = $false
     $hasOutputFlag = $false
+    $hasKeyFlag = $false
     $prevToken = ''
     for ($i = 1; $i -lt $argIndex; $i++) {
         $token = $elements[$i].Extent.Text
@@ -96,6 +99,15 @@ Register-ArgumentCompleter -Native -CommandName frameassembly -ScriptBlock {
         }
         if ($token.StartsWith('--output=') -or ($token.StartsWith('-o') -and $token.Length -gt 2)) {
             $hasOutputFlag = $true
+            continue
+        }
+        if ($token -eq '--key' -or $token -eq '--save-key') {
+            $hasKeyFlag = $true
+            $skipNext = $true
+            continue
+        }
+        if ($token.StartsWith('--key=') -or $token.StartsWith('--save-key=')) {
+            $hasKeyFlag = $true
             continue
         }
         if ($token.StartsWith('-')) {
@@ -115,6 +127,14 @@ Register-ArgumentCompleter -Native -CommandName frameassembly -ScriptBlock {
         }
         return
     }
+    if ($prevToken -eq '--key' -or $prevToken -eq '--save-key') {
+        Get-ChildItem -Path "${wordToComplete}*" -ErrorAction SilentlyContinue | ForEach-Object {
+            $itemVal = if ($wordToComplete.Contains([IO.Path]::DirectorySeparatorChar) -or $wordToComplete.Contains('/')) { $_.FullName } else { $_.Name }
+            $kind = if ($_.PSIsContainer) { 'ProviderContainer' } else { 'ProviderItem' }
+            [System.Management.Automation.CompletionResult]::new($itemVal, $_.Name, $kind, $_.FullName)
+        }
+        return
+    }
 
     if ($wordToComplete.StartsWith('--output=')) {
         $valuePrefix = $wordToComplete.Substring('--output='.Length)
@@ -122,6 +142,17 @@ Register-ArgumentCompleter -Native -CommandName frameassembly -ScriptBlock {
             Complete-FilteredPaths $valuePrefix @('.frasm') '--output='
         } elseif ($null -eq $sub -or @('show', 'update') -notcontains $sub) {
             Complete-FilteredPaths $valuePrefix @('.pcap', '.pcapng') '--output='
+        }
+        return
+    }
+    if ($wordToComplete.StartsWith('--key=') -or $wordToComplete.StartsWith('--save-key=')) {
+        $eqIdx = $wordToComplete.IndexOf('=')
+        $resPrefix = $wordToComplete.Substring(0, $eqIdx + 1)
+        $valPrefix = $wordToComplete.Substring($eqIdx + 1)
+        Get-ChildItem -Path "${valPrefix}*" -ErrorAction SilentlyContinue | ForEach-Object {
+            $itemVal = if ($valPrefix.Contains([IO.Path]::DirectorySeparatorChar) -or $valPrefix.Contains('/')) { $_.FullName } else { $_.Name }
+            $kind = if ($_.PSIsContainer) { 'ProviderContainer' } else { 'ProviderItem' }
+            [System.Management.Automation.CompletionResult]::new("${resPrefix}${itemVal}", $_.Name, $kind, $_.FullName)
         }
         return
     }
@@ -149,7 +180,11 @@ Register-ArgumentCompleter -Native -CommandName frameassembly -ScriptBlock {
         }
         'reverse' {
             Complete-Items $globalFlags $wordToComplete
-            Complete-Items $reverseFlags $wordToComplete
+            if ($hasKeyFlag) {
+                Complete-Items ($reverseFlags | Where-Object { $_.Name -in @('-c', '--confidential') }) $wordToComplete
+            } else {
+                Complete-Items $reverseFlags $wordToComplete
+            }
             if (-not $hasOutputFlag) {
                 Complete-Items $outputFlags $wordToComplete
             }

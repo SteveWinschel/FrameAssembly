@@ -3,16 +3,17 @@ title: "FrameAssembly Documentation"
 description: "Offline, rootless compiler and reverse decompiler between .frasm code and .pcap/.pcapng captures across 1,175 native L2-L7 protocols."
 ---
 
-**FrameAssembly** (`v3.9.2`, MIT License) is a language and CLI tool for networking and cybersecurity practitioners who need deterministic `.pcap` and `.pcapng` captures without gluing together ad-hoc packet-crafting scripts or clicking through GUI editors.
+**FrameAssembly** (`v4.0.0`, MIT License) is a language and CLI tool for networking and cybersecurity practitioners who need deterministic `.pcap` and `.pcapng` captures without gluing together ad-hoc packet-crafting scripts or clicking through GUI editors.
 
 Write concise `.frasm` code using plain networking keywords, compile it offline and rootless (no `libpcap`, raw sockets, or `sudo`) for Wireshark, `tshark`, `tcpreplay`, Suricata, Zeek, Checkmk, and Zabbix — or reverse existing `.pcap` / `.pcapng` traces back into `.frasm` code to anonymize, edit, and recompile them.
 
 ## Why FrameAssembly?
 
 - **1,175 Native Protocols:** `221` Layer 2, `138` Layer 3, `8` Layer 4, and `808` Layer 7 protocols — every one compiles with zero mandatory modifiers (`a -> b <proto>`), including standalone `eth`, `llc`, and `rawip` fallbacks plus multi-IDB `.pcapng` `LINUX_SLL2` (`276`) DMTF MCTP (`mctp`, `mctpc`, `pldm`, `spdm`, `nvmemi`).
-- **Two-Way Compilation:** Compile `.frasm` code into classic `.pcap` or nanosecond `.pcapng`, and decompile `.pcap` / `.pcapng` captures across `22` normalized linktypes (`23` DLT codes) back into editable `.frasm` with `frameassembly reverse`.
+- **Two-Way Streaming Compilation:** Compile `.frasm` code into classic `.pcap` or nanosecond `.pcapng`, and decompile `.pcap` / `.pcapng` captures across `22` normalized linktypes (`23` DLT codes) back into editable `.frasm` with `frameassembly reverse` — unlimited streaming on the native CLI (`100,000` frames / `256 MiB` guardrails on WebAssembly).
+- **Modular `v4.0.0` Language:** Optional `config { ... }` block (`use` across `10` modules / `16` explicit flows + `use std`, flat `import`, `randomseed`, `default*`, `capturestart`, `maxmtu`, `typing static`, `implicitsweep`), `random` values, `repeat` (exact byte+wait copies) vs `iterate` (stateful re-execution) vs `sweep` (`a..b` ranges), and `14` optional flow parameter types.
 - **Stateful L4 & Fault Injection:** Automatic L2–L7 lengths, checksums, 4-tuple TCP `seq`/`acknum` math, reply-port swapping, SCTP `vtag`/`tsn` tracking, universal `transport sctp|dccp|udplite` carriers, and `badfcs` / `badipchecksum` / `badchecksum` overrides.
-- **Interactive 5-Category Redaction:** `frameassembly reverse -c` (`--confidential`) prompts `[Y/n]` per detected category in a terminal (Crypto-PAn IPs/subnets, HMAC MACs, L7 hostnames/IDs, credentials, and payloads) so you can sanitize customer captures into auditable `.frasm` before sharing.
+- **Interactive 5-Category Redaction:** `frameassembly reverse -c` (`--confidential`, plus reusable `--save-key`/`--key` Crypto-PAn keyfiles and `-c`-only IPv6 Solicited-Node Multicast redaction) prompts `[Y/n]` per detected category in a terminal so you can sanitize customer captures into auditable `.frasm` before sharing.
 - **Offline, Rootless & Browser-Ready:** Runs locally as a single binary or inside the browser at [frameassembly-lang.dev](https://frameassembly-lang.dev/) and the VS Code extension with zero elevated privileges.
 
 ## A Quick Taste
@@ -55,11 +56,11 @@ frameassembly reverse test.pcap -o edited.frasm
 ## AI Prompts & Datasets
 
 - **3-Tier Prompt Context & JSON Schema:** Point prompts and RAG tools at [`llms.txt`](https://frameassembly-lang.dev/llms.txt) (discovery index), [`llms-small.txt`](https://github.com/SteveWinschel/FrameAssembly/blob/main/llms-small.txt) (`~12K–15K`-token core vibecoding reference), [`llms-full.txt`](https://frameassembly-lang.dev/llms-full.txt) (complete `1,175`-protocol prompt reference), or [`datasets/protocols.json`](https://github.com/SteveWinschel/FrameAssembly/blob/main/datasets/protocols.json) (typed JSON catalog for all `1,175` protocols).
-- **Training & RLVR Dataset:** Train or benchmark models on the `55,000`-row, `7`-config / `13`-split ChatML SFT, DPO compiler-repair, and RLVR [FrameAssembly AI Dataset](https://huggingface.co/datasets/SteveWinschel/frameassembly-ai-dataset).
+- **Training & RLVR Dataset:** Train or benchmark models on the `60,000`-row, `7`-config / `13`-split ChatML SFT, DPO compiler-repair, and RLVR [FrameAssembly AI Dataset](https://huggingface.co/datasets/SteveWinschel/frameassembly-ai-dataset).
 
 ## Format Note
 
-FrameAssembly `.frasm` (`text/vnd.frameassembly`) uses `//` comments, `host` / optional `flow` / `repeat` / `compile` blocks, and `->` / `<-` frame statements. It is unrelated to x86 Flat Assembler (`.fasm`, `;` comments) and FPGA FASM (`#` comments).
+FrameAssembly `.frasm` (`text/vnd.frameassembly`) uses `//` comments, optional `config` / `host` / optional `flow` / `repeat` / `iterate` / `sweep` / `compile` blocks, and `->` / `<-` frame statements. It is unrelated to x86 Flat Assembler (`.fasm`, `;` comments) and FPGA FASM (`#` comments).
 
 ## Project Status & License
 

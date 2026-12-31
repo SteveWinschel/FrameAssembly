@@ -12,7 +12,7 @@ pub(crate) mod keywords;
 /// Represents all lexical tokens recognized by the FrameAssembly DSL.
 ///
 /// The lexer ignores whitespace, UTF-8 BOM, and single-line `//` comments. All non-structural
-/// built-in keywords collapse into [`Token::Kw`] so the enum stays compact (`31` variants) and
+/// built-in keywords collapse into [`Token::Kw`] so the enum stays compact (`33` variants) and
 /// zero-copy (`Copy`).
 ///
 /// # Examples
@@ -22,6 +22,7 @@ pub(crate) mod keywords;
 /// let token = Token::Host;
 /// assert_eq!(token, Token::Host);
 /// ```
+#[non_exhaustive]
 #[derive(Logos, Debug, PartialEq, Clone, Copy)]
 #[logos(skip r"[ \t\r\n\f\u{feff}]+")]
 #[logos(skip r"//[^\r\n]*")]
@@ -81,6 +82,13 @@ pub enum Token<'a> {
     /// `,`
     #[token(",")]
     Comma,
+    /// `..` inclusive range operator.
+    #[token("..")]
+    DotDot,
+    /// `/` CIDR prefix separator (`/*` and `*/` are rejected as unsupported block comments).
+    #[token("/")]
+    #[regex(r"/\*|\*/", reject_block_comment)]
+    Slash,
     /// Strict-lowercase `[a-z0-9]+` built-in protocol, modifier, or value keyword.
     Kw(&'a str),
     /// User-defined identifier (allows uppercase, `_`, and internal `-`, stopping before `->`).
@@ -96,7 +104,7 @@ pub enum Token<'a> {
     )]
     #[regex(r"[0-9]+\.[0-9]+\.[0-9]+\.[0-9]+", priority = 5)]
     #[regex(
-        r"::[0-9a-fA-F:.]*|[0-9a-fA-F]{1,4}:[0-9a-fA-F.]*:[0-9a-fA-F:.]*",
+        r"::[0-9a-fA-F:]*(\.[0-9a-fA-F:]+)*|[0-9a-fA-F]{1,4}:[0-9a-fA-F]*:[0-9a-fA-F:]*(\.[0-9a-fA-F:]+)*",
         priority = 2
     )]
     IpAddress(&'a str),
@@ -112,8 +120,8 @@ pub enum Token<'a> {
     /// SNMP OID
     #[regex(r"\.?[0-9]+(\.[0-9]+)*", priority = 3)]
     OidStr(&'a str),
-    /// Numeric literal (supports decimal and hex integers)
-    #[regex(r"-?[0-9]+|0[xX][0-9a-fA-F]+", priority = 4)]
+    /// Numeric literal (supports decimal and signed/unsigned hex integers)
+    #[regex(r"-?([0-9]+|0[xX][0-9a-fA-F]+)", priority = 4)]
     Number(&'a str),
 }
 
@@ -153,6 +161,12 @@ impl<'a> Token<'a> {
     }
 }
 
+/// Rejects 2-byte `/*` and `*/` block-comment delimiters so they emit explicit `LexError`s
+/// instead of being split around `Token::Slash`.
+fn reject_block_comment<'a>(_lex: &mut logos::Lexer<'a, Token<'a>>) -> Option<()> {
+    None
+}
+
 /// Scans a double-quoted `.frasm` string literal iteratively without recursive `logos` DFA frames.
 fn lex_string_lit<'a>(lex: &mut logos::Lexer<'a, Token<'a>>) -> Option<&'a str> {
     let rem = lex.remainder().as_bytes();
@@ -179,6 +193,12 @@ fn expand_lex_error_span(input: &str, span: std::ops::Range<usize>) -> (usize, u
     if bytes.first() == Some(&b'-')
         && start >= 2
         && input.as_bytes().get(start - 2..start) == Some(b"<-".as_slice())
+    {
+        return (start - 2, 3);
+    }
+    if bytes.first() == Some(&b'=')
+        && start >= 2
+        && input.as_bytes().get(start - 2..start) == Some(b"..".as_slice())
     {
         return (start - 2, 3);
     }

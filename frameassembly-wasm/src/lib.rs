@@ -1,31 +1,41 @@
 //! WebAssembly bindings, PCAP/PCAPNG-to-`.frasm` decompiler, frame inspector, symbol analyzer,
-//! and UTF-16 IDE diagnostics for the FrameAssembly (`.frasm`) network packet synthesis compiler.
+//! multi-module virtual project loader, and UTF-16 IDE diagnostics for the FrameAssembly (`.frasm`)
+//! network packet synthesis compiler.
 //!
-//! This crate exposes `validate_frasm` (`validateFrasm`), `inspect_frasm` (`inspectFrasm`),
-//! `compile_frasm_to_pcap` (`compileFrasmToPcap`), `compile_frasm_to_pcapng` (`compileFrasm`),
-//! `reverse_pcap` (`reversePcap`), `analyzeFrasmSymbols`, and `getFrasmLanguageData` to browser
-//! environments, VS Code Desktop and Web extensions, Node.js test harnesses, and web-based code
-//! editors (Monaco, CodeMirror, VS Code Web) via `wasm-bindgen`. It compiles `.frasm`
-//! specifications across all 1,175 native Layer 2 through Layer 7 protocols (`221` L2, `138` L3,
-//! `8` L4, `808` L7) into classic `.pcap` and nanosecond-resolution `PCAPNG` byte arrays
-//! (`Uint8Array`), decompiles binary `.pcap` and `.pcapng` packet captures back into lowercase
-//! `.frasm` code in memory via [`frameassembly::reverse::reverse_pcap_bytes`], delegates frame
-//! dissection to [`frameassembly::inspect::summarize_frame`], exposes zero-drift protocol and
-//! modifier metadata from [`frameassembly::ast::registry`], serializes structured JS outputs as
-//! plain objects (`serialize_maps_as_objects(true)`), enforces bounded browser input sizes
-//! ([`MAX_WASM_SOURCE_BYTES`] and [`MAX_WASM_PCAP_BYTES`]), and maps compiler diagnostic byte spans
-//! (including LF, CRLF, and bare CR line breaks) into zero-based UTF-16 line and column coordinates.
+//! This crate exposes `validate_frasm` (`validateFrasm`), `validate_frasm_project`
+//! (`validateFrasmProject`), `inspect_frasm` (`inspectFrasm`), `inspect_frasm_paged`
+//! (`inspectFrasmPaged`), `compile_frasm_to_pcap` (`compileFrasmToPcap`),
+//! `compile_frasm_to_pcap_with_seed` (`compileFrasmToPcapWithSeed`), `compile_frasm_to_pcapng`
+//! (`compileFrasm`), `compile_frasm_with_seed` (`compileFrasmWithSeed`),
+//! `compile_frasm_project_to_pcapng` (`compileFrasmProjectToPcapng`),
+//! `compile_frasm_project_to_pcap` (`compileFrasmProjectToPcap`), `reverse_pcap` (`reversePcap`),
+//! `analyzeFrasmSymbols`, and `getFrasmLanguageData` to browser environments, VS Code Desktop and
+//! Web extensions, Node.js test harnesses, and web-based code editors via `wasm-bindgen`.
+//!
+//! It compiles `.frasm` specifications across all 1,175 native Layer 2 through Layer 7 protocols
+//! (`221` L2, `138` L3, `8` L4, `808` L7) into classic `.pcap` and nanosecond-resolution `PCAPNG`
+//! byte arrays (`Uint8Array`), retains browser safety guardrails ([`CompileLimits::WASM`],
+//! [`MAX_WASM_SOURCE_BYTES`], and [`MAX_WASM_PCAP_BYTES`]), surfaces compiler warnings without
+//! blocking compilation, supports lazy paged frame previews, resolves flat virtual `import` maps
+//! via [`frameassembly::linker::load_virtual_project`], and maps diagnostic byte spans (including
+//! LF, CRLF, and bare CR line breaks) into zero-based UTF-16 line and column coordinates.
 
 use core::net::IpAddr;
+use std::collections::{BTreeMap, HashMap, HashSet};
 
 use frameassembly::ast::TransportProto;
 use frameassembly::ast::registry::{
     ALL_PROTOCOLS, SNMP_VALUE_KEYWORDS, STRUCTURAL_KEYWORDS, TIME_UNITS, TransportClass,
     UNIVERSAL_MODIFIERS,
 };
-use frameassembly::backend::compile_program_with_metadata;
+use frameassembly::backend::{
+    CompileOptions, CompiledFrame, FrameSink, compile_program_with_options,
+    stream_program_with_sink,
+};
+use frameassembly::error::{CompilerError, CompilerWarning};
 use frameassembly::inspect::summarize_frame_with_linktype;
-use frameassembly::parser::parse_program;
+use frameassembly::linker::load_virtual_project;
+use frameassembly::parser::{CompileLimits, parse_program};
 use frameassembly::pcap::{
     serialize_classic_pcap_with_linktypes, serialize_pcapng, serialize_pcapng_with_linktypes,
 };
@@ -51,8 +61,15 @@ export interface IdeDiagnostic {
     start_col: number;
     end_line: number;
     end_col: number;
+    severity: "error" | "warning";
+    file?: string;
     message: string;
     help?: string;
+}
+
+export interface PagedPacketPreviews {
+    totalPackets: number;
+    previews: PacketPreview[];
 }
 
 export interface IdeRange {
@@ -151,10 +168,25 @@ pub struct IdeDiagnostic {
     pub end_line: u32,
     /// Zero-based ending UTF-16 column offset.
     pub end_col: u32,
-    /// Primary diagnostic error message.
+    /// Diagnostic severity (`"error"` or `"warning"`).
+    pub severity: String,
+    /// Optional originating file path for multi-file virtual project diagnostics.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub file: Option<String>,
+    /// Primary diagnostic message.
     pub message: String,
     /// Optional plain-English remediation hint (including keyword typo quick-fix hints).
     pub help: Option<String>,
+}
+
+/// Paginated packet preview slice returned by [`inspect_frasm_paged_data`] with lazy hex formatting.
+#[derive(Debug, Clone, PartialEq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct PagedPacketPreviews {
+    /// Total number of frames synthesized for the full program.
+    pub total_packets: usize,
+    /// Packet previews formatted strictly for the requested `[offset, offset + limit)` window.
+    pub previews: Vec<PacketPreview>,
 }
 
 /// Zero-based UTF-16 source span used for IDE document symbols and go-to-definition targets.
@@ -402,6 +434,61 @@ fn check_source_size(source: &str) -> Result<(), String> {
     Ok(())
 }
 
+/// Enforces [`MAX_WASM_SOURCE_BYTES`] across the entry file and all virtual imported files combined.
+fn check_project_source_size(
+    entry_src: &str,
+    virtual_files: &BTreeMap<String, String>,
+) -> Result<(), String> {
+    let total_bytes = virtual_files
+        .values()
+        .fold(entry_src.len(), |acc, src| acc.saturating_add(src.len()));
+    if total_bytes > MAX_WASM_SOURCE_BYTES {
+        return Err(format!(
+            "Project source inputs ({total_bytes} bytes) exceed maximum supported WebAssembly size ({MAX_WASM_SOURCE_BYTES} bytes)"
+        ));
+    }
+    Ok(())
+}
+
+/// Deserializes a plain JavaScript object (`Record<string, string>`) into a [`BTreeMap`],
+/// treating `null` and `undefined` as an empty virtual file map.
+fn parse_virtual_files_js(virtual_files_js: JsValue) -> Result<BTreeMap<String, String>, JsError> {
+    if virtual_files_js.is_null() || virtual_files_js.is_undefined() {
+        return Ok(BTreeMap::new());
+    }
+    serde_wasm_bindgen::from_value::<BTreeMap<String, String>>(virtual_files_js)
+        .map_err(|err| JsError::new(&format!("Invalid virtual files map: {err}")))
+}
+
+/// Builds a single-line oversized-input [`IdeDiagnostic`] without scanning the full buffer.
+fn make_size_error_diagnostic(
+    source: &str,
+    file: Option<String>,
+    size_error: String,
+) -> IdeDiagnostic {
+    let mut preview_end = source.len().min(64);
+    while preview_end > 0 && !source.is_char_boundary(preview_end) {
+        preview_end -= 1;
+    }
+    if let Some(newline_pos) = source[..preview_end].find(['\r', '\n']) {
+        preview_end = newline_pos;
+    }
+    let end_col = source[..preview_end].encode_utf16().count() as u32;
+    IdeDiagnostic {
+        start_line: 0,
+        start_col: 0,
+        end_line: 0,
+        end_col,
+        severity: "error".to_string(),
+        file,
+        message: size_error,
+        help: Some(
+            "Split large specifications into smaller .frasm files or use the native frameassembly CLI."
+                .to_string(),
+        ),
+    }
+}
+
 /// Enforces [`MAX_WASM_PCAP_BYTES`] on incoming `.pcap`/`.pcapng` capture buffers.
 fn check_pcap_size(pcap_bytes: &[u8]) -> Result<(), ReversePcapError> {
     if pcap_bytes.len() > MAX_WASM_PCAP_BYTES {
@@ -483,11 +570,25 @@ fn non_empty_end_byte(source: &str, start_byte: usize, raw_len: usize) -> usize 
     safe_start.saturating_add(step).min(source.len())
 }
 
-/// Builds an [`IdeDiagnostic`] from clamped UTF-8 byte offsets `[start_byte, end_byte)`.
+/// Builds an error-severity [`IdeDiagnostic`] from clamped UTF-8 byte offsets `[start_byte, end_byte)`.
+#[cfg(test)]
 fn make_diagnostic(
     source: &str,
     start_byte: usize,
     end_byte: usize,
+    message: String,
+    help: Option<String>,
+) -> IdeDiagnostic {
+    make_diagnostic_with_meta(source, start_byte, end_byte, "error", None, message, help)
+}
+
+/// Builds an [`IdeDiagnostic`] with explicit severity (`"error"` / `"warning"`) and optional file path.
+fn make_diagnostic_with_meta(
+    source: &str,
+    start_byte: usize,
+    end_byte: usize,
+    severity: &str,
+    file: Option<String>,
     message: String,
     help: Option<String>,
 ) -> IdeDiagnostic {
@@ -497,56 +598,129 @@ fn make_diagnostic(
         start_col: range.start_col,
         end_line: range.end_line,
         end_col: range.end_col,
+        severity: severity.to_string(),
+        file,
         message,
         help,
     }
 }
 
-/// Extracts span coordinates and remediation hints from a `miette::Diagnostic` and appends an [`IdeDiagnostic`].
-fn push_diagnostic(source: &str, err: &dyn Diagnostic, diagnostics: &mut Vec<IdeDiagnostic>) {
+/// Extracts span coordinates, originating file metadata, and remediation hints from a
+/// [`CompilerError`] and appends an `"error"`-severity [`IdeDiagnostic`].
+fn push_compiler_error(
+    default_source: &str,
+    err: &CompilerError,
+    diagnostics: &mut Vec<IdeDiagnostic>,
+) {
     let message = err.to_string();
     let help = err.help().map(|help_text| help_text.to_string());
+    let file = err.file().map(ToString::to_string);
+    let source = err.src().unwrap_or(default_source);
 
     if let Some(mut labels) = err.labels()
         && let Some(span) = labels.next()
     {
         let start_byte = span.offset().min(source.len());
         let end_byte = non_empty_end_byte(source, start_byte, span.len());
-        diagnostics.push(make_diagnostic(source, start_byte, end_byte, message, help));
+        diagnostics.push(make_diagnostic_with_meta(
+            source, start_byte, end_byte, "error", file, message, help,
+        ));
     } else {
         let end_byte = non_empty_end_byte(source, 0, 0);
-        diagnostics.push(make_diagnostic(source, 0, end_byte, message, help));
+        diagnostics.push(make_diagnostic_with_meta(
+            source, 0, end_byte, "error", file, message, help,
+        ));
     }
 }
 
+/// Appends a non-blocking `"warning"`-severity [`IdeDiagnostic`] from a [`CompilerWarning`],
+/// using `source` (the originating file's text) so UTF-16 spans stay exact across imports.
+fn push_compiler_warning(
+    source: &str,
+    file: Option<String>,
+    warning: &CompilerWarning,
+    diagnostics: &mut Vec<IdeDiagnostic>,
+) {
+    let start_byte = warning.span.0.min(source.len());
+    let end_byte = non_empty_end_byte(source, start_byte, warning.span.1);
+    diagnostics.push(make_diagnostic_with_meta(
+        source,
+        start_byte,
+        end_byte,
+        "warning",
+        file,
+        warning.message.clone(),
+        warning.help.clone(),
+    ));
+}
+
 /// Validates `.frasm` source via `< 1 ms` lexer, parser, and semantic checks, returning typed
-/// [`IdeDiagnostic`] entries without synthesizing wire packet buffers.
+/// [`IdeDiagnostic`] entries (`"error"` and non-blocking `"warning"`) without synthesizing wire frames.
 pub fn validate_frasm_to_diagnostics(source: &str) -> Vec<IdeDiagnostic> {
     if let Err(size_error) = check_source_size(source) {
-        let mut preview_end = source.len().min(64);
-        while preview_end > 0 && !source.is_char_boundary(preview_end) {
-            preview_end -= 1;
-        }
-        if let Some(newline_pos) = source[..preview_end].find(['\r', '\n']) {
-            preview_end = newline_pos;
-        }
-        let end_col = source[..preview_end].encode_utf16().count() as u32;
-        return vec![IdeDiagnostic {
-            start_line: 0,
-            start_col: 0,
-            end_line: 0,
-            end_col,
-            message: size_error,
-            help: Some(
-                "Split large specifications into smaller .frasm files or use the native frameassembly CLI."
-                    .to_string(),
-            ),
-        }];
+        return vec![make_size_error_diagnostic(source, None, size_error)];
     }
 
     let mut diagnostics = Vec::new();
-    if let Err(err) = parse_program(source) {
-        push_diagnostic(source, &err, &mut diagnostics);
+    match parse_program(source) {
+        Ok(program) => {
+            for warning in &program.warnings {
+                push_compiler_warning(source, warning.file.clone(), warning, &mut diagnostics);
+            }
+        }
+        Err(err) => push_compiler_error(source, &err, &mut diagnostics),
+    }
+    diagnostics
+}
+
+/// Validates a multi-file virtual `.frasm` project via [`load_virtual_project`] under
+/// [`CompileLimits::WASM`], returning per-file `"error"` and `"warning"` diagnostics.
+pub fn validate_frasm_project_to_diagnostics(
+    entry_name: &str,
+    entry_src: &str,
+    virtual_files: &BTreeMap<String, String>,
+    allow_library: bool,
+) -> Vec<IdeDiagnostic> {
+    if let Err(size_error) = check_project_source_size(entry_src, virtual_files) {
+        return vec![make_size_error_diagnostic(
+            entry_src,
+            Some(entry_name.to_string()),
+            size_error,
+        )];
+    }
+
+    let mut diagnostics = Vec::new();
+    match load_virtual_project(
+        entry_name,
+        entry_src,
+        virtual_files,
+        allow_library,
+        CompileLimits::WASM,
+    ) {
+        Ok(project) => {
+            let merge_res = project.with_program(|program| {
+                for warning in &program.warnings {
+                    let file = warning
+                        .file
+                        .clone()
+                        .or_else(|| Some(project.entry_file.clone()));
+                    let source = file
+                        .as_deref()
+                        .and_then(|target| {
+                            project
+                                .files()
+                                .find(|(path, _)| *path == target)
+                                .map(|(_, content)| content)
+                        })
+                        .unwrap_or(entry_src);
+                    push_compiler_warning(source, file, warning, &mut diagnostics);
+                }
+            });
+            if let Err(err) = merge_res {
+                push_compiler_error(entry_src, &err, &mut diagnostics);
+            }
+        }
+        Err(err) => push_compiler_error(entry_src, &err, &mut diagnostics),
     }
     diagnostics
 }
@@ -568,6 +742,38 @@ pub fn validate_frasm(source: &str) -> Result<JsValue, JsError> {
 #[wasm_bindgen(js_name = validateFrasm, unchecked_return_type = "IdeDiagnostic[]")]
 pub fn validate_frasm_js(source: &str) -> Result<JsValue, JsError> {
     validate_frasm(source)
+}
+
+/// Validates a multi-file virtual `.frasm` project (`entry_name`, `entry_src`, `virtual_files_js`,
+/// `allow_library`) under [`CompileLimits::WASM`] and returns per-file UTF-16 diagnostics.
+///
+/// # Errors
+/// Returns a JavaScript `Error` if `virtual_files_js` is not a string map or serialization fails.
+#[wasm_bindgen(unchecked_return_type = "IdeDiagnostic[]")]
+pub fn validate_frasm_project(
+    entry_name: &str,
+    entry_src: &str,
+    virtual_files_js: JsValue,
+    allow_library: bool,
+) -> Result<JsValue, JsError> {
+    let virtual_files = parse_virtual_files_js(virtual_files_js)?;
+    let diagnostics =
+        validate_frasm_project_to_diagnostics(entry_name, entry_src, &virtual_files, allow_library);
+    Ok(serialize_to_js_object(&diagnostics)?)
+}
+
+/// Validates a multi-file virtual `.frasm` project (`validateFrasmProject` camelCase alias).
+///
+/// # Errors
+/// Returns a JavaScript `Error` if `virtual_files_js` is not a string map or serialization fails.
+#[wasm_bindgen(js_name = validateFrasmProject, unchecked_return_type = "IdeDiagnostic[]")]
+pub fn validate_frasm_project_js(
+    entry_name: &str,
+    entry_src: &str,
+    virtual_files_js: JsValue,
+    allow_library: bool,
+) -> Result<JsValue, JsError> {
+    validate_frasm_project(entry_name, entry_src, virtual_files_js, allow_library)
 }
 
 /// Lightweight lexical token kind used by fault-tolerant IDE symbol extraction.
@@ -683,13 +889,46 @@ fn is_valid_symbol_ident(word: &str) -> bool {
     !prev_hyphen
 }
 
-/// Computes the effective lowercase colon-hex MAC address for the `host_index`-th host declaration.
+/// Returns `true` when `raw` matches a colon-, hyphen-, or Cisco dotted-quad MAC literal.
+fn is_mac_literal(raw: &str) -> bool {
+    let colon = raw.len() == 17
+        && raw.as_bytes().iter().enumerate().all(|(i, b)| {
+            if (i + 1).is_multiple_of(3) {
+                *b == b':'
+            } else {
+                b.is_ascii_hexdigit()
+            }
+        });
+    let hyphen = raw.len() == 17
+        && raw.as_bytes().iter().enumerate().all(|(i, b)| {
+            if (i + 1).is_multiple_of(3) {
+                *b == b'-'
+            } else {
+                b.is_ascii_hexdigit()
+            }
+        });
+    let cisco = raw.len() == 14
+        && raw.as_bytes().iter().enumerate().all(|(i, b)| {
+            if i == 4 || i == 9 {
+                *b == b'.'
+            } else {
+                b.is_ascii_hexdigit()
+            }
+        });
+    colon || hyphen || cisco
+}
+
+/// Computes the effective lowercase colon-hex MAC address for a host using 0-based main-file-first
+/// `host_order_index` numbering (matching `frameassembly::linker` and `backend::derive_host_mac`).
 fn compute_derived_host_mac(
     explicit_mac: Option<&str>,
     ip_str: Option<&str>,
-    host_index: usize,
+    host_order_index: usize,
 ) -> String {
     if let Some(mac) = explicit_mac {
+        if mac.eq_ignore_ascii_case("random") {
+            return "random".to_string();
+        }
         return mac.to_ascii_lowercase();
     }
     if let Some(raw_ip) = ip_str
@@ -718,11 +957,39 @@ fn compute_derived_host_mac(
             _ => {}
         }
     }
-    let id = (host_index as u32).saturating_add(1).to_be_bytes();
+    let id = (host_order_index as u32).saturating_add(1).to_be_bytes();
     format!(
         "00:00:{:02x}:{:02x}:{:02x}:{:02x}",
         id[0], id[1], id[2], id[3]
     )
+}
+
+/// Resolves a host's Hover `derived_mac` across literal MACs, `mac random`, and cycle-safe
+/// `mac <other_host>` alias chains using main-file-first 0-based `host_order_index` numbering.
+fn resolve_symbol_derived_mac(
+    host_idx: usize,
+    hosts: &[IdeHostSymbol],
+    by_lower: &HashMap<String, usize>,
+    visited: &mut HashSet<usize>,
+) -> String {
+    let Some(host) = hosts.get(host_idx) else {
+        return compute_derived_host_mac(None, None, host_idx);
+    };
+    if let Some(mac_val) = host.mac.as_deref() {
+        if mac_val.eq_ignore_ascii_case("random") {
+            return "random".to_string();
+        }
+        if is_mac_literal(mac_val) {
+            return mac_val.to_ascii_lowercase();
+        }
+        if visited.insert(host_idx)
+            && let Some(&target_idx) = by_lower.get(&mac_val.to_ascii_lowercase())
+        {
+            return resolve_symbol_derived_mac(target_idx, hosts, by_lower, visited);
+        }
+        return mac_val.to_string();
+    }
+    compute_derived_host_mac(None, host.ip.as_deref(), host_idx)
 }
 
 /// Advances `idx` from an opening `{` at `tokens[*idx]` past its matching `}`, returning the
@@ -781,7 +1048,7 @@ pub fn analyze_frasm_symbols_data(source: &str) -> IdeSymbolAnalysis {
                         let mut field_cursor = body_start;
                         while field_cursor < body_end {
                             match tokens.get(field_cursor) {
-                                Some(&(SymbolToken::Word("ip"), _, _)) => {
+                                Some(&(SymbolToken::Word("ip" | "ipv4" | "ipv6"), _, _)) => {
                                     if let Some(&(SymbolToken::Word(val), _, _)) =
                                         tokens.get(field_cursor + 1)
                                     {
@@ -805,9 +1072,9 @@ pub fn analyze_frasm_symbols_data(source: &str) -> IdeSymbolAnalysis {
                         }
                     }
 
-                    let host_index = analysis.hosts.len();
+                    let host_order_index = analysis.hosts.len();
                     let derived_mac =
-                        compute_derived_host_mac(mac.as_deref(), ip.as_deref(), host_index);
+                        compute_derived_host_mac(mac.as_deref(), ip.as_deref(), host_order_index);
                     analysis.hosts.push(IdeHostSymbol {
                         name: name.to_string(),
                         ip,
@@ -825,6 +1092,7 @@ pub fn analyze_frasm_symbols_data(source: &str) -> IdeSymbolAnalysis {
                 {
                     cursor += 1;
                     let mut params = Vec::new();
+                    let mut pending_param: Option<(&str, usize, usize)> = None;
                     let mut block_end = name_end;
 
                     if let Some(&(_, _, lparen_end)) = tokens
@@ -838,26 +1106,41 @@ pub fn analyze_frasm_symbols_data(source: &str) -> IdeSymbolAnalysis {
                             block_end = param_end;
                             match param_token {
                                 SymbolToken::RParen => {
+                                    if let Some((pname, ps, pe)) = pending_param.take() {
+                                        params.push(IdeParamSymbol {
+                                            name: pname.to_string(),
+                                            selection_range: make_ide_range(source, ps, pe),
+                                        });
+                                    }
                                     cursor += 1;
                                     break;
                                 }
                                 SymbolToken::Comma => {
+                                    if let Some((pname, ps, pe)) = pending_param.take() {
+                                        params.push(IdeParamSymbol {
+                                            name: pname.to_string(),
+                                            selection_range: make_ide_range(source, ps, pe),
+                                        });
+                                    }
                                     cursor += 1;
                                 }
                                 SymbolToken::Word(param_name)
                                     if is_valid_symbol_ident(param_name) =>
                                 {
-                                    params.push(IdeParamSymbol {
-                                        name: param_name.to_string(),
-                                        selection_range: make_ide_range(
-                                            source,
-                                            param_start,
-                                            param_end,
-                                        ),
-                                    });
+                                    // Keep the last identifier in each comma-separated slot so optional
+                                    // v4.0.0 type prefixes (e.g. `port sport`) resolve to `sport`.
+                                    pending_param = Some((param_name, param_start, param_end));
                                     cursor += 1;
                                 }
-                                SymbolToken::LBrace => break,
+                                SymbolToken::LBrace => {
+                                    if let Some((pname, ps, pe)) = pending_param.take() {
+                                        params.push(IdeParamSymbol {
+                                            name: pname.to_string(),
+                                            selection_range: make_ide_range(source, ps, pe),
+                                        });
+                                    }
+                                    break;
+                                }
                                 _ => {
                                     cursor += 1;
                                 }
@@ -895,6 +1178,23 @@ pub fn analyze_frasm_symbols_data(source: &str) -> IdeSymbolAnalysis {
                 cursor += 1;
             }
         }
+    }
+
+    // Resolve `mac <other_host>` aliases using main-file-first 0-based `host_order_index` order.
+    let by_lower: HashMap<String, usize> = analysis
+        .hosts
+        .iter()
+        .enumerate()
+        .map(|(idx, host)| (host.name.to_ascii_lowercase(), idx))
+        .collect();
+    let derived_macs: Vec<String> = (0..analysis.hosts.len())
+        .map(|idx| {
+            let mut visited = HashSet::new();
+            resolve_symbol_derived_mac(idx, &analysis.hosts, &by_lower, &mut visited)
+        })
+        .collect();
+    for (host, resolved_mac) in analysis.hosts.iter_mut().zip(derived_macs) {
+        host.derived_mac = resolved_mac;
     }
 
     analysis
@@ -982,30 +1282,38 @@ pub fn get_frasm_language_data_js() -> Result<JsValue, JsError> {
     Ok(serialize_to_js_object(&data)?)
 }
 
-/// Compiles `.frasm` source into typed [`PacketPreview`] entries without invoking JS bindings,
-/// delegating frame dissection to [`frameassembly::inspect::summarize_frame`].
-///
-/// # Errors
-/// Returns a human-readable error string if `source` exceeds [`MAX_WASM_SOURCE_BYTES`] or if
-/// parsing, semantic validation, or wire synthesis fails.
-pub fn inspect_frasm_to_previews(source: &str) -> Result<Vec<PacketPreview>, String> {
-    check_source_size(source)?;
-    let program = parse_program(source).map_err(|e| e.to_string())?;
-    let ast_protocols = program.emitted_protocols();
-    let (packets, _) = compile_program_with_metadata(&program)?;
-    let base_ns = packets.first().map_or(0, |frame| frame.timestamp_ns);
+/// Streaming [`FrameSink`] that counts every emitted frame while lazily formatting hex dumps
+/// and packet summaries strictly inside `[offset, offset + limit)`.
+struct PagedPreviewSink {
+    /// Zero-based starting frame index to include.
+    offset: usize,
+    /// Maximum number of preview entries to collect.
+    limit: usize,
+    /// Total number of frames observed across the compilation stream.
+    total_packets: usize,
+    /// Timestamp of frame #1 in nanoseconds for relative `timestamp_ms` offsets.
+    base_ns: Option<u64>,
+    /// Lazily formatted preview rows for the requested window.
+    previews: Vec<PacketPreview>,
+}
 
-    let previews = packets
-        .iter()
-        .enumerate()
-        .map(|(idx, frame)| {
+impl FrameSink for PagedPreviewSink {
+    fn emit_frame(&mut self, frame: CompiledFrame) -> Result<(), String> {
+        let idx = self.total_packets;
+        self.total_packets = self.total_packets.saturating_add(1);
+        let base_ns = *self.base_ns.get_or_insert(frame.timestamp_ns);
+        let end = self.offset.saturating_add(self.limit);
+        if idx >= self.offset && idx < end {
             let hex = format_hex_spaced(&frame.data);
             let (source_dest, detected_proto, summary) =
                 summarize_frame_with_linktype(&frame.data, frame.linktype);
-            let protocol = ast_protocols
-                .get(idx)
-                .map_or(detected_proto, |proto| proto.display_label().to_string());
-            PacketPreview {
+            let label = frame.protocol.display_label();
+            let protocol = if label.is_empty() {
+                detected_proto
+            } else {
+                label.to_string()
+            };
+            self.previews.push(PacketPreview {
                 index: idx + 1,
                 timestamp_ms: frame.timestamp_ns.saturating_sub(base_ns) as f64 / 1_000_000.0,
                 length: frame.data.len(),
@@ -1013,11 +1321,83 @@ pub fn inspect_frasm_to_previews(source: &str) -> Result<Vec<PacketPreview>, Str
                 source_dest,
                 protocol,
                 summary,
-            }
+            });
+        }
+        Ok(())
+    }
+}
+
+/// Serializes compiled frames into a classic single-linktype libpcap (`.pcap`) byte vector.
+fn serialize_compiled_classic_pcap(compiled: Vec<CompiledFrame>) -> Result<Vec<u8>, String> {
+    let packets: Vec<(Vec<u8>, u64, u32)> = compiled
+        .into_iter()
+        .map(|frame| (frame.data, frame.timestamp_ns, frame.linktype))
+        .collect();
+    serialize_classic_pcap_with_linktypes(&packets)
+}
+
+/// Serializes compiled frames and host metadata into a nanosecond multi-IDB `PCAPNG` byte vector.
+fn serialize_compiled_pcapng(
+    compiled: Vec<CompiledFrame>,
+    hosts: &[(String, IpAddr)],
+) -> Result<Vec<u8>, String> {
+    let raw_meta: Vec<(Vec<u8>, u64, Option<String>, u32)> = compiled
+        .into_iter()
+        .map(|frame| {
+            (
+                frame.data,
+                frame.timestamp_ns,
+                frame.comment,
+                frame.linktype,
+            )
         })
         .collect();
+    serialize_pcapng_with_linktypes(&raw_meta, hosts)
+}
 
-    Ok(previews)
+/// Compiles `.frasm` source with lazy hex formatting strictly for frames in `[offset, offset + limit)`,
+/// returning the total frame count alongside the requested [`PacketPreview`] page.
+///
+/// # Errors
+/// Returns a human-readable error string if `source` exceeds [`MAX_WASM_SOURCE_BYTES`] or if
+/// parsing, semantic validation, [`CompileLimits::WASM`], or wire synthesis fails.
+pub fn inspect_frasm_paged_data(
+    source: &str,
+    offset: usize,
+    limit: usize,
+    seed: Option<u64>,
+) -> Result<PagedPacketPreviews, String> {
+    check_source_size(source)?;
+    let program = parse_program(source).map_err(|e| e.to_string())?;
+    let mut sink = PagedPreviewSink {
+        offset,
+        limit,
+        total_packets: 0,
+        base_ns: None,
+        previews: Vec::new(),
+    };
+    let _ = stream_program_with_sink(
+        &program,
+        CompileOptions {
+            seed_override: seed,
+            limits: CompileLimits::WASM,
+        },
+        &mut sink,
+    )?;
+    Ok(PagedPacketPreviews {
+        total_packets: sink.total_packets,
+        previews: sink.previews,
+    })
+}
+
+/// Compiles `.frasm` source into typed [`PacketPreview`] entries without invoking JS bindings,
+/// delegating frame dissection to [`frameassembly::inspect::summarize_frame`].
+///
+/// # Errors
+/// Returns a human-readable error string if `source` exceeds [`MAX_WASM_SOURCE_BYTES`] or if
+/// parsing, semantic validation, or wire synthesis fails.
+pub fn inspect_frasm_to_previews(source: &str) -> Result<Vec<PacketPreview>, String> {
+    inspect_frasm_paged_data(source, 0, usize::MAX, None).map(|page| page.previews)
 }
 
 /// Returns decoded frame metadata, endpoint/protocol summaries, and hex strings for `.frasm` source.
@@ -1041,20 +1421,68 @@ pub fn inspect_frasm_js(source: &str) -> Result<JsValue, JsError> {
     inspect_frasm(source)
 }
 
+/// Returns a lazy-hex paginated preview window `{ totalPackets, previews }` for `.frasm` source
+/// using an optional PRNG `seed` (`Option<u64>`, JS `bigint | undefined`).
+///
+/// # Errors
+/// Returns a JavaScript `Error` if `source` exceeds [`MAX_WASM_SOURCE_BYTES`], compilation fails,
+/// or JS serialization fails.
+#[wasm_bindgen(unchecked_return_type = "PagedPacketPreviews")]
+pub fn inspect_frasm_paged(
+    source: &str,
+    offset: usize,
+    limit: usize,
+    seed: Option<u64>,
+) -> Result<JsValue, JsError> {
+    let page =
+        inspect_frasm_paged_data(source, offset, limit, seed).map_err(|e| JsError::new(&e))?;
+    Ok(serialize_to_js_object(&page)?)
+}
+
+/// Returns a lazy-hex paginated preview window (`inspectFrasmPaged` camelCase alias).
+///
+/// # Errors
+/// Returns a JavaScript `Error` if `source` exceeds [`MAX_WASM_SOURCE_BYTES`], compilation fails,
+/// or JS serialization fails.
+#[wasm_bindgen(js_name = inspectFrasmPaged, unchecked_return_type = "PagedPacketPreviews")]
+pub fn inspect_frasm_paged_js(
+    source: &str,
+    offset: usize,
+    limit: usize,
+    seed: Option<u64>,
+) -> Result<JsValue, JsError> {
+    inspect_frasm_paged(source, offset, limit, seed)
+}
+
+/// Compiles `.frasm` source with an optional fallback PRNG `seed` into a classic libpcap (`.pcap`)
+/// byte vector under [`CompileLimits::WASM`].
+///
+/// # Errors
+/// Returns a human-readable error string if `source` exceeds [`MAX_WASM_SOURCE_BYTES`] or if
+/// parsing, wire synthesis, or serialization fails.
+pub fn compile_frasm_to_pcap_with_seed_bytes(
+    source: &str,
+    seed: Option<u64>,
+) -> Result<Vec<u8>, String> {
+    check_source_size(source)?;
+    let program = parse_program(source).map_err(|e| e.to_string())?;
+    let (compiled, _) = compile_program_with_options(
+        &program,
+        CompileOptions {
+            seed_override: seed,
+            limits: CompileLimits::WASM,
+        },
+    )?;
+    serialize_compiled_classic_pcap(compiled)
+}
+
 /// Compiles `.frasm` source into an in-memory classic libpcap (`.pcap`) byte vector without invoking JS bindings.
 ///
 /// # Errors
 /// Returns a human-readable error string if `source` exceeds [`MAX_WASM_SOURCE_BYTES`] or if
 /// parsing, wire synthesis, or serialization fails.
 pub fn compile_frasm_to_pcap(source: &str) -> Result<Vec<u8>, String> {
-    check_source_size(source)?;
-    let program = parse_program(source).map_err(|e| e.to_string())?;
-    let (compiled, _) = compile_program_with_metadata(&program)?;
-    let packets: Vec<(Vec<u8>, u64, u32)> = compiled
-        .into_iter()
-        .map(|frame| (frame.data, frame.timestamp_ns, frame.linktype))
-        .collect();
-    serialize_classic_pcap_with_linktypes(&packets)
+    compile_frasm_to_pcap_with_seed_bytes(source, None)
 }
 
 /// Compiles `.frasm` source into a classic libpcap (`.pcap`) byte array (`compileFrasmToPcap` JS `Uint8Array`).
@@ -1079,6 +1507,52 @@ pub fn compile_frasm_to_pcap_wasm(source: &str) -> Result<Vec<u8>, JsValue> {
     compile_frasm_to_pcap(source).map_err(|e| JsError::new(&e).into())
 }
 
+/// Compiles `.frasm` source with an optional PRNG `seed` into a classic `.pcap` byte array (JS `Uint8Array`).
+///
+/// # Errors
+/// Returns a JavaScript `Error` if `source` exceeds [`MAX_WASM_SOURCE_BYTES`] or compilation fails.
+#[wasm_bindgen]
+pub fn compile_frasm_to_pcap_with_seed(
+    source: &str,
+    seed: Option<u64>,
+) -> Result<Vec<u8>, JsError> {
+    compile_frasm_to_pcap_with_seed_bytes(source, seed).map_err(|e| JsError::new(&e))
+}
+
+/// Compiles `.frasm` source with an optional PRNG `seed` into a classic `.pcap` byte array (`compileFrasmToPcapWithSeed`).
+///
+/// # Errors
+/// Returns a JavaScript `Error` if `source` exceeds [`MAX_WASM_SOURCE_BYTES`] or compilation fails.
+#[wasm_bindgen(js_name = compileFrasmToPcapWithSeed)]
+pub fn compile_frasm_to_pcap_with_seed_js(
+    source: &str,
+    seed: Option<u64>,
+) -> Result<Vec<u8>, JsError> {
+    compile_frasm_to_pcap_with_seed(source, seed)
+}
+
+/// Compiles `.frasm` source with an optional fallback PRNG `seed` into an in-memory PCAPNG byte
+/// vector under [`CompileLimits::WASM`].
+///
+/// # Errors
+/// Returns a human-readable error string if `source` exceeds [`MAX_WASM_SOURCE_BYTES`] or if
+/// parsing, wire synthesis, or PCAPNG serialization fails.
+pub fn compile_frasm_to_pcapng_bytes_with_seed(
+    source: &str,
+    seed: Option<u64>,
+) -> Result<Vec<u8>, String> {
+    check_source_size(source)?;
+    let program = parse_program(source).map_err(|e| e.to_string())?;
+    let (compiled, hosts) = compile_program_with_options(
+        &program,
+        CompileOptions {
+            seed_override: seed,
+            limits: CompileLimits::WASM,
+        },
+    )?;
+    serialize_compiled_pcapng(compiled, &hosts)
+}
+
 /// Compiles `.frasm` source into an in-memory PCAPNG byte vector with `NameResolutionBlock` host
 /// metadata and per-frame `comment` options without invoking JS bindings.
 ///
@@ -1086,21 +1560,7 @@ pub fn compile_frasm_to_pcap_wasm(source: &str) -> Result<Vec<u8>, JsValue> {
 /// Returns a human-readable error string if `source` exceeds [`MAX_WASM_SOURCE_BYTES`] or if
 /// parsing, wire synthesis, or PCAPNG serialization fails.
 pub fn compile_frasm_to_pcapng_bytes(source: &str) -> Result<Vec<u8>, String> {
-    check_source_size(source)?;
-    let program = parse_program(source).map_err(|e| e.to_string())?;
-    let (compiled, hosts) = compile_program_with_metadata(&program)?;
-    let raw_meta: Vec<(Vec<u8>, u64, Option<String>, u32)> = compiled
-        .into_iter()
-        .map(|frame| {
-            (
-                frame.data,
-                frame.timestamp_ns,
-                frame.comment,
-                frame.linktype,
-            )
-        })
-        .collect();
-    serialize_pcapng_with_linktypes(&raw_meta, &hosts)
+    compile_frasm_to_pcapng_bytes_with_seed(source, None)
 }
 
 /// Compiles `.frasm` source into a standards-compliant PCAPNG byte array (JS `Uint8Array`).
@@ -1119,6 +1579,158 @@ pub fn compile_frasm_to_pcapng(source: &str) -> Result<Vec<u8>, JsError> {
 #[wasm_bindgen(js_name = compileFrasm)]
 pub fn compile_frasm(source: &str) -> Result<Vec<u8>, JsError> {
     compile_frasm_to_pcapng(source)
+}
+
+/// Compiles `.frasm` source with an optional PRNG `seed` into a `PCAPNG` byte array (JS `Uint8Array`).
+///
+/// # Errors
+/// Returns a JavaScript `Error` if `source` exceeds [`MAX_WASM_SOURCE_BYTES`] or compilation fails.
+#[wasm_bindgen]
+pub fn compile_frasm_with_seed(source: &str, seed: Option<u64>) -> Result<Vec<u8>, JsError> {
+    compile_frasm_to_pcapng_bytes_with_seed(source, seed).map_err(|e| JsError::new(&e))
+}
+
+/// Compiles `.frasm` source with an optional PRNG `seed` into a `PCAPNG` byte array (`compileFrasmWithSeed`).
+///
+/// # Errors
+/// Returns a JavaScript `Error` if `source` exceeds [`MAX_WASM_SOURCE_BYTES`] or compilation fails.
+#[wasm_bindgen(js_name = compileFrasmWithSeed)]
+pub fn compile_frasm_with_seed_js(source: &str, seed: Option<u64>) -> Result<Vec<u8>, JsError> {
+    compile_frasm_with_seed(source, seed)
+}
+
+/// Compiles a multi-file virtual `.frasm` project into an in-memory `PCAPNG` byte vector under
+/// [`CompileLimits::WASM`].
+///
+/// # Errors
+/// Returns a human-readable error string if aggregate input size exceeds [`MAX_WASM_SOURCE_BYTES`]
+/// or if loading, parsing, validation, wire synthesis, or serialization fails.
+pub fn compile_frasm_project_to_pcapng_bytes(
+    entry_name: &str,
+    entry_src: &str,
+    virtual_files: &BTreeMap<String, String>,
+    seed: Option<u64>,
+) -> Result<Vec<u8>, String> {
+    check_project_source_size(entry_src, virtual_files)?;
+    let project = load_virtual_project(
+        entry_name,
+        entry_src,
+        virtual_files,
+        false,
+        CompileLimits::WASM,
+    )
+    .map_err(|e| e.to_string())?;
+    let (compiled, hosts) = project
+        .with_program(|program| {
+            compile_program_with_options(
+                program,
+                CompileOptions {
+                    seed_override: seed,
+                    limits: CompileLimits::WASM,
+                },
+            )
+        })
+        .map_err(|e| e.to_string())??;
+    serialize_compiled_pcapng(compiled, &hosts)
+}
+
+/// Compiles a multi-file virtual `.frasm` project into an in-memory classic `.pcap` byte vector
+/// under [`CompileLimits::WASM`].
+///
+/// # Errors
+/// Returns a human-readable error string if aggregate input size exceeds [`MAX_WASM_SOURCE_BYTES`]
+/// or if loading, parsing, validation, wire synthesis, or serialization fails.
+pub fn compile_frasm_project_to_pcap_bytes(
+    entry_name: &str,
+    entry_src: &str,
+    virtual_files: &BTreeMap<String, String>,
+    seed: Option<u64>,
+) -> Result<Vec<u8>, String> {
+    check_project_source_size(entry_src, virtual_files)?;
+    let project = load_virtual_project(
+        entry_name,
+        entry_src,
+        virtual_files,
+        false,
+        CompileLimits::WASM,
+    )
+    .map_err(|e| e.to_string())?;
+    let (compiled, _) = project
+        .with_program(|program| {
+            compile_program_with_options(
+                program,
+                CompileOptions {
+                    seed_override: seed,
+                    limits: CompileLimits::WASM,
+                },
+            )
+        })
+        .map_err(|e| e.to_string())??;
+    serialize_compiled_classic_pcap(compiled)
+}
+
+/// Compiles a multi-file virtual `.frasm` project into a `PCAPNG` byte array (JS `Uint8Array`).
+///
+/// # Errors
+/// Returns a JavaScript `Error` if `virtual_files_js` is invalid, source limits are exceeded, or
+/// compilation fails.
+#[wasm_bindgen]
+pub fn compile_frasm_project_to_pcapng(
+    entry_name: &str,
+    entry_src: &str,
+    virtual_files_js: JsValue,
+    seed: Option<u64>,
+) -> Result<Vec<u8>, JsError> {
+    let virtual_files = parse_virtual_files_js(virtual_files_js)?;
+    compile_frasm_project_to_pcapng_bytes(entry_name, entry_src, &virtual_files, seed)
+        .map_err(|e| JsError::new(&e))
+}
+
+/// Compiles a multi-file virtual `.frasm` project into a `PCAPNG` byte array (`compileFrasmProjectToPcapng`).
+///
+/// # Errors
+/// Returns a JavaScript `Error` if `virtual_files_js` is invalid, source limits are exceeded, or
+/// compilation fails.
+#[wasm_bindgen(js_name = compileFrasmProjectToPcapng)]
+pub fn compile_frasm_project_to_pcapng_js(
+    entry_name: &str,
+    entry_src: &str,
+    virtual_files_js: JsValue,
+    seed: Option<u64>,
+) -> Result<Vec<u8>, JsError> {
+    compile_frasm_project_to_pcapng(entry_name, entry_src, virtual_files_js, seed)
+}
+
+/// Compiles a multi-file virtual `.frasm` project into a classic `.pcap` byte array (JS `Uint8Array`).
+///
+/// # Errors
+/// Returns a JavaScript `Error` if `virtual_files_js` is invalid, source limits are exceeded, or
+/// compilation fails.
+#[wasm_bindgen]
+pub fn compile_frasm_project_to_pcap(
+    entry_name: &str,
+    entry_src: &str,
+    virtual_files_js: JsValue,
+    seed: Option<u64>,
+) -> Result<Vec<u8>, JsError> {
+    let virtual_files = parse_virtual_files_js(virtual_files_js)?;
+    compile_frasm_project_to_pcap_bytes(entry_name, entry_src, &virtual_files, seed)
+        .map_err(|e| JsError::new(&e))
+}
+
+/// Compiles a multi-file virtual `.frasm` project into a classic `.pcap` byte array (`compileFrasmProjectToPcap`).
+///
+/// # Errors
+/// Returns a JavaScript `Error` if `virtual_files_js` is invalid, source limits are exceeded, or
+/// compilation fails.
+#[wasm_bindgen(js_name = compileFrasmProjectToPcap)]
+pub fn compile_frasm_project_to_pcap_js(
+    entry_name: &str,
+    entry_src: &str,
+    virtual_files_js: JsValue,
+    seed: Option<u64>,
+) -> Result<Vec<u8>, JsError> {
+    compile_frasm_project_to_pcap(entry_name, entry_src, virtual_files_js, seed)
 }
 
 /// Shared size-guarded core decompilation helper returning [`ReverseOutput`] or [`ReversePcapError`].
@@ -1512,5 +2124,109 @@ mod tests {
                 .contains("exceeds maximum supported WebAssembly size")
         );
         assert_eq!(rev_err.error, rev_err.message);
+    }
+
+    /// Verifies v4.0.0 warning diagnostics, seeded determinism, lazy paged inspection, virtual
+    /// multi-file project loading, standalone libraries, and `derived_mac` alias resolution.
+    #[test]
+    fn test_v4_warnings_seeds_paging_and_virtual_projects() {
+        let warn_src = "host a { ipv4 10.0.0.1 }\n\
+                        host b { ipv4 10.0.0.2 }\n\
+                        compile {\n\
+                            repeat 2 {\n\
+                                a -> b tcp syn\n\
+                            }\n\
+                        }";
+        let warn_diags = validate_frasm_to_diagnostics(warn_src);
+        assert_eq!(warn_diags.len(), 1);
+        assert_eq!(warn_diags[0].severity, "warning");
+        assert!(warn_diags[0].message.contains("repeat"));
+        assert!(compile_frasm_to_pcapng_bytes(warn_src).is_ok());
+
+        let rand_src = "host c { ipv4 random mac random }\n\
+                        host s { ipv4 10.0.0.2 mac c }\n\
+                        compile {\n\
+                            c -> s udp payload random\n\
+                        }";
+        let run_a1 = compile_frasm_to_pcapng_bytes_with_seed(rand_src, Some(42)).expect("seed 42a");
+        let run_a2 = compile_frasm_to_pcapng_bytes_with_seed(rand_src, Some(42)).expect("seed 42b");
+        let run_b = compile_frasm_to_pcapng_bytes_with_seed(rand_src, Some(99)).expect("seed 99");
+        assert_eq!(run_a1, run_a2);
+        assert_ne!(run_a1, run_b);
+
+        let pcap_a1 =
+            compile_frasm_to_pcap_with_seed_bytes(rand_src, Some(42)).expect("pcap seed 42a");
+        let pcap_a2 =
+            compile_frasm_to_pcap_with_seed_bytes(rand_src, Some(42)).expect("pcap seed 42b");
+        assert_eq!(pcap_a1, pcap_a2);
+
+        let paged_src = "host h1 { ipv4 10.0.0.1 }\n\
+                         host h2 { ipv4 10.0.0.2 }\n\
+                         compile {\n\
+                             iterate 5 {\n\
+                                 h1 -> h2 icmp echorequest wait 1ms\n\
+                             }\n\
+                         }";
+        let page = inspect_frasm_paged_data(paged_src, 2, 2, Some(7)).expect("paged previews");
+        assert_eq!(page.total_packets, 5);
+        assert_eq!(page.previews.len(), 2);
+        assert_eq!(page.previews[0].index, 3);
+        assert_eq!(page.previews[1].index, 4);
+        assert!(!page.previews[0].hex.is_empty());
+
+        let mut vfiles = BTreeMap::new();
+        vfiles.insert(
+            "lib/hosts.frasm".to_string(),
+            "host remote { ipv4 10.0.0.2 }".to_string(),
+        );
+        let entry = "config { import \"lib/hosts.frasm\" }\n\
+                     host local { ipv4 10.0.0.1 }\n\
+                     compile { local -> remote icmp echorequest }";
+        assert!(
+            validate_frasm_project_to_diagnostics("main.frasm", entry, &vfiles, false).is_empty()
+        );
+        assert!(
+            validate_frasm_project_to_diagnostics(
+                "hosts.frasm",
+                "host remote { ipv4 10.0.0.2 }",
+                &BTreeMap::new(),
+                true
+            )
+            .is_empty()
+        );
+        let proj_ng = compile_frasm_project_to_pcapng_bytes("main.frasm", entry, &vfiles, Some(1))
+            .expect("project pcapng");
+        assert_eq!(&proj_ng[0..4], &[0x0A, 0x0D, 0x0D, 0x0A]);
+        let proj_pcap = compile_frasm_project_to_pcap_bytes("main.frasm", entry, &vfiles, Some(1))
+            .expect("project pcap");
+        assert!(proj_pcap.len() > 24);
+
+        let mut bad_files = BTreeMap::new();
+        bad_files.insert(
+            "lib/bad.frasm".to_string(),
+            "host remote { ipv4 10.0.0.2 }\nhost dup { ipv4 10.0.0.3 }".to_string(),
+        );
+        let dup_entry = "config { import \"lib/bad.frasm\" }\n\
+                         host dup { ipv4 10.0.0.4 }\n\
+                         compile { dup -> remote icmp }";
+        let proj_errs =
+            validate_frasm_project_to_diagnostics("main.frasm", dup_entry, &bad_files, false);
+        assert_eq!(proj_errs.len(), 1);
+        assert_eq!(proj_errs[0].severity, "error");
+        assert!(proj_errs[0].file.is_some());
+
+        let sym_src = "host a { ipv4 10.0.0.1 }\n\
+                       host b { ipv4 10.0.0.2 mac a }\n\
+                       host r { ipv4 random mac random }\n\
+                       flow probe(port sport, text data) { a -> b udp srcport sport }\n\
+                       compile { a -> b icmp }";
+        let syms = analyze_frasm_symbols_data(sym_src);
+        assert_eq!(syms.hosts.len(), 3);
+        assert_eq!(syms.hosts[0].derived_mac, "00:00:00:00:00:01");
+        assert_eq!(syms.hosts[1].derived_mac, "00:00:00:00:00:01");
+        assert_eq!(syms.hosts[2].derived_mac, "random");
+        assert_eq!(syms.flows[0].params.len(), 2);
+        assert_eq!(syms.flows[0].params[0].name, "sport");
+        assert_eq!(syms.flows[0].params[1].name, "data");
     }
 }

@@ -1,35 +1,61 @@
 # ============================================================================
-# FrameAssembly GBNF Constrained Decoding Grammar (llama.cpp / XGrammar)
-# Strict-lowercase [a-z0-9]+ built-in keywords, optional flow blocks
-# (2-block host + compile or reusable flow templates), repeat blocks, and
-# all 1,175 native Layer 2 through Layer 7 protocols & modifiers.
+# FrameAssembly v4.0.0 GBNF Constrained Decoding Grammar (llama.cpp / XGrammar)
+# Strict-lowercase [a-z0-9]+ built-in keywords, config { ... }, host,
+# optional typed flow templates, repeat/iterate/sweep blocks, .. ranges,
+# CIDR literals, random values, and all 1,175 native L2-L7 protocols.
 # Usage: llama-server -m model.gguf --grammar-file frameassembly.gbnf
 # ============================================================================
 
-root ::= ws (host-decl | flow-decl)* compile-block (host-decl | flow-decl)* ws ("//" [^\r\n]*)?
+root ::= ws (config-block | host-decl | flow-decl | compile-block)* ws ("//" [^\r\n]*)?
 
 # Whitespace (including \f and UTF-8 BOM \uFEFF) and newline-terminated single-line comments
 ws ::= ([ \t\n\r\x0c\ufeff] | "//" [^\r\n]* [\r\n])*
 ws1 ::= ([ \t\n\r\x0c\ufeff] | "//" [^\r\n]* [\r\n])+
 
-# Top-level structure (2-block host+compile or optional flow templates, repeat blocks)
+# Top-level structure (entry files have one compile block; imported libraries may omit compile)
+config-block ::= "config" ws "{" ws config-directive* "}" ws
+config-directive ::= ("use" ws1 stdlib-module
+                   | "import" ws1 string-lit
+                   | "randomseed" ws1 uint-lit
+                   | "randomip" ws1 cidr-lit
+                   | "randomwait" ws1 duration-lit
+                   | "randompayloadlength" ws1 uint-lit
+                   | "defaultwait" (ws1 protocol-kw)? ws1 (duration-lit | "random" ws1 random-granularity)
+                   | ("defaultttl" | "defaultsrcport" | "defaultwindow" | "defaultipid") (ws1 protocol-kw)? ws1 (uint-lit | "random" ws1 random-granularity)
+                   | "capturestart" ws1 uint-lit
+                   | "maxmtu" ws1 uint-lit
+                   | "typing" ws1 "static"
+                   | "implicitsweep") ws
+stdlib-module ::= "tcp" | "sctp" | "arp" | "ndp" | "icmp" | "tls" | "dns" | "dhcp" | "ssh" | "quic" | "std"
+random-granularity ::= "perhost" | "perconnection" | "perpacket"
+
 host-decl ::= "host" ws1 ident ws "{" ws host-prop+ "}" ws
-host-prop ::= ("ip" ws1 ip-addr | "mac" ws1 mac-addr) ws
+host-prop ::= ("ip" ws1 ip-addr
+            | "ipv4" ws1 (ipv4-addr | "random")
+            | "ipv6" ws1 (ipv6-addr | "random")
+            | "mac" ws1 (mac-addr | "random" | ident)) ws
 
 flow-decl ::= "flow" ws1 ident ws "(" ws param-list? ")" ws "{" ws flow-stmt-list? "}" ws
-param-list ::= ident ws ("," ws ident ws)*
+param-list ::= flow-param ws ("," ws flow-param ws)*
+flow-param ::= (param-type ws1)? ident
+param-type ::= "host" | "ip" | "ipv4" | "ipv6" | "cidr" | "netmask" | "mac" | "port" | "vlan" | "time" | "int" | "text" | "hex" | "oid"
 flow-stmt-list ::= flow-stmt (ws1 flow-stmt)* ws
-flow-stmt ::= flow-repeat | flow-call | frame-stmt
+flow-stmt ::= flow-repeat | flow-iterate | sweep-block | flow-call | frame-stmt
 flow-repeat ::= "repeat" ws1 uint-lit ws "{" ws flow-stmt-list? "}"
+flow-iterate ::= "iterate" ws1 uint-lit ws "{" ws flow-stmt-list? "}"
+sweep-block ::= "sweep" ws "{" ws (flow-call | frame-stmt) ws "}"
 
 frame-stmt ::= ident ws direction ws ident (ws1 frame-field)*
 direction ::= "->" | "<-"
 
 compile-block ::= "compile" ws "{" ws run-stmt-list? "}" ws
 run-stmt-list ::= run-stmt (ws1 run-stmt)* ws
-run-stmt ::= run-repeat | flow-call | frame-stmt
+run-stmt ::= run-repeat | run-iterate | sweep-block | flow-call | frame-stmt
 run-repeat ::= "repeat" ws1 uint-lit ws "{" ws run-stmt-list? "}"
-flow-call ::= ident ws "(" ws param-list? ")"
+run-iterate ::= "iterate" ws1 uint-lit ws "{" ws run-stmt-list? "}"
+flow-call ::= ident ws "(" ws arg-list? ")"
+arg-list ::= flow-arg ws ("," ws flow-arg ws)*
+flow-arg ::= range-expr | "random" | cidr-lit | duration-lit | ip-addr | mac-addr | oid-lit | int-lit | string-lit | ident
 
 # Frame fields & 1,175 protocol keywords
 frame-field ::= protocol-kw | universal-mod | l2-mod | l3-mod | l4-mod | l2-proto-field | l3-proto-field | l4-proto-field | snmp-proto-field | l7-proto-field | ext-l2-proto-field | ext-l3-proto-field | ext-l4-proto-field | ext-l7-proto-field
@@ -45,10 +71,10 @@ l7-telco-proto ::= "gtpc" | "pfcp" | "diameter" | "ngap" | "s1ap" | "m3ua" | "sm
 l7-ot-proto ::= "modbus" | "bacnet" | "dnp3" | "s7comm" | "ethernetip" | "opcua" | "iec104" | "mms" | "s7commplus" | "synchrophasor" | "hartip" | "fins" | "melsec" | "someip" | "doip" | "c1222" | "gesrtp" | "rocplus" | "bsap" | "knxnetip" | "ams" | "dlms" | "rgoose" | "pcom" | "lon" | "asterix" | "acap" | "ardp" | "beep" | "bjnp" | "cldap" | "cmpp" | "cvspserver" | "artemis" | "atmtcp" | "ff" | "egd" | "esio" | "sbus" | "elcom" | "trdp" | "opensafetyudp" | "ecmp" | "dof" | "gryphon" | "h1" | "dlsw" | "enrp" | "dlm3" | "gdsdb" | "elasticsearch" | "epmd" | "dpp" | "gadugadu" | "gnutella" | "m2pa" | "m2ua" | "sua" | "iua" | "v5ua" | "dua" | "bicc" | "hnbap" | "rua" | "sbcap" | "sabp" | "m2ap" | "m3ap" | "lcsap" | "nbap" | "e2ap" | "sgsap" | "gtpprime" | "gprsns" | "gsmipa" | "gsmtap" | "cbsp" | "uma" | "a11" | "a21" | "wimaxasncp" | "dectmitelrfp" | "ulp" | "ilp" | "sigcomp" | "ucp" | "cimd" | "acdr" | "wsp" | "wtp" | "megaco" | "h248" | "iax2" | "cops" | "msrp" | "mrcpv2" | "rtpproxy" | "ipdc" | "ipdr" | "lmp" | "iapp" | "lwapp" | "pktc" | "pktcmtafqdn" | "q931" | "rtcdc" | "realmrsip" | "hiqnet" | "icp" | "iperf3" | "ipvs" | "jdwp" | "kdp" | "kink" | "kismet" | "knet" | "krb4" | "kt" | "llrp" | "lls" | "lwres" | "artnet" | "sickcolaa" | "sickcolab" | "djiuav" | "dis" | "gvcp" | "hislip" | "s101" | "s5066sis" | "bpv6" | "bpv7" | "ltp" | "sap" | "dmp" | "fmtp" | "rtmp" | "enttec" | "ocp1" | "applemidi" | "dvbipdc" | "lsdp" | "mp2t" | "dsmcc" | "ptpip" | "mikey" | "mint" | "msmms" | "msnms" | "nano" | "nmf" | "njack" | "omapi" | "packetbb" | "pana" | "pmcd" | "pmproxy" | "pptp" | "fix" | "xti" | "sapni" | "sapdiag" | "sapigs" | "saprfc" | "saphdb" | "ndmp" | "nbd" | "dsi" | "afp" | "ncp" | "rsync" | "git" | "distcc" | "bzr" | "rx" | "afs" | "uftp4" | "uftp5" | "dblsp" | "opafe" | "dicom" | "hl7" | "ipp" | "cups" | "lpd" | "ndps" | "sane" | "rdpudp" | "rdt" | "reloadframing" | "smux" | "spdy" | "tapa" | "tipc" | "tivoconnect" | "tpcp" | "tpm" | "tzsp" | "gearman" | "couchbase" | "rmi" | "xmcp" | "zebra" | "thrift" | "ath" | "cmp" | "pkixtsp" | "xmpp" | "nntp" | "roughtime" | "sebek" | "idmp" | "winsrepl" | "dcc" | "icq" | "sametime" | "ymsg" | "tplinksmarthome" | "tfp" | "slimp3" | "z21" | "xdmcp" | "x11" | "rlogin" | "rsh" | "who" | "z3950" | "xot" | "raknet" | "quake" | "quake2" | "quake3" | "quakeworld" | "steamihsdiscovery" | "tibia" | "ts2" | "synergy" | "tetra" | "edonkey" | "slsk" | "a2s" | "acme" | "acn" | "acse" | "adb" | "adbcs" | "adwin" | "aeron" | "aerospike" | "aim" | "ajns" | "ajp13" | "alc" | "amp" | "ardrone" | "armagetronad" | "arubaerm" | "atnbp" | "atsvc" | "autosarnm" | "ax4000" | "banana" | "beanstalkd" | "beegfs" | "bfcp" | "bitcoin" | "bolt" | "bootparams" | "brp" | "btdht" | "bttracker" | "btutp" | "busmirroring" | "caldav" | "caneth" | "cannelloni" | "capnp" | "carddav" | "cast" | "cattp" | "cboeboe" | "ccsds" | "cdsclerk" | "cdssolicit" | "ceph" | "cfdp" | "chargen" | "cia3093" | "cigi" | "clickhouse" | "clusapi" | "cmip" | "compstatus" | "comsat" | "conv" | "corosync" | "cotp" | "cp2179" | "crl" | "csta" | "ctdb" | "cwids" | "dap" | "daytime" | "dblspdisc" | "dbus" | "dcomoxid" | "ddtp" | "dectnr" | "devp2p" | "dhcpv6bulk" | "dictp" | "discard" | "disp" | "dlt" | "dlt645" | "dmrd" | "dnp3sa" | "dnscrypt" | "dnsserverrpc" | "doirp" | "dop" | "doq" | "dot" | "dpnet" | "drb" | "drsuapi" | "dsp" | "dssetup" | "dstar" | "dtcpip" | "dtps" | "dtpt" | "dubbo" | "dvcs" | "echonetlite" | "echoproto" | "efsrpc" | "ehs" | "emsmdb" | "epicsca" | "epm" | "epm4" | "erldp" | "erspanmarker" | "escpos" | "est" | "etch" | "ethdiscv4" | "ethdiscv5" | "eventlog" | "eventlog6" | "fc00" | "fcgi" | "fhir" | "findnd" | "finger" | "fivecolegacy" | "fixsbe" | "fluentd" | "fmp" | "forces" | "fortinetsso" | "fpmux" | "frsapi" | "frsrpc" | "frstrans" | "fsrvp" | "ftam" | "gdb" | "ged125" | "gemini" | "gift" | "giop" | "glustercbk" | "glusterdump" | "glusterfs" | "glusterhnd" | "glustermgmt" | "glusterpmap" | "gmr1bcch" | "gnmi" | "gopher" | "gopherplus" | "gprsllc" | "gprssndcp" | "gquic" | "graphite" | "graphql" | "gsmrlp" | "gsmsim" | "gsmtaplapd" | "gsmtaplog" | "gsup" | "gvsp" | "h223" | "h245" | "h501" | "haystack" | "hcrt" | "hdfs" | "hdfsdata" | "hessian" | "hkp" | "hpfeeds" | "hpjpl" | "hsfz" | "hsms" | "hzlcst" | "icep" | "icpr" | "idispatch" | "idn" | "iec101" | "iec103" | "iec61162450" | "ieee20305" | "ieee802154" | "iexdeep" | "ifcp" | "ignite" | "influxline" | "initshutdown" | "interlink" | "iperf2" | "iprovclass" | "iremotewinspool" | "iremunknown" | "iremunknown2" | "iso15118" | "iso8583" | "isystemactivator" | "itypeinfo" | "iwarpmpa" | "iwbem" | "iwbemcid" | "iwbemcidx" | "iwbemservices" | "jgroups" | "jmap" | "jsonrpc" | "jxta" | "kdsp" | "kermit" | "klm" | "lapd" | "lapdm" | "laplink" | "lbmr" | "lbmsrs" | "lbtrm" | "lbtru" | "lct" | "lg8979" | "li5g" | "libp2p" | "lifx" | "linxtcp" | "lmtp" | "loki" | "lorapktfwd" | "lsarpc" | "lsc" | "lsd" | "ltenas" | "lterrc" | "lterrcudp" | "m17" | "manolito" | "mapi" | "mausb" | "mbmssync" | "mbrtu" | "mbus" | "mdssvc" | "messenger" | "mgmt" | "miop" | "mle" | "moldudp" | "moldudp64" | "monero" | "mq" | "mqttsn" | "msp" | "msproxy" | "mtconnect" | "nameserver" | "nasdaqsoup" | "nats" | "nbrtpmux" | "nebula" | "netdfs" | "netdump" | "netlogon" | "netstat" | "netsync" | "nex" | "nfsacl" | "nfsauth" | "nfsmount" | "nisplus" | "nispluscb" | "nlm" | "nmea0183" | "nng" | "nostr" | "nsm" | "nspi" | "ntalk" | "ntrip" | "nxp802154sniffer" | "obex" | "ocfs2" | "ocpi" | "ocpp" | "odmr" | "odoh" | "oicq" | "openadr" | "opentsdb" | "openwire" | "opsi" | "optommp" | "osc" | "osdp" | "osipres" | "osises" | "osmux" | "otlp" | "ouch" | "ovsdb" | "p772" | "pathport" | "pcli" | "pcnfsd" | "pdc" | "pdutransport" | "peekremote" | "pktccc" | "pmul" | "pnp" | "poppassd" | "prometheus" | "proxy" | "pulsar" | "qotd" | "radsec" | "rdaclif" | "redbackli" | "remact" | "restconf" | "rethinkdb" | "rexd" | "rexec" | "rfc1413" | "rfr" | "rftap" | "riemann" | "rje" | "ros" | "rpcap" | "rpcecho" | "rquota" | "rras" | "rsacct" | "rsmisc" | "rsp" | "rspgo" | "rsplcy" | "rstat" | "rsv" | "rtls" | "rtse" | "rudp" | "rusers" | "rwall" | "rwhois" | "sadmind" | "samr" | "scep" | "scim" | "scop" | "scvp" | "scylla" | "seedlink" | "selfm" | "serf" | "sgimount" | "sieve" | "simple" | "simulcrypt" | "sixlowpan" | "skype" | "slurm" | "sml" | "snpp" | "soap" | "socketcand" | "solr" | "soupbintcp" | "spartan" | "spice" | "spoolss" | "spray" | "sprt" | "srtcp" | "srvsvc" | "sscop" | "statnotify" | "statsd" | "stomp" | "stratumv1" | "svcctl" | "syncthing" | "syslogtls" | "systat" | "t124" | "t125" | "tacacsudp" | "tali" | "talk" | "tapi" | "tarantool" | "tcpcl" | "tcpros" | "timeproto" | "tor" | "tpkt" | "trel" | "trksvr" | "tsch" | "tsdisco" | "tsdns" | "tsp" | "turnchannel" | "tuxedo" | "uaudp" | "ubdp" | "udt" | "uhd" | "umtsrrc" | "unistim" | "usbip" | "userlog" | "uucp" | "vban" | "vicp" | "vmwarehb" | "vrt" | "vsip" | "vsomeip" | "vxi11async" | "vxi11core" | "vxi11intr" | "w1ap" | "wassp" | "webdav" | "wimaxmacphy" | "winreg" | "witness" | "wkssvc" | "wlan" | "wow" | "wtls" | "x400p1" | "x400p22" | "x400p3" | "x400p7" | "xmlrpc" | "xyplex" | "yami" | "ypbind" | "yppasswd" | "ypserv" | "ypxfr" | "zbeeaps" | "zbeebeacon" | "zbeegp" | "zbeenwk" | "zbeezcl" | "zbeezdp" | "zbipbeacon" | "zenoh" | "ziop" | "zipkin" | "zmtp" | "zookeeper" | "zpl" | "zrtp" | "zvt" | "ntske" | "bhttp" | "ohttp" | "masque" | "edhoc" | "oscore" | "cose" | "rdmap" | "someipsd" | "uds" | "xcp" | "sgp22" | "sgp32" | "mavlink" | "derp"
 
 # Universal & L2/L3/L4 frame modifiers
-universal-mod ::= "wait" ws1 duration-lit | "payload" ws1 string-lit | "hexpayload" ws1 hex-string-lit | "comment" ws1 string-lit
-l2-mod ::= "srcmac" ws1 mac-addr | "dstmac" ws1 mac-addr | "ethertype" ws1 uint-lit | "vlan" (ws1 uint-lit)? | "pcp" ws1 uint-lit | "dei" ws1 uint-lit | "qinq" (ws1 uint-lit)? | "innervlan" ws1 uint-lit | "mpls" (ws1 uint-lit)? | "label" ws1 uint-lit | ("exp" | "tc") ws1 uint-lit | "bos" ws1 uint-lit | "mplsttl" ws1 uint-lit | "fcs" | "badfcs"
-l3-mod ::= "ttl" ws1 uint-lit | "dscp" ws1 uint-lit | "ecn" ws1 uint-lit | "flowlabel" ws1 uint-lit | "ipid" ws1 uint-lit | "df" | "mf" | "fragoffset" ws1 uint-lit | "routeralert" | "badipchecksum" | "nextheader" ws1 uint-lit
-l4-mod ::= "srcport" ws1 uint-lit | "dstport" ws1 uint-lit | "transport" ws1 ("tcp" | "udp" | "sctp" | "dccp" | "udplite") | "badchecksum" | "nochecksum" | tcp-flag | "seq" ws1 uint-lit | "acknum" ws1 uint-lit | ("win" | "window") ws1 uint-lit | "urgent" ws1 uint-lit | "mss" ws1 uint-lit | "wscale" ws1 uint-lit | "sackperm" | "sackblock" ws1 uint-lit ws1 uint-lit | "tsval" ws1 uint-lit | "tsecr" ws1 uint-lit | "tcpmd5" ws1 hex-string-lit | "tfo" ws1 hex-string-lit | "tcpao" ws1 hex-string-lit | "mptcp" ws1 hex-string-lit | "vtag" ws1 uint-lit | "stream" ws1 uint-lit | "ssn" ws1 uint-lit | "ppid" ws1 uint-lit | "tsn" ws1 uint-lit | "coverage" ws1 uint-lit | "ccval" ws1 uint-lit | "cscov" ws1 uint-lit
+universal-mod ::= "wait" ws1 (duration-lit | "random") | "payload" ws1 (string-lit | "random") | "hexpayload" ws1 hex-string-lit | "comment" ws1 string-lit
+l2-mod ::= "srcmac" ws1 field-mac | "dstmac" ws1 field-mac | "ethertype" ws1 field-uint | "vlan" (ws1 field-uint)? | "pcp" ws1 field-uint | "dei" ws1 field-uint | "qinq" (ws1 field-uint)? | "innervlan" ws1 field-uint | "mpls" (ws1 field-uint)? | "label" ws1 field-uint | ("exp" | "tc") ws1 field-uint | "bos" ws1 field-uint | "mplsttl" ws1 field-uint | "fcs" | "badfcs"
+l3-mod ::= "ttl" ws1 field-uint | "dscp" ws1 field-uint | "ecn" ws1 field-uint | "flowlabel" ws1 field-uint | "ipid" ws1 field-uint | "df" | "mf" | "fragoffset" ws1 field-uint | "routeralert" | "badipchecksum" | "nextheader" ws1 field-uint
+l4-mod ::= "srcport" ws1 field-uint | "dstport" ws1 field-uint | "transport" ws1 ("tcp" | "udp" | "sctp" | "dccp" | "udplite") | "badchecksum" | "nochecksum" | tcp-flag | "seq" ws1 field-uint | "acknum" ws1 field-uint | ("win" | "window") ws1 field-uint | "urgent" ws1 field-uint | "mss" ws1 field-uint | "wscale" ws1 field-uint | "sackperm" | "sackblock" ws1 field-uint ws1 field-uint | "tsval" ws1 field-uint | "tsecr" ws1 field-uint | "tcpmd5" ws1 hex-string-lit | "tfo" ws1 hex-string-lit | "tcpao" ws1 hex-string-lit | "mptcp" ws1 hex-string-lit | "vtag" ws1 field-uint | "stream" ws1 field-uint | "ssn" ws1 field-uint | "ppid" ws1 field-uint | "tsn" ws1 field-uint | "coverage" ws1 field-uint | "ccval" ws1 field-uint | "cscov" ws1 field-uint
 tcp-flag ::= "syn" | "ack" | "fin" | "rst" | "psh" | "urg" | "ece" | "cwr"
 
 # Layer 2 core protocol-specific fields (34 core protocols; vlan/qinq/mpls in l2-mod; extended in ext-l2-proto-field; 221 L2 total)
@@ -291,19 +317,26 @@ asterix-field ::= "cat" ws1 uint-lit | "sac" ws1 uint-lit | "sic" ws1 uint-lit
 
 # Lexical terminals
 str-or-ident ::= string-lit | ident
-any-str ::= str-or-ident | int-lit | ip-addr | mac-addr | oid-lit
+any-str ::= str-or-ident | int-lit | cidr-lit | ip-addr | mac-addr | oid-lit
+range-op ::= ".."
+slash ::= "/"
+range-bound ::= ip-addr | int-lit | ident
+range-expr ::= range-bound range-op range-bound
+field-uint ::= "random" | range-expr | uint-lit | ident
+field-mac ::= "random" | mac-addr | ident
 ident ::= [a-zA-Z_] [a-zA-Z0-9_]* ("-" [a-zA-Z0-9_]+)*
 uint-lit ::= [0-9]+ | "0" [xX] [0-9a-fA-F]+
-int-lit ::= "-"? [0-9]+ | "0" [xX] [0-9a-fA-F]+
+int-lit ::= "-"? ([0-9]+ | "0" [xX] [0-9a-fA-F]+)
 real-lit ::= int-lit | "-"? [0-9]+ "." [0-9]+ | "." [0-9]+ | string-lit
 hex-bytes ::= hex-string-lit | uint-lit
 duration-lit ::= uint-lit ws ("ns" | "us" | "ms" | "s" | "m")
 string-lit ::= "\"" ([^"\\\r\n] | "\\" (["\\0nrt'] | "x" [0-9a-fA-F]{2} | "u" [0-9a-fA-F]{4} | "u{" [0-9a-fA-F]{1,6} "}"))* "\""
 hex-string-lit ::= "\"" [0-9a-fA-F: \t]* "\""
 mac-addr ::= ([0-9a-fA-F]{2} ":" [0-9a-fA-F]{2} ":" [0-9a-fA-F]{2} ":" [0-9a-fA-F]{2} ":" [0-9a-fA-F]{2} ":" [0-9a-fA-F]{2}) | ([0-9a-fA-F]{2} "-" [0-9a-fA-F]{2} "-" [0-9a-fA-F]{2} "-" [0-9a-fA-F]{2} "-" [0-9a-fA-F]{2} "-" [0-9a-fA-F]{2}) | ([0-9a-fA-F]{4} "." [0-9a-fA-F]{4} "." [0-9a-fA-F]{4})
+cidr-lit ::= ip-addr slash [0-9]+
 ip-addr ::= ipv4-addr | ipv6-addr
 ipv4-addr ::= [0-9]+ "." [0-9]+ "." [0-9]+ "." [0-9]+
-ipv6-addr ::= "::" [0-9a-fA-F:.]* | [0-9a-fA-F]{1,4} ":" [0-9a-fA-F.]* ":" [0-9a-fA-F:.]*
+ipv6-addr ::= "::" [0-9a-fA-F:]* ("." [0-9a-fA-F:]+)* | [0-9a-fA-F]{1,4} ":" [0-9a-fA-F]* ":" [0-9a-fA-F:]* ("." [0-9a-fA-F:]+)*
 oid-lit ::= "."? [0-9]+ ("." [0-9]+)+ | string-lit
 oid-val ::= oid-lit | ip-addr
 

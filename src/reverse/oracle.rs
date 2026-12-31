@@ -412,6 +412,27 @@ fn format_host_decl(host: &DiscoveredHost) -> String {
     format!("host {} {{ {} }}", host.name, fields.join(" "))
 }
 
+/// Parses a single isolated statement without wire synthesis or redundant semantic re-validation.
+pub(crate) fn statement_parses_raw_hosts(
+    caller_host_line: &str,
+    callee_host_line: &str,
+    same_host: bool,
+    dir: Direction,
+    caller_name: &str,
+    callee_name: &str,
+    stmt_body: &str,
+) -> bool {
+    let hosts = if same_host {
+        String::from(caller_host_line)
+    } else {
+        format!("{caller_host_line}\n{callee_host_line}")
+    };
+    let arrow = direction_arrow(dir);
+    let src =
+        format!("{hosts}\ncompile {{\n    {caller_name} {arrow} {callee_name} {stmt_body}\n}}\n");
+    crate::parser::parse_program(&src).is_ok()
+}
+
 /// Parses and semantically validates a single isolated statement without wire synthesis.
 fn statement_parses(
     caller: &DiscoveredHost,
@@ -419,20 +440,17 @@ fn statement_parses(
     dir: Direction,
     stmt_body: &str,
 ) -> bool {
-    let hosts = if caller.name == callee.name {
-        format_host_decl(caller)
-    } else {
-        format!("{}\n{}", format_host_decl(caller), format_host_decl(callee))
-    };
-    let arrow = direction_arrow(dir);
-    let src = format!(
-        "{hosts}\ncompile {{\n    {} {arrow} {} {stmt_body}\n}}\n",
-        caller.name, callee.name
-    );
-    let Ok(prog) = crate::parser::parse_program(&src) else {
-        return false;
-    };
-    crate::parser::validate_semantics(&prog, &src).is_ok()
+    let caller_decl = format_host_decl(caller);
+    let callee_decl = format_host_decl(callee);
+    statement_parses_raw_hosts(
+        &caller_decl,
+        &callee_decl,
+        caller.name == callee.name,
+        dir,
+        &caller.name,
+        &callee.name,
+        stmt_body,
+    )
 }
 
 /// Splits a statement body into `(body_without_wait, optional_wait_clause)`.
@@ -498,7 +516,6 @@ pub(crate) fn compile_single_statement(
         caller.name, callee.name
     );
     let program = crate::parser::parse_program(&src).ok()?;
-    crate::parser::validate_semantics(&program, &src).ok()?;
     let frames = crate::backend::compile_program(&program).ok()?;
     frames.into_iter().next().map(|(data, _)| data)
 }

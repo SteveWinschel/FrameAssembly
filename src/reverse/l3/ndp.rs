@@ -9,7 +9,7 @@
 use alloc::string::String;
 use alloc::vec::Vec;
 use core::fmt::Write as _;
-use core::net::{IpAddr, Ipv6Addr};
+use core::net::IpAddr;
 
 use crate::ast::Protocol;
 use crate::reverse::{
@@ -28,11 +28,11 @@ pub(crate) fn dissect_ndp(
     }
     let (tp, mut t) = (b[0], String::from("ndp"));
     let dst_default = match dst_ip {
-        Some(IpAddr::V6(v6)) if !v6.is_multicast() => IpAddr::V6(v6),
-        _ => IpAddr::V6(Ipv6Addr::new(0xfe80, 0, 0, 0, 0, 0, 0, 2)),
+        Some(IpAddr::V6(v6)) if !v6.is_multicast() => Some(IpAddr::V6(v6)),
+        _ => None,
     };
     let adv_default = match src_ip {
-        Some(IpAddr::V6(v6)) => IpAddr::V6(v6),
+        Some(IpAddr::V6(v6)) if !v6.is_multicast() => Some(IpAddr::V6(v6)),
         _ => dst_default,
     };
     let opt_off = match tp {
@@ -51,13 +51,25 @@ pub(crate) fn dissect_ndp(
             } else {
                 " neighboradvert"
             });
+            let target_ip = IpAddr::V6(ipv6_at(b, 8));
             let dtgt = if tp == 136 { adv_default } else { dst_default };
-            push_if(&mut t, "target", IpAddr::V6(ipv6_at(b, 8)), dtgt);
+            match dtgt {
+                Some(default_ip) => push_if(&mut t, "target", target_ip, default_ip),
+                None => {
+                    let _ = write!(t, " target {target_ip}");
+                }
+            }
             24
         }
         137 if b.len() >= 40 => {
             t.push_str(" redirect");
-            push_if(&mut t, "target", IpAddr::V6(ipv6_at(b, 8)), dst_default);
+            let target_ip = IpAddr::V6(ipv6_at(b, 8));
+            match dst_default {
+                Some(default_ip) => push_if(&mut t, "target", target_ip, default_ip),
+                None => {
+                    let _ = write!(t, " target {target_ip}");
+                }
+            }
             40
         }
         _ => b.len(),

@@ -1,18 +1,18 @@
-# FrameAssembly (.frasm v3.9.2) - Syntax Highlighting & Live Linter
+# FrameAssembly (.frasm v4.0.0) - Syntax Highlighting & Live Linter
 
 [**Try in Browser**](https://frameassembly-lang.dev/) • [**Learn**](https://frameassembly-lang.dev/learn) • [**Documentation**](https://frameassembly-lang.dev/docs) • [**Use Cases**](https://frameassembly-lang.dev/use-cases) • [**Crates.io (`cargo install frameassembly`)**](https://crates.io/crates/frameassembly) • [**GitHub**](https://github.com/SteveWinschel/FrameAssembly)
 
-Syntax highlighting, editor navigation, and live WebAssembly diagnostics for **FrameAssembly** (`.frasm` v3.9.2) across **1,175 Layer 2–Layer 7 protocols** (`221` L2, `138` L3, `8` L4, `808` L7), built for practitioners generating and editing packet captures for Wireshark, `tshark`, `tcpreplay`, Suricata, Zeek, Checkmk, and Zabbix.
+Syntax highlighting, editor navigation, and live WebAssembly diagnostics for **FrameAssembly** (`.frasm` v4.0.0) across **1,175 Layer 2–Layer 7 protocols** (`221` L2, `138` L3, `8` L4, `808` L7), built for practitioners generating and editing packet captures for Wireshark, `tshark`, `tcpreplay`, Suricata, Zeek, Checkmk, and Zabbix.
 
 ## Features
 
 1. **Syntax Highlighting & Snippets (`.frasm` & Markdown Runbooks):**
-   - Highlights `host`, `flow`, `repeat`, and `compile` blocks, all 1,175 protocols and modifiers, IPv4/IPv6/MAC literals, OIDs, and `wait` durations (`ns`, `us`, `ms`, `s`, `m`) via `source.frameassembly` (`text/vnd.frameassembly`).
-   - Bundles declarative snippets for `host`, `flow`, `compile`, and `repeat`, plus fenced ```` ```frameassembly ```` and ```` ```frasm ```` highlighting inside Markdown (`markdown.frameassembly.codeblock`).
+   - Highlights `config`, `host`, `flow`, `repeat`, `iterate`, `sweep`, and `compile` blocks, `use`/`import`/`random` directives, all `16` built-in stdlib flows, all 1,175 protocols and modifiers, IPv4/IPv6/CIDR/MAC literals, `..`/`/` operators, OIDs, and `wait` durations (`ns`, `us`, `ms`, `s`, `m`) via `source.frameassembly` (`text/vnd.frameassembly`).
+   - Bundles declarative snippets for `config`, `host`, `flow`, `compile`, `repeat` (exact byte+wait copies), `iterate` (stateful re-execution), and `sweep` (single-range iteration), plus fenced ```` ```frameassembly ```` and ```` ```frasm ```` highlighting inside Markdown (`markdown.frameassembly.codeblock`).
    - Configures `//` comments, hyphen-aware identifier selection (`fw-dmz-01`), `{...}`/`(...)`/`"..."` pairs, and the `.frasm` icon without colliding with x86 Flat Assembler (`;` comments) or FPGA FASM (`#` comments).
-2. **Live WebAssembly Linting & 1-Click Quick Fixes:**
-   - Validates `.frasm` code in memory as you type for unknown keywords, modifier arity mistakes, out-of-range fields, mixed IPv4/IPv6 endpoints, and undeclared hosts.
-   - Provides `Ctrl+.` / `Cmd+.` Quick Fixes to rewrite `ECHO_REQUEST`, `inner_vlan`, `sport`, or `#` comments into `echorequest`, `innervlan`, `srcport`, or `//`.
+2. **Live WebAssembly Linting, Multi-File Imports & 1-Click Quick Fixes:**
+   - Validates `.frasm` code in memory as you type across multi-file `import "<path.frasm>"` projects (reading dirty open buffers ahead of disk and re-validating open importers when a library tab changes) and allows standalone library files (`0` `compile {}` blocks) without EOF errors.
+   - Surfaces compiler warnings as yellow `DiagnosticSeverity.Warning` squiggles (e.g. stateful TCP/SCTP `repeat` blocks recommending `iterate`), keeps cross-file errors on the importer's `import` span without applying cross-file Quick Fixes to the wrong file, and provides `Ctrl+.` / `Cmd+.` Quick Fixes (`repeat` → `iterate`, `loop` → `iterate`, `ECHO_REQUEST` → `echorequest`, `inner_vlan` → `innervlan`, `sport` → `srcport`, `#` → `//`).
 3. **Hover Cards, Outline, Go-to-Definition & Completions:**
    - Displays OSI layer, default transport/port, and valid modifiers on hover.
    - Populates the Document Outline for `host`, `flow`, and `compile` blocks, jumps to `host` and `flow` definitions (`F12`), and offers context-aware keyword completions.

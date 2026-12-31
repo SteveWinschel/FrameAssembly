@@ -38,6 +38,8 @@ pub struct WireContext<'a> {
     pub l3: &'a L3Modifiers,
     /// Borrowed Layer 4 TCP/UDP port, flag, window, and option modifiers.
     pub l4: &'a L4Modifiers,
+    /// Whether the packet sender (`src_ip`/`src_port`) holds the server role in its tracked flow.
+    pub src_is_server: bool,
 }
 
 pub mod carriers;

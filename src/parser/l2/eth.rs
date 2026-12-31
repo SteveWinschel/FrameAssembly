@@ -11,7 +11,7 @@ use crate::parser::{ParsedField, Stream};
 /// Declarative modifier table for `eth`.
 const FIELDS: &[FieldSpec] = &[FieldSpec {
     name: "ethertype",
-    kind: FieldKind::RangeU64(0x0600, 0xFFFF),
+    kind: FieldKind::RangeU16(0x0600, 0xFFFF),
 }];
 
 /// Parses a `eth` protocol declaration or protocol-scoped modifier.

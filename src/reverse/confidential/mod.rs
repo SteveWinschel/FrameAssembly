@@ -31,10 +31,134 @@ mod edits;
 mod rules;
 
 use alloc::string::String;
+use alloc::vec::Vec;
+use std::collections::HashMap;
+use std::path::PathBuf;
 
 use crate::error::CompilerError;
 
-use self::edits::{apply_text_edits, collect_confidential_edits};
+use self::crypto::CryptoEngine;
+use self::edits::{
+    BlockKind, apply_text_edits, collect_confidential_edits, collect_confidential_edits_in_block,
+};
+
+/// Key-management mode for `frameassembly reverse -c` (`--confidential`).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum ConfidentialKeyMode {
+    /// Generate a fresh ephemeral 32-byte key from the OS CSPRNG without saving it to disk.
+    Ephemeral,
+    /// Generate a fresh 32-byte key and write it as `64` lowercase hex + `\n` after prompts finish.
+    SaveKey(PathBuf),
+    /// Load an existing 32-byte key from a `64`-hex keyfile for cross-capture pseudonymization.
+    LoadKey(PathBuf),
+}
+
+/// Reusable per-line confidential scanner and redactor for `O(1)` RAM streaming `reverse -c`.
+pub(crate) struct LineRedactor {
+    /// Cryptographic engine holding domain-separated AES-128, pad, and HMAC-SHA256 subkeys.
+    engine: CryptoEngine,
+    /// Selected confidentiality category toggles.
+    options: ConfidentialOptions,
+    /// Mapping from original unicast IPv6 bottom 24 bits to anonymized bottom 24 bits for SNMC redaction.
+    snmc_map: HashMap<[u8; 3], [u8; 3]>,
+}
+
+impl LineRedactor {
+    /// Creates a new streaming line redactor initialized from `options` and Pass 1's `snmc_low24` set.
+    pub(crate) fn new(options: ConfidentialOptions, host_ipv6s: &[core::net::Ipv6Addr]) -> Self {
+        let engine = CryptoEngine::new(options.key);
+        let mut snmc_map = HashMap::new();
+        for &ipv6 in host_ipv6s {
+            if !self::crypto::is_preserved_ipv6(ipv6) {
+                let orig = ipv6.octets();
+                let anon = engine.anonymize_ipv6(ipv6).octets();
+                snmc_map.insert(
+                    [orig[13], orig[14], orig[15]],
+                    [anon[13], anon[14], anon[15]],
+                );
+            }
+        }
+        Self {
+            engine,
+            options,
+            snmc_map,
+        }
+    }
+
+    /// Scans a single `host ... { ... }` line and updates `inventory` and `snmc_low24` keys.
+    pub(crate) fn scan_host_line(
+        line: &str,
+        inventory: &mut ConfidentialInventory,
+        snmc_low24: &mut HashMap<[u8; 3], [u8; 3]>,
+    ) -> Result<(), CompilerError> {
+        let options = ConfidentialOptions::all_enabled([0u8; 32]);
+        let mut unused_edits = Vec::new();
+        collect_confidential_edits_in_block(
+            line,
+            BlockKind::Host,
+            &options,
+            None,
+            snmc_low24,
+            inventory,
+            &mut unused_edits,
+            false,
+        )
+    }
+
+    /// Scans a single packet statement line inside `compile { ... }` and updates `inventory` and `snmc_low24`.
+    pub(crate) fn scan_statement_line(
+        line: &str,
+        inventory: &mut ConfidentialInventory,
+        snmc_low24: &mut HashMap<[u8; 3], [u8; 3]>,
+    ) -> Result<(), CompilerError> {
+        let options = ConfidentialOptions::all_enabled([0u8; 32]);
+        let mut unused_edits = Vec::new();
+        collect_confidential_edits_in_block(
+            line,
+            BlockKind::Statements,
+            &options,
+            None,
+            snmc_low24,
+            inventory,
+            &mut unused_edits,
+            false,
+        )
+    }
+
+    /// Redacts a single `host ... { ... }` line in place using the configured key and category toggles.
+    pub(crate) fn redact_host_line(&mut self, line: &str) -> Result<String, CompilerError> {
+        let mut unused_inventory = ConfidentialInventory::default();
+        let mut edits = Vec::new();
+        collect_confidential_edits_in_block(
+            line,
+            BlockKind::Host,
+            &self.options,
+            Some(&self.engine),
+            &mut self.snmc_map,
+            &mut unused_inventory,
+            &mut edits,
+            true,
+        )?;
+        Ok(apply_text_edits(line, &mut edits))
+    }
+
+    /// Redacts a single statement line inside `compile { ... }` using the configured key and category toggles.
+    pub(crate) fn redact_statement_line(&mut self, line: &str) -> Result<String, CompilerError> {
+        let mut unused_inventory = ConfidentialInventory::default();
+        let mut edits = Vec::new();
+        collect_confidential_edits_in_block(
+            line,
+            BlockKind::Statements,
+            &self.options,
+            Some(&self.engine),
+            &mut self.snmc_map,
+            &mut unused_inventory,
+            &mut edits,
+            true,
+        )?;
+        Ok(apply_text_edits(line, &mut edits))
+    }
+}
 
 /// Counts of detected confidential items grouped into the five interactive redaction categories.
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
@@ -175,7 +299,7 @@ pub fn apply_confidential_redaction(
     reason = "unit test assertions"
 )]
 mod tests {
-    use super::crypto::{CryptoEngine, clamp_ipv4_unicast, clamp_ipv6_unicast};
+    use super::crypto::{CryptoEngine, is_preserved_ipv4, is_preserved_ipv6, try_anonymize_cidr};
     use super::*;
     use crate::backend::compile_program;
     use crate::parser::{parse_program, validate_semantics};
@@ -216,10 +340,12 @@ mod tests {
         assert_ne!(&v4_a.octets()[..3], &v4_c.octets()[..3]);
         assert_ne!(v4_a, Ipv4Addr::new(10, 42, 7, 10));
 
-        // Reserved IPv4 addresses remain unchanged.
+        // Reserved IPv4 addresses (exact partition `0/8 ∪ 127/8 ∪ 224/3`) remain unchanged.
         for preserved in [
             Ipv4Addr::new(0, 0, 0, 0),
+            Ipv4Addr::new(0, 1, 2, 3),
             Ipv4Addr::new(255, 255, 255, 255),
+            Ipv4Addr::new(240, 1, 2, 3),
             Ipv4Addr::new(127, 0, 0, 1),
             Ipv4Addr::new(224, 0, 0, 251),
             Ipv4Addr::new(239, 255, 255, 250),
@@ -227,23 +353,32 @@ mod tests {
             assert_eq!(engine.anonymize_ipv4(preserved), preserved);
         }
 
-        // Clamping moves disallowed first octets into valid unicast space.
-        let mut zero_net = [0, 5, 6, 7];
-        clamp_ipv4_unicast(&mut zero_net);
-        assert!(zero_net[0] != 0 && zero_net[0] != 127 && zero_net[0] < 224);
-        let mut loopback_net = [127, 5, 6, 7];
-        clamp_ipv4_unicast(&mut loopback_net);
-        assert!(loopback_net[0] != 0 && loopback_net[0] != 127 && loopback_net[0] < 224);
-        let mut high_net = [240, 5, 6, 7];
-        clamp_ipv4_unicast(&mut high_net);
-        assert!(high_net[0] != 0 && high_net[0] != 127 && high_net[0] < 224);
+        // Cycle-walking never outputs reserved space and is injective across non-preserved inputs.
+        let mut seen_v4 = std::collections::HashSet::new();
+        for first_octet in 1u8..=223 {
+            if first_octet == 127 {
+                continue;
+            }
+            let input = Ipv4Addr::new(first_octet, 10, 20, 30);
+            let mapped = engine.anonymize_ipv4(input);
+            assert!(!is_preserved_ipv4(mapped), "mapped into P_v4: {mapped}");
+            assert!(seen_v4.insert(mapped), "collision on {input} -> {mapped}");
+        }
+
+        // IPv4-mapped IPv6 delegates its low 32 bits directly to `anonymize_ipv4`.
+        let mapped_in: Ipv6Addr = "::ffff:10.42.7.10".parse().unwrap();
+        let mapped_out = engine.anonymize_ipv6(mapped_in);
+        assert_eq!(mapped_out, v4_a.to_ipv6_mapped());
+        assert_eq!(
+            engine.anonymize_ipv6("::ffff:127.0.0.1".parse().unwrap()),
+            "::ffff:127.0.0.1".parse::<Ipv6Addr>().unwrap()
+        );
 
         let v6_a = engine.anonymize_ipv6("2001:db8:abcd:1234::1".parse().unwrap());
         let v6_b = engine.anonymize_ipv6("2001:db8:abcd:1234::cafe".parse().unwrap());
         assert_eq!(&v6_a.octets()[..8], &v6_b.octets()[..8]);
         assert_ne!(&v6_a.octets()[8..], &v6_b.octets()[8..]);
-        assert_ne!(v6_a.octets()[0], 0xff);
-        assert!(!(v6_a.octets()[0] == 0x00 && v6_a.octets()[1] == 0x00));
+        assert!(!is_preserved_ipv6(v6_a));
 
         // Reserved IPv6 addresses remain unchanged.
         for preserved in [
@@ -254,12 +389,60 @@ mod tests {
             assert_eq!(engine.anonymize_ipv6(preserved), preserved);
         }
 
-        let mut v6_zero = [0x00, 0x00, 0x11, 0x22, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 1];
-        clamp_ipv6_unicast(&mut v6_zero);
-        assert!(!(v6_zero[0] == 0x00 && v6_zero[1] == 0x00) && v6_zero[0] != 0xff);
-        let mut v6_mcast = [0xff, 0x02, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 1];
-        clamp_ipv6_unicast(&mut v6_mcast);
-        assert!(v6_mcast[0] != 0xff);
+        // Supernet CIDRs `/1..=/7` v4 and `/1..=/15` v6 stay canonical and outside reserved partitions.
+        let v4_super = try_anonymize_cidr("16.0.0.0/4", Some(&engine))
+            .unwrap()
+            .unwrap();
+        let v4_super_ip: Ipv4Addr = v4_super.split('/').next().unwrap().parse().unwrap();
+        assert!(!is_preserved_ipv4(v4_super_ip));
+        assert_eq!(v4_super_ip.octets()[0] & 0x0f, 0);
+
+        let v6_super = try_anonymize_cidr("2000::/3", Some(&engine))
+            .unwrap()
+            .unwrap();
+        let v6_super_ip: Ipv6Addr = v6_super.split('/').next().unwrap().parse().unwrap();
+        assert!(!is_preserved_ipv6(v6_super_ip));
+
+        // Hex case and integer base normalization produce identical HMAC outputs.
+        assert_eq!(
+            engine.pseudonymize_l2_value("DEADBEEF", 16),
+            engine.pseudonymize_l2_value("deadbeef", 16)
+        );
+        assert_eq!(
+            engine.anonymize_u16(b"frasm-cred-u16-v1", "0x1234"),
+            engine.anonymize_u16(b"frasm-cred-u16-v1", "4660")
+        );
+        assert_eq!(
+            engine.anonymize_u32(b"frasm-cred-u32-v1", "0x100"),
+            engine.anonymize_u32(b"frasm-cred-u32-v1", "256")
+        );
+
+        // Solicited-Node Multicast rewrites bottom 24 bits to match anonymized IPv6 target.
+        let snmc_src = "host h1 { ip 2001:db8::1 mac 02:00:00:00:00:01 }\n\
+                        host h2 { ip 2001:db8::abcd mac 02:00:00:00:00:02 }\n\
+                        compile {\n\
+                            h1 -> h2 ndp neighborsolicit target 2001:db8::abcd dstmac 33:33:ff:00:ab:cd\n\
+                        }\n";
+        let snmc_opts = ConfidentialOptions {
+            key: TEST_KEY,
+            obfuscate_ips: true,
+            obfuscate_macs_and_l2: false,
+            obfuscate_names_and_ids: false,
+            redact_credentials: false,
+            cut_payloads_and_bodies: false,
+        };
+        let snmc_redacted = apply_confidential_redaction(snmc_src, &snmc_opts).unwrap();
+        let anon_h2 = engine
+            .anonymize_ipv6("2001:db8::abcd".parse().unwrap())
+            .octets();
+        let expected_snmc_mac = format!(
+            "33:33:ff:{:02x}:{:02x}:{:02x}",
+            anon_h2[13], anon_h2[14], anon_h2[15]
+        );
+        assert!(
+            snmc_redacted.contains(&expected_snmc_mac),
+            "{snmc_redacted}"
+        );
     }
 
     /// Verifies `dhcp subnetmask` is skipped, CIDRs stay network-aligned, and AMS NetIDs redact their IPv4 prefix.

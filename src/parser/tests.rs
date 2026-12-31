@@ -285,7 +285,7 @@ fn test_keyword_typo_diagnostics() {
         ),
         (
             "host a { ip 10.0.0.1 }\nflow f(x, y) { x -> y icmp }\ncompile { loop 2 { f(a, a) } }",
-            "Unknown keyword 'loop' (use 'repeat' instead): replace 'loop' with 'repeat'.",
+            "Unknown keyword 'loop' (use 'iterate' to re-run lines, or 'repeat' for exact byte copies): replace 'loop' with 'iterate'.",
         ),
     ];
 
@@ -461,7 +461,7 @@ fn test_plain_english_parser_structural_and_networking_hints() {
         ),
         (
             "host r1 {} flow f(a, b) { a -> b icmp } compile { f(r1, r1) }",
-            "must specify at least an 'ip <address>' or 'mac <address>' field",
+            "must specify at least an 'ip'/'ipv4'/'ipv6' or 'mac' field",
         ),
         (
             "host r1 { ip 10.0.0.1 } flow f { r1 -> r1 icmp } compile { f(r1) }",
@@ -1405,4 +1405,120 @@ fn test_wave2_ot_modbus_bacnet_opcua_ethernetip() {
     )
     .unwrap();
     assert_eq!(udp_ctrl_nochecksum.compile_block.len(), 3);
+}
+
+/// Verifies v4.0.0 `config`, `host` (`ipv4`/`ipv6`/`random`/`mac` alias), typed flow params,
+/// `iterate`, `sweep`, `repeat` TCP warning, `maxmtu`, `capturestart`, and CIDR Quick Fixes.
+#[test]
+fn test_v4_config_hosts_typed_flows_and_blocks() {
+    use miette::Diagnostic;
+
+    let src = r#"
+        config {
+            randomseed 42
+            randomip 10.20.0.0/16
+            randomip fd00:1::/64
+            randomwait 50ms
+            randompayloadlength 32
+            defaultwait 5ms
+            defaultttl ospf 2
+            defaultwindow random perconnection
+            capturestart 1735689600
+            maxmtu 1500
+            typing static
+        }
+        host scanner { ipv4 random mac random }
+        host gw { ipv4 10.20.0.1 mac 00:11:22:33:44:55 }
+        host behind { ipv4 198.51.100.2 mac gw }
+        flow probe(host c, host s, port first, port last) {
+            sweep {
+                c -> s tcp syn dstport first..last srcport random wait random
+            }
+        }
+        compile {
+            iterate 2 {
+                probe(scanner, gw, 20, 25)
+            }
+            repeat 2 {
+                scanner -> gw tcp syn
+            }
+            scanner -> gw udp payload random
+            behind -> gw bgp update prefix 10.20.0.0/24
+        }
+    "#;
+    let prog = parse_program(src).unwrap();
+    assert!(!prog.is_library);
+    assert_eq!(prog.config.random_seed, Some(42));
+    assert_eq!(prog.config.random_payload_length, Some(32));
+    assert_eq!(prog.config.max_mtu, Some(1500));
+    assert_eq!(prog.config.capture_start_sec, Some(1_735_689_600));
+    assert!(prog.config.typing_static);
+    assert_eq!(prog.hosts.len(), 3);
+    assert_eq!(prog.hosts[0].host_order_index, Some(0));
+    assert_eq!(prog.hosts[0].ip_spec, Some(HostIpSpec::RandomV4));
+    assert_eq!(prog.hosts[0].mac_spec, Some(HostMacSpec::Random));
+    assert!(matches!(
+        prog.hosts[2].mac_spec,
+        Some(HostMacSpec::Alias("gw", _))
+    ));
+    assert_eq!(prog.warnings.len(), 1);
+    assert_eq!(
+        prog.warnings[0].message,
+        "repeat now makes exact copies; use iterate to re-run lines"
+    );
+    assert_eq!(
+        prog.warnings[0].help.as_deref(),
+        Some("replace 'repeat' with 'iterate'")
+    );
+
+    // Non-zero CIDR host bits Quick Fix
+    let bad_cidr = parse_program("config { randomip 10.20.0.5/24 }\ncompile {}").unwrap_err();
+    assert!(
+        bad_cidr
+            .help()
+            .unwrap()
+            .to_string()
+            .contains("replace '10.20.0.5/24' with '10.20.0.0/24'")
+    );
+
+    // Missing granularity on default* random
+    let bad_def = parse_program("config { defaultwindow random }\ncompile {}").unwrap_err();
+    assert!(
+        bad_def
+            .help()
+            .unwrap()
+            .to_string()
+            .contains("perconnection")
+    );
+
+    // Standalone library file (0 compile blocks)
+    let lib = parse_module_file(
+        "config { typing static }\nflow helper(host a, host b) { a -> b icmp }",
+        CompileLimits::UNLIMITED,
+    )
+    .unwrap();
+    assert!(lib.is_library);
+    assert_eq!(lib.flows.len(), 1);
+
+    // Reserved stdlib flow name collision
+    assert!(
+        parse_program(
+            "host a { ipv4 10.0.0.1 }\nflow tcphandshake(c, s) { c -> s tcp syn }\ncompile {}"
+        )
+        .is_err()
+    );
+
+    // Forbidden `repeat random`, `iterate random`, `random..random`, and CIDR in host
+    for bad in [
+        "host a { ipv4 10.0.0.1 }\ncompile { repeat random { a -> a icmp } }",
+        "host a { ipv4 10.0.0.1 }\ncompile { iterate random { a -> a icmp } }",
+        "host a { ipv4 10.0.0.1 }\ncompile { sweep { a -> a tcp dstport random..random } }",
+        "host a { ip 10.0.0.1/24 }\ncompile {}",
+        "config { capturestart 1735689600000 }\ncompile {}",
+        "config { maxmtu 67 }\ncompile {}",
+        "host ip { ipv4 10.0.0.1 }\ncompile {}",
+        "host a { ipv4 10.0.0.1 mac b }\nhost b { ipv4 10.0.0.2 mac a }\ncompile {}",
+    ] {
+        assert!(parse_program(bad).is_err(), "expected error for: {bad}");
+    }
 }

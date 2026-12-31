@@ -32,6 +32,8 @@ pub(crate) fn parse_spanned_ident<'i, 'a>(input: &mut Stream<'i, 'a>) -> PResult
                     | Token::LParen
                     | Token::RParen
                     | Token::Comma
+                    | Token::DotDot
+                    | Token::Slash
                     | Token::StringLit(_)
                     | Token::IpAddress(_)
                     | Token::MacAddress(_)

@@ -1,6 +1,6 @@
 ---
 title: "L7 Mail, Directory, Auth & Windows (97)"
-description: "FrameAssembly v3.9.2 field-by-field reference for L7 Mail, Directory, Auth & Windows protocols (#495-591)."
+description: "FrameAssembly v4.0.0 field-by-field reference for L7 Mail, Directory, Auth & Windows protocols (#495-591)."
 ---
 
 Complete syntax, wire metadata, and optional modifiers for **97 protocols** (`495–591` of `1,175`). Every protocol compiles with zero mandatory modifiers (`a -> b <proto>`).

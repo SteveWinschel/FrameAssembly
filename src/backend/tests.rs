@@ -17,14 +17,12 @@ use std::net::{Ipv4Addr, Ipv6Addr};
 /// Tests endpoint resolution from the environment mapping.
 #[test]
 fn test_resolve_endpoint_success() {
+    let prog = crate::parser::parse_program(
+        "host node_a { ip 192.168.1.10 mac 00:11:22:33:44:55 }\ncompile { node_a -> node_a icmp }",
+    )
+    .expect("valid host DSL");
     let mut env = HashMap::new();
-    let host = HostDef {
-        name: "node_a",
-        ip: Some(IpAddr::V4(Ipv4Addr::new(192, 168, 1, 10))),
-        mac: Some([0x00, 0x11, 0x22, 0x33, 0x44, 0x55]),
-        span: (0, 10),
-    };
-    env.insert("node_a", host.clone());
+    env.insert("node_a", prog.hosts[0].clone());
 
     let arg = Argument::Variable("node_a");
     let resolved = resolve_endpoint(&arg, &env).expect("Failed to resolve defined host");
@@ -272,4 +270,92 @@ fn test_v33_tcp_state_reply_ports_ttl_and_metadata() {
     assert_eq!(frames[8].data[22], 1);
     // Frame 9 HTTP over SCTP emits IP protocol 132
     assert_eq!(frames[9].data[23], 132);
+}
+
+/// Tests `randomseed` determinism, distinct `random` hosts, `mac` alias sharing, and 5-tier defaults.
+#[test]
+fn test_v4_randomseed_hosts_and_defaults() {
+    let dsl = r#"
+        config {
+            randomseed 42
+            randomip 10.20.0.0/24
+            capturestart 1735689600
+            defaultwait 5ms
+            defaultttl 48
+            defaultttl ospf 2
+            defaultwindow random perconnection
+            defaultipid random perpacket
+            randomwait 20ms
+            randompayloadlength 32
+        }
+        host a { ipv4 random mac random }
+        host b { ipv4 random mac a }
+        compile {
+            a -> b tcp syn
+            a -> b ospf hello
+            a -> b udp payload random wait random
+        }
+    "#;
+    let prog = crate::parser::parse_program(dsl).expect("v4 DSL should parse");
+    let (frames1, _) = compile_program_with_metadata(&prog).expect("run 1");
+    let (frames2, _) = compile_program_with_metadata(&prog).expect("run 2");
+    assert_eq!(frames1, frames2);
+    assert_eq!(frames1[0].timestamp_ns, 1_735_689_600_000_000_000);
+    assert_eq!(frames1[1].timestamp_ns, 1_735_689_600_005_000_000);
+    // `host b` shares `host a`'s single random MAC, and both IPs are distinct in `10.20.0.1..=254`.
+    assert_eq!(&frames1[0].data[0..6], &frames1[0].data[6..12]);
+    assert_ne!(&frames1[0].data[26..30], &frames1[0].data[30..34]);
+    assert_eq!(frames1[0].data[22], 48); // general defaultttl
+    assert_eq!(frames1[1].data[22], 2); // per-proto defaultttl ospf
+    assert_eq!(frames1[2].data.len(), 14 + 20 + 8 + 32);
+}
+
+/// Tests `repeat` exact byte+wait replay vs `iterate` state progression and `maxmtu` checks.
+#[test]
+fn test_v4_repeat_exact_replay_iterate_and_maxmtu() {
+    let dsl = r#"
+        config {
+            randomseed 7
+            maxmtu 68
+        }
+        host c { ip 10.0.0.1 }
+        host s { ip 10.0.0.2 }
+        compile {
+            repeat 3 {
+                c -> s udp payload random wait 3ms
+            }
+            iterate 2 {
+                c -> s tcp syn
+            }
+        }
+    "#;
+    let prog = crate::parser::parse_program(dsl).expect("repeat/iterate DSL");
+    let err = compile_program_with_metadata(&prog).expect_err("64-byte payload + IP/UDP > 68 MTU");
+    assert!(err.contains("maxmtu"));
+    assert!(err.contains("68"));
+
+    let ok_dsl = r#"
+        config { randomseed 7 }
+        host c { ip 10.0.0.1 }
+        host s { ip 10.0.0.2 }
+        compile {
+            repeat 3 {
+                c -> s udp payload random wait 3ms
+            }
+            iterate 2 {
+                c -> s tcp syn
+            }
+        }
+    "#;
+    let ok_prog = crate::parser::parse_program(ok_dsl).expect("ok repeat/iterate DSL");
+    let (frames, _) = compile_program_with_metadata(&ok_prog).expect("should compile");
+    assert_eq!(frames.len(), 5);
+    assert_eq!(frames[0].data, frames[1].data);
+    assert_eq!(frames[1].data, frames[2].data);
+    assert_eq!(frames[1].timestamp_ns - frames[0].timestamp_ns, 3_000_000);
+    assert_eq!(frames[2].timestamp_ns - frames[1].timestamp_ns, 3_000_000);
+    // `iterate 2` advances TCP SEQ (1000 -> 1001).
+    let seq0 = u32::from_be_bytes(frames[3].data[38..42].try_into().unwrap());
+    let seq1 = u32::from_be_bytes(frames[4].data[38..42].try_into().unwrap());
+    assert_eq!((seq0, seq1), (1000, 1001));
 }

@@ -1,8 +1,8 @@
 (* ========================================================================= *)
-(* FrameAssembly Formal Grammar Specification (ISO/IEC 14977 EBNF)           *)
-(* Strict-lowercase [a-z0-9]+ built-in keywords, optional flow blocks        *)
-(* (2-block host + compile or reusable flow templates), repeat blocks, and   *)
-(* all 1,175 native Layer 2 through Layer 7 protocols & modifiers.             *)
+(* FrameAssembly v4.0.0 Formal Grammar Specification (ISO/IEC 14977 EBNF)    *)
+(* Strict-lowercase [a-z0-9]+ built-in keywords, config { ... }, host,       *)
+(* optional typed flow templates, repeat/iterate/sweep blocks, .. ranges,    *)
+(* CIDR literals, random values, and all 1,175 native L2-L7 protocols.       *)
 (*                                                                           *)
 (* Lexical whitespace & comments (skipped anywhere between tokens):          *)
 (*   whitespace = [ \t\r\n\f\u{FEFF}]+ (tolerates UTF-8 BOM U+FEFF)      *)
@@ -11,30 +11,60 @@
 (* ========================================================================= *)
 
 (* ------------------------------------------------------------------------- *)
-(* 1. Program Structure (Hosts + Optional Flow Templates + Compile Block)    *)
+(* 1. Program Structure (config, host, optional flow, compile)               *)
+(*    Entry programs contain exactly one compile { ... } block; library      *)
+(*    files loaded via import "<path.frasm>" may omit compile { ... }.       *)
 (* ------------------------------------------------------------------------- *)
 
-program                     = { top_level_decl } , compile_block , { top_level_decl } ;
-top_level_decl              = host_declaration | flow_declaration ;
+program                     = { top_level_decl } ;
+top_level_decl              = config_block | host_declaration | flow_declaration | compile_block ;
+
+config_block                = "config" , "{" , { config_directive } , "}" ;
+config_directive            = ( "use" , stdlib_module )
+                            | ( "import" , string_literal )
+                            | ( "randomseed" , unsigned_int )
+                            | ( "randomip" , cidr_literal )
+                            | ( "randomwait" , duration_literal )
+                            | ( "randompayloadlength" , unsigned_int )
+                            | ( "defaultwait" , [ protocol_keyword ] , ( duration_literal | ( "random" , random_granularity ) ) )
+                            | ( ( "defaultttl" | "defaultsrcport" | "defaultwindow" | "defaultipid" ) , [ protocol_keyword ] , ( unsigned_int | ( "random" , random_granularity ) ) )
+                            | ( "capturestart" , unsigned_int )
+                            | ( "maxmtu" , unsigned_int )
+                            | ( "typing" , "static" )
+                            | "implicitsweep" ;
+stdlib_module               = "tcp" | "sctp" | "arp" | "ndp" | "icmp" | "tls" | "dns" | "dhcp" | "ssh" | "quic" | "std" ;
+random_granularity          = "perhost" | "perconnection" | "perpacket" ;
 
 host_declaration            = "host" , ident_or_kw , "{" , host_property , { host_property } , "}" ;
-host_property               = ( "ip" , ip_address ) | ( "mac" , mac_address ) ;
+host_property               = ( "ip" , ip_address )
+                            | ( "ipv4" , ( ipv4_address | "random" ) )
+                            | ( "ipv6" , ( ipv6_address | "random" ) )
+                            | ( "mac" , ( mac_address | "random" | ident_or_kw ) ) ;
 
 flow_declaration            = "flow" , ident_or_kw , "(" , [ param_list ] , ")" , "{" , { flow_statement } , "}" ;
-param_list                  = ident_or_kw , { "," , ident_or_kw } ;
-flow_statement              = flow_repeat_block | flow_invocation | frame_statement ;
+param_list                  = flow_param , { "," , flow_param } ;
+flow_param                  = [ param_type ] , ident_or_kw ;
+param_type                  = "host" | "ip" | "ipv4" | "ipv6" | "cidr" | "netmask" | "mac"
+                            | "port" | "vlan" | "time" | "int" | "text" | "hex" | "oid" ;
+flow_statement              = flow_repeat_block | flow_iterate_block | sweep_block | flow_invocation | frame_statement ;
 flow_repeat_block           = "repeat" , unsigned_int , "{" , { flow_statement } , "}" ;
+flow_iterate_block          = "iterate" , unsigned_int , "{" , { flow_statement } , "}" ;
+sweep_block                 = "sweep" , "{" , ( flow_invocation | frame_statement ) , "}" ;
 
 frame_statement             = endpoint , direction , endpoint , { frame_field } ;
 endpoint                    = ident_or_kw ;
 direction                   = "->" | "<-" ;
 
 compile_block               = "compile" , "{" , { run_statement } , "}" ;
-run_statement               = compile_repeat_block | flow_invocation | frame_statement ;
+run_statement               = compile_repeat_block | compile_iterate_block | sweep_block | flow_invocation | frame_statement ;
 compile_repeat_block        = "repeat" , unsigned_int , "{" , { run_statement } , "}" ;
+compile_iterate_block       = "iterate" , unsigned_int , "{" , { run_statement } , "}" ;
 
 flow_invocation             = ident_or_kw , "(" , [ arg_list ] , ")" ;
-arg_list                    = ident_or_kw , { "," , ident_or_kw } ;
+arg_list                    = flow_arg , { "," , flow_arg } ;
+flow_arg                    = range_expr | "random" | cidr_literal | duration_literal
+                            | ip_address | mac_address | oid_literal | signed_int
+                            | string_literal | ident_or_kw ;
 
 (* ------------------------------------------------------------------------- *)
 (* 2. Frame Fields & 1,175 Native Protocol Keywords (221 L2/138 L3/8 L4/808 L7)  *)
@@ -102,67 +132,67 @@ l7_ot_protocol              = "modbus" | "bacnet" | "dnp3" | "s7comm" | "etherne
 (* 3. Universal Timing, Payload & Layer 2/3/4 Frame Modifiers                *)
 (* ------------------------------------------------------------------------- *)
 
-universal_modifier          = ( "wait" , duration_literal )
-                            | ( "payload" , string_literal )
+universal_modifier          = ( "wait" , ( duration_literal | "random" ) )
+                            | ( "payload" , ( string_literal | "random" ) )
                             | ( "hexpayload" , hex_string_literal )
                             | ( "comment" , string_literal ) ;
 
-l2_modifier                 = ( "srcmac" , mac_address )
-                            | ( "dstmac" , mac_address )
-                            | ( "ethertype" , unsigned_int )
-                            | ( "vlan" , [ unsigned_int ] )
-                            | ( "pcp" , unsigned_int )
-                            | ( "dei" , unsigned_int )
-                            | ( "qinq" , [ unsigned_int ] )
-                            | ( "innervlan" , unsigned_int )
-                            | ( "mpls" , [ unsigned_int ] )
-                            | ( "label" , unsigned_int )
-                            | ( ( "exp" | "tc" ) , unsigned_int )
-                            | ( "bos" , unsigned_int )
-                            | ( "mplsttl" , unsigned_int )
+l2_modifier                 = ( "srcmac" , field_mac )
+                            | ( "dstmac" , field_mac )
+                            | ( "ethertype" , field_uint )
+                            | ( "vlan" , [ field_uint ] )
+                            | ( "pcp" , field_uint )
+                            | ( "dei" , field_uint )
+                            | ( "qinq" , [ field_uint ] )
+                            | ( "innervlan" , field_uint )
+                            | ( "mpls" , [ field_uint ] )
+                            | ( "label" , field_uint )
+                            | ( ( "exp" | "tc" ) , field_uint )
+                            | ( "bos" , field_uint )
+                            | ( "mplsttl" , field_uint )
                             | "fcs"
                             | "badfcs" ;
 
-l3_modifier                 = ( "ttl" , unsigned_int )
-                            | ( "dscp" , unsigned_int )
-                            | ( "ecn" , unsigned_int )
-                            | ( "flowlabel" , unsigned_int )
-                            | ( "ipid" , unsigned_int )
+l3_modifier                 = ( "ttl" , field_uint )
+                            | ( "dscp" , field_uint )
+                            | ( "ecn" , field_uint )
+                            | ( "flowlabel" , field_uint )
+                            | ( "ipid" , field_uint )
                             | "df"
                             | "mf"
-                            | ( "fragoffset" , unsigned_int )
+                            | ( "fragoffset" , field_uint )
                             | "routeralert"
                             | "badipchecksum"
-                            | ( "nextheader" , unsigned_int ) ;
+                            | ( "nextheader" , field_uint ) ;
 
-l4_modifier                 = ( "srcport" , unsigned_int )
-                            | ( "dstport" , unsigned_int )
+l4_modifier                 = ( "srcport" , field_uint )
+                            | ( "dstport" , field_uint )
                             | ( "transport" , ( "tcp" | "udp" | "sctp" | "dccp" | "udplite" ) )
                             | "badchecksum"
                             | "nochecksum"
                             | tcp_flag
-                            | ( "seq" , unsigned_int )
-                            | ( "acknum" , unsigned_int )
-                            | ( ( "win" | "window" ) , unsigned_int )
-                            | ( "urgent" , unsigned_int )
-                            | ( "mss" , unsigned_int )
-                            | ( "wscale" , unsigned_int )
+                            | ( "seq" , field_uint )
+                            | ( "acknum" , field_uint )
+                            | ( ( "win" | "window" ) , field_uint )
+                            | ( "urgent" , field_uint )
+                            | ( "mss" , field_uint )
+                            | ( "wscale" , field_uint )
                             | "sackperm"
-                            | ( "sackblock" , unsigned_int , unsigned_int )
-                            | ( "tsval" , unsigned_int )
-                            | ( "tsecr" , unsigned_int )
+                            | ( "sackblock" , field_uint , field_uint )
+                            | ( "tsval" , field_uint )
+                            | ( "tsecr" , field_uint )
                             | ( "tcpmd5" , hex_string_literal )
                             | ( "tfo" , hex_string_literal )
                             | ( "tcpao" , hex_string_literal )
                             | ( "mptcp" , hex_string_literal )
-                            | ( "vtag" , unsigned_int )
-                            | ( "stream" , unsigned_int )
-                            | ( "ssn" , unsigned_int )
-                            | ( "ppid" , unsigned_int )
-                            | ( "tsn" , unsigned_int )
-                            | ( "coverage" , unsigned_int )
-                            | ( "ccval" , unsigned_int )
-                            | ( "cscov" , unsigned_int ) ;
+                            | ( "vtag" , field_uint )
+                            | ( "stream" , field_uint )
+                            | ( "ssn" , field_uint )
+                            | ( "ppid" , field_uint )
+                            | ( "tsn" , field_uint )
+                            | ( "coverage" , field_uint )
+                            | ( "ccval" , field_uint )
+                            | ( "cscov" , field_uint ) ;
 
 tcp_flag                    = "syn" | "ack" | "fin" | "rst" | "psh" | "urg" | "ece" | "cwr" ;
 
@@ -1236,13 +1266,27 @@ asterix_field               = ( "cat" , unsigned_int ) | ( "sac" , unsigned_int 
 (* ------------------------------------------------------------------------- *)
 
 ident_or_kw                 = identifier | protocol_keyword | time_unit
-                            | "host" | "flow" | "repeat" | "compile" | "ip" | "mac" ;
+                            | "config" | "use" | "std" | "import"
+                            | "random" | "randomseed" | "randomip" | "randomwait" | "randompayloadlength"
+                            | "defaultwait" | "defaultttl" | "defaultsrcport" | "defaultwindow" | "defaultipid"
+                            | "perhost" | "perconnection" | "perpacket"
+                            | "capturestart" | "maxmtu" | "typing" | "static" | "implicitsweep"
+                            | "host" | "flow" | "repeat" | "iterate" | "sweep" | "compile"
+                            | "ip" | "ipv4" | "ipv6" | "cidr" | "netmask" | "mac"
+                            | "port" | "vlan" | "time" | "int" | "text" | "hex" | "oid" ;
 identifier                  = ( letter | "_" ) , { letter | digit | "_" } , { "-" , ( letter | digit | "_" ) , { letter | digit | "_" } } ;
 str_or_ident                = string_literal | ident_or_kw ;
-any_str                     = str_or_ident | signed_int | ip_address | mac_address | oid_literal ;
+any_str                     = str_or_ident | signed_int | cidr_literal | ip_address | mac_address | oid_literal ;
+
+range_op                    = ".." ;
+slash                       = "/" ;
+range_expr                  = range_bound , range_op , range_bound ;
+range_bound                 = ip_address | signed_int | ident_or_kw ;
+field_uint                  = "random" | range_expr | unsigned_int | ident_or_kw ;
+field_mac                   = "random" | mac_address | ident_or_kw ;
 
 unsigned_int                = decimal_int | hex_int ;
-signed_int                  = ( [ "-" ] , decimal_int ) | hex_int ;
+signed_int                  = [ "-" ] , unsigned_int ;
 real_literal                = string_literal | ( [ "-" ] , decimal_int , "." , decimal_int ) | ( "." , decimal_int ) | signed_int ;
 decimal_int                 = digit , { digit } ;
 hex_int                     = ( "0x" | "0X" ) , hex_digit , { hex_digit } ;
@@ -1267,10 +1311,12 @@ mac_address                 = ( hex_byte , ":" , hex_byte , ":" , hex_byte , ":"
 hex_byte                    = hex_digit , hex_digit ;
 hex_word                    = hex_digit , hex_digit , hex_digit , hex_digit ;
 
+cidr_literal                = ip_address , slash , decimal_int ;
 ip_address                  = ipv4_address | ipv6_address ;
 ipv4_address                = decimal_int , "." , decimal_int , "." , decimal_int , "." , decimal_int ;
-ipv6_address                = ( "::" , { hex_digit | ":" | "." } )
-                            | ( hex_digit , [ hex_digit ] , [ hex_digit ] , [ hex_digit ] , ":" , { hex_digit | "." } , ":" , { hex_digit | ":" | "." } ) ;
+(* Single-dot embedded IPv6 groups: ::[0-9a-fA-F:]*(\.[0-9a-fA-F:]+)*|[0-9a-fA-F]{1,4}:[0-9a-fA-F]*:[0-9a-fA-F:]*(\.[0-9a-fA-F:]+)* *)
+ipv6_address                = ( "::" , { hex_digit | ":" } , { "." , ( hex_digit | ":" ) , { hex_digit | ":" } } )
+                            | ( hex_digit , [ hex_digit ] , [ hex_digit ] , [ hex_digit ] , ":" , { hex_digit } , ":" , { hex_digit | ":" } , { "." , ( hex_digit | ":" ) , { hex_digit | ":" } } ) ;
 
 oid_literal                 = ( [ "." ] , decimal_int , "." , decimal_int , { "." , decimal_int } ) | string_literal ;
 oid_val                     = oid_literal | ip_address ;

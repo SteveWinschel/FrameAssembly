@@ -1,6 +1,6 @@
 ---
 title: "Quickstart"
-description: "Install FrameAssembly v3.9.2 and compile, inspect, and reverse your first .frasm capture offline without root privileges."
+description: "Install FrameAssembly v4.0.0 and compile, inspect, and reverse your first .frasm capture offline without root privileges."
 ---
 
 Every installation path runs offline and rootless with no `libpcap` or raw sockets required, producing classic `.pcap` or nanosecond `.pcapng` captures ready for Wireshark, `tshark`, `tcpreplay`, Suricata, Zeek, Checkmk, and Zabbix.
@@ -32,7 +32,7 @@ frameassembly -V
 
 ## Write Your First `.frasm` File
 
-Save the following code as `check.frasm`. Every `.frasm` program needs at least one `host` block and one `compile { ... }` block; `flow` and `repeat` are optional, and every built-in keyword is strict lowercase `[a-z0-9]+`.
+Save the following code as `check.frasm`. Every entry `.frasm` program needs at least one `host` block and one `compile { ... }` block; `config`, `flow`, `repeat` (exact byte+wait copies), `iterate` (stateful re-execution), and `sweep` (`a..b` ranges) are optional (library files imported via `import` may omit `compile`), and every built-in keyword is strict lowercase `[a-z0-9]+`.
 
 ```frameassembly
 host workstation { ip 10.10.20.15 mac 00:50:56:10:20:15 }
@@ -82,7 +82,7 @@ Turn a `.pcap` or `.pcapng` capture back into `.frasm` code:
 frameassembly reverse check.pcap -o reversed.frasm
 ```
 
-To anonymize a real customer capture interactively before sharing it with a vendor or bug tracker, pass `-c` / `--confidential` inside an interactive terminal (TTY):
+To anonymize a real customer capture interactively before sharing it with a vendor or bug tracker, pass `-c` / `--confidential` (optionally `--save-key <FILE>` to save or `--key <FILE>` to reuse a 64-hex Crypto-PAn keyfile) inside an interactive terminal (TTY):
 
 ```bash
 frameassembly reverse -c customer.pcap -o sanitized.frasm
@@ -94,5 +94,5 @@ See [Confidential Redaction](/confidential-redaction) for what `-c` covers and w
 ## Next Steps
 
 - [CLI Reference](/cli) — All commands, file-based I/O rules, `-o`/`--output`, `-c`/`--confidential`, `-h`/`--help`, `-V`/`--version`, and safety guards.
-- [Language Reference](/language) — Lexical and arity rules, `host`/`flow`/`repeat`/`compile`, `wait` timing, L4 state, and cross-layer modifiers.
+- [Language Reference](/language) — `config`, `host`, typed `flow`, `repeat`/`iterate`/`sweep`, `random`, stdlib `use`, `import`, `wait` timing, L4 state, and cross-layer modifiers.
 - [Recipes](/recipes) — Ready-to-compile multi-protocol captures for NMS, IDS/NDR, firewalls, routing, OT/SCADA, and 5G core.

@@ -24,8 +24,14 @@ fn lex_error_summary(src: &str, span: (usize, usize)) -> String {
     let rest = src.get(span.0.min(src.len())..).unwrap_or("");
     if rest.starts_with('#') {
         "Failed to parse token '#': comments in .frasm start with '//', not '#'".to_string()
-    } else if rest.starts_with("/*") || rest.starts_with("*/") {
+    } else if rest.starts_with("/*") {
         "Failed to parse token '/*': block comments are not supported in .frasm (use '//' instead)"
+            .to_string()
+    } else if rest.starts_with("*/") {
+        "Failed to parse token '*/': block comments are not supported in .frasm (use '//' instead)"
+            .to_string()
+    } else if rest.starts_with("..=") {
+        "Failed to parse token '..=': ranges in .frasm are inclusive with '..' (not '..=')"
             .to_string()
     } else if rest.starts_with('"') {
         "Failed to parse unclosed string literal: missing closing '\"' before end of line"
@@ -121,18 +127,22 @@ fn lex_error_summary(src: &str, span: (usize, usize)) -> String {
 pub fn detect_foreign_fasm(src: &str) -> Option<&'static str> {
     // If the file already contains clear FrameAssembly host/flow and compile constructs, it is not foreign.
     let has_compile = src.lines().any(|line| {
-        let trimmed = line.trim();
-        trimmed.to_ascii_lowercase().starts_with("compile")
+        let lower = line.trim().to_ascii_lowercase();
+        lower == "compile" || lower.starts_with("compile ") || lower.starts_with("compile{")
+    });
+    let has_config = src.lines().any(|line| {
+        let lower = line.trim().to_ascii_lowercase();
+        lower == "config" || lower.starts_with("config ") || lower.starts_with("config{")
     });
     let has_flow = src.lines().any(|line| {
-        let trimmed = line.trim();
-        trimmed.to_ascii_lowercase().starts_with("flow")
+        let lower = line.trim().to_ascii_lowercase();
+        lower.starts_with("flow ") || lower.starts_with("flow(")
     });
     let has_host = src.lines().any(|line| {
-        let trimmed = line.trim();
-        trimmed.to_ascii_lowercase().starts_with("host")
+        let lower = line.trim().to_ascii_lowercase();
+        lower.starts_with("host ") || lower.starts_with("host{")
     });
-    if has_compile && (has_flow || has_host) {
+    if has_compile && (has_flow || has_host || has_config) {
         return None;
     }
 
@@ -183,7 +193,9 @@ pub fn detect_foreign_fasm(src: &str) -> Option<&'static str> {
         }
     }
 
-    if has_x86_directive || (has_semicolon_comment && !has_flow && !has_compile && !has_host) {
+    if has_x86_directive
+        || (has_semicolon_comment && !has_flow && !has_compile && !has_host && !has_config)
+    {
         return Some("an x86 Flat Assembler");
     }
 
@@ -192,8 +204,14 @@ pub fn detect_foreign_fasm(src: &str) -> Option<&'static str> {
         && !has_flow
         && !has_compile
         && !has_host
+        && !has_config
     {
         return Some("an FPGA FASM");
+    }
+
+    // Standalone library files omit `compile { ... }` and declare `config`, `host`, or `flow`.
+    if has_flow || has_host || has_config {
+        return None;
     }
 
     None
@@ -215,6 +233,8 @@ fn lex_error_help(src: &str, span: (usize, usize)) -> String {
             .to_string()
     } else if rest.starts_with("/*") || rest.starts_with("*/") {
         "Start each comment line with '//' instead of wrapping comments in '/* ... */'.".to_string()
+    } else if rest.starts_with("..=") {
+        "Range bounds are already inclusive with '..': replace '..=' with '..'.".to_string()
     } else if rest.starts_with('"') {
         "Add a closing double quote '\"' on the same line (multi-line text uses '\\n' escapes inside \"...\").".to_string()
     } else if rest.starts_with('\'') {
@@ -284,10 +304,38 @@ fn parse_error_help(message: &str, src: &str, span: (usize, usize)) -> String {
     let raw = slice_at_span(src, span);
     if raw.eq_ignore_ascii_case("loop") {
         return alloc::format!(
-            "Unknown keyword '{}' (use 'repeat' instead): replace '{}' with 'repeat'.",
+            "Unknown keyword '{}' (use 'iterate' to re-run lines, or 'repeat' for exact byte copies): replace '{}' with 'iterate'.",
             raw,
             raw
         );
+    }
+    if raw.eq_ignore_ascii_case("swoop") {
+        return alloc::format!("Unknown keyword '{}': replace '{}' with 'sweep'.", raw, raw);
+    }
+    if raw == "..=" {
+        return "Range bounds are already inclusive with '..': replace '..=' with '..'."
+            .to_string();
+    }
+    if raw.eq_ignore_ascii_case("randompayloadlenght") {
+        return alloc::format!(
+            "Unknown keyword '{}': replace '{}' with 'randompayloadlength'.",
+            raw,
+            raw
+        );
+    }
+    if message.contains("non-zero host bits")
+        && let Some(pos) = message.find("replace '")
+    {
+        return alloc::format!(
+            "Zero the CIDR host bits to specify the network address: {}.",
+            message[pos..].trim_end_matches('.')
+        );
+    }
+    if message.contains("perhost")
+        && message.contains("perconnection")
+        && message.contains("perpacket")
+    {
+        return "Random default directives require a granularity keyword: append 'perhost', 'perconnection', or 'perpacket' (for example: defaultwindow random perconnection).".to_string();
     }
     let snippet = raw.to_ascii_lowercase();
     if (!matches!(snippet.as_str(), "vlan_id" | "inner_vlan_id") || message.contains("'fip'"))
@@ -377,11 +425,11 @@ fn parse_error_help(message: &str, src: &str, span: (usize, usize)) -> String {
     } else if message.contains("missing a required 'ip")
         || message.contains("must specify at least an 'ip <address>' or 'mac <address>'")
     {
-        "Add 'ip <address>' and/or 'mac <address>' inside the host block — for example: host client { ip 10.0.0.1 mac 00:11:22:33:44:55 }.".to_string()
+        "Add 'ip <address>', 'ipv4 <address|random>', 'ipv6 <address|random>', and/or 'mac <address|random|other_host>' inside the host block.".to_string()
     } else if message.contains("missing its endpoint parameter list") {
         "Add endpoint parameter names in parentheses after the flow name — for example: flow my_flow(c, s) { c -> s tcp syn }.".to_string()
     } else if message.contains("missing 'compile") || message.contains("duplicate 'compile'") {
-        "Every .frasm file must contain exactly one compile { ... } block at the end that calls your flows — for example: compile { my_flow(client, server) }.".to_string()
+        "Entry .frasm files must contain exactly one compile { ... } block (standalone library files omit compile { ... }).".to_string()
     } else if message.contains("outside a flow block") {
         "Move packet statements ('a -> b ...') inside a flow name(a, b) { ... } block (then call name(host1, host2) inside compile { ... }) or place inline packet statements directly inside compile { ... }.".to_string()
     } else {
@@ -423,10 +471,27 @@ fn semantic_error_help(message: &str) -> String {
     }
 }
 
+/// Non-fatal compiler warning emitted alongside a parsed or validated AST.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct CompilerWarning {
+    /// Optional source file path owning the warning (`None` for the entry buffer).
+    pub file: Option<String>,
+    /// Human-readable warning message.
+    pub message: String,
+    /// Byte offset and length `(start, len)` in the owning file.
+    pub span: (usize, usize),
+    /// Optional remediation hint or VS Code Quick Fix (`replace '<old>' with '<new>'`).
+    pub help: Option<String>,
+}
+
+/// Import-site provenance `(importer_file, importer_src, import_span)` attached to [`CompilerError::ModuleError`].
+pub type ImportOrigin = (String, String, (usize, usize));
+
 /// Represents all possible errors that can occur during the compilation process.
 ///
 /// This enum implements [`miette::Diagnostic`] for rich terminal diagnostics with filename spans
 /// and plain-English troubleshooting hints for network technicians.
+#[non_exhaustive]
 #[derive(Debug)]
 pub enum CompilerError {
     /// Occurs when the lexer encounters an invalid sequence of characters that cannot be tokenized.
@@ -457,8 +522,73 @@ pub enum CompilerError {
         span: (usize, usize),
     },
 
+    /// Occurs when loading, merging, or validating an imported `.frasm` module file.
+    ModuleError {
+        /// File path or virtual module name owning the diagnostic span.
+        file: String,
+        /// Diagnostic summary message.
+        message: String,
+        /// Full UTF-8 source text of the offending module file.
+        src: String,
+        /// Byte offset and length `(start, len)` inside `src`.
+        span: (usize, usize),
+        /// Optional remediation hint shown in terminal diagnostics and IDE Quick Fixes.
+        help: Option<Box<String>>,
+        /// Optional `(importer_file, importer_src, import_span)` referencing the importing statement.
+        imported_from: Option<Box<ImportOrigin>>,
+        /// Cached named source backing [`Diagnostic::source_code`].
+        named_source: Box<miette::NamedSource<String>>,
+    },
+
     /// Occurs during the backend PCAP generation (e.g. invalid IP address formatting, missing file access).
     BackendError(String),
+}
+
+impl CompilerError {
+    /// Constructs a [`CompilerError::ModuleError`] with its cached [`miette::NamedSource`].
+    #[must_use]
+    pub fn module_error(
+        file: impl Into<String>,
+        message: impl Into<String>,
+        src: impl Into<String>,
+        span: (usize, usize),
+        help: Option<String>,
+        imported_from: Option<ImportOrigin>,
+    ) -> Self {
+        let file = file.into();
+        let src = src.into();
+        let named_source = Box::new(miette::NamedSource::new(file.clone(), src.clone()));
+        Self::ModuleError {
+            file,
+            message: message.into(),
+            src,
+            span,
+            help: help.map(Box::new),
+            imported_from: imported_from.map(Box::new),
+            named_source,
+        }
+    }
+
+    /// Returns the owning module file name when this error is a [`CompilerError::ModuleError`].
+    #[must_use]
+    pub fn file(&self) -> Option<&str> {
+        match self {
+            Self::ModuleError { file, .. } => Some(file.as_str()),
+            _ => None,
+        }
+    }
+
+    /// Returns the owning source buffer when this error carries source text.
+    #[must_use]
+    pub fn src(&self) -> Option<&str> {
+        match self {
+            Self::LexError { src, .. }
+            | Self::ParseError { src, .. }
+            | Self::SemanticError { src, .. }
+            | Self::ModuleError { src, .. } => Some(src.as_str()),
+            Self::BackendError(_) => None,
+        }
+    }
 }
 
 impl Diagnostic for CompilerError {
@@ -473,6 +603,9 @@ impl Diagnostic for CompilerError {
                 Some(Box::new(parse_error_help(message, src, *span)))
             }
             Self::SemanticError { message, .. } => Some(Box::new(semantic_error_help(message))),
+            Self::ModuleError { help, .. } => help.as_ref().map(|text| {
+                Box::new(text.as_str().to_string()) as Box<dyn core::fmt::Display + 'a>
+            }),
             Self::BackendError(_) => None,
         }
     }
@@ -482,6 +615,7 @@ impl Diagnostic for CompilerError {
             Self::LexError { src, .. }
             | Self::ParseError { src, .. }
             | Self::SemanticError { src, .. } => Some(src),
+            Self::ModuleError { named_source, .. } => Some(named_source.as_ref()),
             Self::BackendError(_) => None,
         }
     }
@@ -503,6 +637,9 @@ impl Diagnostic for CompilerError {
                     SourceSpan::from(*span),
                 ))))
             }
+            Self::ModuleError { file, span, .. } => Some(Box::new(core::iter::once(
+                LabeledSpan::new_with_span(Some(file.clone()), SourceSpan::from(*span)),
+            ))),
             Self::BackendError(_) => None,
         }
     }
@@ -539,6 +676,21 @@ impl core::fmt::Display for CompilerError {
                 let clean =
                     strip_error_prefixes(message, &["Semantic error: ", "validation error: "]);
                 write!(formatter, "validation error: {clean}")
+            }
+            Self::ModuleError {
+                message,
+                imported_from,
+                ..
+            } => {
+                let clean = strip_error_prefixes(
+                    message,
+                    &["Module error: ", "module error: ", "validation error: "],
+                );
+                if let Some(imp) = imported_from {
+                    write!(formatter, "module error: {clean} (imported from {})", imp.0)
+                } else {
+                    write!(formatter, "module error: {clean}")
+                }
             }
             Self::BackendError(message) => {
                 let clean = strip_error_prefixes(message, &["Backend error: ", "compile error: "]);
@@ -610,14 +762,44 @@ mod tests {
         assert!(help.contains("https://frameassembly-lang.dev/learn"));
     }
 
-    /// Verifies Quick Fix replacement hints for `loop`, uppercase, and snake_case keyword typos.
+    /// Verifies Quick Fix replacement hints for `loop`, `swoop`, `..=`, `randompayloadlenght`,
+    /// CIDR host bits, missing granularity, uppercase, and snake_case keyword typos.
     #[test]
     fn test_keyword_typo_parse_error_help() {
         let loop_src = "host a { ip 10.0.0.1 }\ncompile { loop 2 {} }\n";
         let loop_help = parse_error_help("unexpected 'loop'", loop_src, (33, 4));
         assert_eq!(
             loop_help,
-            "Unknown keyword 'loop' (use 'repeat' instead): replace 'loop' with 'repeat'."
+            "Unknown keyword 'loop' (use 'iterate' to re-run lines, or 'repeat' for exact byte copies): replace 'loop' with 'iterate'."
+        );
+
+        let swoop_src = "compile { swoop { a -> b icmp } }\n";
+        assert_eq!(
+            parse_error_help("unexpected 'swoop'", swoop_src, (10, 5)),
+            "Unknown keyword 'swoop': replace 'swoop' with 'sweep'."
+        );
+
+        let rpl_src = "config { randompayloadlenght 32 }\ncompile {}\n";
+        assert_eq!(
+            parse_error_help("unexpected 'randompayloadlenght'", rpl_src, (9, 19)),
+            "Unknown keyword 'randompayloadlenght': replace 'randompayloadlenght' with 'randompayloadlength'."
+        );
+
+        let cidr_msg = "non-zero host bits in CIDR: replace '10.20.0.5/24' with '10.20.0.0/24'";
+        assert!(
+            parse_error_help(cidr_msg, "config { randomip 10.20.0.5/24 }", (18, 12))
+                .contains("replace '10.20.0.5/24' with '10.20.0.0/24'")
+        );
+
+        let gran_msg = "expected granularity 'perhost', 'perconnection', or 'perpacket'";
+        assert!(
+            parse_error_help(gran_msg, "config { defaultwait random }", (21, 6))
+                .contains("perconnection")
+        );
+
+        assert_eq!(
+            lex_error_help("1..=5", (1, 3)),
+            "Range bounds are already inclusive with '..': replace '..=' with '..'."
         );
 
         let upper_src = "HOST a { ip 10.0.0.1 }\ncompile {}\n";
@@ -633,6 +815,20 @@ mod tests {
             snake_help,
             "Unknown keyword 'echo_request': replace 'echo_request' with 'echorequest'."
         );
+
+        let lib_src = "flow helper(a, b) { a -> b icmp }\n";
+        assert_eq!(detect_foreign_fasm(lib_src), None);
+        let mod_err = CompilerError::module_error(
+            "lab/hosts.frasm",
+            "duplicate host",
+            "host h { ip 10.0.0.1 }",
+            (5, 1),
+            Some("rename host".to_string()),
+            Some(("main.frasm".to_string(), "config {}".to_string(), (0, 6))),
+        );
+        assert_eq!(mod_err.file(), Some("lab/hosts.frasm"));
+        assert!(mod_err.source_code().is_some());
+        assert!(mod_err.to_string().contains("imported from main.frasm"));
     }
 
     /// Verifies deduplication of repeated error prefixes and paste-recovery lex error hints.

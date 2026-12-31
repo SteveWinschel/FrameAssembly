@@ -519,6 +519,28 @@ impl<'a> FrameBuilder<'a> {
                 self.no_checksum = true;
                 self.raw_no_checksum_span.get_or_insert(*span);
             }
+            ParsedField::SrcIpOverride(ip, span) => {
+                self.touch_mod("SRCIP_OVERRIDE", *span);
+                self.src_ip_override = Some(*ip);
+            }
+            ParsedField::DstIpOverride(ip, span) => {
+                self.touch_mod("DSTIP_OVERRIDE", *span);
+                self.dst_ip_override = Some(*ip);
+            }
+            ParsedField::WaitRandom(span) => {
+                self.touch_mod("WAIT", *span);
+                self.wait_random = true;
+            }
+            ParsedField::PayloadRandom(span) => {
+                self.touch_mod("PAYLOAD", *span);
+                self.payload_random = true;
+            }
+            ParsedField::Binding(binding) => {
+                self.stmt_end_offset = self
+                    .stmt_end_offset
+                    .max(binding.span.0.saturating_add(binding.span.1));
+                self.bindings.push(binding.clone());
+            }
             ParsedField::Urgent(v, span) => {
                 self.touch_mod("URGENT", *span);
                 self.urgent_val = Some((*v, *span));

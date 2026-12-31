@@ -6,10 +6,10 @@
 //! payloads via [`build_l3_stream_payload`]), and Layer 4 SCTP ([`crate::builders::l4`]) wire
 //! builders alongside [`crate::packet`] L2/L3/L4 encapsulation helpers.
 
-use alloc::string::String;
+use alloc::string::{String, ToString};
 use alloc::vec::Vec;
 use core::net::IpAddr;
-use std::collections::HashMap;
+use std::collections::{HashMap, VecDeque};
 
 use crate::ast::*;
 use crate::builders::WireContext;
@@ -19,9 +19,55 @@ use crate::packet::{
 
 use super::state::{
     Canonical4Tuple, EndpointPairPorts, PortPairKey, SctpAssocState, apply_builder_port_overrides,
-    canonical_4tuple, modular_seq_max, writeback_port_slot,
+    canonical_4tuple, evict_sctp_associations, modular_seq_max, writeback_port_slot,
 };
-use super::{derive_mac, err_msg, statement_uses_tcp};
+use super::{BoundArg, derive_mac, err_msg, statement_uses_tcp};
+
+/// Extracts a string override matching `slot`, formatting IPs, CIDRs, OIDs, or integers.
+fn override_str(overrides: &[(&'static str, BoundArg<'_>)], slot: &str) -> Option<String> {
+    overrides.iter().find_map(|(k, v)| {
+        if *k != slot {
+            return None;
+        }
+        match v {
+            BoundArg::Text(s) => Some(s.clone()),
+            BoundArg::Ip(ip) => Some(ip.to_string()),
+            BoundArg::Cidr(c) => Some(alloc::format!("{}/{}", c.addr, c.prefix_len)),
+            BoundArg::Oid(o) => Some((*o).to_string()),
+            BoundArg::Int(n) => Some(n.to_string()),
+            BoundArg::DurationNs(ns) => Some(ns.to_string()),
+            _ => None,
+        }
+    })
+}
+
+/// Extracts an unsigned integer override matching `slot`.
+fn override_u64(overrides: &[(&'static str, BoundArg<'_>)], slot: &str) -> Option<u64> {
+    overrides.iter().find_map(|(k, v)| {
+        if *k != slot {
+            return None;
+        }
+        match v {
+            BoundArg::Int(n) => u64::try_from(*n).ok(),
+            BoundArg::DurationNs(ns) => Some(*ns),
+            _ => None,
+        }
+    })
+}
+
+/// Extracts an IP address override matching `slot`.
+fn override_ip(overrides: &[(&'static str, BoundArg<'_>)], slot: &str) -> Option<IpAddr> {
+    overrides.iter().find_map(|(k, v)| {
+        if *k != slot {
+            return None;
+        }
+        match v {
+            BoundArg::Ip(ip) => Some(*ip),
+            BoundArg::Text(s) => s.parse::<IpAddr>().ok(),
+            _ => None,
+        }
+    })
+}
 
 /// Immutable per-frame addressing and modifier context passed into [`try_build_l2_l3_or_sctp_packet`].
 pub(crate) struct L2L3DispatchContext<'a, 'ast> {
@@ -57,13 +103,31 @@ pub(crate) fn build_l3_stream_payload(
     stmt: &FrameStatement<'_>,
     ctx: &WireContext<'_>,
     payload_bytes: &[u8],
+    overrides: &[(&'static str, BoundArg<'_>)],
 ) -> Option<(Vec<u8>, bool)> {
     let is_tcp = statement_uses_tcp(stmt);
     let body = match stmt.protocol {
         Protocol::Bgp => {
-            let spec = match &stmt.protocol_spec {
+            let base = match &stmt.protocol_spec {
                 Some(ProtocolSpec::Bgp(spec)) => spec.clone(),
                 _ => BgpSpec::default(),
+            };
+            let prefix_buf =
+                override_str(overrides, "prefix").or_else(|| override_str(overrides, "nlri"));
+            let withdraw_buf = override_str(overrides, "withdraw");
+            let spec = BgpSpec {
+                asn: override_u64(overrides, "asn")
+                    .map(|v| v as u32)
+                    .or(base.asn),
+                holdtime: override_u64(overrides, "holdtime")
+                    .map(|v| v as u16)
+                    .or(base.holdtime),
+                bgpid: override_ip(overrides, "bgpid").or(base.bgpid),
+                prefix: prefix_buf.as_deref().or(base.prefix),
+                nexthop: override_ip(overrides, "nexthop").or(base.nexthop),
+                withdraw: withdraw_buf.as_deref().or(base.withdraw),
+                bgp_type: base.bgp_type,
+                communities: base.communities,
             };
             crate::builders::l3::build_bgp_payload(ctx, &spec, payload_bytes).0
         }
@@ -75,9 +139,30 @@ pub(crate) fn build_l3_stream_payload(
             crate::builders::l3::build_openflow_payload(&spec, payload_bytes).0
         }
         Protocol::Ldp => {
-            let spec = match &stmt.protocol_spec {
+            let base = match &stmt.protocol_spec {
                 Some(ProtocolSpec::Ldp(spec)) => spec.clone(),
                 _ => LdpSpec::default(),
+            };
+            let prefix_buf = override_str(overrides, "prefix");
+            let spec = LdpSpec {
+                lsr_id: override_ip(overrides, "lsrid").or(base.lsr_id),
+                label_space: override_u64(overrides, "labelspace")
+                    .map(|v| v as u16)
+                    .or(base.label_space),
+                msg_id: override_u64(overrides, "msgid")
+                    .map(|v| v as u32)
+                    .or(base.msg_id),
+                holdtime: override_u64(overrides, "holdtime")
+                    .map(|v| v as u16)
+                    .or(base.holdtime),
+                label: override_u64(overrides, "label")
+                    .map(|v| v as u32)
+                    .or(base.label),
+                prefix: prefix_buf.as_deref().or(base.prefix),
+                status: override_u64(overrides, "status")
+                    .map(|v| v as u32)
+                    .or(base.status),
+                msg_type: base.msg_type,
             };
             crate::builders::l3::build_ldp_payload(ctx, &spec, payload_bytes).0
         }
@@ -89,9 +174,46 @@ pub(crate) fn build_l3_stream_payload(
             crate::builders::l3::build_bmp_payload(ctx, &spec, payload_bytes).0
         }
         Protocol::Rpkirtr => {
-            let spec = match &stmt.protocol_spec {
+            let base = match &stmt.protocol_spec {
                 Some(ProtocolSpec::Rpkirtr(spec)) => spec.clone(),
                 _ => RpkirtrSpec::default(),
+            };
+            let prefix_buf = override_str(overrides, "prefix");
+            let err_msg_buf = override_str(overrides, "errmsg");
+            let spec = RpkirtrSpec {
+                version: override_u64(overrides, "version")
+                    .map(|v| v as u8)
+                    .or(base.version),
+                session_id: override_u64(overrides, "sessionid")
+                    .map(|v| v as u16)
+                    .or(base.session_id),
+                serial: override_u64(overrides, "serial")
+                    .map(|v| v as u32)
+                    .or(base.serial),
+                flags: override_u64(overrides, "flags")
+                    .map(|v| v as u8)
+                    .or(base.flags),
+                prefix: prefix_buf.as_deref().or(base.prefix),
+                max_len: override_u64(overrides, "maxlen")
+                    .map(|v| v as u8)
+                    .or(base.max_len),
+                asn: override_u64(overrides, "asn")
+                    .map(|v| v as u32)
+                    .or(base.asn),
+                refresh: override_u64(overrides, "refresh")
+                    .map(|v| v as u32)
+                    .or(base.refresh),
+                retry: override_u64(overrides, "retry")
+                    .map(|v| v as u32)
+                    .or(base.retry),
+                expire: override_u64(overrides, "expire")
+                    .map(|v| v as u32)
+                    .or(base.expire),
+                err_code: override_u64(overrides, "errcode")
+                    .map(|v| v as u16)
+                    .or(base.err_code),
+                err_msg: err_msg_buf.as_deref().or(base.err_msg),
+                pdu_type: base.pdu_type,
             };
             crate::builders::l3::build_rpkirtr_payload(ctx, &spec, payload_bytes).0
         }
@@ -118,6 +240,10 @@ pub(crate) fn build_l3_stream_payload(
 /// Layer 3 (`26` protocols covering `ipsec`/`esp` + `25` others), or raw `sctp` statement.
 ///
 /// Returns `None` when `stmt.protocol` is handled by the TCP/UDP/SCTP L7/stream-L3 path.
+#[allow(
+    clippy::too_many_arguments,
+    reason = "threads shared bounded SCTP eviction queue and dynamic binding overrides"
+)]
 pub(crate) fn try_build_l2_l3_or_sctp_packet(
     stmt: &FrameStatement<'_>,
     dispatch_ctx: &L2L3DispatchContext<'_, '_>,
@@ -126,6 +252,8 @@ pub(crate) fn try_build_l2_l3_or_sctp_packet(
     port_slot: Option<&(PortPairKey, bool, bool)>,
     endpoint_ports: &mut HashMap<PortPairKey, EndpointPairPorts>,
     sctp_associations: &mut HashMap<Canonical4Tuple, SctpAssocState>,
+    sctp_order: &mut VecDeque<Canonical4Tuple>,
+    overrides: &[(&'static str, BoundArg<'_>)],
 ) -> Option<Result<Vec<u8>, String>> {
     build_l2_l3_or_sctp_inner(
         stmt,
@@ -135,11 +263,17 @@ pub(crate) fn try_build_l2_l3_or_sctp_packet(
         port_slot,
         endpoint_ports,
         sctp_associations,
+        sctp_order,
+        overrides,
     )
     .transpose()
 }
 
 /// Inner dispatch helper returning `Ok(None)` for protocols routed through the L4/L7 path.
+#[allow(
+    clippy::too_many_arguments,
+    reason = "threads shared bounded SCTP eviction queue and dynamic binding overrides"
+)]
 fn build_l2_l3_or_sctp_inner(
     stmt: &FrameStatement<'_>,
     dispatch_ctx: &L2L3DispatchContext<'_, '_>,
@@ -148,6 +282,8 @@ fn build_l2_l3_or_sctp_inner(
     port_slot: Option<&(PortPairKey, bool, bool)>,
     endpoint_ports: &mut HashMap<PortPairKey, EndpointPairPorts>,
     sctp_associations: &mut HashMap<Canonical4Tuple, SctpAssocState>,
+    sctp_order: &mut VecDeque<Canonical4Tuple>,
+    overrides: &[(&'static str, BoundArg<'_>)],
 ) -> Result<Option<Vec<u8>>, String> {
     let ctx = dispatch_ctx.wire_ctx;
     let payload_bytes = dispatch_ctx.payload_bytes;
@@ -318,10 +454,27 @@ fn build_l2_l3_or_sctp_inner(
         Protocol::Dtp => build_l2_spec!(Dtp, crate::builders::l2::build_dtp_frame),
         // Layer 3 / Tunnel / Routing / Security
         Protocol::Icmp => {
-            let spec = match &stmt.protocol_spec {
+            let mut spec = match &stmt.protocol_spec {
                 Some(ProtocolSpec::Icmp(spec)) => spec.clone(),
                 _ => IcmpSpec::default(),
             };
+            if let Some(v) = override_u64(overrides, "type") {
+                spec.icmp_type = Some(v as u8);
+            }
+            if let Some(v) = override_u64(overrides, "code") {
+                spec.icmp_code = Some(v as u8);
+            }
+            if let Some(v) = override_u64(overrides, "id") {
+                spec.id = Some(v as u16);
+            }
+            if let Some(v) =
+                override_u64(overrides, "icmpseq").or_else(|| override_u64(overrides, "seq"))
+            {
+                spec.seq = Some(v as u16);
+            }
+            if let Some(ip) = override_ip(overrides, "gateway") {
+                spec.gateway = Some(ip);
+            }
             let (mut icmp_body, proto) =
                 crate::builders::l3::build_icmp_payload(ctx, &spec, payload_bytes)
                     .map_err(err_msg)?;
@@ -628,13 +781,18 @@ fn build_l2_l3_or_sctp_inner(
             emit_frag_udp(*src_port, *dst_port, &|| body.clone())?
         }
         Protocol::Ipip => {
-            let (body, proto) = match &stmt.protocol_spec {
-                Some(ProtocolSpec::Ipip(spec)) => {
-                    crate::builders::l3::build_ipip_payload(ctx, spec, payload_bytes)
+            let (body, proto) = {
+                let mut spec = match &stmt.protocol_spec {
+                    Some(ProtocolSpec::Ipip(spec)) => spec.clone(),
+                    _ => IpipSpec::default(),
+                };
+                if let Some(ip) = override_ip(overrides, "srcip") {
+                    spec.src_ip = Some(ip);
                 }
-                _ => {
-                    crate::builders::l3::build_ipip_payload(ctx, &Default::default(), payload_bytes)
+                if let Some(ip) = override_ip(overrides, "dstip") {
+                    spec.dst_ip = Some(ip);
                 }
+                crate::builders::l3::build_ipip_payload(ctx, &spec, payload_bytes)
             };
             emit_raw_ip(&body, proto)?
         }
@@ -664,13 +822,18 @@ fn build_l2_l3_or_sctp_inner(
             emit_raw_ip(&body, proto)?
         }
         Protocol::Rsvp => {
-            let (body, proto) = match &stmt.protocol_spec {
-                Some(ProtocolSpec::Rsvp(spec)) => {
-                    crate::builders::l3::build_rsvp_payload(ctx, spec, payload_bytes)
+            let (body, proto) = {
+                let mut spec = match &stmt.protocol_spec {
+                    Some(ProtocolSpec::Rsvp(spec)) => spec.clone(),
+                    _ => RsvpSpec::default(),
+                };
+                if let Some(ip) = override_ip(overrides, "srcip") {
+                    spec.src_ip = Some(ip);
                 }
-                _ => {
-                    crate::builders::l3::build_rsvp_payload(ctx, &Default::default(), payload_bytes)
+                if let Some(ip) = override_ip(overrides, "dstip") {
+                    spec.dst_ip = Some(ip);
                 }
+                crate::builders::l3::build_rsvp_payload(ctx, &spec, payload_bytes)
             };
             emit_raw_ip(&body, proto)?
         }
@@ -874,48 +1037,97 @@ fn build_l2_l3_or_sctp_inner(
                     Some(ProtocolSpec::Sctp(spec)) => spec.clone(),
                     _ => stmt.l4.sctp_params.clone().unwrap_or_default(),
                 };
-                if spec
+                if let Some(v) = override_u64(overrides, "vtag") {
+                    spec.vtag = Some(v as u32);
+                }
+                if let Some(v) = override_u64(overrides, "stream") {
+                    spec.stream = Some(v as u16);
+                }
+                if let Some(v) = override_u64(overrides, "ssn") {
+                    spec.ssn = Some(v as u16);
+                }
+                if let Some(v) = override_u64(overrides, "ppid") {
+                    spec.ppid = Some(v as u32);
+                }
+                let chunk_norm = spec
                     .chunk
                     .as_deref()
-                    .is_some_and(|chunk_name| chunk_name.eq_ignore_ascii_case("data"))
-                {
-                    let (assoc_key, is_assoc_forward) =
-                        canonical_4tuple((src_ip, *src_port), (dst_ip, *dst_port));
-                    let assoc = sctp_associations
-                        .entry(assoc_key)
-                        .or_insert(SctpAssocState {
-                            vtag: 0,
-                            tsn1: 1000,
-                            tsn2: 1000,
-                            sent1: false,
-                            sent2: false,
-                        });
-                    if let Some(vtag_override) = spec.vtag {
-                        assoc.vtag = vtag_override;
-                    } else if assoc.vtag != 0 {
-                        spec.vtag = Some(assoc.vtag);
-                    }
-                    let (sender_tsn, sender_sent) = if is_assoc_forward {
-                        (&mut assoc.tsn1, &mut assoc.sent1)
-                    } else {
-                        (&mut assoc.tsn2, &mut assoc.sent2)
-                    };
-                    let resolved_tsn = if let Some(explicit_tsn) = stmt.seq {
-                        let next_tsn = explicit_tsn.wrapping_add(1);
-                        if !*sender_sent {
-                            *sender_tsn = next_tsn;
-                            *sender_sent = true;
-                        } else {
-                            *sender_tsn = modular_seq_max(*sender_tsn, next_tsn);
+                    .unwrap_or("init")
+                    .to_ascii_lowercase()
+                    .replace(['_', '-'], "");
+                let (assoc_key, is_assoc_forward) =
+                    canonical_4tuple((src_ip, *src_port), (dst_ip, *dst_port));
+                match chunk_norm.as_str() {
+                    "initack" | "cookieack" => {
+                        let seeded_vtag = spec.vtag.filter(|&v| v != 0).unwrap_or(0x1234_5678);
+                        if !sctp_associations.contains_key(&assoc_key) {
+                            evict_sctp_associations(sctp_associations, sctp_order);
+                            sctp_order.push_back(assoc_key);
                         }
-                        explicit_tsn
-                    } else {
-                        let current_tsn = *sender_tsn;
-                        *sender_tsn = current_tsn.wrapping_add(1);
-                        *sender_sent = true;
-                        current_tsn
-                    };
-                    ctx_ports.seq = Some(resolved_tsn);
+                        let assoc = sctp_associations
+                            .entry(assoc_key)
+                            .or_insert(SctpAssocState {
+                                vtag: seeded_vtag,
+                                tsn1: 1000,
+                                tsn2: 1000,
+                                sent1: false,
+                                sent2: false,
+                            });
+                        assoc.vtag = seeded_vtag;
+                        if chunk_norm == "cookieack" && spec.vtag.is_none() {
+                            spec.vtag = Some(assoc.vtag);
+                        }
+                    }
+                    "data" => {
+                        if !sctp_associations.contains_key(&assoc_key) {
+                            evict_sctp_associations(sctp_associations, sctp_order);
+                            sctp_order.push_back(assoc_key);
+                        }
+                        let assoc = sctp_associations
+                            .entry(assoc_key)
+                            .or_insert(SctpAssocState {
+                                vtag: 0x1234_5678,
+                                tsn1: 1000,
+                                tsn2: 1000,
+                                sent1: false,
+                                sent2: false,
+                            });
+                        if let Some(vtag_override) = spec.vtag {
+                            assoc.vtag = vtag_override;
+                        } else if assoc.vtag != 0 {
+                            spec.vtag = Some(assoc.vtag);
+                        }
+                        let (sender_tsn, sender_sent) = if is_assoc_forward {
+                            (&mut assoc.tsn1, &mut assoc.sent1)
+                        } else {
+                            (&mut assoc.tsn2, &mut assoc.sent2)
+                        };
+                        let resolved_tsn = if let Some(explicit_tsn) = stmt.seq {
+                            let next_tsn = explicit_tsn.wrapping_add(1);
+                            if !*sender_sent {
+                                *sender_tsn = next_tsn;
+                                *sender_sent = true;
+                            } else {
+                                *sender_tsn = modular_seq_max(*sender_tsn, next_tsn);
+                            }
+                            explicit_tsn
+                        } else {
+                            let current_tsn = *sender_tsn;
+                            *sender_tsn = current_tsn.wrapping_add(1);
+                            *sender_sent = true;
+                            current_tsn
+                        };
+                        ctx_ports.seq = Some(resolved_tsn);
+                    }
+                    "init" => {}
+                    _ => {
+                        if spec.vtag.is_none()
+                            && let Some(assoc) = sctp_associations.get(&assoc_key)
+                            && assoc.vtag != 0
+                        {
+                            spec.vtag = Some(assoc.vtag);
+                        }
+                    }
                 }
                 let (sctp_pkt, _proto) =
                     crate::builders::l4::build_sctp_payload(&ctx_ports, &spec, payload_bytes)

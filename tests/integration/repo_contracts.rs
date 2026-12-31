@@ -3,7 +3,7 @@
 //! Context7 / `CITATION.cff` / `datasets/` validation, lexer/parser/TextMate keyword sync,
 //! 4-manifest version lockstep, and VS Code/MIME/NUL/`.gitignore` sanity.
 
-use std::collections::{HashMap, HashSet};
+use std::collections::{BTreeMap, HashMap, HashSet};
 use std::fs;
 use std::path::{Path, PathBuf};
 use std::process::Command;
@@ -15,7 +15,8 @@ use frameassembly::ast::registry::{
 };
 use frameassembly::backend::compile_program;
 use frameassembly::lexer::{Token, lex};
-use frameassembly::parser::{parse_program, validate_semantics};
+use frameassembly::linker::load_virtual_project;
+use frameassembly::parser::{CompileLimits, validate_semantics};
 
 /// Returns `true` when tests execute inside the full git checkout rather than an unpacked crate.
 fn is_in_git_repo() -> bool {
@@ -73,24 +74,41 @@ fn verify_frasm_blocks_in_file(path: &Path) -> Result<usize, String> {
                     path.display()
                 ));
             }
-            let prog = parse_program(snippet).map_err(|e| {
+            let virtual_files = BTreeMap::new();
+            let project = load_virtual_project(
+                "doc.frasm",
+                snippet,
+                &virtual_files,
+                false,
+                CompileLimits::WASM,
+            )
+            .map_err(|e| {
                 format!(
-                    "{}:{block_start_line}: Fenced .frasm block failed to parse: {e:?}",
+                    "{}:{block_start_line}: Fenced .frasm block failed to load: {e:?}",
                     path.display()
                 )
             })?;
-            validate_semantics(&prog, snippet).map_err(|e| {
-                format!(
-                    "{}:{block_start_line}: Fenced .frasm block failed semantic validation: {e:?}",
-                    path.display()
-                )
-            })?;
-            compile_program(&prog).map_err(|e| {
-                format!(
-                    "{}:{block_start_line}: Fenced .frasm block failed wire compilation: {e}",
-                    path.display()
-                )
-            })?;
+            project
+                .with_program(|prog| {
+                    validate_semantics(prog, snippet).map_err(|e| {
+                        format!(
+                            "{}:{block_start_line}: Fenced .frasm block failed semantic validation: {e:?}",
+                            path.display()
+                        )
+                    })?;
+                    compile_program(prog).map_err(|e| {
+                        format!(
+                            "{}:{block_start_line}: Fenced .frasm block failed wire compilation: {e}",
+                            path.display()
+                        )
+                    })
+                })
+                .map_err(|e| {
+                    format!(
+                        "{}:{block_start_line}: Fenced .frasm block failed to parse: {e:?}",
+                        path.display()
+                    )
+                })??;
             compiled += 1;
         } else if in_block {
             current_block.push_str(stripped);
@@ -836,7 +854,7 @@ fn test_lexer_parser_and_textmate_keyword_sync() {
         "src/lexer/keywords.rs must not use ignore(ascii_case)"
     );
     // Include `\"` for `Token::StringLit`'s opening-quote delimiter (`#[token("\"", lex_string_lit)]`).
-    let punct: HashSet<&str> = ["{", "}", "(", ")", "->", "<-", ",", r#"\""#]
+    let punct: HashSet<&str> = ["{", "}", "(", ")", "->", "<-", ",", "..", "/", r#"\""#]
         .into_iter()
         .collect();
     let mut keywords = HashSet::new();

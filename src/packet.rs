@@ -821,6 +821,46 @@ pub fn build_ip_packet(
     }
 }
 
+/// Returns the exact Layer 2 payload length enforced against `config.max_mtu`.
+///
+/// For Ethernet II frames, subtracts the 14-byte base header, any outer VLAN (`4` B) or QinQ
+/// (`8` B) tag, and any trailing CRC-32 FCS (`4` B), leaving MPLS `4*N` label shims inside the
+/// payload. For `LINUX_SLL2` frames, exempts the 20-byte pseudo-header. Also returns the
+/// effective MTU ceiling (capping IEEE 802.3 LLC length-framed packets at `min(max_mtu, 1500)`).
+pub(crate) fn measure_l2_payload_for_mtu(
+    frame: &[u8],
+    l2: &L2Modifiers,
+    protocol_is_vlan: bool,
+    protocol_is_qinq: bool,
+    linktype: u32,
+    configured_max_mtu: u32,
+) -> (usize, u32) {
+    if linktype == crate::pcap::LINKTYPE_LINUX_SLL2 {
+        return (frame.len().saturating_sub(20), configured_max_mtu);
+    }
+    let outer_tag_len = if l2.qinq.is_some() || protocol_is_qinq {
+        8usize
+    } else if l2.vlan.is_some() || protocol_is_vlan {
+        4usize
+    } else {
+        0usize
+    };
+    let fcs_len = if l2.fcs || l2.bad_fcs { 4usize } else { 0usize };
+    let header_len = 14usize.saturating_add(outer_tag_len);
+    let payload_len = frame
+        .len()
+        .saturating_sub(header_len.saturating_add(fcs_len));
+    let et_offset = 12usize.saturating_add(outer_tag_len);
+    let is_ieee8023_llc = frame.len() >= et_offset.saturating_add(2)
+        && u16::from_be_bytes([frame[et_offset], frame[et_offset + 1]]) <= 1500;
+    let effective_max = if is_ieee8023_llc {
+        configured_max_mtu.min(1500)
+    } else {
+        configured_max_mtu
+    };
+    (payload_len, effective_max)
+}
+
 /// Returns the exact Layer 2 header byte length (Ethernet II + optional QinQ/VLAN + MPLS/EoMPLS).
 fn l2_prefix_len(l2: &L2Modifiers, ip_ethertype: u16) -> usize {
     let mpls_labels: &[MplsSpec] = if !l2.mpls_stack.is_empty() {

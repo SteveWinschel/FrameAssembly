@@ -1,0 +1,28 @@
+// FrameAssembly Standard Library — DNS (`config { use dns }`)
+// Also included when loading the full standard library via `config { use std }`.
+//
+// RFC 1035 IPv4 `A` lookups (`dnslookup4`) and RFC 3596 IPv6 `AAAA` lookups (`dnslookup6`)
+// with a correlated transaction ID (`txid 0x1234`) matching query and response frames.
+//
+// Example:
+//   config { use dns }
+//   host client    { ipv4 192.0.2.10 mac 00:50:56:10:00:10 }
+//   host resolver  { ipv4 192.0.2.53 mac 00:50:56:10:00:53 }
+//   host client6   { ipv6 2001:db8::10 mac 00:50:56:60:00:10 }
+//   host resolver6 { ipv6 2001:db8::53 mac 00:50:56:60:00:53 }
+//   compile {
+//       dnslookup4(client, resolver, "api.example.com", 198.51.100.20)
+//       dnslookup6(client6, resolver6, "api.example.com", 2001:db8::20)
+//   }
+
+// Sends a DNS `A` query from `c` to `s` for `name` and returns IPv4 `answer`.
+flow dnslookup4(c, s, text name, ipv4 answer) {
+    c -> s dns query qname name qtype "a" txid 0x1234
+    s -> c dns response qname name qtype "a" rdata answer txid 0x1234
+}
+
+// Sends a DNS `AAAA` query from `c` to `s` for `name` and returns IPv6 `answer`.
+flow dnslookup6(c, s, text name, ipv6 answer) {
+    c -> s dns query qname name qtype "aaaa" txid 0x1234
+    s -> c dns response qname name qtype "aaaa" rdata answer txid 0x1234
+}

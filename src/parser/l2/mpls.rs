@@ -6,17 +6,28 @@
 //! (`bos <0..1>`), and 8-bit label time-to-live values (`mplsttl <0..255>`).
 
 use winnow::ModalResult as PResult;
-use winnow::combinator::{alt, cut_err, opt};
+use winnow::combinator::{alt, cut_err};
 use winnow::prelude::*;
 
 use crate::lexer::Token;
+use crate::parser::config::has_optional_num_arg;
 use crate::parser::{ParsedField, Stream, parse_u8, parse_u32, tag};
 
 /// Parses an MPLS protocol declaration, label, or header field.
 pub(crate) fn parse_mpls_field<'i, 'a>(input: &mut Stream<'i, 'a>) -> PResult<ParsedField<'a>> {
     alt((
-        (tag(Token::Kw("mpls")), opt(parse_u32))
-            .map(|((_, s), v)| ParsedField::Mpls(v.unwrap_or(0), (s.start, s.end - s.start))),
+        |i: &mut Stream<'i, 'a>| {
+            let (_, s) = tag(Token::Kw("mpls")).parse_next(i)?;
+            let v = if has_optional_num_arg(i) {
+                Some(cut_err(parse_u32).parse_next(i)?)
+            } else {
+                None
+            };
+            Ok(ParsedField::Mpls(
+                v.unwrap_or(0),
+                (s.start, s.end - s.start),
+            ))
+        },
         (tag(Token::Kw("label")), cut_err(parse_u32))
             .map(|((_, s), v)| ParsedField::Mpls(v, (s.start, s.end - s.start))),
         (crate::parser::tag_kw_any(&["exp", "tc"]), cut_err(parse_u8))

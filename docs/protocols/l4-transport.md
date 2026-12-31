@@ -1,6 +1,6 @@
 ---
 title: "L4 Transport & Session Framing (8)"
-description: "FrameAssembly v3.9.2 field-by-field reference for L4 Transport & Session Framing protocols (#360-367)."
+description: "FrameAssembly v4.0.0 field-by-field reference for L4 Transport & Session Framing protocols (#360-367)."
 ---
 
 Complete syntax, wire metadata, and optional modifiers for **8 protocols** (`360–367` of `1,175`). Every protocol compiles with zero mandatory modifiers (`a -> b <proto>`).

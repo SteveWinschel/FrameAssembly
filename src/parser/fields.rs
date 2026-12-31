@@ -394,8 +394,18 @@ pub(crate) enum ParsedField<'a> {
     BadIpChecksum((usize, usize)),
     /// Intentionally corrupt Layer 4 checksum (`badchecksum`).
     BadChecksum((usize, usize)),
-    /// Zero IPv4 UDP checksum (`nochecksum`).
+    /// Zero UDP checksum flag (`nochecksum`).
     NoChecksum((usize, usize)),
+    /// Packet-level source IP override (`srcip <ip>` outside payload `srcip` protocols).
+    SrcIpOverride(IpAddr, (usize, usize)),
+    /// Packet-level destination IP override (`dstip <ip>` outside payload `dstip` protocols).
+    DstIpOverride(IpAddr, (usize, usize)),
+    /// `wait random` binding flag.
+    WaitRandom((usize, usize)),
+    /// `payload random` binding flag.
+    PayloadRandom((usize, usize)),
+    /// Symbolic modifier slot binding (`param`, `random`, or inclusive `a..b` range).
+    Binding(FieldBinding<'a>),
     /// TCP SACK block range (`sackblock <left> <right>`).
     SackBlock(u32, u32, (usize, usize)),
     /// TCP MD5 signature digest (`tcpmd5 <hex>`).
@@ -454,13 +464,11 @@ pub(crate) fn parse_wait<'i, 'a>(input: &mut Stream<'i, 'a>) -> PResult<ParsedFi
     ))
 }
 
-/// Parses a `qinq [<outer_vid>]` modifier, requiring a valid `u16` when a numeric argument is given.
+/// Parses a `qinq [<outer_vid>]` modifier, requiring a valid `u16` when a numeric argument is given
+/// (guarded by 2-token statement-boundary lookahead so `1 -> 2` is never swallowed).
 fn parse_qinq_field<'i, 'a>(input: &mut Stream<'i, 'a>) -> PResult<ParsedField<'a>> {
     let (_, span) = tag(Token::Kw("qinq")).parse_next(input)?;
-    let vlan_id = if input
-        .first()
-        .is_some_and(|(token, _, _)| matches!(token, Token::Number(_)))
-    {
+    let vlan_id = if super::config::has_optional_num_arg(input) {
         cut_err(parse_u16).parse_next(input)?
     } else {
         1
@@ -471,13 +479,11 @@ fn parse_qinq_field<'i, 'a>(input: &mut Stream<'i, 'a>) -> PResult<ParsedField<'
     ))
 }
 
-/// Parses a `vlan [<vid>]` modifier, requiring a valid `u32` when a numeric argument is given.
+/// Parses a `vlan [<vid>]` modifier, requiring a valid `u32` when a numeric argument is given
+/// (guarded by 2-token statement-boundary lookahead so `1 -> 2` is never swallowed).
 fn parse_vlan_tag_field<'i, 'a>(input: &mut Stream<'i, 'a>) -> PResult<ParsedField<'a>> {
     let (_, span) = tag(Token::Kw("vlan")).parse_next(input)?;
-    let vlan_id = if input
-        .first()
-        .is_some_and(|(token, _, _)| matches!(token, Token::Number(_)))
-    {
+    let vlan_id = if super::config::has_optional_num_arg(input) {
         cut_err(parse_u32).parse_next(input)?
     } else {
         1
@@ -488,13 +494,11 @@ fn parse_vlan_tag_field<'i, 'a>(input: &mut Stream<'i, 'a>) -> PResult<ParsedFie
     ))
 }
 
-/// Parses an `mpls [<label>]` modifier, requiring a valid `u32` when a numeric argument is given.
+/// Parses an `mpls [<label>]` modifier, requiring a valid `u32` when a numeric argument is given
+/// (guarded by 2-token statement-boundary lookahead so `1 -> 2` is never swallowed).
 fn parse_mpls_tag_field<'i, 'a>(input: &mut Stream<'i, 'a>) -> PResult<ParsedField<'a>> {
     let (_, span) = tag(Token::Kw("mpls")).parse_next(input)?;
-    let label = if input
-        .first()
-        .is_some_and(|(token, _, _)| matches!(token, Token::Number(_)))
-    {
+    let label = if super::config::has_optional_num_arg(input) {
         cut_err(parse_u32).parse_next(input)?
     } else {
         0
@@ -764,6 +768,20 @@ pub(crate) fn parse_universal_field<'i, 'a>(
         Token::Kw("coverage") => (tag(Token::Kw("coverage")), cut_err(parse_u16))
             .map(|((_, s), v)| ParsedField::UdpliteCoverage(v, (s.start, s.len())))
             .parse_next(input),
+        Token::Kw("srcip")
+            if !super::config::is_srcip_dstip_payload_protocol(current_protocol, "srcip") =>
+        {
+            (tag(Token::Kw("srcip")), cut_err(super::parse_ip))
+                .map(|((_, s), v)| ParsedField::SrcIpOverride(v, (s.start, s.end - s.start)))
+                .parse_next(input)
+        }
+        Token::Kw("dstip")
+            if !super::config::is_srcip_dstip_payload_protocol(current_protocol, "dstip") =>
+        {
+            (tag(Token::Kw("dstip")), cut_err(super::parse_ip))
+                .map(|((_, s), v)| ParsedField::DstIpOverride(v, (s.start, s.end - s.start)))
+                .parse_next(input)
+        }
         Token::Kw("ccval") => (tag(Token::Kw("ccval")), cut_err(parse_u8))
             .map(|((_, s), v)| ParsedField::DccpCcVal(v, (s.start, s.len())))
             .parse_next(input),

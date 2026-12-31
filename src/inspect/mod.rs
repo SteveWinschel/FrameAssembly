@@ -189,6 +189,65 @@ pub fn format_show_row_with_linktype(
     )
 }
 
+/// Writes the aligned packet-ladder header and separator line to `writer`.
+///
+/// # Errors
+/// Returns an [`std::io::Error`] if writing to `writer` fails.
+pub fn write_packet_ladder_header(writer: &mut impl std::io::Write) -> std::io::Result<()> {
+    writeln!(
+        writer,
+        "{:<5}  {:<10}  {:<39}  {:<10}  {:<5}  Summary",
+        "#", "Time (ms)", "Source -> Destination", "Protocol", "Bytes"
+    )?;
+    writeln!(writer, "{}", "-".repeat(110))
+}
+
+/// Streams a `.pcap` or `.pcapng` capture file directly to `writer` row-by-row with zero total
+/// frame or file-size cap and `O(1)` memory. Exits cleanly (`Ok`) on [`std::io::ErrorKind::BrokenPipe`].
+///
+/// # Errors
+/// Returns an error string if the capture cannot be opened/parsed or a non-`BrokenPipe` write fails.
+pub fn stream_show_capture_file(
+    path: &std::path::Path,
+    writer: &mut impl std::io::Write,
+) -> Result<(u64, Vec<String>), String> {
+    let file = std::fs::File::open(path)
+        .map_err(|err| format!("Failed to open capture file '{}': {err}", path.display()))?;
+    let mut capture_reader = crate::reverse::container::CaptureStreamReader::new(file)?;
+    if let Err(err) = write_packet_ladder_header(writer) {
+        if err.kind() == std::io::ErrorKind::BrokenPipe {
+            return Ok((0, capture_reader.finalize_warnings()));
+        }
+        return Err(format!("Failed writing packet ladder header: {err}"));
+    }
+    let mut base_ts: Option<u64> = None;
+    let mut count = 0u64;
+    while let Some(frame) = capture_reader.next_frame()? {
+        let base = *base_ts.get_or_insert(frame.timestamp_ns);
+        let row = format_show_row_with_linktype(
+            count as usize,
+            frame.timestamp_ns,
+            base,
+            &frame.eth_bytes,
+            frame.linktype,
+            None,
+        );
+        if let Err(err) = writeln!(writer, "{row}") {
+            if err.kind() == std::io::ErrorKind::BrokenPipe {
+                return Ok((count, capture_reader.finalize_warnings()));
+            }
+            return Err(format!("Failed writing packet ladder row: {err}"));
+        }
+        count += 1;
+    }
+    if let Err(err) = writer.flush()
+        && err.kind() != std::io::ErrorKind::BrokenPipe
+    {
+        return Err(format!("Failed flushing packet ladder output: {err}"));
+    }
+    Ok((count, capture_reader.finalize_warnings()))
+}
+
 /// Formats a complete relative-timestamp packet ladder table for `frameassembly show`.
 pub fn format_packet_ladder(frames: &[(Vec<u8>, u64)], ast_protocols: &[Protocol]) -> String {
     let mut table = String::new();

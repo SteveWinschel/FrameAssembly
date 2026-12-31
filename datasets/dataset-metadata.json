@@ -19,11 +19,11 @@
   "resources": [
     {
       "path": "data/text_to_frasm/train.jsonl",
-      "description": "Training split (12,000 rows) of ChatML prompt-to-.frasm examples covering all 1,175 L2-L7 protocols."
+      "description": "Training split (14,000 rows) of ChatML prompt-to-.frasm examples covering all 1,175 L2-L7 protocols and v4.0.0 features."
     },
     {
       "path": "data/text_to_frasm/test.jsonl",
-      "description": "Test split (2,500 rows) of ChatML prompt-to-.frasm examples covering all 1,175 L2-L7 protocols."
+      "description": "Test split (3,000 rows) of ChatML prompt-to-.frasm examples covering all 1,175 L2-L7 protocols and v4.0.0 features."
     },
     {
       "path": "data/pcap_decompile_and_redact/train.jsonl",
@@ -43,11 +43,11 @@
     },
     {
       "path": "data/frasm_edit_and_refactor/train.jsonl",
-      "description": "Training split (5,500 rows) of baseline-to-target .frasm edit and refactoring pairs with ChatML messages."
+      "description": "Training split (6,500 rows) of baseline-to-target .frasm edit and refactoring pairs with ChatML messages."
     },
     {
       "path": "data/frasm_edit_and_refactor/test.jsonl",
-      "description": "Test split (2,000 rows) of baseline-to-target .frasm edit and refactoring pairs with ChatML messages."
+      "description": "Test split (2,500 rows) of baseline-to-target .frasm edit and refactoring pairs with ChatML messages."
     },
     {
       "path": "data/wire_hex_to_frasm_and_summary/train.jsonl",
@@ -59,11 +59,11 @@
     },
     {
       "path": "data/rlvr_verifiable_tasks/train.jsonl",
-      "description": "Training split (5,000 rows) of GRPOTrainer RLVR verifiable .frasm tasks across all 1,175 protocols."
+      "description": "Training split (5,500 rows) of GRPOTrainer RLVR verifiable .frasm tasks across all 1,175 protocols."
     },
     {
       "path": "data/rlvr_verifiable_tasks/test.jsonl",
-      "description": "Test split (2,000 rows) of GRPOTrainer RLVR verifiable .frasm tasks across all 1,175 protocols."
+      "description": "Test split (2,500 rows) of GRPOTrainer RLVR verifiable .frasm tasks across all 1,175 protocols."
     },
     {
       "path": "data/eval_benchmark/test.jsonl",

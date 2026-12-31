@@ -168,11 +168,9 @@ fn test_plain_english_lexer_error_hints() {
     let cases = [
         ("# router config", "comments in .frasm start with '//'"),
         ("/* block */", "block comments are not supported"),
+        ("*/", "block comments are not supported"),
+        ("1..=5", "replace '..=' with '..'"),
         ("host a { ip '10.0.0.1' }", "single quotes are not used"),
-        (
-            "host a { ip 10.0.0.1/24 }",
-            "subnet masks (CIDR notation) are not used",
-        ),
         (
             "host a = { ip 10.0.0.1 }",
             "assignment symbol '=' is not used",
@@ -328,4 +326,34 @@ fn test_ipv6_regex_tightening_and_lex_with_slices() {
         assert_eq!(span_a, span_b);
         assert_eq!(*slice, &valid[span_a.clone()]);
     }
+}
+
+/// Verifies v4.0.0 `DotDot`, `Slash`, IPv6 range splitting, signed hex literals, and new keywords.
+#[test]
+fn test_v4_tokens_ranges_cidr_and_signed_hex() {
+    let range_tokens: Vec<Token<'_>> = lex("2001:db8::1..2001:db8::ff 10.20.0.0/16 -0x10 1..5")
+        .unwrap()
+        .into_iter()
+        .map(|(t, _)| t)
+        .collect();
+    assert_eq!(
+        range_tokens,
+        vec![
+            Token::IpAddress("2001:db8::1"),
+            Token::DotDot,
+            Token::IpAddress("2001:db8::ff"),
+            Token::IpAddress("10.20.0.0"),
+            Token::Slash,
+            Token::Number("16"),
+            Token::Number("-0x10"),
+            Token::Number("1"),
+            Token::DotDot,
+            Token::Number("5"),
+        ]
+    );
+
+    let kw_src = "config use std import random randomseed randomip randomwait randompayloadlength defaultwait defaultttl defaultsrcport defaultwindow defaultipid perhost perconnection perpacket capturestart maxmtu typing static implicitsweep sweep iterate ipv4 ipv6 cidr netmask hex";
+    let kw_tokens: Vec<Token<'_>> = lex(kw_src).unwrap().into_iter().map(|(t, _)| t).collect();
+    assert_eq!(kw_tokens.len(), 29);
+    assert!(kw_tokens.iter().all(|t| matches!(t, Token::Kw(_))));
 }

@@ -7,13 +7,89 @@
 //! stream-oriented TCP or datagram-oriented UDP/SCTP via [`super::statement_uses_tcp`], and
 //! returns the serialized application-layer byte buffer alongside dynamic port/IP overrides.
 
+use alloc::string::{String, ToString};
 use alloc::vec::Vec;
 use core::net::IpAddr;
 
 use crate::ast::*;
 use crate::builders::WireContext;
 
-use super::statement_uses_tcp;
+use super::{BoundArg, statement_uses_tcp};
+
+/// Extracts a string override matching `slot` from `overrides`, formatting IPs, CIDRs, OIDs, or integers.
+fn override_str(overrides: &[(&'static str, BoundArg<'_>)], slot: &str) -> Option<String> {
+    overrides.iter().find_map(|(k, v)| {
+        if *k != slot {
+            return None;
+        }
+        match v {
+            BoundArg::Text(s) => Some(s.clone()),
+            BoundArg::Ip(ip) => Some(ip.to_string()),
+            BoundArg::Cidr(c) => Some(alloc::format!("{}/{}", c.addr, c.prefix_len)),
+            BoundArg::Oid(o) => Some((*o).to_string()),
+            BoundArg::Int(n) => Some(n.to_string()),
+            BoundArg::DurationNs(ns) => Some(ns.to_string()),
+            _ => None,
+        }
+    })
+}
+
+/// Extracts an unsigned integer override matching `slot` from `overrides`.
+fn override_u64(overrides: &[(&'static str, BoundArg<'_>)], slot: &str) -> Option<u64> {
+    overrides.iter().find_map(|(k, v)| {
+        if *k != slot {
+            return None;
+        }
+        match v {
+            BoundArg::Int(n) => u64::try_from(*n).ok(),
+            BoundArg::DurationNs(ns) => Some(*ns),
+            _ => None,
+        }
+    })
+}
+
+/// Extracts an IP address override matching `slot` from `overrides`.
+fn override_ip(overrides: &[(&'static str, BoundArg<'_>)], slot: &str) -> Option<IpAddr> {
+    overrides.iter().find_map(|(k, v)| {
+        if *k != slot {
+            return None;
+        }
+        match v {
+            BoundArg::Ip(ip) => Some(*ip),
+            BoundArg::Text(s) => s.parse::<IpAddr>().ok(),
+            _ => None,
+        }
+    })
+}
+
+/// Extracts a MAC address override matching `slot` from `overrides`.
+fn override_mac(overrides: &[(&'static str, BoundArg<'_>)], slot: &str) -> Option<[u8; 6]> {
+    overrides.iter().find_map(|(k, v)| {
+        if *k != slot {
+            return None;
+        }
+        match v {
+            BoundArg::Mac(mac) => Some(*mac),
+            _ => None,
+        }
+    })
+}
+
+/// Extracts raw byte overrides matching `slot` from `overrides`.
+fn override_bytes<'o>(
+    overrides: &'o [(&'static str, BoundArg<'_>)],
+    slot: &str,
+) -> Option<&'o [u8]> {
+    overrides.iter().find_map(|(k, v)| {
+        if *k != slot {
+            return None;
+        }
+        match v {
+            BoundArg::Hex(b) => Some(b.as_slice()),
+            _ => None,
+        }
+    })
+}
 
 /// Encapsulates the serialized Layer 7 payload alongside dynamic transport ports and multicast target IPs returned by wire builders.
 #[derive(Debug, Clone)]
@@ -35,6 +111,7 @@ pub(crate) fn build_l7_packet_payload(
     ctx: &WireContext,
     stmt: &FrameStatement,
     payload_bytes: &[u8],
+    overrides: &[(&'static str, BoundArg<'_>)],
 ) -> Option<L7DispatchResult> {
     let is_tcp = if matches!(
         stmt.protocol,
@@ -66,16 +143,82 @@ pub(crate) fn build_l7_packet_payload(
 
     let payload = match stmt.protocol {
         Protocol::Dns => {
-            let spec = match &stmt.protocol_spec {
+            let base = match &stmt.protocol_spec {
                 Some(ProtocolSpec::Dns(spec)) => spec.clone(),
                 _ => DnsSpec::default(),
+            };
+            let qname_buf = override_str(overrides, "qname");
+            let qtype_buf = override_str(overrides, "qtype");
+            let rdata_buf = override_str(overrides, "rdata");
+            let rdata_list = if let Some(ref rd) = rdata_buf {
+                vec![rd.as_str()]
+            } else {
+                base.rdata_list
+            };
+            let spec = DnsSpec {
+                is_query: base.is_query,
+                is_response: base.is_response,
+                txid: override_u64(overrides, "txid")
+                    .map(|v| v as u16)
+                    .or(base.txid),
+                flags: override_u64(overrides, "flags")
+                    .map(|v| v as u16)
+                    .or(base.flags),
+                qname: qname_buf.as_deref().or(base.qname),
+                qtype: qtype_buf.as_deref().or(base.qtype),
+                rdata: rdata_buf.as_deref().or(base.rdata),
+                rcode: override_u64(overrides, "rcode")
+                    .map(|v| v as u8)
+                    .or(base.rcode),
+                ans_ttl: override_u64(overrides, "ansttl")
+                    .map(|v| v as u32)
+                    .or(base.ans_ttl),
+                edns0: base.edns0,
+                udp_size: override_u64(overrides, "udpsize")
+                    .map(|v| v as u16)
+                    .or(base.udp_size),
+                do_bit: base.do_bit,
+                rdata_list,
             };
             crate::builders::l7::build_dns_payload(ctx, &spec, payload_bytes, is_tcp)
         }
         Protocol::Mdns => {
-            let spec = match &stmt.protocol_spec {
+            let base = match &stmt.protocol_spec {
                 Some(ProtocolSpec::Mdns(spec)) => spec.clone(),
                 _ => DnsSpec::default(),
+            };
+            let qname_buf = override_str(overrides, "qname");
+            let qtype_buf = override_str(overrides, "qtype");
+            let rdata_buf = override_str(overrides, "rdata");
+            let rdata_list = if let Some(ref rd) = rdata_buf {
+                vec![rd.as_str()]
+            } else {
+                base.rdata_list
+            };
+            let spec = DnsSpec {
+                is_query: base.is_query,
+                is_response: base.is_response,
+                txid: override_u64(overrides, "txid")
+                    .map(|v| v as u16)
+                    .or(base.txid),
+                flags: override_u64(overrides, "flags")
+                    .map(|v| v as u16)
+                    .or(base.flags),
+                qname: qname_buf.as_deref().or(base.qname),
+                qtype: qtype_buf.as_deref().or(base.qtype),
+                rdata: rdata_buf.as_deref().or(base.rdata),
+                rcode: override_u64(overrides, "rcode")
+                    .map(|v| v as u8)
+                    .or(base.rcode),
+                ans_ttl: override_u64(overrides, "ansttl")
+                    .map(|v| v as u32)
+                    .or(base.ans_ttl),
+                edns0: base.edns0,
+                udp_size: override_u64(overrides, "udpsize")
+                    .map(|v| v as u16)
+                    .or(base.udp_size),
+                do_bit: base.do_bit,
+                rdata_list,
             };
             let (payload, target_ip, override_dst_port) =
                 crate::builders::l7::build_mdns_payload(ctx, &spec, payload_bytes);
@@ -84,9 +227,27 @@ pub(crate) fn build_l7_packet_payload(
             payload
         }
         Protocol::Dhcp => {
-            let spec = match &stmt.protocol_spec {
+            let base = match &stmt.protocol_spec {
                 Some(ProtocolSpec::Dhcp(spec)) => spec.clone(),
                 _ => DhcpSpec::default(),
+            };
+            let hostname_buf = override_str(overrides, "hostname");
+            let spec = DhcpSpec {
+                hostname: hostname_buf.as_deref().or(base.hostname),
+                xid: override_u64(overrides, "xid")
+                    .map(|v| v as u32)
+                    .or(base.xid),
+                ciaddr: override_ip(overrides, "ciaddr").or(base.ciaddr),
+                yiaddr: override_ip(overrides, "yiaddr").or(base.yiaddr),
+                siaddr: override_ip(overrides, "siaddr").or(base.siaddr),
+                chaddr: override_mac(overrides, "chaddr").or(base.chaddr),
+                dns_server: override_ip(overrides, "dnsserver").or(base.dns_server),
+                router: override_ip(overrides, "router").or(base.router),
+                subnet_mask: override_ip(overrides, "subnetmask").or(base.subnet_mask),
+                lease_time: override_u64(overrides, "leasetime")
+                    .map(|v| v as u32)
+                    .or(base.lease_time),
+                ..base
             };
             let (payload, override_src_port, override_dst_port) =
                 crate::builders::l7::build_dhcp_payload(ctx, &spec, payload_bytes);
@@ -154,17 +315,29 @@ pub(crate) fn build_l7_packet_payload(
             crate::builders::l7::build_syslog_payload(ctx, &spec, payload_bytes)
         }
         Protocol::Netflow => {
-            let spec = match &stmt.protocol_spec {
+            let mut spec = match &stmt.protocol_spec {
                 Some(ProtocolSpec::Netflow(spec)) => spec.clone(),
                 _ => NetflowSpec::default(),
             };
+            if let Some(ip) = override_ip(overrides, "srcip") {
+                spec.srcip = Some(ip);
+            }
+            if let Some(ip) = override_ip(overrides, "dstip") {
+                spec.dstip = Some(ip);
+            }
             crate::builders::l7::build_netflow_payload(ctx, &spec, payload_bytes)
         }
         Protocol::Ipfix => {
-            let spec = match &stmt.protocol_spec {
+            let mut spec = match &stmt.protocol_spec {
                 Some(ProtocolSpec::Ipfix(spec)) => spec.clone(),
                 _ => IpfixSpec::default(),
             };
+            if let Some(ip) = override_ip(overrides, "srcip") {
+                spec.srcip = Some(ip);
+            }
+            if let Some(ip) = override_ip(overrides, "dstip") {
+                spec.dstip = Some(ip);
+            }
             crate::builders::l7::build_ipfix_payload(ctx, &spec, payload_bytes)
         }
         Protocol::Sflow => {
@@ -203,9 +376,31 @@ pub(crate) fn build_l7_packet_payload(
             crate::builders::l7::build_telnet_payload(ctx, &spec, payload_bytes)
         }
         Protocol::Http => {
-            let spec = match &stmt.protocol_spec {
+            let base = match &stmt.protocol_spec {
                 Some(ProtocolSpec::Http(spec)) => spec.clone(),
                 _ => HttpSpec::default(),
+            };
+            let method_buf = override_str(overrides, "method");
+            let uri_buf = override_str(overrides, "uri");
+            let version_buf = override_str(overrides, "version");
+            let host_hdr_buf = override_str(overrides, "hosthdr");
+            let user_agent_buf = override_str(overrides, "useragent");
+            let content_type_buf = override_str(overrides, "contenttype");
+            let reason_buf = override_str(overrides, "reason");
+            let body_buf = override_str(overrides, "body");
+            let spec = HttpSpec {
+                method: method_buf.as_deref().or(base.method),
+                uri: uri_buf.as_deref().or(base.uri),
+                version: version_buf.as_deref().or(base.version),
+                host_hdr: host_hdr_buf.as_deref().or(base.host_hdr),
+                user_agent: user_agent_buf.as_deref().or(base.user_agent),
+                content_type: content_type_buf.as_deref().or(base.content_type),
+                status: override_u64(overrides, "status")
+                    .map(|v| v as u16)
+                    .or(base.status),
+                reason: reason_buf.as_deref().or(base.reason),
+                headers: base.headers,
+                body: body_buf.as_deref().or(base.body),
             };
             crate::builders::l7::build_http_payload(ctx, &spec, payload_bytes)
         }
@@ -237,16 +432,59 @@ pub(crate) fn build_l7_packet_payload(
             crate::builders::l7::build_websocket_payload(ctx, &spec, payload_bytes)
         }
         Protocol::Tls => {
-            let spec = match &stmt.protocol_spec {
+            let base = match &stmt.protocol_spec {
                 Some(ProtocolSpec::Tls(spec)) => spec.clone(),
                 _ => TlsSpec::default(),
+            };
+            let sni_buf = override_str(overrides, "sni");
+            let alpn_buf = override_str(overrides, "alpn");
+            let keyshare_buf = override_str(overrides, "keyshare");
+            let spec = TlsSpec {
+                record_version: override_u64(overrides, "recordversion")
+                    .map(|v| v as u16)
+                    .or(base.record_version),
+                handshake_version: override_u64(overrides, "handshakeversion")
+                    .map(|v| v as u16)
+                    .or(base.handshake_version),
+                sni: sni_buf.as_deref().or(base.sni),
+                ciphersuite: override_u64(overrides, "ciphersuite")
+                    .map(|v| v as u16)
+                    .or(base.ciphersuite),
+                alpn: alpn_buf.as_deref().or(base.alpn),
+                keyshare: keyshare_buf.as_deref().or(base.keyshare),
+                ..base
             };
             crate::builders::l7::build_tls_payload(ctx, &spec, payload_bytes)
         }
         Protocol::Quic => {
-            let spec = match &stmt.protocol_spec {
+            let base = match &stmt.protocol_spec {
                 Some(ProtocolSpec::Quic(spec)) => spec.clone(),
                 _ => QuicSpec::default(),
+            };
+            let token_buf = override_str(overrides, "token");
+            let sni_buf = override_str(overrides, "sni");
+            let alpn_buf = override_str(overrides, "alpn");
+            let dcid_bytes = override_bytes(overrides, "dcid")
+                .map(<[u8]>::to_vec)
+                .or(base.dcid_bytes);
+            let scid_bytes = override_bytes(overrides, "scid")
+                .map(<[u8]>::to_vec)
+                .or(base.scid_bytes);
+            let spec = QuicSpec {
+                version: override_u64(overrides, "version")
+                    .map(|v| v as u32)
+                    .or(base.version),
+                dcid: override_u64(overrides, "dcid").or(base.dcid),
+                dcid_bytes,
+                scid: override_u64(overrides, "scid").or(base.scid),
+                scid_bytes,
+                token: token_buf.as_deref().or(base.token),
+                pkt_num: override_u64(overrides, "pktnum")
+                    .map(|v| v as u32)
+                    .or(base.pkt_num),
+                sni: sni_buf.as_deref().or(base.sni),
+                alpn: alpn_buf.as_deref().or(base.alpn),
+                ..base
             };
             crate::builders::l7::build_quic_payload(ctx, &spec, payload_bytes)
         }

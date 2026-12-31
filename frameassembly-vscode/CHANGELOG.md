@@ -2,6 +2,11 @@
 
 All notable changes to the `frameassembly-vscode` extension are documented in this file.
 
+## [4.0.0] - 2026-12-31
+- Added v4.0.0 language highlighting and snippets (`syntaxes/frameassembly.tmLanguage.json`, `snippets/frameassembly.json`): constrained IPv6 matching to single-dot embedded groups `(\.[0-9a-fA-F:]+)*`, added `..` and `/` operators, added `config`, `use`, `std`, `import`, `random*`, `default*`, `perhost`/`perconnection`/`perpacket`, `capturestart`, `maxmtu`, `typing`, `static`, `implicitsweep`, `sweep`, `iterate`, `ipv4`, `ipv6`, `cidr`, `netmask`, `hex`, and all `16` built-in stdlib flow names, plus `config`, `iterate`, `sweep`, and updated `repeat` (exact byte+wait copies) snippets.
+- Updated `extension.js` to render `IdeDiagnostic.severity === 'warning'` as yellow `DiagnosticSeverity.Warning` squiggles (including `repeat` → `iterate` Quick Fixes), resolve multi-file virtual `import "..."` graphs using unsaved dirty buffers ahead of `workspace.fs.readFile` with reverse-dependency re-validation, allow standalone library files (`0` `compile {}` blocks) without EOF errors, and surface cross-file diagnostics on the importer's `import "<path>"` span prefixed with `<path>:<line>:<col>:` while stripping `replace 'old' with 'new'` Quick Fixes so `Ctrl+.` never edits the wrong file.
+- Synchronized bundled `frameassembly-wasm` (`4.0.0`) exports (`severity`/`file` on `IdeDiagnostic`, seeded compilation, `inspect_frasm_paged`, virtual multi-module validation/compilation, and main-file-first `derivedMac` Hover numbering) and documentation.
+
 ## [3.9.2] - 2026-12-28
 - Consolidated `aarch64-apple-darwin` and `x86_64-apple-darwin` release builds into a single `macos-15` job in `.github/workflows/release.yml` to halve hosted macOS ARM64 runner queue acquisitions while preserving identical release archives and artifact names.
 - Synchronized all workspace manifests, WebAssembly package (`3.9.2`), documentation, and AI dataset metadata to `3.9.2`.

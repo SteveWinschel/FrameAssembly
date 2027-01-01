@@ -3,20 +3,28 @@
     "prefix": "config",
     "body": [
       "config {",
-      "\t$0",
+      "\tmtu ${1:1500}",
+      "",
+      "\tdefaults {",
+      "\t\twait ${2:10ms}",
+      "\t\tttl ${3:64}",
+      "\t\tsrcport ${4:49152}",
+      "\t\twin ${5:64240}",
+      "\t\tipid ${6:0}",
+      "\t}",
       "}"
     ],
-    "description": "Configure imports, stdlib modules, random seeds, defaults, MTU, typing mode, and capture start"
+    "description": "Configure MTU, capture start, typing mode, linked modules, random pools, and default header values"
   },
   "Host Declaration": {
     "prefix": "host",
     "body": [
       "host ${1:client} {",
-      "\tipv4 ${2:10.0.0.10}",
+      "\tip ${2:10.0.0.10}",
       "\tmac ${3:00:11:22:33:44:55}",
       "}"
     ],
-    "description": "Declare a FrameAssembly network host endpoint"
+    "description": "Declare a FrameAssembly network host endpoint (supports ip random [<cidr>], mac random, or mac <other_host>)"
   },
   "Flow Definition": {
     "prefix": "flow",
@@ -25,42 +33,33 @@
       "\t${2:c} -> ${3:s} ${0:icmp echorequest}",
       "}"
     ],
-    "description": "Define a reusable parameterized packet flow"
+    "description": "Define a reusable packet flow (0-arg or typed with 15 datatypes)"
   },
-  "Compile Block": {
-    "prefix": "compile",
+  "Capture Block": {
+    "prefix": "capture",
     "body": [
-      "compile {",
+      "capture {",
       "\t$0",
       "}"
     ],
     "description": "Emit packet frames and flow invocations into the output capture"
   },
-  "Repeat Copies": {
-    "prefix": "repeat",
+  "Copies Block": {
+    "prefix": "copies",
     "body": [
-      "repeat ${1:3} {",
+      "copies ${1:3} {",
       "\t$0",
       "}"
     ],
-    "description": "Emit N exact byte-identical copies with identical wait cadence (use iterate to re-run lines and advance state)"
+    "description": "Emit N exact byte-identical copies with identical wait cadence (use iterations to advance state or re-draw random values)"
   },
-  "Iterate Loop": {
-    "prefix": "iterate",
+  "Iterations Block": {
+    "prefix": "iterations",
     "body": [
-      "iterate ${1:3} {",
+      "iterations ${1:3} {",
       "\t$0",
       "}"
     ],
     "description": "Re-execute nested packet statements or flow calls N times (advancing TCP/SCTP state and drawing fresh random values)"
-  },
-  "Sweep Block": {
-    "prefix": "sweep",
-    "body": [
-      "sweep {",
-      "\t${1:client} -> ${2:server} ${3:tcp syn dstport 80..85}",
-      "}"
-    ],
-    "description": "Expand a single packet line or flow call across one inclusive a..b range"
   }
 }

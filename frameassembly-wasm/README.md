@@ -13,14 +13,15 @@ Compile `.frasm` code into `.pcap`/`.pcapng` bytes, inspect packet ladders, quer
 
 ```frameassembly
 config {
-    use dns
-    randomseed 42
+    random {
+        seed 42
+    }
 }
 
 host client { ipv4 192.168.1.10 mac 00:11:22:33:44:55 }
 host server { ipv4 192.0.2.53 mac aa:bb:cc:dd:ee:ff }
 
-compile { dnslookup4(client, server, "example.com", 198.51.100.42) }
+capture { dnslookup4(client, server, "example.com", 198.51.100.42) }
 ```
 
 ## Building Locally
@@ -74,18 +75,18 @@ export function runFrameAssembly(source: string): {
 All structured return values serialize as plain JavaScript objects (`serialize_maps_as_objects(true)`).
 
 ### `validate_frasm(source: string): IdeDiagnostic[]` / `validateFrasm`
-Validates `.frasm` code (`4 MiB` cap `MAX_WASM_SOURCE_BYTES`) and returns 0-based UTF-16 spans (`\n`, `\r\n`, `\r` safe), `severity: "error" | "warning"` (e.g. stateful TCP/SCTP `repeat` warning without blocking compilation), optional `file`, and optional `help` quick-fix hints, or `[]` when clean:
+Validates `.frasm` code (`4 MiB` cap `MAX_WASM_SOURCE_BYTES`) and returns 0-based UTF-16 spans (`\n`, `\r\n`, `\r` safe), `severity: "error" | "warning"`, optional `file`, and optional `help` quick-fix hints, or `[]` when clean:
 ```ts
 interface IdeDiagnostic { start_line: number; start_col: number; end_line: number; end_col: number; severity: "error" | "warning"; file?: string; message: string; help?: string; }
 ```
 
 ### `validate_frasm_project(entryName, entrySrc, virtualFiles, allowLibrary)` / `validateFrasmProject`
-Validates a multi-file virtual `.frasm` project (`Record<string, string>` import map; aggregate `4 MiB` limit) under `CompileLimits::WASM`, returning per-file diagnostics with `file` populated for imported errors/warnings. Pass `allowLibrary = true` to validate standalone library tabs with `0` `compile {}` blocks.
+Validates a multi-file virtual `.frasm` project (`Record<string, string>` module map; aggregate `4 MiB` limit) under `CompileLimits::WASM`, returning per-file diagnostics with `file` populated for linked-module errors/warnings. Pass `allowLibrary = true` to validate standalone module tabs with `0` `capture {}` blocks.
 
 ### `analyzeFrasmSymbols(source: string)` & `getFrasmLanguageData()`
 Editor intelligence exports for IDEs and web playgrounds:
-- `analyzeFrasmSymbols(source: string)` extracts `host` (`ip`/`ipv4`/`ipv6`, cycle-safe `mac <other_host>` aliases, and main-file-first 0-based `derivedMac` numbering), `flow` (stripping optional v4.0.0 parameter type prefixes), and `compile` declaration ranges in 0-based UTF-16 coordinates.
-- `getFrasmLanguageData()` returns registry metadata for all 1,175 protocols (OSI layer, default transport/port, supported `transport` overrides, protocol modifiers, structural keywords, universal modifiers, and duration units) for hover cards and completions.
+- `analyzeFrasmSymbols(source: string)` extracts `host` (`ip`/`ipv4`/`ipv6`, reporting `"random (<cidr>)"` / `"random (10.0.0.0/24)"` / `"random (fd00::/64)"` for random IPs, `"random (02:xx:xx:xx:xx:xx)"` for random MACs, `"alias -> <other_host>"` for MAC aliases, and main-file-first 0-based `derivedMac` numbering), `flow` (supporting 0-arg flows and all `15` optional parameter types incl. `protocol`, `duration`, `string`), and `capture` (`IdeSymbolAnalysis.capture`) declaration ranges in 0-based UTF-16 coordinates.
+- `getFrasmLanguageData()` returns registry metadata for all 1,175 protocols (OSI layer, default transport/port, supported `transport` overrides, protocol modifiers, structural keywords, universal modifiers, duration units `ns`/`us`/`ms`/`s`/`m`/`h`/`d`) plus `preludeFlows: IdePreludeFlowInfo[]` (`name`, `module`, `signature`, `summary`) for all `16` automatic prelude flows.
 
 ### `inspect_frasm(source: string): PacketPreview[]` / `inspectFrasm`
 Returns packet-ladder previews for valid `.frasm` code (`source_dest` and `summary` render both Ethernet II frames and `LINUX_SLL2` (`276`) MCTP `EID <src> -> EID <dst>` frames), or throws `Error` if invalid or over `4 MiB`:
@@ -94,7 +95,7 @@ interface PacketPreview { index: number; timestamp_ms: number; length: number; h
 ```
 
 ### `inspect_frasm_paged(source, offset, limit, seed?)` / `inspectFrasmPaged`
-Streams compilation under `CompileLimits::WASM` and lazily formats `hex` dumps and summaries strictly for `[offset, offset + limit)`, returning `{ totalPackets, previews }` (`seed?: bigint` provides an optional fallback PRNG seed when `config { randomseed ... }` is omitted).
+Streams compilation under `CompileLimits::WASM` and lazily formats `hex` dumps and summaries strictly for `[offset, offset + limit)`, returning `{ totalPackets, previews }` (`seed?: bigint` provides an optional fallback PRNG seed when `config { random { seed ... } }` is omitted).
 
 ### `compile_frasm_to_pcap(source: string): Uint8Array` / `compileFrasmToPcap` & `compile_frasm_to_pcap_with_seed(source, seed?)`
 Compiles `.frasm` code into a classic libpcap (`.pcap`) `Uint8Array` (single-linktype, `snaplen = 262144`; rejects mixed `ETHERNET` + MCTP `LINUX_SLL2` captures with a hint to use `.pcapng`). `compile_frasm_to_pcap_with_seed` (`compileFrasmToPcapWithSeed`) accepts an optional `bigint` fallback PRNG seed. Throws `Error` on failure or inputs over `4 MiB`.
@@ -106,7 +107,7 @@ Compiles `.frasm` code into a nanosecond `PCAPNG` `Uint8Array` (`IfTsResol = 9`,
 Multi-file virtual-project compilation helpers (`(entryName, entrySrc, virtualFiles, seed?)`; camelCase aliases `compileFrasmProjectToPcapng` and `compileFrasmProjectToPcap`) delegating to `frameassembly::linker::load_virtual_project` under `CompileLimits::WASM` and `MAX_WASM_SOURCE_BYTES`.
 
 ### `reverse_pcap(pcap_bytes: Uint8Array): ReversePcapResult` / `reversePcap`
-Decompiles `.pcap` or `.pcapng` bytes (`64 MiB` cap `MAX_WASM_PCAP_BYTES`) into `.frasm` code (`host1`, `host2`, inline `compile` block) plus non-fatal container or `hexpayload` confidentiality warnings. Throws `{ success: false, error, message }` (`ReversePcapError`) on invalid or oversized captures:
+Decompiles `.pcap` or `.pcapng` bytes (`64 MiB` cap `MAX_WASM_PCAP_BYTES`) into `.frasm` code (`host1`, `host2`, inline `capture` block) plus non-fatal container or `hexpayload` confidentiality warnings. Throws `{ success: false, error, message }` (`ReversePcapError`) on invalid or oversized captures:
 ```ts
 interface ReversePcapResult { success: boolean; frasm: string; packetCount: number; hostCount: number; warnings: string[]; }
 ```

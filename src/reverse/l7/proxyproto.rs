@@ -175,18 +175,18 @@ mod tests {
     fn test_proxyproto_v1_v2_roundtrip() {
         let src = "host h1 { ip 10.10.1.1 mac 00:11:22:33:44:01 }\n\
                    host h2 { ip 10.10.1.2 mac 00:11:22:33:44:02 }\n\
-                   compile {\n\
+                   capture {\n\
                        h1 -> h2 proxyproto v1 clientip 198.51.100.1 serverip 198.51.100.2 clientport 40000 serverport 8443\n\
                    }\n";
         let prog = crate::parser::parse_program(src).unwrap();
         let frames = crate::backend::compile_program(&prog).unwrap();
         let payload = b"PROXY TCP4 198.51.100.1 198.51.100.2 40000 8443\r\n";
-        let d = dissect_proxyproto(TransportProto::Tcp, 12345, 10080, payload)
+        let d = dissect_proxyproto(TransportProto::Tcp, 49152, 10080, payload)
             .expect("dissect_proxyproto must match v1");
         let hydrated_src = alloc::format!(
             "host host1 {{ ip 10.10.1.1 mac 00:11:22:33:44:01 }}\n\
              host host2 {{ ip 10.10.1.2 mac 00:11:22:33:44:02 }}\n\
-             compile {{\n    host1 -> host2 {} srcport 12345 dstport 10080 seq 1000 acknum 1000\n}}\n",
+             capture {{\n    host1 -> host2 {} srcport 49152 dstport 10080 seq 1000 acknum 1000\n}}\n",
             d.tokens
         );
         let h_prog = crate::parser::parse_program(&hydrated_src)

@@ -52,17 +52,17 @@
     "keywords": {
       "patterns": [
         {
-          "match": "(?<![A-Za-z0-9_-])(?:config|host|flow|repeat|iterate|sweep|compile|use|import|typing|implicitsweep)(?![A-Za-z0-9_-])",
+          "match": "(?<![A-Za-z0-9_-])(?:config|host|flow|capture|copies|iterations|modules|defaults|random|typing)(?![A-Za-z0-9_-])",
           "name": "keyword.control.frameassembly"
         },
         {
-          "match": "(?<![A-Za-z0-9_-])(?:std|random|randomseed|randomip|randomwait|randompayloadlength|defaultwait|defaultttl|defaultsrcport|defaultwindow|defaultipid|perhost|perconnection|perpacket|capturestart|maxmtu|static|ipv4|ipv6|cidr|netmask|hex)(?![A-Za-z0-9_-])",
+          "match": "(?<![A-Za-z0-9_-])(?:mtu|capturestart|implicit|explicit|packet|session|protocol|duration|string|ipv4|ipv6|cidr|netmask|hex|h|d)(?![A-Za-z0-9_-])",
           "name": "keyword.other.frameassembly"
         }
       ]
     },
     "stdlib": {
-      "match": "(?<![A-Za-z0-9_-])(?:tcphandshake|tcpsend|tcpclose|sctphandshake|sctpclose|tlshandshake|sshhandshake|quichandshake|arpresolve|ndpresolve|ping4|ping6|dhcpdora|dhcpsarr|dnslookup4|dnslookup6)(?![A-Za-z0-9_-])",
+      "match": "(?<![A-Za-z0-9_-])(?:arpresolve|dhcpdora|dhcpsarr|dnslookup4|dnslookup6|ndpresolve|ping|quichandshake|sctpclose|sctphandshake|sshhandshake|tcpclose|tcphandshake|tcpreset|tcpsend|tlshandshake)(?![A-Za-z0-9_-])",
       "name": "support.function.stdlib.frameassembly"
     },
     "protocols": {
@@ -1332,7 +1332,7 @@
           "name": "constant.numeric.oid.frameassembly"
         },
         {
-          "match": "(?<![A-Za-z0-9_-])[0-9]+(?:ns|us|ms|s|m)(?![A-Za-z0-9_-])",
+          "match": "(?<![A-Za-z0-9_-])[0-9]+(?:ns|us|ms|s|m|h|d)(?![A-Za-z0-9_-])",
           "name": "constant.numeric.duration.frameassembly"
         },
         {

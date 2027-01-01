@@ -59,16 +59,16 @@ impl<T> core::ops::Deref for Spanned<T> {
     }
 }
 
-/// Granularity at which a `config { default* [<proto>] random <granularity> }` rule draws values.
+/// Granularity at which a `config { defaults { ... random <granularity> } }` rule draws values.
 #[non_exhaustive]
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub enum RandomGranularity {
     /// One value per declared `host` block index (`host_order_index`).
-    PerHost,
+    Host,
     /// One value per 5-tuple (for port-bearing L4) or `(protocol, unordered_host_pair)`.
-    PerConnection,
+    Session,
     /// Fresh random draw on every emitted packet.
-    PerPacket,
+    Packet,
 }
 
 impl RandomGranularity {
@@ -77,14 +77,14 @@ impl RandomGranularity {
     #[must_use]
     pub const fn as_str(self) -> &'static str {
         match self {
-            Self::PerHost => "perhost",
-            Self::PerConnection => "perconnection",
-            Self::PerPacket => "perpacket",
+            Self::Host => "host",
+            Self::Session => "session",
+            Self::Packet => "packet",
         }
     }
 }
 
-/// Value specification for a `config { default* ... }` directive.
+/// Value specification for a `config { defaults { ... } }` directive.
 #[non_exhaustive]
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub enum DefaultValueSpec<T> {
@@ -92,17 +92,6 @@ pub enum DefaultValueSpec<T> {
     Fixed(T),
     /// Random default drawn according to the specified [`RandomGranularity`].
     Random(RandomGranularity),
-}
-
-/// A general or protocol-scoped `default*` rule declared inside `config { ... }`.
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub struct DefaultRule<T> {
-    /// Optional target protocol (`None` for a general fallback default).
-    pub protocol: Option<Protocol>,
-    /// Fixed value or random draw granularity.
-    pub value: DefaultValueSpec<T>,
-    /// Source byte span `(start, len)` of the rule.
-    pub span: (usize, usize),
 }
 
 /// Parsed IPv4 or IPv6 CIDR prefix block with host bits verified zero.
@@ -114,91 +103,38 @@ pub struct CidrBlock {
     pub prefix_len: u8,
 }
 
-/// Built-in standard-library module name loadable via `config { use <module> }`.
-#[non_exhaustive]
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
-pub enum StdModule {
-    /// TCP handshake, send, and close flows (`tcp`).
-    Tcp,
-    /// SCTP handshake and close flows (`sctp`).
-    Sctp,
-    /// IPv4 ARP resolution flow (`arp`).
-    Arp,
-    /// IPv6 NDP resolution flow (`ndp`).
-    Ndp,
-    /// IPv4/IPv6 ICMP ping flows (`icmp`).
-    Icmp,
-    /// TLS 1.3 handshake flow (`tls`).
-    Tls,
-    /// DNS IPv4/IPv6 lookup flows (`dns`).
-    Dns,
-    /// DHCPv4 DORA and DHCPv6 SARR flows (`dhcp`).
-    Dhcp,
-    /// SSH handshake flow (`ssh`).
-    Ssh,
-    /// QUIC handshake flow (`quic`).
-    Quic,
-    /// Meta-module loading all 10 standard-library modules (`std`).
-    Std,
-}
-
-impl StdModule {
-    /// Returns the lowercase `.frasm` module keyword.
-    #[inline]
-    #[must_use]
-    pub const fn as_str(self) -> &'static str {
-        match self {
-            Self::Tcp => "tcp",
-            Self::Sctp => "sctp",
-            Self::Arp => "arp",
-            Self::Ndp => "ndp",
-            Self::Icmp => "icmp",
-            Self::Tls => "tls",
-            Self::Dns => "dns",
-            Self::Dhcp => "dhcp",
-            Self::Ssh => "ssh",
-            Self::Quic => "quic",
-            Self::Std => "std",
-        }
-    }
-}
-
-/// Top-level `config { ... }` directives controlling stdlib imports, PRNG, defaults, and typing.
+/// Top-level `config { ... }` directives controlling imports, MTU, PRNG, defaults, and typing.
 #[non_exhaustive]
 #[derive(Debug, Clone, PartialEq, Eq, Default)]
 pub struct ConfigBlock<'a> {
-    /// Standard-library modules loaded via `use <module>`.
-    pub uses: Vec<(StdModule, (usize, usize))>,
-    /// Flat `.frasm` imports declared via `import "<path.frasm>"`.
-    pub imports: Vec<(String, (usize, usize))>,
-    /// Optional reproducible PRNG seed (`randomseed <u64>`).
-    pub random_seed: Option<u64>,
-    /// Optional IPv4 CIDR pool for `random` IP allocation (`randomip <ipv4/len>`).
-    pub random_ipv4: Option<CidrBlock>,
-    /// Optional IPv6 CIDR pool for `random` IP allocation (`randomip <ipv6/len>`).
-    pub random_ipv6: Option<CidrBlock>,
-    /// Optional upper bound in nanoseconds for `wait random` (`randomwait <time>`).
-    pub random_wait_ns: Option<u64>,
-    /// Optional exact byte length for `payload random` (`randompayloadlength <bytes>`).
-    pub random_payload_length: Option<usize>,
-    /// Default inter-packet wait rules (`defaultwait [<proto>] ...`).
-    pub default_wait: Vec<DefaultRule<u64>>,
-    /// Default IPv4 TTL / IPv6 hop-limit rules (`defaultttl [<proto>] ...`).
-    pub default_ttl: Vec<DefaultRule<u8>>,
-    /// Default ephemeral client source-port rules (`defaultsrcport [<proto>] ...`).
-    pub default_srcport: Vec<DefaultRule<u16>>,
-    /// Default TCP window-size rules (`defaultwindow [<proto>] ...`).
-    pub default_window: Vec<DefaultRule<u16>>,
-    /// Default IPv4 Identification rules (`defaultipid [<proto>] ...`).
-    pub default_ipid: Vec<DefaultRule<u16>>,
-    /// Optional capture start timestamp in bare Unix seconds (`capturestart <u64>`).
+    /// Flat `.frasm` module imports declared inside `modules { ... }`.
+    pub modules: Vec<(String, (usize, usize))>,
+    /// Optional maximum L2 payload MTU in bytes (`mtu <68..=65535>`).
+    pub mtu: Option<u32>,
+    /// Optional capture start timestamp in Unix seconds (`capturestart <u64 | "rfc3339">`).
     pub capture_start_sec: Option<u64>,
-    /// Optional maximum L2 payload MTU in bytes (`maxmtu <u32>`).
-    pub max_mtu: Option<u32>,
-    /// Whether `typing static` requires explicit types on all flows declared in this file.
-    pub typing_static: bool,
-    /// Whether `implicitsweep` permits `a..b` ranges outside explicit `sweep { ... }` blocks.
-    pub implicit_sweep: bool,
+    /// File-local typing mode (`Some(true)` = `typing explicit`, `Some(false)` = `typing implicit`).
+    pub typing_explicit: Option<bool>,
+    /// Optional reproducible PRNG seed (`random { seed <u64> }`).
+    pub random_seed: Option<u64>,
+    /// Optional IPv4 CIDR pool for random IP allocation (`random { ip <ipv4/len> }`).
+    pub random_ipv4: Option<CidrBlock>,
+    /// Optional IPv6 CIDR pool for random IP allocation (`random { ip <ipv6/len> }`).
+    pub random_ipv6: Option<CidrBlock>,
+    /// Optional inclusive `(min_ns, max_ns)` bounds for `wait random`.
+    pub random_wait_ns: Option<(u64, u64)>,
+    /// Optional inclusive `(min_bytes, max_bytes)` bounds for `payload random`.
+    pub random_payload_bytes: Option<(usize, usize)>,
+    /// Default inter-packet wait specification (`defaults { wait ... }`).
+    pub default_wait: Option<DefaultValueSpec<u64>>,
+    /// Default IPv4 TTL / IPv6 hop-limit specification (`defaults { ttl ... }`).
+    pub default_ttl: Option<DefaultValueSpec<u8>>,
+    /// Default ephemeral client source-port specification (`defaults { srcport ... }`).
+    pub default_srcport: Option<DefaultValueSpec<u16>>,
+    /// Default TCP window-size specification (`defaults { win|window ... }`).
+    pub default_window: Option<DefaultValueSpec<u16>>,
+    /// Default IPv4 Identification specification (`defaults { ipid ... }`).
+    pub default_ipid: Option<DefaultValueSpec<u16>>,
     /// Source byte span `(start, len)` of the `config { ... }` block (`(0, 0)` when omitted).
     pub span: (usize, usize),
     /// Phantom marker tying lifetime `'a` for future zero-copy config fields.
@@ -211,10 +147,14 @@ pub struct ConfigBlock<'a> {
 pub enum HostIpSpec {
     /// Explicit IPv4 or IPv6 literal address.
     Literal(IpAddr),
-    /// Randomly assigned unique IPv4 address drawn from `randomip`.
+    /// Bare `ip random` (draws IPv4 from `random.ipv4` or default `10.0.0.0/24`).
+    RandomDefaultV4,
+    /// Explicit `ipv4 random` (draws IPv4 from `random.ipv4` or default `10.0.0.0/24`).
     RandomV4,
-    /// Randomly assigned unique IPv6 address drawn from `randomip`.
+    /// Explicit `ipv6 random` (draws IPv6 from `random.ipv6` or default `fd00::/64`).
     RandomV6,
+    /// Inline subnet allocation via `ip|ipv4|ipv6 random <cidr>`.
+    RandomSubnet(CidrBlock),
 }
 
 /// MAC address specification inside a `host` block (`mac <literal | random | other_host>`).
@@ -229,12 +169,14 @@ pub enum HostMacSpec<'a> {
     Alias(&'a str, (usize, usize)),
 }
 
-/// Optional static parameter type annotation for `flow` signatures (14 datatypes).
+/// Optional static parameter type annotation for `flow` signatures (15 datatypes).
 #[non_exhaustive]
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub enum ParamType {
     /// Declared host endpoint reference (`host`).
     Host,
+    /// Protocol keyword passed dynamically to a frame statement (`protocol`).
+    Protocol,
     /// IPv4 or IPv6 address (`ip`).
     Ip,
     /// IPv4-only address (`ipv4`).
@@ -251,12 +193,12 @@ pub enum ParamType {
     Port,
     /// IEEE 802.1Q VLAN ID `0..=4095` (`vlan`).
     Vlan,
-    /// Duration literal in nanoseconds (`time`).
-    Time,
+    /// Duration literal in nanoseconds (`duration`).
+    Duration,
     /// Signed integer value (`int`).
     Int,
-    /// Quoted or bare text string (`text`).
-    Text,
+    /// Quoted or bare text string (`string`).
+    String,
     /// Raw hexadecimal byte sequence (`hex`).
     Hex,
     /// Dotted ASN.1 Object Identifier (`oid`).
@@ -270,6 +212,7 @@ impl ParamType {
     pub const fn as_str(self) -> &'static str {
         match self {
             Self::Host => "host",
+            Self::Protocol => "protocol",
             Self::Ip => "ip",
             Self::Ipv4 => "ipv4",
             Self::Ipv6 => "ipv6",
@@ -278,9 +221,9 @@ impl ParamType {
             Self::Mac => "mac",
             Self::Port => "port",
             Self::Vlan => "vlan",
-            Self::Time => "time",
+            Self::Duration => "duration",
             Self::Int => "int",
-            Self::Text => "text",
+            Self::String => "string",
             Self::Hex => "hex",
             Self::Oid => "oid",
         }
@@ -329,17 +272,17 @@ pub struct FieldBinding<'a> {
 
 /// A host definition with an optional IP and optional MAC address.
 ///
-/// Syntax mapping: `host <name> { [ip|ipv4|ipv6 <addr|random>] [mac <addr|random|other_host>] }`
+/// Syntax mapping: `host <name> { [ip|ipv4|ipv6 <addr|random [<cidr>]>] [mac <addr|random|other_host>] }`
 ///
 /// # Examples
 /// ```frameassembly
 /// host client { ip 10.0.0.1 mac 00:11:22:33:44:55 }
 /// host server { ip 10.0.0.2 mac 00:aa:bb:cc:dd:ee }
-/// flow ping(a, b) {
+/// flow custom_ping(a, b) {
 ///     a -> b icmp echorequest
 /// }
-/// compile {
-///     ping(client, server)
+/// capture {
+///     custom_ping(client, server)
 /// }
 /// ```
 #[doc(alias = "host")]
@@ -356,11 +299,11 @@ pub struct HostDef<'a> {
     pub ip: Option<IpAddr>,
     /// The optional literal MAC address of the host (`None` for auto-MAC, `random`, or alias).
     pub mac: Option<[u8; 6]>,
-    /// Full IP address specification (`Literal`, `RandomV4`, or `RandomV6`).
+    /// Full IP address specification (`Literal`, `RandomDefaultV4`, `RandomV4`, `RandomV6`, or `RandomSubnet`).
     pub ip_spec: Option<HostIpSpec>,
     /// Full MAC address specification (`Literal`, `Random`, or `Alias`).
     pub mac_spec: Option<HostMacSpec<'a>>,
-    /// Deterministic 1-based declaration order index (main-file hosts numbered before imports).
+    /// Deterministic 0-based declaration order index (main-file hosts numbered before imports).
     pub host_order_index: Option<usize>,
     /// Source span of the host definition.
     pub span: (usize, usize),
@@ -7527,6 +7470,10 @@ pub struct FrameStatement<'a> {
     pub payload_random: bool,
     /// Symbolic parameter, `random`, and inclusive range bindings attached to modifier slots.
     pub bindings: Vec<FieldBinding<'a>>,
+    /// Optional dynamic `protocol` parameter name supplying the statement protocol keyword.
+    pub protocol_param: Option<&'a str>,
+    /// Optional dynamic `transport <param>` parameter name.
+    pub transport_param: Option<&'a str>,
     /// Source span of this statement.
     pub span: (usize, usize),
     /// Raw parsed VLAN ID and span for semantic range validation.
@@ -7643,11 +7590,11 @@ impl<'a> FrameStatement<'a> {
 
 /// A statement inside a `flow` definition body.
 ///
-/// Syntax mapping: `flow <name>(<params>) { <frame | invocation | repeat | iterate | sweep> ... }`
+/// Syntax mapping: `flow <name>(<params>) { <frame | invocation | wait | copies | iterations> ... }`
 #[doc(alias = "flow")]
-#[doc(alias = "repeat")]
-#[doc(alias = "iterate")]
-#[doc(alias = "sweep")]
+#[doc(alias = "wait")]
+#[doc(alias = "copies")]
+#[doc(alias = "iterations")]
 #[non_exhaustive]
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum FlowStatement<'a> {
@@ -7655,29 +7602,31 @@ pub enum FlowStatement<'a> {
     Frame(alloc::boxed::Box<FrameStatement<'a>>),
     /// A nested flow invocation inside the flow body.
     Invocation(TemplateInvocation<'a>),
-    /// A `repeat <count> { ... }` block replaying exact packet bytes and wait cadence.
-    Repeat {
+    /// A standalone `wait <duration | random>` pause advancing the capture timeline.
+    Wait {
+        /// Fixed wait duration in nanoseconds (`None` when `random` is `true`).
+        duration_ns: Option<u64>,
+        /// Whether `wait random` draws from `config.random_wait_ns`.
+        random: bool,
+        /// Source span of the standalone `wait` statement.
+        span: (usize, usize),
+    },
+    /// A `copies <count> { ... }` block replaying exact packet bytes and wait cadence.
+    Copies {
         /// Number of byte-identical copies (`u64`).
         count: u64,
         /// Nested flow statements captured on pass 1 and replayed `count` times.
         body: Vec<FlowStatement<'a>>,
-        /// Source span of the `repeat` block.
+        /// Source span of the `copies` block.
         span: (usize, usize),
     },
-    /// An `iterate <count> { ... }` block re-executing statements with live state and PRNG draws.
-    Iterate {
+    /// An `iterations <count> { ... }` block re-executing statements with live state and PRNG draws.
+    Iterations {
         /// Number of stateful iterations (`u64`).
         count: u64,
         /// Nested flow statements re-executed `count` times.
         body: Vec<FlowStatement<'a>>,
-        /// Source span of the `iterate` block.
-        span: (usize, usize),
-    },
-    /// A `sweep { <stmt> }` block stepping a single inclusive `a..b` range.
-    Sweep {
-        /// Exactly one inline frame statement or one flow invocation.
-        body: alloc::boxed::Box<FlowStatement<'a>>,
-        /// Source span of the `sweep` block.
+        /// Source span of the `iterations` block.
         span: (usize, usize),
     },
 }
@@ -7704,10 +7653,8 @@ pub struct FlowDef<'a> {
     pub typed_params: Vec<FlowParam<'a>>,
     /// Top-level frame statements inside the flow (backwards-compatibility projection).
     pub statements: Vec<FrameStatement<'a>>,
-    /// Structured statements inside the flow body (frames, nested invocations, `repeat`, `iterate`, and `sweep`).
+    /// Structured statements inside the flow body (frames, nested invocations, `wait`, `copies`, and `iterations`).
     pub body: Vec<FlowStatement<'a>>,
-    /// Whether the file defining this flow enabled `config { implicitsweep }`.
-    pub implicit_sweep: bool,
     /// Source span of this flow definition.
     pub span: (usize, usize),
 }
@@ -7718,6 +7665,8 @@ pub struct FlowDef<'a> {
 pub enum Argument<'a> {
     /// A host or parameter variable reference, e.g., `my_client`.
     Variable(&'a str),
+    /// A concrete protocol keyword passed to a `protocol` parameter.
+    Protocol(Protocol),
     /// A signed integer literal (including port and VLAN values).
     Int(i128),
     /// An IPv4 or IPv6 literal address.
@@ -7753,7 +7702,7 @@ pub enum Argument<'a> {
 /// ```rust
 /// use frameassembly::ast::RunStatement;
 /// use frameassembly::parser::parse_program;
-/// let prog = parse_program("host a { ip 10.0.0.1 }\nflow f(x) { x -> x icmp }\ncompile { f(a) }").unwrap();
+/// let prog = parse_program("host a { ip 10.0.0.1 }\nflow f(x) { x -> x icmp }\ncapture { f(a) }").unwrap();
 /// assert!(matches!(prog.compile_block[0], RunStatement::Invocation(_)));
 /// ```
 #[non_exhaustive]
@@ -7767,51 +7716,53 @@ pub struct TemplateInvocation<'a> {
     pub span: (usize, usize),
 }
 
-/// A statement in the `compile` block: invocation, inline frame, `repeat`, `iterate`, or `sweep`.
-#[doc(alias = "compile")]
-#[doc(alias = "repeat")]
-#[doc(alias = "iterate")]
-#[doc(alias = "sweep")]
+/// A statement in the `capture` block: invocation, inline frame, standalone `wait`, `copies`, or `iterations`.
+#[doc(alias = "capture")]
+#[doc(alias = "wait")]
+#[doc(alias = "copies")]
+#[doc(alias = "iterations")]
 #[non_exhaustive]
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum RunStatement<'a> {
     /// A single template invocation directly in the block.
     Invocation(TemplateInvocation<'a>),
-    /// An inline directional frame statement directly inside `compile`.
+    /// An inline directional frame statement directly inside `capture`.
     Frame(alloc::boxed::Box<FrameStatement<'a>>),
-    /// A `repeat <count> { ... }` block replaying exact packet bytes and wait cadence.
-    Repeat {
+    /// A standalone `wait <duration | random>` pause advancing the capture timeline.
+    Wait {
+        /// Fixed wait duration in nanoseconds (`None` when `random` is `true`).
+        duration_ns: Option<u64>,
+        /// Whether `wait random` draws from `config.random_wait_ns`.
+        random: bool,
+        /// Source span of the standalone `wait` statement.
+        span: (usize, usize),
+    },
+    /// A `copies <count> { ... }` block replaying exact packet bytes and wait cadence.
+    Copies {
         /// Number of byte-identical copies (`u64`).
         count: u64,
-        /// Nested compile statements captured on pass 1 and replayed `count` times.
+        /// Nested capture statements captured on pass 1 and replayed `count` times.
         body: Vec<RunStatement<'a>>,
-        /// Source span of the `repeat` block.
+        /// Source span of the `copies` block.
         span: (usize, usize),
     },
-    /// An `iterate <count> { ... }` block re-executing statements with live state and PRNG draws.
-    Iterate {
+    /// An `iterations <count> { ... }` block re-executing statements with live state and PRNG draws.
+    Iterations {
         /// Number of stateful iterations (`u64`).
         count: u64,
-        /// Nested compile statements re-executed `count` times.
+        /// Nested capture statements re-executed `count` times.
         body: Vec<RunStatement<'a>>,
-        /// Source span of the `iterate` block.
-        span: (usize, usize),
-    },
-    /// A `sweep { <stmt> }` block stepping a single inclusive `a..b` range.
-    Sweep {
-        /// Exactly one inline frame statement or one flow invocation.
-        body: alloc::boxed::Box<RunStatement<'a>>,
-        /// Source span of the `sweep` block.
+        /// Source span of the `iterations` block.
         span: (usize, usize),
     },
 }
 
-/// The root of the AST containing configuration, hosts, flows, optional compile block, and warnings.
+/// The root of the AST containing configuration, hosts, flows, optional capture block, and warnings.
 ///
 /// # Examples
 /// ```rust
 /// use frameassembly::parser::parse_program;
-/// let prog = parse_program("host a { ip 10.0.0.1 }\ncompile {}").unwrap();
+/// let prog = parse_program("host a { ip 10.0.0.1 }\ncapture {}").unwrap();
 /// assert_eq!(prog.hosts.len(), 1);
 /// ```
 #[non_exhaustive]
@@ -7823,11 +7774,11 @@ pub struct Program<'a> {
     pub hosts: Vec<HostDef<'a>>,
     /// The list of flow definitions.
     pub flows: Vec<FlowDef<'a>>,
-    /// The list of statements in the compile block.
+    /// The list of statements in the `capture` block.
     pub compile_block: Vec<RunStatement<'a>>,
-    /// Whether this file omitted `compile { ... }` and represents a standalone library module.
+    /// Whether this file omitted `capture { ... }` and represents a standalone library module.
     pub is_library: bool,
-    /// Non-fatal compiler warnings (e.g. `repeat` wrapping stateful TCP/SCTP frames).
+    /// Non-fatal compiler warnings.
     pub warnings: Vec<crate::error::CompilerWarning>,
 }
 
@@ -7881,8 +7832,9 @@ impl<'a> Program<'a> {
                 RunStatement::Invocation(inv) => {
                     self.collect_flow_by_name(inv.name, visiting, protocols);
                 }
-                RunStatement::Repeat { count, body, .. }
-                | RunStatement::Iterate { count, body, .. } => {
+                RunStatement::Wait { .. } => {}
+                RunStatement::Copies { count, body, .. }
+                | RunStatement::Iterations { count, body, .. } => {
                     let cap = (*count).min(Self::MAX_COLLECTED_PROTOCOLS as u64) as usize;
                     if cap == 0 || body.is_empty() {
                         continue;
@@ -7890,13 +7842,6 @@ impl<'a> Program<'a> {
                     let before_len = protocols.len();
                     self.collect_run_protocols(body, visiting, protocols);
                     Self::repeat_collected_slice(protocols, before_len, cap);
-                }
-                RunStatement::Sweep { body, .. } => {
-                    self.collect_run_protocols(
-                        core::slice::from_ref(body.as_ref()),
-                        visiting,
-                        protocols,
-                    );
                 }
             }
         }
@@ -7952,8 +7897,9 @@ impl<'a> Program<'a> {
                 FlowStatement::Invocation(inv) => {
                     self.collect_flow_by_name(inv.name, visiting, protocols);
                 }
-                FlowStatement::Repeat { count, body, .. }
-                | FlowStatement::Iterate { count, body, .. } => {
+                FlowStatement::Wait { .. } => {}
+                FlowStatement::Copies { count, body, .. }
+                | FlowStatement::Iterations { count, body, .. } => {
                     let cap = (*count).min(Self::MAX_COLLECTED_PROTOCOLS as u64) as usize;
                     if cap == 0 || body.is_empty() {
                         continue;
@@ -7961,13 +7907,6 @@ impl<'a> Program<'a> {
                     let before_len = protocols.len();
                     self.collect_flow_statements(body, visiting, protocols);
                     Self::repeat_collected_slice(protocols, before_len, cap);
-                }
-                FlowStatement::Sweep { body, .. } => {
-                    self.collect_flow_statements(
-                        core::slice::from_ref(body.as_ref()),
-                        visiting,
-                        protocols,
-                    );
                 }
             }
         }

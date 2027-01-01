@@ -37,7 +37,7 @@ impl SplitMix64 {
     }
 }
 
-/// Cloneable `xoshiro256**` PRNG state supporting O(1) snapshots for large `repeat` re-streaming.
+/// Cloneable `xoshiro256**` PRNG state supporting O(1) snapshots for large `copies` re-streaming.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct RngState {
     /// 256-bit internal generator state (`s[0..4]`, never all zero).
@@ -170,32 +170,31 @@ impl RngState {
         Ok(Ipv6Addr::from(self.next_range_u128(first, last)))
     }
 
-    /// Draws an IPv4 address uniformly across RFC 1918 private usable host ranges
-    /// (`10.0.0.0/8`, `172.16.0.0/12`, `192.168.0.0/16`).
+    /// Draws a usable IPv4 address uniformly from the default LAN pool `10.0.0.0/24`
+    /// (`10.0.0.1..=10.0.0.254`).
     pub fn next_default_ipv4(&mut self) -> Ipv4Addr {
-        const SIZE_10: u64 = (1u64 << 24) - 2; // 16,777,214
-        const SIZE_172: u64 = (1u64 << 20) - 2; // 1,048,574
-        const SIZE_192: u64 = (1u64 << 16) - 2; // 65,534
-        const TOTAL: u64 = SIZE_10 + SIZE_172 + SIZE_192;
-
-        let idx = self.next_range_u64(0, TOTAL - 1);
-        if idx < SIZE_10 {
-            Ipv4Addr::from(u32::from(Ipv4Addr::new(10, 0, 0, 1)) + idx as u32)
-        } else if idx < SIZE_10 + SIZE_172 {
-            let off = (idx - SIZE_10) as u32;
-            Ipv4Addr::from(u32::from(Ipv4Addr::new(172, 16, 0, 1)) + off)
-        } else {
-            let off = (idx - SIZE_10 - SIZE_172) as u32;
-            Ipv4Addr::from(u32::from(Ipv4Addr::new(192, 168, 0, 1)) + off)
-        }
+        let first = u32::from(Ipv4Addr::new(10, 0, 0, 1));
+        let last = u32::from(Ipv4Addr::new(10, 0, 0, 254));
+        Ipv4Addr::from(self.next_range_u32(first, last))
     }
 
-    /// Draws a usable IPv6 Unique Local Address from `fd00::/8`.
+    /// Draws a usable IPv6 Unique Local Address uniformly from the default LAN pool `fd00::/64`
+    /// (`fd00::1..=fd00::ffff:ffff:ffff:ffff`).
     pub fn next_default_ipv6(&mut self) -> Ipv6Addr {
         let base = u128::from(Ipv6Addr::new(0xFD00, 0, 0, 0, 0, 0, 0, 0));
-        let host_max = (1u128 << 120) - 1;
-        let offset = self.next_range_u128(1, host_max);
+        let offset = u128::from(self.next_range_u64(1, u64::MAX));
         Ipv6Addr::from(base | offset)
+    }
+
+    /// Draws an inclusive random wait duration in nanoseconds from `(min_ns, max_ns)`.
+    pub fn next_wait_ns(&mut self, range: (u64, u64)) -> u64 {
+        self.next_range_u64(range.0, range.1)
+    }
+
+    /// Draws a random payload buffer whose byte length is sampled inclusively from `(min_len, max_len)`.
+    pub fn next_payload_bytes(&mut self, range: (usize, usize)) -> Vec<u8> {
+        let len = self.next_range_u64(range.0 as u64, range.1 as u64) as usize;
+        self.next_bytes(len)
     }
 
     /// Returns a buffer of `len` pseudorandom bytes filled from little-endian 64-bit draws.
@@ -207,6 +206,24 @@ impl RngState {
             chunk.copy_from_slice(&word[..n]);
         }
         out
+    }
+}
+
+/// Returns the coherent default IPv4 LAN pool (`10.0.0.0/24`).
+#[must_use]
+pub const fn default_ipv4_cidr() -> CidrBlock {
+    CidrBlock {
+        addr: IpAddr::V4(Ipv4Addr::new(10, 0, 0, 0)),
+        prefix_len: 24,
+    }
+}
+
+/// Returns the coherent default IPv6 LAN pool (`fd00::/64`).
+#[must_use]
+pub const fn default_ipv6_cidr() -> CidrBlock {
+    CidrBlock {
+        addr: IpAddr::V6(Ipv6Addr::new(0xFD00, 0, 0, 0, 0, 0, 0, 0)),
+        prefix_len: 64,
     }
 }
 
@@ -418,5 +435,26 @@ mod tests {
             prefix_len: 126,
         };
         assert_eq!(usable_ipv6_pool_size(&v6_126).unwrap(), 3);
+
+        // Default LAN pools stay within `10.0.0.1..=254` and `fd00::1..=fd00::ffff:ffff:ffff:ffff`.
+        for _ in 0..64 {
+            let v4 = rng.next_default_ipv4();
+            assert_eq!(&v4.octets()[0..3], &[10, 0, 0]);
+            assert!((1..=254).contains(&v4.octets()[3]));
+            let v6 = rng.next_default_ipv6();
+            let hi = (u128::from(v6) >> 64) as u64;
+            let lo = u128::from(v6) as u64;
+            assert_eq!(hi, 0xFD00_0000_0000_0000);
+            assert!(lo >= 1);
+            let w = rng.next_wait_ns((20_000_000, 80_000_000));
+            assert!((20_000_000..=80_000_000).contains(&w));
+            let p = rng.next_payload_bytes((32, 64));
+            assert!((32..=64).contains(&p.len()));
+        }
+        assert_eq!(usable_ipv4_pool_size(&default_ipv4_cidr()).unwrap(), 254);
+        assert_eq!(
+            usable_ipv6_pool_size(&default_ipv6_cidr()).unwrap(),
+            u128::from(u64::MAX)
+        );
     }
 }

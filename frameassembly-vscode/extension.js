@@ -142,19 +142,39 @@ function unescapeSimpleString(raw) {
 }
 
 /**
- * Scans `.frasm` source outside `//` comments and string literals to extract `import "<path>"`
- * directives with zero-based UTF-16 ranges and detect whether any `compile` block is declared.
+ * Appends `.frasm` when `rawPath` does not already end in `.frasm` (case-insensitive).
+ * @param {string} rawPath
+ * @returns {string}
+ */
+function withImplicitFrasmExt(rawPath) {
+  const cleaned = String(rawPath || '').replace(/\\/g, '/').trim();
+  if (!cleaned) return '';
+  return /\.frasm$/i.test(cleaned) ? cleaned : `${cleaned}.frasm`;
+}
+
+/**
+ * Scans `.frasm` source outside `//` comments and string literals to extract `config { modules { ... } }`
+ * entries (both bare module names and quoted paths) with zero-based UTF-16 ranges, and detect
+ * whether any top-level `capture` block is declared.
  * @param {string} text
- * @returns {{ imports: Array<{ path: string, rawPath: string, range: { startLine: number, startCol: number, endLine: number, endCol: number } }>, hasCompile: boolean }}
+ * @returns {{ modules: Array<{ path: string, rawPath: string, range: { startLine: number, startCol: number, endLine: number, endCol: number } }>, hasCapture: boolean }}
  */
 function scanDocumentStructure(text) {
   const src = String(text || '');
   /** @type {Array<{ path: string, rawPath: string, range: { startLine: number, startCol: number, endLine: number, endCol: number } }>} */
-  const imports = [];
-  let hasCompile = false;
+  const modules = [];
+  let hasCapture = false;
   let line = 0;
   let col = 0;
   let i = src.charCodeAt(0) === 0xfeff ? 1 : 0;
+
+  let braceDepth = 0;
+  /** @type {number | null} */
+  let configDepth = null;
+  /** @type {number | null} */
+  let modulesDepth = null;
+  /** @type {{ kind: string, value: string, depth: number } | null} */
+  let prevToken = null;
 
   const advanceChar = () => {
     const ch = src[i];
@@ -176,9 +196,6 @@ function scanDocumentStructure(text) {
     return ch;
   };
 
-  /** @type {{ kind: string, value: string, startLine: number, startCol: number, endLine: number, endCol: number } | null} */
-  let prevToken = null;
-
   while (i < src.length) {
     const ch = src[i];
     if (ch === ' ' || ch === '\t' || ch === '\r' || ch === '\n' || ch === '\f') {
@@ -187,6 +204,36 @@ function scanDocumentStructure(text) {
     }
     if (ch === '/' && src[i + 1] === '/') {
       while (i < src.length && src[i] !== '\n' && src[i] !== '\r') advanceChar();
+      continue;
+    }
+    if (ch === '{') {
+      const openingDepth = braceDepth;
+      advanceChar();
+      braceDepth += 1;
+      if (prevToken && prevToken.kind === 'word' && openingDepth === 0 && prevToken.value === 'config') {
+        configDepth = braceDepth;
+      } else if (
+        prevToken &&
+        prevToken.kind === 'word' &&
+        configDepth !== null &&
+        openingDepth === configDepth &&
+        prevToken.value === 'modules'
+      ) {
+        modulesDepth = braceDepth;
+      }
+      prevToken = { kind: 'sym', value: '{', depth: braceDepth };
+      continue;
+    }
+    if (ch === '}') {
+      advanceChar();
+      if (modulesDepth !== null && braceDepth === modulesDepth) {
+        modulesDepth = null;
+      }
+      if (configDepth !== null && braceDepth === configDepth) {
+        configDepth = null;
+      }
+      braceDepth = Math.max(0, braceDepth - 1);
+      prevToken = { kind: 'sym', value: '}', depth: braceDepth };
       continue;
     }
     if (ch === '"') {
@@ -206,40 +253,57 @@ function scanDocumentStructure(text) {
           raw += advanceChar();
         }
       }
-      if (prevToken && prevToken.kind === 'word' && prevToken.value === 'import') {
-        imports.push({
-          path: unescapeSimpleString(raw),
-          rawPath: raw,
-          range: {
-            startLine: prevToken.startLine,
-            startCol: prevToken.startCol,
-            endLine: line,
-            endCol: col,
-          },
+      if (modulesDepth !== null && braceDepth === modulesDepth) {
+        const unescaped = unescapeSimpleString(raw);
+        if (unescaped.length > 0) {
+          modules.push({
+            path: unescaped,
+            rawPath: raw,
+            range: { startLine, startCol, endLine: line, endCol: col },
+          });
+        }
+      }
+      prevToken = { kind: 'string', value: raw, depth: braceDepth };
+      continue;
+    }
+    if (modulesDepth !== null && braceDepth === modulesDepth) {
+      const startLine = line;
+      const startCol = col;
+      let entry = '';
+      while (
+        i < src.length &&
+        !/[ \t\r\n\f{}"']/.test(src[i]) &&
+        !(src[i] === '/' && src[i + 1] === '/')
+      ) {
+        entry += advanceChar();
+      }
+      if (entry.length > 0) {
+        modules.push({
+          path: entry,
+          rawPath: entry,
+          range: { startLine, startCol, endLine: line, endCol: col },
         });
       }
-      prevToken = { kind: 'string', value: raw, startLine, startCol, endLine: line, endCol: col };
+      prevToken = { kind: 'word', value: entry, depth: braceDepth };
       continue;
     }
     if (/[A-Za-z_]/.test(ch)) {
-      const startLine = line;
-      const startCol = col;
       let word = '';
       while (i < src.length && /[A-Za-z0-9_-]/.test(src[i])) {
         if (src[i] === '-' && src[i + 1] === '>') break;
         word += advanceChar();
       }
-      if (word === 'compile') hasCompile = true;
-      prevToken = { kind: 'word', value: word, startLine, startCol, endLine: line, endCol: col };
+      if (braceDepth === 0 && word === 'capture') {
+        hasCapture = true;
+      }
+      prevToken = { kind: 'word', value: word, depth: braceDepth };
       continue;
     }
-    const startLine = line;
-    const startCol = col;
     const sym = advanceChar();
-    prevToken = { kind: 'sym', value: sym, startLine, startCol, endLine: line, endCol: col };
+    prevToken = { kind: 'sym', value: sym, depth: braceDepth };
   }
 
-  return { imports, hasCompile };
+  return { modules, hasCapture };
 }
 
 /**
@@ -325,7 +389,7 @@ function entryNameFromUri(uriStr) {
 }
 
 /**
- * Finds the best importer `import "<path>"` range for a cross-file diagnostic originating in
+ * Finds the best importer `config { modules { ... } }` range for a cross-file diagnostic originating in
  * `diagFileKey`, walking `parentImportKey` up to a direct import declared in the entry document.
  * @param {vscode.TextDocument} entryDoc
  * @param {string} diagFileKey
@@ -338,13 +402,18 @@ function findCrossFileImportRange(entryDoc, diagFileKey, entryImports, parentImp
   /** @type {Map<string, { startLine: number, startCol: number, endLine: number, endCol: number }>} */
   const directByNorm = new Map();
   for (const imp of entryImports) {
-    directByNorm.set(normalizeFileKey(imp.path), imp.range);
+    const exact = normalizeFileKey(imp.path);
+    directByNorm.set(exact, imp.range);
+    const withExt = normalizeFileKey(withImplicitFrasmExt(imp.path));
+    if (!directByNorm.has(withExt)) {
+      directByNorm.set(withExt, imp.range);
+    }
   }
   let cur = target;
   const seen = new Set();
   while (cur && !seen.has(cur)) {
     seen.add(cur);
-    const hit = directByNorm.get(cur);
+    const hit = directByNorm.get(cur) || directByNorm.get(normalizeFileKey(withImplicitFrasmExt(cur)));
     if (hit) {
       return toSymbolRange(entryDoc, hit);
     }
@@ -358,7 +427,7 @@ function findCrossFileImportRange(entryDoc, diagFileKey, entryImports, parentImp
 
 /**
  * Converts raw WASM `IdeDiagnostic[]` into VS Code diagnostics, preserving `DiagnosticSeverity.Warning`,
- * routing imported-file errors onto the importer's `import "<path>"` span prefixed with
+ * routing imported-file errors onto the importer's `config { modules { ... } }` span prefixed with
  * `<path>:<line>:<col>:`, and stripping `replace 'old' with 'new'` Quick Fixes on cross-file entries.
  * @param {vscode.TextDocument} doc
  * @param {Array<any>} rawDiags
@@ -406,11 +475,12 @@ function buildVscodeDiagnostics(doc, rawDiags, ctx) {
 }
 
 /**
- * Collects transitively imported virtual files starting from `entryDoc`, preferring open dirty
- * editor buffers (`!doc.isClosed`) over `vscode.workspace.fs.readFile`.
+ * Collects transitively linked virtual modules from `config { modules { ... } }` starting at
+ * `entryDoc`, preferring open dirty editor buffers (`!doc.isClosed`) over
+ * `vscode.workspace.fs.readFile` and applying implicit `.frasm` extension resolution.
  * @param {vscode.TextDocument} entryDoc
  * @param {{ textDocuments?: Array<vscode.TextDocument>, fs?: { readFile: (uri: any) => Promise<Uint8Array> } }} workspaceApi
- * @returns {Promise<{ entryName: string, entryImports: Array<any>, hasCompile: boolean, virtualFiles: Record<string, string>, directDepUris: Set<string>, parentImportKey: Map<string, string> }>}
+ * @returns {Promise<{ entryName: string, entryImports: Array<any>, hasCapture: boolean, virtualFiles: Record<string, string>, directDepUris: Set<string>, parentImportKey: Map<string, string> }>}
  */
 async function collectVirtualProject(entryDoc, workspaceApi) {
   const entryUriStr = entryDoc.uri.toString();
@@ -435,49 +505,81 @@ async function collectVirtualProject(entryDoc, workspaceApi) {
   /** @type {Set<string>} */
   const visitedUris = new Set([entryUriStr]);
 
-  /** @type {Array<{ uriStr: string, vkey: string, imports: Array<any>, depth: number }>} */
-  const queue = [{ uriStr: entryUriStr, vkey: entryName, imports: entryStruct.imports, depth: 0 }];
+  /** @type {Array<{ uriStr: string, vkey: string, modules: Array<any>, depth: number }>} */
+  const queue = [{ uriStr: entryUriStr, vkey: entryName, modules: entryStruct.modules, depth: 0 }];
   let loadedCount = 0;
 
   while (queue.length > 0 && loadedCount < MAX_VIRTUAL_PROJECT_FILES) {
     const current = queue.shift();
     if (!current) break;
-    for (const imp of current.imports) {
+    for (const imp of current.modules) {
       if (!imp.path) continue;
-      const targetUriStr = resolveImportUriString(current.uriStr, imp.path);
-      const targetVkey = resolveVirtualKey(current.vkey, imp.path);
-      depUris.add(targetUriStr);
-      if (current.depth > 0 && !parentImportKey.has(targetVkey)) {
-        parentImportKey.set(targetVkey, current.vkey);
+      const candidates = [imp.path];
+      const withExt = withImplicitFrasmExt(imp.path);
+      if (withExt && withExt !== imp.path) {
+        candidates.push(withExt);
       }
-      if (visitedUris.has(targetUriStr)) continue;
-      visitedUris.add(targetUriStr);
-      if (loadedCount >= MAX_VIRTUAL_PROJECT_FILES) break;
 
+      for (const cand of candidates) {
+        depUris.add(resolveImportUriString(current.uriStr, cand));
+      }
+
+      let resolvedUriStr = '';
+      let resolvedVkey = '';
       let content = null;
-      const openBuf = openByUri.get(targetUriStr);
-      if (openBuf && !openBuf.isClosed) {
-        content = openBuf.getText();
-      } else if (workspaceApi && workspaceApi.fs && typeof workspaceApi.fs.readFile === 'function') {
-        try {
-          const bytes = await workspaceApi.fs.readFile(parseUriSafe(targetUriStr));
-          content = new TextDecoder('utf-8').decode(bytes);
-        } catch {
-          content = null;
+
+      for (const cand of candidates) {
+        const candUriStr = resolveImportUriString(current.uriStr, cand);
+        const candVkey = resolveVirtualKey(current.vkey, cand);
+        if (visitedUris.has(candUriStr)) {
+          resolvedUriStr = candUriStr;
+          resolvedVkey = candVkey;
+          break;
+        }
+        const openBuf = openByUri.get(candUriStr);
+        if (openBuf && !openBuf.isClosed) {
+          resolvedUriStr = candUriStr;
+          resolvedVkey = candVkey;
+          content = openBuf.getText();
+          break;
+        }
+        if (workspaceApi && workspaceApi.fs && typeof workspaceApi.fs.readFile === 'function') {
+          try {
+            const bytes = await workspaceApi.fs.readFile(parseUriSafe(candUriStr));
+            resolvedUriStr = candUriStr;
+            resolvedVkey = candVkey;
+            content = new TextDecoder('utf-8').decode(bytes);
+            break;
+          } catch {
+            // Try implicit `.frasm` candidate next.
+          }
         }
       }
-      if (content == null) continue;
+
+      if (!resolvedUriStr) continue;
+      if (current.depth > 0 && !parentImportKey.has(resolvedVkey)) {
+        parentImportKey.set(resolvedVkey, current.vkey);
+      }
+      if (visitedUris.has(resolvedUriStr) || content == null) continue;
+      visitedUris.add(resolvedUriStr);
+      if (loadedCount >= MAX_VIRTUAL_PROJECT_FILES) break;
+
       loadedCount += 1;
-      virtualFiles[targetVkey] = content;
+      virtualFiles[resolvedVkey] = content;
       const nested = scanDocumentStructure(content);
-      queue.push({ uriStr: targetUriStr, vkey: targetVkey, imports: nested.imports, depth: current.depth + 1 });
+      queue.push({
+        uriStr: resolvedUriStr,
+        vkey: resolvedVkey,
+        modules: nested.modules,
+        depth: current.depth + 1,
+      });
     }
   }
 
   return {
     entryName,
-    entryImports: entryStruct.imports,
-    hasCompile: entryStruct.hasCompile,
+    entryImports: entryStruct.modules,
+    hasCapture: entryStruct.hasCapture,
     virtualFiles,
     directDepUris: depUris,
     parentImportKey,
@@ -508,6 +610,14 @@ function buildLanguageIndex(raw) {
       }
     }
   }
+  const preludeFlows = Array.isArray(raw && raw.preludeFlows) ? raw.preludeFlows : [];
+  /** @type {Map<string, any>} */
+  const preludeFlowMap = new Map();
+  for (const pf of preludeFlows) {
+    if (pf && pf.name) {
+      preludeFlowMap.set(String(pf.name).toLowerCase(), pf);
+    }
+  }
   const universalModifiers = Array.isArray(raw && raw.universalModifiers) ? raw.universalModifiers : [];
   const structuralKeywords = Array.isArray(raw && raw.structuralKeywords) ? raw.structuralKeywords : [];
   const timeUnits = Array.isArray(raw && raw.timeUnits) ? raw.timeUnits : [];
@@ -515,6 +625,8 @@ function buildLanguageIndex(raw) {
   return {
     protocols,
     protocolMap,
+    preludeFlows,
+    preludeFlowMap,
     modifierOwners,
     universalModifiers,
     universalSet: new Set(universalModifiers),
@@ -887,7 +999,7 @@ function activate(context) {
 
   /**
    * Validates `doc` via WASM (using virtual multi-file import resolution when available and
-   * allowing standalone library files with zero `compile {}` blocks), updates its UTF-16
+   * allowing standalone library files with zero `capture {}` blocks), updates its UTF-16
    * `DiagnosticCollection` entries, and discards stale results across async boundaries.
    * @param {vscode.TextDocument} doc
    * @param {boolean} [notifyDependents]
@@ -914,7 +1026,7 @@ function activate(context) {
       }
       updateDependencyGraph(docUriStr, project.directDepUris);
 
-      const allowLibrary = !project.hasCompile;
+      const allowLibrary = !project.hasCapture;
       const rawDiags =
         typeof validateProjectFn === 'function'
           ? validateProjectFn(project.entryName, doc.getText(), project.virtualFiles, allowLibrary) || []
@@ -1045,14 +1157,14 @@ function activate(context) {
               )
             );
           }
-          if (syms.compile) {
+          if (syms.capture) {
             out.push(
               new vscode.DocumentSymbol(
-                'compile',
+                'capture',
                 'capture output block',
                 vscode.SymbolKind.Module,
-                toSymbolRange(document, syms.compile.range),
-                toSymbolRange(document, syms.compile.selectionRange)
+                toSymbolRange(document, syms.capture.range),
+                toSymbolRange(document, syms.capture.selectionRange)
               )
             );
           }
@@ -1124,7 +1236,17 @@ function activate(context) {
           const host = (syms.hosts || []).find((h) => h.name.toLowerCase() === lower);
           if (host) {
             const ipLabel = host.ip ? `IP \`${host.ip}\`` : 'Layer 2 MAC-only';
-            const macLabel = host.mac ? `MAC \`${host.mac}\`` : `Default MAC \`${host.derivedMac}\``;
+            let macLabel;
+            if (
+              host.derivedMac &&
+              (host.derivedMac.startsWith('alias -> ') || host.derivedMac.startsWith('random ('))
+            ) {
+              macLabel = `MAC \`${host.derivedMac}\``;
+            } else if (host.mac) {
+              macLabel = `MAC \`${host.mac}\``;
+            } else {
+              macLabel = `Default MAC \`${host.derivedMac}\``;
+            }
             return new vscode.Hover(
               new vscode.MarkdownString(`**\`host ${host.name}\`** — ${ipLabel} · ${macLabel}`),
               wordRange
@@ -1141,6 +1263,17 @@ function activate(context) {
           }
 
           if (!lang) return null;
+
+          const prelude = lang.preludeFlowMap && lang.preludeFlowMap.get(lower);
+          if (prelude) {
+            const summaryText = prelude.summary ? `\n\n${prelude.summary}` : '';
+            return new vscode.Hover(
+              new vscode.MarkdownString(
+                `**\`${prelude.signature}\`** — Built-in prelude flow (\`${prelude.module}\`)${summaryText}`
+              ),
+              wordRange
+            );
+          }
 
           const proto = lang.protocolMap.get(word);
           if (proto) {
@@ -1256,8 +1389,11 @@ function activate(context) {
 
           const inHost = (syms.hosts || []).some((h) => rangeContainsPosition(h.range, position));
           if (inHost) {
-            pushKw('ip', vscode.CompletionItemKind.Property, 'Host IPv4 or IPv6 address', '0');
-            pushKw('mac', vscode.CompletionItemKind.Property, 'Host Ethernet MAC address', '0');
+            pushKw('ip', vscode.CompletionItemKind.Property, 'Host IPv4 or IPv6 address (or random [<cidr>])', '0');
+            pushKw('ipv4', vscode.CompletionItemKind.Property, 'Host IPv4 address (or random [<cidr>])', '0');
+            pushKw('ipv6', vscode.CompletionItemKind.Property, 'Host IPv6 address (or random [<cidr>])', '0');
+            pushKw('mac', vscode.CompletionItemKind.Property, 'Host MAC address, random, or alias', '0');
+            pushKw('random', vscode.CompletionItemKind.Keyword, 'Generate random address', '1');
             return items;
           }
 
@@ -1274,6 +1410,15 @@ function activate(context) {
           for (const f of syms.flows || []) {
             const params = (f.params || []).map((p) => p.name).join(', ');
             pushKw(f.name, vscode.CompletionItemKind.Function, `flow (${params})`, '1');
+          }
+          for (const pf of lang.preludeFlows || []) {
+            const item = new vscode.CompletionItem(pf.name, vscode.CompletionItemKind.Function);
+            item.detail = `${pf.signature} · ${pf.module}`;
+            if (pf.summary && typeof vscode.MarkdownString === 'function') {
+              item.documentation = new vscode.MarkdownString(pf.summary);
+            }
+            item.sortText = `1_${pf.name}`;
+            items.push(item);
           }
           for (const kw of lang.structuralKeywords) {
             pushKw(kw, vscode.CompletionItemKind.Keyword, 'FrameAssembly keyword', '2');
@@ -1305,6 +1450,7 @@ module.exports = {
     resolveReplacementRange,
     getLineCompletionContext,
     scanDocumentStructure,
+    withImplicitFrasmExt,
     stripCrossFileQuickFix,
     resolveImportUriString,
     resolveVirtualKey,

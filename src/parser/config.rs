@@ -1,15 +1,15 @@
-//! Configuration block, CIDR/netmask validation, flow typing, and range/binding helpers.
+//! Configuration block, CIDR/netmask validation, RFC 3339 timestamps, flow typing, and range/binding helpers.
 //!
 //! Centralizes v4.0.0 parsing utilities shared between [`super::parse_program_with_limits`],
 //! [`super::parse_module_file`], [`super::statement`], and [`super::validation`]:
 //! - [`RESERVED_STDLIB_FLOWS`] and [`is_reserved_stdlib_flow`]
-//! - [`parse_config_block`] (`config { ... }`)
+//! - [`parse_config_block`] (scoped `config { mtu ... capturestart ... typing ... modules { ... } random { ... } defaults { ... } }`)
+//! - [`parse_rfc3339_utc_secs`] (zero-crate Howard Hinnant `days_from_civil` UTC validator)
 //! - [`mask_cidr`], [`parse_cidr_strict`], and [`is_valid_ipv4_netmask`]
-//! - [`parse_param_type`], [`parse_duration_ns`], and [`parse_i128_str`]
+//! - [`param_type_from_kw`], [`parse_duration_ns`], and [`parse_i128_str`]
 //! - [`is_stmt_boundary`], [`has_optional_num_arg`], [`is_srcip_dstip_payload_protocol`], and
 //!   [`canonical_bindable_slot`]
 
-use alloc::vec::Vec;
 use core::net::{IpAddr, Ipv4Addr, Ipv6Addr};
 use core::str::FromStr;
 
@@ -20,8 +20,7 @@ use winnow::prelude::*;
 use winnow::token::any;
 
 use crate::ast::{
-    Argument, CidrBlock, ConfigBlock, DefaultRule, DefaultValueSpec, ParamType, Protocol,
-    RandomGranularity, StdModule, registry,
+    Argument, CidrBlock, ConfigBlock, DefaultValueSpec, ParamType, Protocol, RandomGranularity,
 };
 use crate::lexer::Token;
 
@@ -35,14 +34,14 @@ pub const RESERVED_STDLIB_FLOWS: &[&str] = &[
     "dnslookup4",
     "dnslookup6",
     "ndpresolve",
-    "ping4",
-    "ping6",
+    "ping",
     "quichandshake",
     "sctpclose",
     "sctphandshake",
     "sshhandshake",
     "tcpclose",
     "tcphandshake",
+    "tcpreset",
     "tcpsend",
     "tlshandshake",
 ];
@@ -61,7 +60,7 @@ pub(crate) fn is_stmt_boundary(input: Stream<'_, '_>) -> bool {
     input.is_empty()
         || matches!(
             input[0].0,
-            Token::RBrace | Token::Repeat | Token::Kw("iterate") | Token::Kw("sweep")
+            Token::RBrace | Token::Copies | Token::Iterations
         )
         || (input.len() >= 2
             && matches!(
@@ -209,6 +208,41 @@ pub(crate) fn canonical_bindable_slot(kw: &str) -> Option<&'static str> {
     }
 }
 
+/// Returns `true` when `slot` is allowed on a frame whose protocol is bound via `protocol_param`.
+#[inline]
+#[must_use]
+pub(crate) fn is_universal_protocol_param_slot(slot: &str) -> bool {
+    matches!(
+        slot,
+        "wait"
+            | "payload"
+            | "hexpayload"
+            | "comment"
+            | "srcmac"
+            | "dstmac"
+            | "ethertype"
+            | "vlan"
+            | "pcp"
+            | "dei"
+            | "qinq"
+            | "innervlan"
+            | "mpls"
+            | "exp"
+            | "bos"
+            | "mplsttl"
+            | "dscp"
+            | "ecn"
+            | "ttl"
+            | "flowlabel"
+            | "ipid"
+            | "fragoffset"
+            | "srcip"
+            | "dstip"
+            | "srcport"
+            | "dstport"
+    )
+}
+
 /// Parses a signed decimal or hexadecimal integer literal (`-0x10`, `0x1f`, `-42`, `80`) into `i128`.
 pub(crate) fn parse_i128_str(s: &str) -> Option<i128> {
     let (neg, digits) = match s.strip_prefix('-') {
@@ -238,7 +272,17 @@ pub(crate) fn parse_i128_str(s: &str) -> Option<i128> {
     }
 }
 
-/// Parses a `<u64><ns|us|ms|s|m>` duration literal into nanoseconds with checked multiplication.
+/// Returns `true` when `token` is one of the 7 duration unit suffixes (`ns`..`d`).
+#[inline]
+#[must_use]
+pub(crate) const fn is_duration_unit(token: Token<'_>) -> bool {
+    matches!(
+        token,
+        Token::Ns | Token::Us | Token::Ms | Token::S | Token::M | Token::H | Token::D
+    )
+}
+
+/// Parses a `<u64><ns|us|ms|s|m|h|d>` duration literal into nanoseconds with checked multiplication.
 pub(crate) fn parse_duration_ns<'i, 'a>(input: &mut Stream<'i, 'a>) -> PResult<u64> {
     let saved = *input;
     let val = parse_u64(input)?;
@@ -248,6 +292,8 @@ pub(crate) fn parse_duration_ns<'i, 'a>(input: &mut Stream<'i, 'a>) -> PResult<u
         tag(Token::Ms).value(1_000_000_u64),
         tag(Token::S).value(1_000_000_000_u64),
         tag(Token::M).value(60_000_000_000_u64),
+        tag(Token::H).value(3_600_000_000_000_u64),
+        tag(Token::D).value(86_400_000_000_000_u64),
     ))
     .parse_next(input)
     {
@@ -261,6 +307,92 @@ pub(crate) fn parse_duration_ns<'i, 'a>(input: &mut Stream<'i, 'a>) -> PResult<u
         *input = saved;
         ErrMode::Cut(ContextError::new())
     })
+}
+
+/// Returns the number of days since `1970-01-01` for a proleptic Gregorian calendar date using
+/// Howard Hinnant's `days_from_civil` algorithm.
+#[inline]
+#[must_use]
+fn days_from_civil(year: i64, month: u32, day: u32) -> i64 {
+    let adjusted_year = year - i64::from(month <= 2);
+    let era = adjusted_year.div_euclid(400);
+    let year_of_era = adjusted_year.rem_euclid(400) as u64;
+    let shifted_month = u64::from(if month > 2 { month - 3 } else { month + 9 });
+    let day_of_year = (153 * shifted_month + 2) / 5 + u64::from(day) - 1;
+    let day_of_era = year_of_era * 365 + year_of_era / 4 - year_of_era / 100 + day_of_year;
+    era * 146_097 + day_of_era as i64 - 719_468
+}
+
+/// Returns `true` when `year` is a proleptic Gregorian leap year.
+#[inline]
+#[must_use]
+fn is_leap_year(year: i64) -> bool {
+    (year.rem_euclid(4) == 0 && year.rem_euclid(100) != 0) || year.rem_euclid(400) == 0
+}
+
+/// Parses an exact-width ASCII decimal slice of length `expected_len`.
+fn parse_fixed_digits(bytes: &[u8], expected_len: usize) -> Option<u32> {
+    if bytes.len() != expected_len || !bytes.iter().all(u8::is_ascii_digit) {
+        return None;
+    }
+    let text = core::str::from_utf8(bytes).ok()?;
+    text.parse::<u32>().ok()
+}
+
+/// Validates and converts an RFC 3339 UTC timestamp (`YYYY-MM-DDTHH:MM:SS[.frac]Z`, allowing
+/// lowercase `t`/`z`) into Unix epoch seconds within `0..=u32::MAX`.
+#[must_use]
+pub(crate) fn parse_rfc3339_utc_secs(s: &str) -> Option<u64> {
+    let bytes = s.as_bytes();
+    if bytes.len() < 20 {
+        return None;
+    }
+    if bytes[4] != b'-'
+        || bytes[7] != b'-'
+        || !matches!(bytes[10], b'T' | b't')
+        || bytes[13] != b':'
+        || bytes[16] != b':'
+    {
+        return None;
+    }
+    let year = i64::from(parse_fixed_digits(&bytes[0..4], 4)?);
+    let month = parse_fixed_digits(&bytes[5..7], 2)?;
+    let day = parse_fixed_digits(&bytes[8..10], 2)?;
+    let hour = parse_fixed_digits(&bytes[11..13], 2)?;
+    let minute = parse_fixed_digits(&bytes[14..16], 2)?;
+    let second = parse_fixed_digits(&bytes[17..19], 2)?;
+
+    if !(1..=12).contains(&month) || hour > 23 || minute > 59 || second > 59 {
+        return None;
+    }
+    let max_day = match month {
+        1 | 3 | 5 | 7 | 8 | 10 | 12 => 31,
+        4 | 6 | 9 | 11 => 30,
+        2 if is_leap_year(year) => 29,
+        2 => 28,
+        _ => return None,
+    };
+    if day == 0 || day > max_day {
+        return None;
+    }
+
+    let suffix = &bytes[19..];
+    match suffix {
+        [b'Z' | b'z'] => {}
+        [b'.', frac @ .., b'Z' | b'z']
+            if !frac.is_empty() && frac.iter().all(u8::is_ascii_digit) => {}
+        _ => return None,
+    }
+
+    let days = days_from_civil(year, month, day);
+    let total_secs = days
+        .checked_mul(86_400)?
+        .checked_add(i64::from(hour) * 3_600 + i64::from(minute) * 60 + i64::from(second))?;
+    if total_secs < 0 {
+        return None;
+    }
+    let secs = u64::try_from(total_secs).ok()?;
+    (secs <= u64::from(u32::MAX)).then_some(secs)
 }
 
 /// Computes the masked network address for `(addr, prefix_len)`, returning `None` if `prefix_len`
@@ -353,12 +485,13 @@ pub(crate) fn is_cidr_triple(input: Stream<'_, '_>) -> bool {
         && u8::from_str(len_slice).is_ok()
 }
 
-/// Maps a strict-lowercase keyword to its [`ParamType`] variant.
+/// Maps a strict-lowercase keyword to its [`ParamType`] variant (15 datatypes).
 #[inline]
 #[must_use]
 pub(crate) fn param_type_from_kw(kw: &str) -> Option<ParamType> {
     match kw {
         "host" => Some(ParamType::Host),
+        "protocol" => Some(ParamType::Protocol),
         "ip" => Some(ParamType::Ip),
         "ipv4" => Some(ParamType::Ipv4),
         "ipv6" => Some(ParamType::Ipv6),
@@ -367,85 +500,51 @@ pub(crate) fn param_type_from_kw(kw: &str) -> Option<ParamType> {
         "mac" => Some(ParamType::Mac),
         "port" => Some(ParamType::Port),
         "vlan" => Some(ParamType::Vlan),
-        "time" => Some(ParamType::Time),
+        "duration" => Some(ParamType::Duration),
         "int" => Some(ParamType::Int),
-        "text" => Some(ParamType::Text),
+        "string" => Some(ParamType::String),
         "hex" => Some(ParamType::Hex),
         "oid" => Some(ParamType::Oid),
         _ => None,
     }
 }
 
-/// Maps a strict-lowercase keyword to its [`StdModule`] variant.
+/// Extracts the raw keyword/identifier slice inside `config { ... }` so config keys never collide
+/// with global protocol or modifier tokens.
 #[inline]
-#[must_use]
-fn std_module_from_kw(kw: &str) -> Option<StdModule> {
-    match kw {
-        "tcp" => Some(StdModule::Tcp),
-        "sctp" => Some(StdModule::Sctp),
-        "arp" => Some(StdModule::Arp),
-        "ndp" => Some(StdModule::Ndp),
-        "icmp" => Some(StdModule::Icmp),
-        "tls" => Some(StdModule::Tls),
-        "dns" => Some(StdModule::Dns),
-        "dhcp" => Some(StdModule::Dhcp),
-        "ssh" => Some(StdModule::Ssh),
-        "quic" => Some(StdModule::Quic),
-        "std" => Some(StdModule::Std),
+fn raw_config_key<'a>(tok: Token<'a>, slice: &'a str) -> Option<&'a str> {
+    tok.as_keyword().or(match tok {
+        Token::Ident(_) => Some(slice),
         _ => None,
-    }
+    })
 }
 
-/// Parses a mandatory `perhost`, `perconnection`, or `perpacket` random-default granularity.
+/// Parses a mandatory `host`, `session`, or `packet` granularity inside `config { defaults { ... } }`.
 fn parse_random_granularity<'i, 'a>(input: &mut Stream<'i, 'a>) -> PResult<RandomGranularity> {
     any.verify_map(
-        |(tok, _, slice): (Token<'a>, _, &'a str)| match (tok, slice) {
-            (Token::Kw("perhost"), _) => Some(RandomGranularity::PerHost),
-            (Token::Kw("perconnection"), _) => Some(RandomGranularity::PerConnection),
-            (Token::Kw("perpacket"), _) => Some(RandomGranularity::PerPacket),
+        |(tok, _, slice): (Token<'a>, _, &'a str)| match raw_config_key(tok, slice)? {
+            "host" => Some(RandomGranularity::Host),
+            "session" => Some(RandomGranularity::Session),
+            "packet" => Some(RandomGranularity::Packet),
             _ => None,
         },
     )
     .parse_next(input)
 }
 
-/// Parses an `LL(1)` `default* [<proto>] <val | random perhost|perconnection|perpacket>` directive.
-fn parse_default_rule<'i, 'a, T, F>(
+/// Parses a flat `defaults { ... }` entry value (`<fixed> | random host|session|packet`).
+fn parse_default_value<'i, 'a, T, F>(
     input: &mut Stream<'i, 'a>,
-    kw_span: core::ops::Range<usize>,
-    rules: &mut Vec<DefaultRule<T>>,
     parse_fixed: F,
-) -> PResult<()>
+) -> PResult<DefaultValueSpec<T>>
 where
     F: Fn(&mut Stream<'i, 'a>) -> PResult<T>,
 {
-    let rule_start_input = *input;
-    let Some((first_tok, _, first_slice)) = input.first().cloned() else {
-        return Err(ErrMode::Cut(ContextError::new()));
-    };
-
-    let (protocol, proto_slice_present) = match first_tok {
-        Token::Kw("random") | Token::Number(_) => (None, false),
-        Token::Kw(kw) => {
-            if let Some(meta) = registry::protocol_by_keyword(kw) {
-                *input = &input[1..];
-                (Some(meta.protocol), true)
-            } else {
-                let _ = first_slice;
-                return Err(ErrMode::Cut(ContextError::new()));
-            }
-        }
-        _ => return Err(ErrMode::Cut(ContextError::new())),
-    };
-
-    if rules.iter().any(|existing| existing.protocol == protocol) {
-        *input = rule_start_input;
-        return Err(ErrMode::Cut(ContextError::new()));
-    }
-
-    let _ = proto_slice_present;
     let val_start = *input;
-    let value = if matches!(input.first().map(|(t, _, _)| t), Some(Token::Kw("random"))) {
+    let Some((tok, _, slice)) = input.first().cloned() else {
+        return Err(ErrMode::Cut(ContextError::new()));
+    };
+    if raw_config_key(tok, slice) == Some("random") {
         *input = &input[1..];
         let gran = match parse_random_granularity(input) {
             Ok(g) => g,
@@ -454,106 +553,37 @@ where
                 return Err(ErrMode::Cut(ContextError::new()));
             }
         };
-        DefaultValueSpec::Random(gran)
+        Ok(DefaultValueSpec::Random(gran))
     } else {
-        let fixed = match parse_fixed(input) {
-            Ok(v) => v,
+        match parse_fixed(input) {
+            Ok(val) => Ok(DefaultValueSpec::Fixed(val)),
             Err(_) => {
                 *input = val_start;
-                return Err(ErrMode::Cut(ContextError::new()));
+                Err(ErrMode::Cut(ContextError::new()))
             }
-        };
-        DefaultValueSpec::Fixed(fixed)
-    };
-
-    let consumed = rule_start_input.len().saturating_sub(input.len());
-    let end = if consumed > 0 {
-        rule_start_input[consumed - 1].1.end
-    } else {
-        kw_span.end
-    };
-    rules.push(DefaultRule {
-        protocol,
-        value,
-        span: (kw_span.start, end.saturating_sub(kw_span.start)),
-    });
-    Ok(())
-}
-
-/// Parses a single range endpoint (`int`, `ip`, or parameter variable; rejects `random`, MAC, OID, duration).
-pub(crate) fn parse_range_bound<'i, 'a>(input: &mut Stream<'i, 'a>) -> PResult<Argument<'a>> {
-    let bt = || ErrMode::Backtrack(ContextError::new());
-    let Some((tok, _, slice)) = input.first().cloned() else {
-        return Err(bt());
-    };
-    match tok {
-        Token::Number(_) => {
-            // Forbid duration literals as range bounds (`1ms..10ms`).
-            if input.get(1).is_some_and(|(next, _, _)| {
-                matches!(
-                    next,
-                    Token::Ns | Token::Us | Token::Ms | Token::S | Token::M
-                )
-            }) {
-                return Err(bt());
-            }
-            let val = parse_i128_str(slice).ok_or_else(bt)?;
-            *input = &input[1..];
-            Ok(Argument::Int(val))
         }
-        Token::IpAddress(_) => {
-            let ip = IpAddr::from_str(slice).ok().ok_or_else(bt)?;
-            *input = &input[1..];
-            Ok(Argument::Ip(ip))
-        }
-        Token::Kw("random") => Err(bt()),
-        Token::Ident(name) | Token::Kw(name) => {
-            *input = &input[1..];
-            Ok(Argument::Variable(name))
-        }
-        _ => Err(bt()),
     }
 }
 
-/// Parses a top-level `config { ... }` block (`Token::Kw("config")` at top level only).
-pub(crate) fn parse_config_block<'i, 'a>(input: &mut Stream<'i, 'a>) -> PResult<ConfigBlock<'a>> {
-    let (_, cfg_span) = tag(Token::Kw("config")).parse_next(input)?;
+/// Parses a `config { modules { ... } }` sub-block accepting bare identifiers/keywords or quoted paths.
+fn parse_modules_block<'i, 'a>(
+    input: &mut Stream<'i, 'a>,
+    cfg: &mut ConfigBlock<'a>,
+) -> PResult<()> {
     let _ = cut_err(tag(Token::LBrace)).parse_next(input)?;
-    let mut cfg = ConfigBlock::default();
-    let mut has_seed = false;
-    let mut has_random_wait = false;
-    let mut has_random_payload = false;
-    let mut has_capture_start = false;
-    let mut has_max_mtu = false;
-
-    while let Some((tok, dir_span, _)) = input.first().cloned() {
+    while let Some((tok, span, slice)) = input.first().cloned() {
         if tok == Token::RBrace {
             break;
         }
         let saved = *input;
-        *input = &input[1..];
         match tok {
-            Token::Kw("use") => {
-                let Some((mod_tok, mod_span, mod_slice)) = input.first().cloned() else {
-                    *input = saved;
-                    return Err(ErrMode::Cut(ContextError::new()));
-                };
-                if let Token::Kw(kw) | Token::Ident(kw) = mod_tok
-                    && let Some(module) = std_module_from_kw(kw)
-                {
-                    *input = &input[1..];
-                    cfg.uses
-                        .push((module, (dir_span.start, mod_span.end - dir_span.start)));
-                } else {
-                    let _ = mod_slice;
-                    return Err(ErrMode::Cut(ContextError::new()));
-                }
-            }
-            Token::Kw("import") => {
-                let raw_span = input.first().map(|(_, s, _)| s.clone());
+            Token::StringLit(_) => {
                 let raw = match parse_raw_string_lit(input) {
                     Ok(s) => s,
-                    Err(_) => return Err(ErrMode::Cut(ContextError::new())),
+                    Err(_) => {
+                        *input = saved;
+                        return Err(ErrMode::Cut(ContextError::new()));
+                    }
                 };
                 let unescaped = match super::unescape_string(raw) {
                     Ok(s) if !s.is_empty() => s,
@@ -562,13 +592,47 @@ pub(crate) fn parse_config_block<'i, 'a>(input: &mut Stream<'i, 'a>) -> PResult<
                         return Err(ErrMode::Cut(ContextError::new()));
                     }
                 };
-                let end = raw_span.map_or(dir_span.end, |s| s.end);
-                cfg.imports.push((
-                    unescaped,
-                    (dir_span.start, end.saturating_sub(dir_span.start)),
+                cfg.modules
+                    .push((unescaped, (span.start, span.end.saturating_sub(span.start))));
+            }
+            _ if raw_config_key(tok, slice).is_some() => {
+                *input = &input[1..];
+                cfg.modules.push((
+                    alloc::string::ToString::to_string(slice),
+                    (span.start, span.end.saturating_sub(span.start)),
                 ));
             }
-            Token::Kw("randomseed") => {
+            _ => {
+                *input = saved;
+                return Err(ErrMode::Cut(ContextError::new()));
+            }
+        }
+    }
+    let _ = cut_err(tag(Token::RBrace)).parse_next(input)?;
+    Ok(())
+}
+
+/// Parses a `config { random { ... } }` sub-block (`seed`, `ip`, `wait d[..d]`, `payload n[..n]`).
+fn parse_random_block<'i, 'a>(
+    input: &mut Stream<'i, 'a>,
+    cfg: &mut ConfigBlock<'a>,
+) -> PResult<()> {
+    let _ = cut_err(tag(Token::LBrace)).parse_next(input)?;
+    let mut has_seed = false;
+    let mut has_wait = false;
+    let mut has_payload = false;
+
+    while let Some((tok, _, slice)) = input.first().cloned() {
+        if tok == Token::RBrace {
+            break;
+        }
+        let saved = *input;
+        let Some(key) = raw_config_key(tok, slice) else {
+            return Err(ErrMode::Cut(ContextError::new()));
+        };
+        *input = &input[1..];
+        match key {
+            "seed" => {
                 if has_seed {
                     *input = saved;
                     return Err(ErrMode::Cut(ContextError::new()));
@@ -577,7 +641,7 @@ pub(crate) fn parse_config_block<'i, 'a>(input: &mut Stream<'i, 'a>) -> PResult<
                 cfg.random_seed = Some(seed);
                 has_seed = true;
             }
-            Token::Kw("randomip") => {
+            "ip" => {
                 let cidr_start = *input;
                 let cidr = match parse_cidr_strict(input) {
                     Ok(c) => c,
@@ -603,60 +667,185 @@ pub(crate) fn parse_config_block<'i, 'a>(input: &mut Stream<'i, 'a>) -> PResult<
                     }
                 }
             }
-            Token::Kw("randomwait") => {
-                if has_random_wait {
+            "wait" => {
+                if has_wait {
                     *input = saved;
                     return Err(ErrMode::Cut(ContextError::new()));
                 }
-                let ns = cut_err(parse_duration_ns).parse_next(input)?;
-                cfg.random_wait_ns = Some(ns);
-                has_random_wait = true;
+                let min_start = *input;
+                let min_ns = cut_err(parse_duration_ns).parse_next(input)?;
+                let max_ns = if matches!(input.first().map(|(t, _, _)| t), Some(Token::DotDot)) {
+                    *input = &input[1..];
+                    let val = cut_err(parse_duration_ns).parse_next(input)?;
+                    if val < min_ns {
+                        *input = min_start;
+                        return Err(ErrMode::Cut(ContextError::new()));
+                    }
+                    val
+                } else {
+                    min_ns
+                };
+                cfg.random_wait_ns = Some((min_ns, max_ns));
+                has_wait = true;
             }
-            Token::Kw("randompayloadlength") => {
-                if has_random_payload {
+            "payload" => {
+                if has_payload {
                     *input = saved;
                     return Err(ErrMode::Cut(ContextError::new()));
                 }
-                let len_start = *input;
-                let raw_len = cut_err(parse_u64).parse_next(input)?;
-                let Ok(len_usize) = usize::try_from(raw_len) else {
-                    *input = len_start;
+                let min_start = *input;
+                let raw_min = cut_err(parse_u64).parse_next(input)?;
+                let Ok(min_bytes) = usize::try_from(raw_min) else {
+                    *input = min_start;
                     return Err(ErrMode::Cut(ContextError::new()));
                 };
-                cfg.random_payload_length = Some(len_usize);
-                has_random_payload = true;
+                let max_bytes = if matches!(input.first().map(|(t, _, _)| t), Some(Token::DotDot)) {
+                    *input = &input[1..];
+                    let max_start = *input;
+                    let raw_max = cut_err(parse_u64).parse_next(input)?;
+                    let Ok(parsed_max) = usize::try_from(raw_max) else {
+                        *input = max_start;
+                        return Err(ErrMode::Cut(ContextError::new()));
+                    };
+                    if parsed_max < min_bytes {
+                        *input = min_start;
+                        return Err(ErrMode::Cut(ContextError::new()));
+                    }
+                    parsed_max
+                } else {
+                    min_bytes
+                };
+                cfg.random_payload_bytes = Some((min_bytes, max_bytes));
+                has_payload = true;
             }
-            Token::Kw("defaultwait") => {
-                parse_default_rule(input, dir_span, &mut cfg.default_wait, parse_duration_ns)?;
+            _ => {
+                *input = saved;
+                return Err(ErrMode::Cut(ContextError::new()));
             }
-            Token::Kw("defaultttl") => {
-                parse_default_rule(input, dir_span, &mut cfg.default_ttl, parse_u8)?;
-            }
-            Token::Kw("defaultsrcport") => {
-                parse_default_rule(input, dir_span, &mut cfg.default_srcport, parse_u16)?;
-            }
-            Token::Kw("defaultwindow") => {
-                parse_default_rule(input, dir_span, &mut cfg.default_window, parse_u16)?;
-            }
-            Token::Kw("defaultipid") => {
-                parse_default_rule(input, dir_span, &mut cfg.default_ipid, parse_u16)?;
-            }
-            Token::Kw("capturestart") => {
-                if has_capture_start {
+        }
+    }
+    let _ = cut_err(tag(Token::RBrace)).parse_next(input)?;
+    Ok(())
+}
+
+/// Parses a flat `config { defaults { ... } }` sub-block (`wait`, `ttl`, `srcport`, `win|window`, `ipid`).
+fn parse_defaults_block<'i, 'a>(
+    input: &mut Stream<'i, 'a>,
+    cfg: &mut ConfigBlock<'a>,
+) -> PResult<()> {
+    let _ = cut_err(tag(Token::LBrace)).parse_next(input)?;
+    while let Some((tok, _, slice)) = input.first().cloned() {
+        if tok == Token::RBrace {
+            break;
+        }
+        let saved = *input;
+        let Some(key) = raw_config_key(tok, slice) else {
+            return Err(ErrMode::Cut(ContextError::new()));
+        };
+        *input = &input[1..];
+        match key {
+            "wait" => {
+                if cfg.default_wait.is_some() {
                     *input = saved;
                     return Err(ErrMode::Cut(ContextError::new()));
                 }
-                let val_start = *input;
-                let secs = cut_err(parse_u64).parse_next(input)?;
-                if secs > u64::from(u32::MAX) {
-                    *input = val_start;
+                cfg.default_wait = Some(parse_default_value(input, parse_duration_ns)?);
+            }
+            "ttl" => {
+                if cfg.default_ttl.is_some() {
+                    *input = saved;
                     return Err(ErrMode::Cut(ContextError::new()));
                 }
-                cfg.capture_start_sec = Some(secs);
-                has_capture_start = true;
+                cfg.default_ttl = Some(parse_default_value(input, parse_u8)?);
             }
-            Token::Kw("maxmtu") => {
-                if has_max_mtu {
+            "srcport" => {
+                if cfg.default_srcport.is_some() {
+                    *input = saved;
+                    return Err(ErrMode::Cut(ContextError::new()));
+                }
+                cfg.default_srcport = Some(parse_default_value(input, parse_u16)?);
+            }
+            "win" | "window" => {
+                if cfg.default_window.is_some() {
+                    *input = saved;
+                    return Err(ErrMode::Cut(ContextError::new()));
+                }
+                cfg.default_window = Some(parse_default_value(input, parse_u16)?);
+            }
+            "ipid" => {
+                if cfg.default_ipid.is_some() {
+                    *input = saved;
+                    return Err(ErrMode::Cut(ContextError::new()));
+                }
+                cfg.default_ipid = Some(parse_default_value(input, parse_u16)?);
+            }
+            _ => {
+                *input = saved;
+                return Err(ErrMode::Cut(ContextError::new()));
+            }
+        }
+    }
+    let _ = cut_err(tag(Token::RBrace)).parse_next(input)?;
+    Ok(())
+}
+
+/// Parses a single range endpoint (`int`, `ip`, or parameter variable; rejects `random`, MAC, OID, duration).
+pub(crate) fn parse_range_bound<'i, 'a>(input: &mut Stream<'i, 'a>) -> PResult<Argument<'a>> {
+    let bt = || ErrMode::Backtrack(ContextError::new());
+    let Some((tok, _, slice)) = input.first().cloned() else {
+        return Err(bt());
+    };
+    match tok {
+        Token::Number(_) => {
+            // Forbid duration literals as range bounds (`1ms..10ms`, `1h..2h`, `1d..2d`).
+            if input
+                .get(1)
+                .is_some_and(|(next, _, _)| is_duration_unit(*next))
+            {
+                return Err(bt());
+            }
+            let val = parse_i128_str(slice).ok_or_else(bt)?;
+            *input = &input[1..];
+            Ok(Argument::Int(val))
+        }
+        Token::IpAddress(_) => {
+            let ip = IpAddr::from_str(slice).ok().ok_or_else(bt)?;
+            *input = &input[1..];
+            Ok(Argument::Ip(ip))
+        }
+        Token::Kw("random") => Err(bt()),
+        _ if tok.is_keyword() || matches!(tok, Token::Ident(_)) => {
+            *input = &input[1..];
+            Ok(Argument::Variable(slice))
+        }
+        _ => Err(bt()),
+    }
+}
+
+/// Parses a top-level scoped `config { ... }` block contextually by raw token slice.
+pub(crate) fn parse_config_block<'i, 'a>(input: &mut Stream<'i, 'a>) -> PResult<ConfigBlock<'a>> {
+    let (_, cfg_span) = tag(Token::Kw("config")).parse_next(input)?;
+    let _ = cut_err(tag(Token::LBrace)).parse_next(input)?;
+    let mut cfg = ConfigBlock::default();
+    let mut has_mtu = false;
+    let mut has_capture_start = false;
+    let mut has_typing = false;
+    let mut has_modules = false;
+    let mut has_random = false;
+    let mut has_defaults = false;
+
+    while let Some((tok, _, slice)) = input.first().cloned() {
+        if tok == Token::RBrace {
+            break;
+        }
+        let saved = *input;
+        let Some(key) = raw_config_key(tok, slice) else {
+            return Err(ErrMode::Cut(ContextError::new()));
+        };
+        *input = &input[1..];
+        match key {
+            "mtu" => {
+                if has_mtu {
                     *input = saved;
                     return Err(ErrMode::Cut(ContextError::new()));
                 }
@@ -666,18 +855,82 @@ pub(crate) fn parse_config_block<'i, 'a>(input: &mut Stream<'i, 'a>) -> PResult<
                     *input = val_start;
                     return Err(ErrMode::Cut(ContextError::new()));
                 }
-                cfg.max_mtu = Some(mtu as u32);
-                has_max_mtu = true;
+                cfg.mtu = Some(mtu as u32);
+                has_mtu = true;
             }
-            Token::Kw("typing") => {
-                if !matches!(input.first().map(|(t, _, _)| t), Some(Token::Kw("static"))) {
+            "capturestart" => {
+                if has_capture_start {
+                    *input = saved;
                     return Err(ErrMode::Cut(ContextError::new()));
                 }
-                *input = &input[1..];
-                cfg.typing_static = true;
+                let val_start = *input;
+                if matches!(input.first().map(|(t, _, _)| t), Some(Token::StringLit(_))) {
+                    let raw = cut_err(parse_raw_string_lit).parse_next(input)?;
+                    let unescaped = match super::unescape_string(raw) {
+                        Ok(s) => s,
+                        Err(_) => {
+                            *input = val_start;
+                            return Err(ErrMode::Cut(ContextError::new()));
+                        }
+                    };
+                    let Some(secs) = parse_rfc3339_utc_secs(&unescaped) else {
+                        *input = val_start;
+                        return Err(ErrMode::Cut(ContextError::new()));
+                    };
+                    cfg.capture_start_sec = Some(secs);
+                } else {
+                    let secs = cut_err(parse_u64).parse_next(input)?;
+                    if secs > u64::from(u32::MAX) {
+                        *input = val_start;
+                        return Err(ErrMode::Cut(ContextError::new()));
+                    }
+                    cfg.capture_start_sec = Some(secs);
+                }
+                has_capture_start = true;
             }
-            Token::Kw("implicitsweep") => {
-                cfg.implicit_sweep = true;
+            "typing" => {
+                if has_typing {
+                    *input = saved;
+                    return Err(ErrMode::Cut(ContextError::new()));
+                }
+                let val_start = *input;
+                let Some((mode_tok, _, mode_slice)) = input.first().cloned() else {
+                    return Err(ErrMode::Cut(ContextError::new()));
+                };
+                match raw_config_key(mode_tok, mode_slice) {
+                    Some("implicit") => cfg.typing_explicit = Some(false),
+                    Some("explicit") => cfg.typing_explicit = Some(true),
+                    _ => {
+                        *input = val_start;
+                        return Err(ErrMode::Cut(ContextError::new()));
+                    }
+                }
+                *input = &input[1..];
+                has_typing = true;
+            }
+            "modules" => {
+                if has_modules {
+                    *input = saved;
+                    return Err(ErrMode::Cut(ContextError::new()));
+                }
+                parse_modules_block(input, &mut cfg)?;
+                has_modules = true;
+            }
+            "random" => {
+                if has_random {
+                    *input = saved;
+                    return Err(ErrMode::Cut(ContextError::new()));
+                }
+                parse_random_block(input, &mut cfg)?;
+                has_random = true;
+            }
+            "defaults" => {
+                if has_defaults {
+                    *input = saved;
+                    return Err(ErrMode::Cut(ContextError::new()));
+                }
+                parse_defaults_block(input, &mut cfg)?;
+                has_defaults = true;
             }
             _ => {
                 *input = saved;
@@ -691,7 +944,7 @@ pub(crate) fn parse_config_block<'i, 'a>(input: &mut Stream<'i, 'a>) -> PResult<
     Ok(cfg)
 }
 
-/// Unit tests for CIDR masking and contiguous IPv4 netmask validation.
+/// Unit tests for CIDR masking, netmask validation, and RFC 3339 UTC timestamp parsing.
 #[cfg(test)]
 #[allow(clippy::unwrap_used, reason = "unit test assertions")]
 mod tests {
@@ -721,5 +974,24 @@ mod tests {
         assert!(!is_valid_ipv4_netmask("255.255.0.255".parse().unwrap()));
         assert!(!is_valid_ipv4_netmask("255.0.255.0".parse().unwrap()));
         assert!(!is_valid_ipv4_netmask("fe80::1".parse().unwrap()));
+    }
+
+    /// Verifies strict RFC 3339 UTC timestamp parsing including leap years and range limits.
+    #[test]
+    fn test_parse_rfc3339_utc_secs() {
+        assert_eq!(parse_rfc3339_utc_secs("1970-01-01T00:00:00Z"), Some(0));
+        assert_eq!(
+            parse_rfc3339_utc_secs("2024-02-29t12:30:45.123z"),
+            Some(1_709_209_845)
+        );
+        assert_eq!(
+            parse_rfc3339_utc_secs("2106-02-07T06:28:15Z"),
+            Some(u64::from(u32::MAX))
+        );
+        assert_eq!(parse_rfc3339_utc_secs("2106-02-07T06:28:16Z"), None);
+        assert_eq!(parse_rfc3339_utc_secs("2023-02-29T00:00:00Z"), None);
+        assert_eq!(parse_rfc3339_utc_secs("2025-01-01T00:00:00+01:00"), None);
+        assert_eq!(parse_rfc3339_utc_secs("2025-01-01T00:00:00.Z"), None);
+        assert_eq!(parse_rfc3339_utc_secs("1969-12-31T23:59:59Z"), None);
     }
 }

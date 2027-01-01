@@ -35,7 +35,7 @@ jobs:
       run: cargo build --locked --verbose
     - name: Verify CLI commands
       run: |
-        printf 'host a { ip 10.0.0.1 }\nhost b { ip 10.0.0.2 }\ncompile { a -> b icmp echorequest }\n' > /tmp/ci_smoke.frasm
+        printf 'host a { ip 10.0.0.1 }\nhost b { ip 10.0.0.2 }\ncapture { a -> b icmp echorequest }\n' > /tmp/ci_smoke.frasm
         cargo run --locked --quiet -- --version
         cargo run --locked --quiet -- /tmp/ci_smoke.frasm /tmp/ci_smoke.pcap
         cargo run --locked --quiet -- show /tmp/ci_smoke.frasm

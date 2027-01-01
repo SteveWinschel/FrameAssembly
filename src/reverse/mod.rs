@@ -20,7 +20,7 @@
 //!    `.frasm` statements (or steps down to raw L4/L2 if a candidate statement fails to compile).
 //! 5. **Shadow-State Elision & Emission (`shadow_emit`)**: Mirrors the forward compiler's 4-tuple
 //!    TCP sequence/acknowledgment state machine and bidirectional port inheritance to elide
-//!    redundant defaults and emit canonical `host` and `compile` blocks.
+//!    redundant defaults and emit canonical `host` and `capture` blocks.
 
 pub(crate) mod carriers;
 pub mod confidential;
@@ -635,7 +635,7 @@ mod tests {
     /// on fallback comments, frame-count drift, or relative-timestamp drift.
     fn roundtrip_fixture(proto: &str, hosts: &str, body: &str) -> Result<(), String> {
         let source =
-            alloc::format!("{hosts}flow f(x, y) {{\n    {body}\n}}\ncompile {{ f(a, b) }}\n");
+            alloc::format!("{hosts}flow f(x, y) {{\n    {body}\n}}\ncapture {{ f(a, b) }}\n");
         let program = parse_program(&source)
             .map_err(|error| alloc::format!("{proto}: parse original failed: {error}"))?;
         let original_frames = compile_program(&program)
@@ -726,7 +726,7 @@ flow v2_check(a, b) {
     a -> b smb command "logoff" sessionid 0x42
 }
 
-compile {
+capture {
     v2_check(client, server)
 }
 "#;
@@ -882,7 +882,7 @@ compile {
                 "host c {{ ip 10.20.0.1 mac 02:00:00:00:01:01 }}\n\
                  host s {{ ip 10.20.0.2 mac 02:00:00:00:01:02 }}\n\
                  flow f(a, b) {{ a -> b {proto} }}\n\
-                 compile {{ f(c, s) }}\n"
+                 capture {{ f(c, s) }}\n"
             );
             let prog =
                 parse_program(&src).unwrap_or_else(|e| panic!("parse failed for {proto}: {e}"));
@@ -1017,7 +1017,7 @@ compile {
         let v4_prog = parse_program(
             "host a { ip 10.40.0.1 mac 00:11:22:33:44:01 }\n\
              host b { ip 10.40.0.2 mac 00:11:22:33:44:02 }\n\
-             compile { a -> b dns query qname \"sll2.example\" qtype \"a\" }\n",
+             capture { a -> b dns query qname \"sll2.example\" qtype \"a\" }\n",
         )
         .expect("parse v4");
         let v4_eth = compile_program(&v4_prog).expect("compile v4")[0].0.clone();
@@ -1026,7 +1026,7 @@ compile {
         let v6_prog = parse_program(
             "host a { ip 2001:db8::10 }\n\
              host b { ip 2001:db8::20 }\n\
-             compile { a -> b icmp echorequest id 17 seq 2 }\n",
+             capture { a -> b icmp echorequest id 17 seq 2 }\n",
         )
         .expect("parse v6");
         let v6_eth = compile_program(&v6_prog).expect("compile v6")[0].0.clone();
@@ -1090,7 +1090,7 @@ compile {
         let src = r#"
 host c { ip 10.70.0.1 mac 02:00:00:00:00:01 }
 host s { ip 10.70.0.2 mac 02:00:00:00:00:02 }
-compile {
+capture {
     c -> s dns query qname "c.example" comment "probe \"alpha\"\nline2"
     s -> c dns response qname "c.example" comment "reply\\zok" wait 5ms
 }
@@ -1162,7 +1162,7 @@ compile {
 host a1 { ip 10.50.0.1 mac 02:00:00:00:00:11 }
 host b1 { ip 10.50.0.2 mac 02:00:00:00:00:22 }
 host a2 { ip 10.50.0.1 mac 02:00:00:00:00:33 }
-compile {
+capture {
     a1 -> b1 udp dstport 5000 payload "one"
     a2 -> b1 udp dstport 5000 payload "two" wait 5ms
 }
@@ -1185,7 +1185,7 @@ compile {
 host h1 { ip 10.60.0.1 }
 host h2 { ip 10.60.0.2 }
 host h3 { ip 10.60.0.3 }
-compile {
+capture {
     h1 -> h2 udp dstport 5001 payload "m1"
     h3 -> h1 udp dstport 5002 payload "m2" wait 5ms
 }
@@ -1208,7 +1208,7 @@ compile {
         let src = r#"
 host c { ip 10.80.0.1 mac 02:00:00:00:00:01 }
 host s { ip 10.80.0.2 mac 02:00:00:00:00:02 }
-compile {
+capture {
     c -> s tcp dstport 8443 syn
     s -> c tcp syn ack
     c -> s tcp fin ack
@@ -1243,7 +1243,7 @@ compile {
         let src = r#"
 host c { ip 10.90.0.1 mac 02:00:00:00:00:01 }
 host s { ip 10.90.0.2 mac 02:00:00:00:00:02 }
-compile {
+capture {
     c -> s ocsp
     s -> c ocsp
     c -> s ocsp serial "0a1b" uri "/pkix/ocsp" hosthdr "ocsp.corp.test"
@@ -1316,7 +1316,7 @@ compile {
         let src_v6 = r#"
 host c6 { ip 2001:db8::1 }
 host s6 { ip 2001:db8::2 }
-compile {
+capture {
     c6 -> s6 ocsp dstport 9000 serial "deadbeef"
     c6 -> s6 portmap dstport 9111
     c6 -> s6 bittorrent dstport 9881
@@ -1345,7 +1345,7 @@ compile {
         let src = r#"
 host c { ip 10.90.0.1 mac 02:00:00:00:00:01 }
 host s { ip 10.90.0.2 mac 02:00:00:00:00:02 }
-compile {
+capture {
     s -> c zabbix
     s -> c zabbix request key "system.cpu.load"
     c -> s zabbix response
@@ -1418,7 +1418,7 @@ compile {
         let src = r#"
 host c { ip 10.91.0.1 mac 02:00:00:00:01:01 }
 host s { ip 10.91.0.2 mac 02:00:00:00:01:02 }
-compile {
+capture {
     c -> s dccp
     c -> s dccp request servicecode 0x12345678 seq 0x100000001 acknum 0x200000002 ccval 3 cscov 5
     s -> c dccp close resetcode 4
@@ -1479,7 +1479,7 @@ compile {
         let src = r#"
 host r1 { ip 10.92.0.1 mac 02:00:00:00:02:01 }
 host r2 { ip 10.92.0.2 mac 02:00:00:00:02:02 }
-compile {
+capture {
     r1 -> r2 cfm
     r1 -> r2 cfm ccm mdlevel 3 mepid 42 maid "MA1" seqnum 7
     r1 -> r2 eigrp

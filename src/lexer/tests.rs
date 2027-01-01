@@ -3,7 +3,7 @@
 //! Verifies regex priority disambiguation between 4-octet IPv4 addresses (`Token::IpAddress`),
 //! dotted ASN.1 Object Identifiers (`Token::OidStr`), signed/unsigned integer and hexadecimal
 //! numeric literals (`Token::Number`), IEEE 802.3 MAC addresses (`Token::MacAddress`), IPv6
-//! colons, strict-lowercase time suffixes (`ns`, `us`, `ms`, `s`, `m`), flexible user-defined
+//! colons, strict-lowercase time suffixes (`ns`, `us`, `ms`, `s`, `m`, `h`, `d`), flexible user-defined
 //! identifiers (`fw-dmz-01`, `core_sw`), and all strict-lowercase `[a-z0-9]+` protocol keywords.
 
 #![allow(
@@ -51,9 +51,9 @@ fn test_ipv6_and_mac_addresses() {
 /// Verifies tokenization of `hexpayload` and strict-lowercase duration time unit suffixes.
 #[test]
 fn test_hexpayload_and_time_units() {
-    let input = "hexpayload 5ns 10us 20ms 1s 2m";
+    let input = "hexpayload 5ns 10us 20ms 1s 2m 3h 4d";
     let tokens = lex(input).unwrap();
-    assert_eq!(tokens.len(), 11);
+    assert_eq!(tokens.len(), 15);
     assert_eq!(tokens[0].0, Token::HexPayload);
     assert_eq!(tokens[1].0, Token::Number("5"));
     assert_eq!(tokens[2].0, Token::Ns);
@@ -65,6 +65,10 @@ fn test_hexpayload_and_time_units() {
     assert_eq!(tokens[8].0, Token::S);
     assert_eq!(tokens[9].0, Token::Number("2"));
     assert_eq!(tokens[10].0, Token::M);
+    assert_eq!(tokens[11].0, Token::Number("3"));
+    assert_eq!(tokens[12].0, Token::H);
+    assert_eq!(tokens[13].0, Token::Number("4"));
+    assert_eq!(tokens[14].0, Token::D);
 }
 
 /// Verifies tokenization of escaped string literals.
@@ -80,7 +84,7 @@ fn test_string_escapes_tokenization() {
 /// rejection of `loop`, and normalization suggestions for uppercase/snake_case/kebab-case typos.
 #[test]
 fn test_strict_lowercase_keywords_and_flexible_identifiers() {
-    let valid_kw = "host flow compile wait tcp syn ack sackperm agentip hellotime whois pkttype read write nop error shutdownack echorequest innervlan clienthello hosthdr transporthdr";
+    let valid_kw = "host flow capture wait tcp syn ack sackperm agentip hellotime whois pkttype read write nop error shutdownack echorequest innervlan clienthello hosthdr transporthdr";
     let kw_tokens: Vec<Token<'_>> = lex(valid_kw)
         .unwrap()
         .into_iter()
@@ -91,7 +95,7 @@ fn test_strict_lowercase_keywords_and_flexible_identifiers() {
         vec![
             Token::Host,
             Token::Flow,
-            Token::Compile,
+            Token::Capture,
             Token::Wait,
             Token::Kw("tcp"),
             Token::Kw("syn"),
@@ -207,10 +211,10 @@ fn test_plain_english_lexer_error_hints() {
     }
 }
 
-/// Verifies Wave 1 modifier tokens and `repeat` tokenize cleanly without colliding with identifiers.
+/// Verifies modifier tokens and `copies` / `iterations` tokenize cleanly without colliding with identifiers.
 #[test]
-fn test_wave1_modifier_tokens_and_repeat() {
-    let input = "repeat comment fcs badfcs routeralert badipchecksum badchecksum nochecksum sackblock tcpmd5 tfo shutdowncomplete";
+fn test_wave1_modifier_tokens_and_copies_iterations() {
+    let input = "copies iterations comment fcs badfcs routeralert badipchecksum badchecksum nochecksum sackblock tcpmd5 tfo shutdowncomplete";
     let tokens: Vec<Token<'_>> = lex(input)
         .unwrap()
         .into_iter()
@@ -219,7 +223,8 @@ fn test_wave1_modifier_tokens_and_repeat() {
     assert_eq!(
         tokens,
         vec![
-            Token::Repeat,
+            Token::Copies,
+            Token::Iterations,
             Token::Comment,
             Token::Kw("fcs"),
             Token::Kw("badfcs"),
@@ -352,8 +357,17 @@ fn test_v4_tokens_ranges_cidr_and_signed_hex() {
         ]
     );
 
-    let kw_src = "config use std import random randomseed randomip randomwait randompayloadlength defaultwait defaultttl defaultsrcport defaultwindow defaultipid perhost perconnection perpacket capturestart maxmtu typing static implicitsweep sweep iterate ipv4 ipv6 cidr netmask hex";
+    let kw_src = "config defaults modules mtu seed session packet protocol duration string capturestart typing implicit explicit random ipv4 ipv6 cidr netmask hex";
     let kw_tokens: Vec<Token<'_>> = lex(kw_src).unwrap().into_iter().map(|(t, _)| t).collect();
-    assert_eq!(kw_tokens.len(), 29);
+    assert_eq!(kw_tokens.len(), 20);
     assert!(kw_tokens.iter().all(|t| matches!(t, Token::Kw(_))));
+
+    let removed_src = "compile repeat iterate sweep implicitsweep maxmtu randomseed randomip randomwait randompayloadlength defaultwait defaultttl defaultsrcport defaultwindow defaultipid perhost perconnection perpacket static use std import";
+    let removed_tokens: Vec<Token<'_>> = lex(removed_src)
+        .unwrap()
+        .into_iter()
+        .map(|(t, _)| t)
+        .collect();
+    assert_eq!(removed_tokens.len(), 22);
+    assert!(removed_tokens.iter().all(|t| matches!(t, Token::Ident(_))));
 }

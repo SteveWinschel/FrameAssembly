@@ -3,7 +3,7 @@ message: "If you use this dataset, please cite it using the metadata below."
 type: dataset
 title: "FrameAssembly AI Dataset"
 version: "4.0.0"
-date-released: "2026-12-31"
+date-released: "2027-01-01"
 license: MIT
 authors:
   - family-names: "Winschel"

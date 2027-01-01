@@ -26,7 +26,7 @@ use pcap_file::pcapng::blocks::name_resolution::{
 use pcap_file::pcapng::blocks::opt_common::CommonOption;
 use pcap_file::{DataLink, Endianness};
 use std::borrow::Cow;
-use std::collections::HashSet;
+use std::collections::{HashMap, HashSet};
 use std::fs::{File, OpenOptions};
 use std::io::{BufWriter, Write};
 use std::net::IpAddr;
@@ -157,24 +157,10 @@ const fn protocol_linktype(protocol: Protocol) -> u32 {
     }
 }
 
-/// Checks whether the resolved `defaultwait` rule for `protocol` requires nanosecond timestamps.
-fn default_wait_needs_nanos(program: &Program<'_>, protocol: Protocol) -> bool {
-    let per_proto = program
-        .config
-        .default_wait
-        .iter()
-        .rev()
-        .find(|rule| rule.protocol == Some(protocol));
-    let selected = per_proto.or_else(|| {
-        program
-            .config
-            .default_wait
-            .iter()
-            .rev()
-            .find(|rule| rule.protocol.is_none())
-    });
-    match selected.map(|rule| &rule.value) {
-        Some(DefaultValueSpec::Fixed(ns)) => *ns % 1_000 != 0,
+/// Checks whether the flat `config.default_wait` setting requires nanosecond timestamps.
+fn default_wait_needs_nanos(program: &Program<'_>) -> bool {
+    match program.config.default_wait.as_ref() {
+        Some(DefaultValueSpec::Fixed(ns)) => !ns.is_multiple_of(1_000),
         Some(DefaultValueSpec::Random(_)) => true,
         None => false,
     }
@@ -192,27 +178,47 @@ struct HeaderPlanScan<'a> {
 
 impl<'a> HeaderPlanScan<'a> {
     /// Records one reachable [`FrameStatement`]'s linktype and timestamp-resolution requirement.
-    fn inspect_frame(&mut self, program: &Program<'a>, stmt: &FrameStatement<'a>) {
-        let lt = protocol_linktype(stmt.protocol);
+    fn inspect_frame(
+        &mut self,
+        program: &Program<'a>,
+        stmt: &FrameStatement<'a>,
+        proto_params: &HashMap<&str, Protocol>,
+    ) {
+        let eff_protocol = stmt
+            .protocol_param
+            .and_then(|name| {
+                proto_params
+                    .get(name.to_ascii_lowercase().as_str())
+                    .copied()
+            })
+            .unwrap_or(stmt.protocol);
+        let lt = protocol_linktype(eff_protocol);
         if !self.linktypes.contains(&lt) {
             self.linktypes.push(lt);
         }
         let needs_nanos = stmt.wait_random
-            || stmt.wait.is_some_and(|wait_ns| wait_ns % 1_000 != 0)
+            || stmt
+                .wait
+                .is_some_and(|wait_ns| !wait_ns.is_multiple_of(1_000))
             || (stmt.wait.is_none()
                 && (stmt.bindings.iter().any(|b| {
                     b.slot == "wait" && matches!(b.value, crate::ast::FieldBindingValue::Random)
-                }) || default_wait_needs_nanos(program, stmt.protocol)));
+                }) || default_wait_needs_nanos(program)));
         if needs_nanos {
             self.needs_nanos = true;
         }
     }
 
     /// Scans a [`TemplateInvocation`]'s arguments for sub-microsecond durations and enters the flow.
-    fn inspect_invocation(&mut self, program: &Program<'a>, inv: &TemplateInvocation<'a>) {
+    fn inspect_invocation(
+        &mut self,
+        program: &Program<'a>,
+        inv: &TemplateInvocation<'a>,
+        outer_proto_params: &HashMap<String, Protocol>,
+    ) {
         for arg in &inv.args {
             if let crate::ast::Argument::DurationNs(ns) = arg
-                && *ns % 1_000 != 0
+                && !ns.is_multiple_of(1_000)
             {
                 self.needs_nanos = true;
             }
@@ -235,30 +241,61 @@ impl<'a> HeaderPlanScan<'a> {
         {
             self.needs_nanos = true;
         }
+        let mut inner_proto_params: HashMap<String, Protocol> = HashMap::new();
+        let mut inner_proto_refs: HashMap<&str, Protocol> = HashMap::new();
+        for (idx, param_name) in flow.params.iter().enumerate() {
+            let bound = match inv.args.get(idx) {
+                Some(crate::ast::Argument::Protocol(proto)) => Some(*proto),
+                Some(crate::ast::Argument::Variable(var_name)) => outer_proto_params
+                    .get(&var_name.to_ascii_lowercase())
+                    .copied(),
+                _ => None,
+            };
+            if let Some(proto) = bound {
+                inner_proto_params.insert(param_name.to_ascii_lowercase(), proto);
+            }
+        }
+        for (k, &v) in &inner_proto_params {
+            inner_proto_refs.insert(k.as_str(), v);
+        }
         if flow.body.is_empty() && !flow.statements.is_empty() {
             for stmt in &flow.statements {
-                self.inspect_frame(program, stmt);
+                self.inspect_frame(program, stmt, &inner_proto_refs);
             }
         } else {
-            self.inspect_flow_stmts(program, &flow.body);
+            self.inspect_flow_stmts(program, &flow.body, &inner_proto_params, &inner_proto_refs);
         }
         self.visiting.remove(flow.name);
     }
 
     /// Recursively walks reachable [`FlowStatement`] items inside a flow definition.
-    fn inspect_flow_stmts(&mut self, program: &Program<'a>, stmts: &[FlowStatement<'a>]) {
+    fn inspect_flow_stmts(
+        &mut self,
+        program: &Program<'a>,
+        stmts: &[FlowStatement<'a>],
+        proto_params_owned: &HashMap<String, Protocol>,
+        proto_params: &HashMap<&str, Protocol>,
+    ) {
         for item in stmts {
             match item {
-                FlowStatement::Frame(stmt) => self.inspect_frame(program, stmt),
-                FlowStatement::Invocation(inv) => self.inspect_invocation(program, inv),
-                FlowStatement::Repeat { count, body, .. }
-                | FlowStatement::Iterate { count, body, .. } => {
-                    if *count > 0 {
-                        self.inspect_flow_stmts(program, body);
+                FlowStatement::Frame(stmt) => self.inspect_frame(program, stmt, proto_params),
+                FlowStatement::Invocation(inv) => {
+                    self.inspect_invocation(program, inv, proto_params_owned);
+                }
+                FlowStatement::Wait {
+                    duration_ns,
+                    random,
+                    ..
+                } => {
+                    if *random || duration_ns.is_some_and(|ns| !ns.is_multiple_of(1_000)) {
+                        self.needs_nanos = true;
                     }
                 }
-                FlowStatement::Sweep { body, .. } => {
-                    self.inspect_flow_stmts(program, core::slice::from_ref(body.as_ref()));
+                FlowStatement::Copies { count, body, .. }
+                | FlowStatement::Iterations { count, body, .. } => {
+                    if *count > 0 {
+                        self.inspect_flow_stmts(program, body, proto_params_owned, proto_params);
+                    }
                 }
             }
         }
@@ -266,18 +303,28 @@ impl<'a> HeaderPlanScan<'a> {
 
     /// Recursively walks reachable [`RunStatement`] items inside `program.compile_block`.
     fn inspect_run_stmts(&mut self, program: &Program<'a>, stmts: &[RunStatement<'a>]) {
+        let empty_owned = HashMap::new();
+        let empty_refs = HashMap::new();
         for item in stmts {
             match item {
-                RunStatement::Frame(stmt) => self.inspect_frame(program, stmt),
-                RunStatement::Invocation(inv) => self.inspect_invocation(program, inv),
-                RunStatement::Repeat { count, body, .. }
-                | RunStatement::Iterate { count, body, .. } => {
+                RunStatement::Frame(stmt) => self.inspect_frame(program, stmt, &empty_refs),
+                RunStatement::Invocation(inv) => {
+                    self.inspect_invocation(program, inv, &empty_owned);
+                }
+                RunStatement::Wait {
+                    duration_ns,
+                    random,
+                    ..
+                } => {
+                    if *random || duration_ns.is_some_and(|ns| !ns.is_multiple_of(1_000)) {
+                        self.needs_nanos = true;
+                    }
+                }
+                RunStatement::Copies { count, body, .. }
+                | RunStatement::Iterations { count, body, .. } => {
                     if *count > 0 {
                         self.inspect_run_stmts(program, body);
                     }
-                }
-                RunStatement::Sweep { body, .. } => {
-                    self.inspect_run_stmts(program, core::slice::from_ref(body.as_ref()));
                 }
             }
         }
@@ -297,13 +344,10 @@ fn flow_has_param_wait(flow: &crate::ast::FlowDef<'_>) -> bool {
     ) -> bool {
         stmts.iter().any(|item| match item {
             FlowStatement::Frame(stmt) => stmt_has(stmt),
-            FlowStatement::Repeat { body, .. } | FlowStatement::Iterate { body, .. } => {
+            FlowStatement::Copies { body, .. } | FlowStatement::Iterations { body, .. } => {
                 walk_body(body, stmt_has)
             }
-            FlowStatement::Sweep { body, .. } => {
-                walk_body(core::slice::from_ref(body.as_ref()), stmt_has)
-            }
-            FlowStatement::Invocation(_) => false,
+            FlowStatement::Wait { .. } | FlowStatement::Invocation(_) => false,
         })
     }
     if flow.body.is_empty() {

@@ -13,8 +13,8 @@ use std::path::{Path, PathBuf};
 use std::process::{Command, Output, Stdio};
 use std::sync::atomic::{AtomicU64, Ordering};
 
-/// Canonical three action subcommands exposed by FrameAssembly.
-const EXPECTED_SUBCOMMANDS: [&str; 3] = ["show", "reverse", "update"];
+/// Canonical four action subcommands exposed by FrameAssembly.
+const EXPECTED_SUBCOMMANDS: [&str; 4] = ["new", "show", "reverse", "update"];
 
 /// Monotonic atomic counter ensuring unique temporary file and directory names across tests.
 static TEMP_COUNTER: AtomicU64 = AtomicU64::new(0);
@@ -86,7 +86,7 @@ fn test_cli_default_compile_subcommands_flags_and_guards() {
     let sample_frasm = "\
 host client { ip 10.0.0.1 mac 00:11:22:33:44:01 }
 host server { ip 10.0.0.2 mac 00:11:22:33:44:02 }
-compile {
+capture {
     client -> server icmp echorequest id 10 seq 1 wait 5ms
     client <- server icmp echoreply id 10 seq 1 wait 5ms
 }
@@ -167,6 +167,7 @@ compile {
         }
         assert!(text.contains("<INPUT.frasm>") && text.contains("[OUTPUT.pcap]"));
         assert!(text.contains("-o") && text.contains("--output"));
+        assert!(text.contains("Documentation: https://frameassembly-lang.dev/learn"));
         assert!(!text.contains("stdin") && !text.contains("stdout"));
     }
 
@@ -207,7 +208,7 @@ fn test_cli_reverse_roundtrip_and_guards() {
         &seed,
         "host h1 { ip 192.168.1.10 mac 00:1c:73:11:22:01 }\n\
          host h2 { ip 192.168.1.20 mac 00:1c:73:11:22:02 }\n\
-         compile {\n\
+         capture {\n\
              h1 -> h2 dns query txid 0x2a3b qname \"example.org\" qtype \"a\" wait 10ms\n\
              h1 <- h2 dns response txid 0x2a3b qname \"example.org\" qtype \"a\" rdata \"93.184.216.34\" wait 5ms\n\
          }\n",
@@ -292,8 +293,8 @@ fn test_cli_show_and_broken_pipe() {
         &frasm_path,
         "host cli { ip 192.0.2.10 mac 00:11:22:33:44:01 }\n\
          host srv { ip 192.0.2.20 mac 00:11:22:33:44:02 }\n\
-         compile {\n\
-             iterate 4000 {\n\
+         capture {\n\
+             iterations 4000 {\n\
                  cli -> srv http get uri \"/api/v1/healthcheck/status\" hosthdr \"api.example.test\" wait 1ms\n\
              }\n\
          }\n",
@@ -329,7 +330,7 @@ fn test_confidential_non_tty_and_update_zero_flag() {
         &seed,
         "host h1 { ip 10.20.30.40 mac 00:50:56:11:22:33 }\n\
          host h2 { ip 10.20.30.50 mac 00:50:56:44:55:66 }\n\
-         compile { h1 -> h2 dns query qname \"internal.corp\" }\n",
+         capture { h1 -> h2 dns query qname \"internal.corp\" }\n",
     )
     .unwrap();
     assert!(
@@ -403,8 +404,8 @@ fn test_v4_streaming_120k_compile_reverse_show_and_broken_pipe() {
         &frasm_in,
         "host c { ipv4 10.50.0.1 mac 00:11:22:33:44:01 }\n\
          host s { ipv4 10.50.0.2 mac 00:11:22:33:44:02 }\n\
-         compile {\n\
-             iterate 120000 {\n\
+         capture {\n\
+             iterations 120000 {\n\
                  c -> s icmp echorequest wait 1ms\n\
              }\n\
          }\n",
@@ -461,18 +462,18 @@ fn test_v4_streaming_120k_compile_reverse_show_and_broken_pipe() {
     assert_eq!(finished.status.code(), Some(0));
 }
 
-/// Verifies mid-stream `maxmtu` errors leave no partial file and preserve pre-existing outputs,
+/// Verifies mid-stream `mtu` errors leave no partial file and preserve pre-existing outputs,
 /// and validates `--key` / `--save-key` CLI flag guards.
 #[test]
-fn test_v4_midstream_maxmtu_cleanup_and_keyfile_cli_guards() {
+fn test_v4_midstream_mtu_cleanup_and_keyfile_cli_guards() {
     let temp = TempDir::new("cleanup_keys");
     let bad_src = temp.join("mid_err.frasm");
     fs::write(
         &bad_src,
-        "config { maxmtu 68 }\n\
+        "config { mtu 68 }\n\
          host c { ipv4 10.0.0.1 }\n\
          host s { ipv4 10.0.0.2 }\n\
-         compile {\n\
+         capture {\n\
              c -> s udp payload \"ok\"\n\
              c -> s udp payload \"01234567890123456789012345678901234567890123456789\"\n\
          }\n",
@@ -551,7 +552,7 @@ fn test_v4_midstream_maxmtu_cleanup_and_keyfile_cli_guards() {
 }
 
 /// Verifies `frameassembly show stdlib/tcp.frasm` validates standalone libraries cleanly while
-/// `frameassembly stdlib/tcp.frasm -o <tmp.pcap>` still rejects missing `compile { ... }`.
+/// `frameassembly stdlib/tcp.frasm -o <tmp.pcap>` still rejects missing `capture { ... }`.
 #[test]
 fn test_cli_stdlib_library_show_and_compile_guard() {
     let stdlib_tcp = repo_root().join("stdlib/tcp.frasm");
@@ -564,7 +565,7 @@ fn test_cli_stdlib_library_show_and_compile_guard() {
     );
     let show_stdout = String::from_utf8_lossy(&show_out.stdout);
     assert!(
-        show_stdout.contains("Validated library") && show_stdout.contains("3 flow(s)"),
+        show_stdout.contains("Validated library") && show_stdout.contains("4 flow(s)"),
         "unexpected show output for stdlib/tcp.frasm: {show_stdout}"
     );
 
@@ -577,6 +578,104 @@ fn test_cli_stdlib_library_show_and_compile_guard() {
     ]);
     assert_ne!(comp_out.status.code(), Some(0));
     assert!(!out_pcap.exists());
+}
+
+/// Verifies `frameassembly new`, dotted-stem & implicit extension resolution, fail-closed
+/// ambiguity errors on `show`/`reverse`, and widened `show` ladder columns (`12`/`45`/118 dashes).
+#[test]
+fn test_cli_new_implicit_extensions_and_widened_show_ladder() {
+    let temp = TempDir::new("new_implicit");
+    let demo_stem = temp.join("demo");
+    let demo_frasm = temp.join("demo.frasm");
+    let demo_pcap = temp.join("demo.pcap");
+    let dotted_stem = temp.join("tls1.3");
+    let dotted_frasm = temp.join("tls1.3.frasm");
+
+    let new_ok = run_frameassembly(&["new", demo_stem.to_str().unwrap()]);
+    assert!(
+        new_ok.status.success(),
+        "{}",
+        String::from_utf8_lossy(&new_ok.stderr)
+    );
+    let tmpl = fs::read_to_string(&demo_frasm).unwrap();
+    assert!(tmpl.contains("// Documentation: https://frameassembly-lang.dev/learn"));
+    assert!(tmpl.contains("mtu 1500") && tmpl.contains("srcport 49152"));
+    assert!(tmpl.contains("capture {\n}"));
+    // Refuses overwrite and rejects `.pcap`/`.pcapng`.
+    assert!(
+        !run_frameassembly(&["new", demo_stem.to_str().unwrap()])
+            .status
+            .success()
+    );
+    assert!(
+        !run_frameassembly(&["new", temp.join("bad.pcap").to_str().unwrap()])
+            .status
+            .success()
+    );
+    assert!(
+        run_frameassembly(&["new", dotted_stem.to_str().unwrap()])
+            .status
+            .success()
+    );
+    assert!(dotted_frasm.is_file());
+
+    // Populate demo.frasm with IPv6 hosts so widened `Source -> Destination` stays aligned.
+    fs::write(
+        &demo_frasm,
+        "host c { ipv6 2001:db8::1 }\nhost s { ipv6 2001:db8::2 }\ncapture { c -> s icmp wait 12ms }\n",
+    )
+    .unwrap();
+    let show_out = run_frameassembly(&["show", demo_stem.to_str().unwrap()]);
+    assert!(
+        show_out.status.success(),
+        "{}",
+        String::from_utf8_lossy(&show_out.stderr)
+    );
+    let ladder = String::from_utf8_lossy(&show_out.stdout);
+    let divider = "-".repeat(118);
+    assert!(
+        ladder.contains(&divider),
+        "expected 118-dash divider in:\n{ladder}"
+    );
+    assert!(ladder.contains("Time (ms)   ") && ladder.contains("Source -> Destination"));
+
+    // Implicit compile output extension and reverse input/output extensions.
+    let comp = run_frameassembly(&[demo_stem.to_str().unwrap()]);
+    assert!(
+        comp.status.success(),
+        "{}",
+        String::from_utf8_lossy(&comp.stderr)
+    );
+    assert!(demo_pcap.is_file());
+    let rev_out_stem = temp.join("demo_rev");
+    let rev = run_frameassembly(&[
+        "reverse",
+        demo_stem.to_str().unwrap(),
+        rev_out_stem.to_str().unwrap(),
+    ]);
+    assert!(
+        rev.status.success(),
+        "{}",
+        String::from_utf8_lossy(&rev.stderr)
+    );
+    assert!(temp.join("demo_rev.frasm").is_file());
+
+    // Ambiguous stem (`dup.pcap` + `dup.pcapng`) fails closed listing both files.
+    let dup_stem = temp.join("dup");
+    fs::write(temp.join("dup.pcap"), b"").unwrap();
+    fs::write(temp.join("dup.pcapng"), b"").unwrap();
+    for args in [
+        ["show", dup_stem.to_str().unwrap()].as_slice(),
+        ["reverse", dup_stem.to_str().unwrap()].as_slice(),
+    ] {
+        let amb = run_frameassembly(args);
+        assert!(!amb.status.success());
+        let stderr = String::from_utf8_lossy(&amb.stderr);
+        assert!(
+            stderr.contains("dup.pcap") && stderr.contains("dup.pcapng"),
+            "expected both conflicting files in error for {args:?}, got:\n{stderr}"
+        );
+    }
 }
 
 /// Unix-specific tests for `install.sh`, Bash completion `COMPREPLY`, and hermetic `update`.
@@ -657,7 +756,7 @@ mod unix_tests {
         let temp = TempDir::new("bash_comp");
         fs::write(
             temp.join("demo.frasm"),
-            "host a { ip 10.0.0.1 }\ncompile {}\n",
+            "host a { ip 10.0.0.1 }\ncapture {}\n",
         )
         .unwrap();
         let out = Command::new(&bash_exe)

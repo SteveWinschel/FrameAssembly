@@ -78,8 +78,8 @@ fn assert_protocol_roundtrip(label: &str, frasm_src: &str, expected_kw: &str) ->
         reversed.frasm
     );
     assert!(
-        reversed.frasm.contains("compile {\n"),
-        "[{label}] reversed .frasm must contain inline compile block:\n{}",
+        reversed.frasm.contains("capture {\n"),
+        "[{label}] reversed .frasm must contain inline capture block:\n{}",
         reversed.frasm
     );
     if matches!(expected_kw, "vxlan" | "geneve") {
@@ -151,7 +151,7 @@ fn assert_dual_stack_roundtrip(label: &str, stmt_body: &str, expected_kw: &str) 
         "host h1 {{ ip 10.10.1.1 mac 00:11:22:33:44:01 }}\n\
          host h2 {{ ip 10.10.1.2 mac 00:11:22:33:44:02 }}\n\
          flow f(a, b) {{ a -> b {stmt_body} }}\n\
-         compile {{ f(h1, h2) }}\n"
+         capture {{ f(h1, h2) }}\n"
     );
     assert_protocol_roundtrip(&format!("{label}_ipv4"), &v4_src, expected_kw);
 
@@ -159,7 +159,7 @@ fn assert_dual_stack_roundtrip(label: &str, stmt_body: &str, expected_kw: &str) 
         "host h1 {{ ip 2001:db8:10::1 mac 00:11:22:33:44:01 }}\n\
          host h2 {{ ip 2001:db8:10::2 mac 00:11:22:33:44:02 }}\n\
          flow f(a, b) {{ a -> b {stmt_body} }}\n\
-         compile {{ f(h1, h2) }}\n"
+         capture {{ f(h1, h2) }}\n"
     );
     assert_protocol_roundtrip(&format!("{label}_ipv6"), &v6_src, expected_kw);
 }
@@ -513,7 +513,7 @@ fn test_all_206_protocols_zero_keyword_roundtrip_without_hexpayload() {
         let src = format!(
             "host h1 {{ ip 10.99.0.1 mac 00:11:22:33:44:01 }}\n\
              host h2 {{ ip 10.99.0.2 mac 00:11:22:33:44:02 }}\n\
-             compile {{ h1 -> h2 {stmt} }}\n"
+             capture {{ h1 -> h2 {stmt} }}\n"
         );
         let frasm = assert_protocol_roundtrip(&format!("zero_kw_{stmt}"), &src, expected_kw);
         if !matches!(stmt, "vxlan" | "geneve") && frasm.contains("hexpayload") {
@@ -542,7 +542,7 @@ fn test_all_206_protocols_zero_keyword_roundtrip_without_hexpayload() {
         let l2_mac_only_src = format!(
             "host s1 {{ mac 00:11:22:33:44:01 }}\n\
              host s2 {{ mac 00:11:22:33:44:02 }}\n\
-             compile {{ s1 -> s2 {kw} }}\n"
+             capture {{ s1 -> s2 {kw} }}\n"
         );
         let l2_frasm =
             assert_protocol_roundtrip(&format!("zero_kw_{kw}_mac_only"), &l2_mac_only_src, kw);
@@ -555,7 +555,7 @@ fn test_all_206_protocols_zero_keyword_roundtrip_without_hexpayload() {
         let src = format!(
             "host h1 {{ ip 2001:db8:99::1 mac 00:11:22:33:44:01 }}\n\
              host h2 {{ ip 2001:db8:99::2 mac 00:11:22:33:44:02 }}\n\
-             compile {{ h1 -> h2 {stmt} }}\n"
+             capture {{ h1 -> h2 {stmt} }}\n"
         );
         let frasm = assert_protocol_roundtrip(&format!("zero_kw_{stmt}"), &src, expected_kw);
         if !matches!(stmt, "vxlan" | "geneve") && frasm.contains("hexpayload") {
@@ -580,7 +580,7 @@ fn test_roundtrip_all_8_l2_protocols() {
             x <- y arp reply wait 5ms
             x -> y arp request gratuitous wait 5ms
         }
-        compile { f(a, b) }
+        capture { f(a, b) }
     "#;
     let frasm = assert_protocol_roundtrip("l2_arp_ipv4", arp_v4, "arp request");
     assert!(frasm.contains("arp reply") && frasm.contains("gratuitous"));
@@ -616,7 +616,7 @@ fn test_roundtrip_all_8_l2_protocols() {
             "host s1 {{ mac 00:11:22:33:44:01 }}\n\
              host s2 {{ mac 00:11:22:33:44:02 }}\n\
              flow f(a, b) {{ a -> b {stmt} }}\n\
-             compile {{ f(s1, s2) }}\n"
+             capture {{ f(s1, s2) }}\n"
         );
         assert_protocol_roundtrip(label, &src, kw);
     }
@@ -696,7 +696,7 @@ fn test_roundtrip_all_20_l3_protocols() {
             a -> b igmp query group 224.0.0.1
             a <- b igmp report group 239.1.2.3
         }
-        compile { f(h1, h2) }
+        capture { f(h1, h2) }
     "#;
     assert_protocol_roundtrip("l3_igmp_ipv4", igmp_src, "igmp query");
 
@@ -707,7 +707,7 @@ fn test_roundtrip_all_20_l3_protocols() {
             a -> b ndp neighborsolicit target 2001:db8:10::2
             a <- b ndp neighboradvert target 2001:db8:10::2
         }
-        compile { f(h1, h2) }
+        capture { f(h1, h2) }
     "#;
     assert_protocol_roundtrip("l3_ndp_ipv6", ndp_src, "ndp neighborsolicit");
 
@@ -718,7 +718,7 @@ fn test_roundtrip_all_20_l3_protocols() {
             a -> b mld query multicastaddr ff02::1
             a <- b mld report multicastaddr ff02::1:ff00:1
         }
-        compile { f(h1, h2) }
+        capture { f(h1, h2) }
     "#;
     assert_protocol_roundtrip("l3_mld_ipv6", mld_src, "mld query");
 }
@@ -831,7 +831,7 @@ fn test_roundtrip_l7_infra_snmp_and_telemetry_protocols() {
             c -> s dhcp discover xid 0x11223344 hostname "laptop01"
             c <- s dhcp offer xid 0x11223344 yiaddr 10.10.1.50 siaddr 10.10.1.1 subnetmask 255.255.255.0 router 10.10.1.1 dnsserver 8.8.8.8 leasetime 3600
         }
-        compile { f(client, server) }
+        capture { f(client, server) }
     "#;
     assert_protocol_roundtrip("l7_dhcp_ipv4", dhcpv4_src, "dhcp discover");
 
@@ -842,7 +842,7 @@ fn test_roundtrip_l7_infra_snmp_and_telemetry_protocols() {
             c -> s dhcp solicit xid 0x123456
             c <- s dhcp advertise xid 0x123456
         }
-        compile { f(client, server) }
+        capture { f(client, server) }
     "#;
     assert_protocol_roundtrip("l7_dhcp_ipv6", dhcpv6_src, "dhcp solicit");
 }
@@ -1015,7 +1015,7 @@ fn test_shadow_state_elision_and_wait_quantization_tcp_http_session() {
             c -> s tcp fin ack wait 1m
             c <- s tcp fin ack wait 10ms
         }
-        compile { web_lifecycle(client, server) }
+        capture { web_lifecycle(client, server) }
     "#;
 
     let frasm = assert_protocol_roundtrip("tcp_http_shadow_session", session_src, "http get");
@@ -1057,7 +1057,7 @@ fn test_reverse_pcap_reader_and_file_entrypoints() {
             x -> y dns query txid 0x1234 qname "example.org" qtype "a" wait 5ms
             x <- y dns response txid 0x1234 qname "example.org" qtype "a" rdata "93.184.216.34" wait 5ms
         }
-        compile { f(a, b) }
+        capture { f(a, b) }
     "#;
     let orig_frames = compile_frames(src);
     let pcap_bytes = serialize_pcapng(&orig_frames).expect("serialize pcapng");
@@ -1134,7 +1134,7 @@ fn test_roundtrip_10_new_l2_protocols() {
         let src = format!(
             "host s1 {{ mac 00:11:22:33:44:01 }}\n\
              host s2 {{ mac 00:11:22:33:44:02 }}\n\
-             compile {{ s1 -> s2 {stmt} }}\n"
+             capture {{ s1 -> s2 {stmt} }}\n"
         );
         assert_protocol_roundtrip(label, &src, kw);
     }
@@ -1220,7 +1220,7 @@ fn test_roundtrip_11_new_l3_protocols() {
     let srv6_src = r#"
         host r1 { ip 2001:db8:20::1 mac 00:11:22:33:44:01 }
         host r2 { ip 2001:db8:20::2 mac 00:11:22:33:44:02 }
-        compile {
+        capture {
             r1 -> r2 srv6 nextheader 58 segleft 1 tag 0x1234 sid 2001:db8:20::10 sid 2001:db8:20::20
         }
     "#;
@@ -1544,7 +1544,7 @@ fn test_roundtrip_waves2_4_protocols_with_modifiers_and_upgrades() {
         let src = format!(
             "host s1 {{ mac 00:11:22:33:44:01 }}\n\
              host s2 {{ mac 00:11:22:33:44:02 }}\n\
-             compile {{ s1 -> s2 {stmt} }}\n"
+             capture {{ s1 -> s2 {stmt} }}\n"
         );
         assert_protocol_roundtrip(label, &src, kw);
     }
@@ -1767,7 +1767,7 @@ fn test_classic_pcap_all_4_magic_variants_and_pcapng_tsresol() {
             x -> y icmp echorequest id 1 seq 1
             x <- y icmp echoreply id 1 seq 1
         }
-        compile { f(a, b) }
+        capture { f(a, b) }
         "#,
     );
     let f0 = frames[0].0.clone();
@@ -1896,7 +1896,7 @@ fn test_linktype_normalization_all_8_encapsulations() {
         host a { ip 10.1.1.1 mac 00:11:22:33:44:01 }
         host b { ip 10.1.1.2 mac 00:11:22:33:44:02 }
         flow f(x, y) { x -> y dns query txid 0x2222 qname "norm.example" qtype "a" }
-        compile { f(a, b) }
+        capture { f(a, b) }
         "#,
     )[0]
     .0
@@ -1908,7 +1908,7 @@ fn test_linktype_normalization_all_8_encapsulations() {
         host a { ip 2001:db8::1 mac 00:11:22:33:44:01 }
         host b { ip 2001:db8::2 mac 00:11:22:33:44:02 }
         flow f(x, y) { x -> y icmp echorequest id 99 seq 3 }
-        compile { f(a, b) }
+        capture { f(a, b) }
         "#,
     )[0]
     .0
@@ -2004,7 +2004,7 @@ fn test_ethernet_padding_and_fcs_trailer_stripping() {
             x -> y arp request
             x -> y vlan 100 icmp echorequest id 10 seq 1
         }
-        compile { f(a, b) }
+        capture { f(a, b) }
         "#,
     );
     let ipv4_tcp_syn = frames[0].0.clone();
@@ -2028,7 +2028,7 @@ fn test_ethernet_padding_and_fcs_trailer_stripping() {
         host a { ip 2001:db8::1 mac 00:11:22:33:44:01 }
         host b { ip 2001:db8::2 mac 00:11:22:33:44:02 }
         flow f(x, y) { x -> y ntp vn 4 mode 3 }
-        compile { f(a, b) }
+        capture { f(a, b) }
         "#,
     )[0]
     .0
@@ -2041,7 +2041,7 @@ fn test_ethernet_padding_and_fcs_trailer_stripping() {
         host a { mac 00:11:22:33:44:01 }
         host b { mac 00:11:22:33:44:02 }
         flow f(x, y) { x -> y eapol type start }
-        compile { f(a, b) }
+        capture { f(a, b) }
         "#,
     )[0]
     .0
@@ -2083,7 +2083,7 @@ fn test_encrypted_traffic_lossless_fallback_without_decryption() {
             a -> n snmp3 get user "legacy" engineid "80001f8880510002" engineboots 1 enginetime 99 auth md5 "md5secret123" priv des "dessecret123" oid 1.3.6.1.2.1.1.1.0 wait 5ms
             a -> n snmp3 trap user "authonly" engineid "80001f8880510003" auth sha512 "sha512secret" oid 1.3.6.1.2.1.1.3.0 wait 5ms
         }
-        compile { f(agent, nms) }
+        capture { f(agent, nms) }
     "#;
     let orig_snmp = compile_frames(snmp3_encrypted_src);
     let pcap_snmp = serialize_pcapng(&orig_snmp).expect("serialize snmp3 pcapng");
@@ -2104,7 +2104,7 @@ fn test_encrypted_traffic_lossless_fallback_without_decryption() {
             c -> s tcp psh ack srcport 12345 dstport 22 hexpayload "e491a75c82094b11d033fe87412299ab" wait 2ms
             c -> s udp srcport 51820 dstport 51820 hexpayload "04000000778899aabbccddeeff00112233445566778899" wait 2ms
         }
-        compile { f(client, server) }
+        capture { f(client, server) }
     "#;
     let orig_mix = compile_frames(encrypted_mix_src);
     let pcap_mix = serialize_pcapng(&orig_mix).expect("serialize encrypted mix pcapng");
@@ -2220,7 +2220,7 @@ fn test_linux_sll_bidirectional_two_host_preservation() {
         r#"
         host cli { ip 10.55.0.10 mac 00:11:22:33:44:10 }
         host srv { ip 10.55.0.20 mac 00:11:22:33:44:20 }
-        compile {
+        capture {
             cli -> srv dns query txid 0x1234 qname "any.example" qtype "a" wait 1ms
             cli <- srv dns response txid 0x1234 qname "any.example" qtype "a" rdata "10.55.0.99" wait 2ms
         }
@@ -2309,7 +2309,7 @@ fn test_multi_host_pcap_confidentiality_redact_and_recompile() {
     let sensitive_src = r#"
         host corp_cli { ip 172.29.88.14  mac d4:be:d9:77:88:14 }
         host corp_srv { ip 172.29.88.200 mac 00:50:56:99:88:c8 }
-        compile {
+        capture {
             corp_cli -> corp_srv vlan 777 lldp chassisid "core-sw-hq.secretcorp.internal" portid "Gi1/0/1" addr 172.29.88.200 comment "INC-99421" wait 1ms
             corp_cli <- corp_srv vlan 777 dns response txid 0x7777 flags 0x8580 qname "payroll-db.secretcorp.internal" qtype "a" rdata "172.29.88.200" wait 1ms
             corp_cli -> corp_srv vlan 777 tls clienthello sni "sso.secretcorp.internal" alpn "h2" wait 1ms
@@ -2380,7 +2380,7 @@ fn test_xorshift64_deterministic_reverse_truncation_and_mutation_no_panic() {
         host b { ip 10.77.0.2 mac 00:11:22:33:44:02 }
         host a6 { ip 2001:db8::1 mac 00:11:22:33:44:11 }
         host b6 { ip 2001:db8::2 mac 00:11:22:33:44:12 }
-        compile {
+        capture {
             a -> b vlan 10 dns query qname "fuzz.example" wait 1ms
             a -> b qinq 20 innervlan 30 tls clienthello sni "fuzz.example" wait 1ms
             a -> b mpls 500 bgp update nlri "10.0.0.0/8" wait 1ms
@@ -2494,7 +2494,7 @@ fn test_sharkd_all_519_zero_arg_protocols_zero_malformed() {
             ));
         }
     }
-    src.push_str("compile {\n");
+    src.push_str("capture {\n");
     let mut labels = Vec::with_capacity(ALL_PROTOCOLS.len());
     for (idx, meta) in ALL_PROTOCOLS.iter().enumerate() {
         if meta.keyword == "dof" {
@@ -2640,7 +2640,7 @@ fn test_confidential_redaction_reverse_roundtrip_all_five_categories() {
         host sw_a      { mac 00:0e:8c:aa:11:01 }
         host sw_b      { mac 01:80:c2:00:00:0e }
 
-        compile {
+        capture {
             sw_a -> sw_b lldp chassisid "core-dc1-sw01" sysname "core-dc1-sw01.internal.corp" portid "Gi1/0/48" wait 1ms
             sw_a -> sw_b cdp deviceid "edge-dc1-rtr01.internal.corp" portid "Eth0/1" wait 1ms
             client_a -> mcast_v4 mdns query qname "printer.internal.corp" qtype "a" wait 1ms
@@ -2806,7 +2806,7 @@ fn test_confidential_redaction_snmp3_usm_and_structured_identifiers() {
         host mgr      { ip 10.55.1.10 mac 00:1a:2b:3c:4d:10 }
         host dev      { ip 10.55.1.20 mac 00:1a:2b:3c:4d:20 }
         host mcast_l2 { mac 01:80:c2:00:00:0e }
-        compile {
+        capture {
             mgr -> dev snmp3 trap user "priv_ops" engineid "80001f888011223344" engineboots 2 enginetime 500 auth sha256 "AuthSecret99!" priv aes "PrivSecret88!" oid 1.3.6.1.6.3.1.1.5.3 varbind 1.3.6.1.2.1.1.5.0 string "prod-core-sw01" wait 1ms
             mgr -> dev dns response txid 0x1001 qname "mail.acme.internal" qtype "mx" rdata "10 mx.acme.internal" wait 1ms
             mgr -> dev doip vin "1HGCM82633A004352" wait 1ms
@@ -2927,7 +2927,7 @@ fn test_all_313_extended_protocols_zero_arg_roundtrip() {
         let src = format!(
             "host h1 {{ ip {ip_a} mac 02:11:22:33:44:01 }}\n\
              host h2 {{ ip {ip_b} mac 02:11:22:33:44:02 }}\n\
-             compile {{ h1 -> h2 {} }}\n",
+             capture {{ h1 -> h2 {} }}\n",
             meta.keyword
         );
         let _ =
@@ -2941,7 +2941,7 @@ fn test_confidential_redaction_extended_v380_protocols() {
     let source = r#"
 host h1 { ip 10.42.1.10 mac 00:50:56:11:22:33 }
 host h2 { ip 10.42.1.20 mac 00:50:56:44:55:66 }
-compile {
+capture {
     h1 -> h2 edp display "core-edge-1" info "rack-42" vlanname "prod-net"
     h1 -> h2 msnlb clusterip "10.42.1.99" hostip "10.42.1.10"
     h1 -> h2 fdp deviceid "foundry-core" portid "e1/1" software "08.0" platform "ICX"
@@ -3045,22 +3045,22 @@ fn part_b_check_fallbacks_and_fragments() {
     // 1. Standalone eth, llc, and rawip round-trip (no fake vlan 1 or udp fallback).
     assert_partb_wire_roundtrip(
         "partb_eth_custom",
-        "host a { mac 02:00:00:00:00:11 }\nhost b { mac 02:00:00:00:00:22 }\ncompile { a -> b eth ethertype 0x88b6 hexpayload \"deadbeef\" }",
+        "host a { mac 02:00:00:00:00:11 }\nhost b { mac 02:00:00:00:00:22 }\ncapture { a -> b eth ethertype 0x88b6 hexpayload \"deadbeef\" }",
         "eth ethertype 0x88b6",
     );
     assert_partb_wire_roundtrip(
         "partb_llc_snap",
-        "host a { mac 02:00:00:00:00:11 }\nhost b { mac 02:00:00:00:00:22 }\ncompile { a -> b llc dsap 0xaa ssap 0xaa ctrl 3 oui \"001122\" pid 0x88b6 hexpayload \"cafe\" }",
+        "host a { mac 02:00:00:00:00:11 }\nhost b { mac 02:00:00:00:00:22 }\ncapture { a -> b llc dsap 0xaa ssap 0xaa ctrl 3 oui \"001122\" pid 0x88b6 hexpayload \"cafe\" }",
         "snap oui \"001122\"",
     );
     assert_partb_wire_roundtrip(
         "partb_llc_raw",
-        "host a { mac 02:00:00:00:00:11 }\nhost b { mac 02:00:00:00:00:22 }\ncompile { a -> b llc dsap 0x06 ssap 0x06 ctrl 3 hexpayload \"cafe\" }",
+        "host a { mac 02:00:00:00:00:11 }\nhost b { mac 02:00:00:00:00:22 }\ncapture { a -> b llc dsap 0x06 ssap 0x06 ctrl 3 hexpayload \"cafe\" }",
         "llc dsap 6 ssap 6",
     );
     assert_partb_wire_roundtrip(
         "partb_rawip_custom",
-        "host a { ip 10.10.0.1 }\nhost b { ip 10.10.0.2 }\ncompile { a -> b rawip proto 254 hexpayload \"01020304\" }",
+        "host a { ip 10.10.0.1 }\nhost b { ip 10.10.0.2 }\ncapture { a -> b rawip proto 254 hexpayload \"01020304\" }",
         "rawip proto 254",
     );
 
@@ -3068,15 +3068,15 @@ fn part_b_check_fallbacks_and_fragments() {
     for (kw, src) in [
         (
             "icmp",
-            "host a { ip 10.10.0.1 }\nhost b { ip 10.10.0.2 }\ncompile { a -> b fragoffset 8 icmp hexpayload \"aabbccdd\" }",
+            "host a { ip 10.10.0.1 }\nhost b { ip 10.10.0.2 }\ncapture { a -> b fragoffset 8 icmp hexpayload \"aabbccdd\" }",
         ),
         (
             "gre",
-            "host a { ip 10.10.0.1 }\nhost b { ip 10.10.0.2 }\ncompile { a -> b fragoffset 8 gre hexpayload \"11223344\" }",
+            "host a { ip 10.10.0.1 }\nhost b { ip 10.10.0.2 }\ncapture { a -> b fragoffset 8 gre hexpayload \"11223344\" }",
         ),
         (
             "esp",
-            "host a { ip 10.10.0.1 }\nhost b { ip 10.10.0.2 }\ncompile { a -> b fragoffset 8 esp hexpayload \"55667788\" }",
+            "host a { ip 10.10.0.1 }\nhost b { ip 10.10.0.2 }\ncapture { a -> b fragoffset 8 esp hexpayload \"55667788\" }",
         ),
     ] {
         let rev = assert_partb_wire_roundtrip(&format!("partb_frag_{kw}"), src, kw);
@@ -3087,17 +3087,17 @@ fn part_b_check_fallbacks_and_fragments() {
     }
 
     // 3. 32-bit IPv6 Fragment ID round-trips; >65535 on IPv4 is rejected.
-    let v6_src = "host a { ip 2001:db8::1 }\nhost b { ip 2001:db8::2 }\ncompile { a -> b ipid 0x12345678 mf fragoffset 0 udp hexpayload \"aabb\" }";
+    let v6_src = "host a { ip 2001:db8::1 }\nhost b { ip 2001:db8::2 }\ncapture { a -> b ipid 0x12345678 mf fragoffset 0 udp hexpayload \"aabb\" }";
     assert_partb_wire_roundtrip("partb_v6_ipid32", v6_src, "ipid 0x12345678");
     let v4_bad =
-        "host a { ip 10.0.0.1 }\nhost b { ip 10.0.0.2 }\ncompile { a -> b ipid 0x12345678 udp }";
+        "host a { ip 10.0.0.1 }\nhost b { ip 10.0.0.2 }\ncapture { a -> b ipid 0x12345678 udp }";
     assert!(
         parse_program(v4_bad).is_err(),
         "IPv4 ipid > 65535 must fail validation"
     );
 
     // 4. u64 nanosecond wait precision (> 4.29s without lossy rounding).
-    let long_wait_src = "host a { ip 10.0.0.1 }\nhost b { ip 10.0.0.2 }\ncompile { a -> b icmp wait 5000000001ns\n a <- b icmp }";
+    let long_wait_src = "host a { ip 10.0.0.1 }\nhost b { ip 10.0.0.2 }\ncapture { a -> b icmp wait 5000000001ns\n a <- b icmp }";
     let long_frames = compile_frames(long_wait_src);
     let long_cap = serialize_pcapng(&long_frames).unwrap();
     let long_rev = reverse_pcap_bytes(&long_cap).unwrap();
@@ -3108,7 +3108,7 @@ fn part_b_check_fallbacks_and_fragments() {
     );
 
     // 5. OS NIC TX CHECKSUM_PARTIAL offload seed normalization vs genuine badchecksum.
-    let mut tx_frame = compile_frames("host a { ip 10.0.0.1 }\nhost b { ip 10.0.0.2 }\ncompile { a -> b tcp psh ack payload \"hello\" }")[0].0.clone();
+    let mut tx_frame = compile_frames("host a { ip 10.0.0.1 }\nhost b { ip 10.0.0.2 }\ncapture { a -> b tcp psh ack payload \"hello\" }")[0].0.clone();
     let tcp_off = 34usize;
     let partial = !frameassembly::packet::l4_pseudo_checksum(
         "10.0.0.1".parse().unwrap(),
@@ -3227,7 +3227,7 @@ fn part_b_check_tso_split() {
 fn part_b_check_warnings_and_linktypes() {
     // 9. Out-of-order timestamp & snaplen-truncation warnings.
     let f1 =
-        compile_frames("host a { ip 10.0.0.1 }\nhost b { ip 10.0.0.2 }\ncompile { a -> b icmp }")
+        compile_frames("host a { ip 10.0.0.1 }\nhost b { ip 10.0.0.2 }\ncapture { a -> b icmp }")
             [0]
         .0
         .clone();
@@ -3294,7 +3294,7 @@ fn part_b_check_warnings_and_linktypes() {
     let mut ppp_hdlc_data = vec![0xFF, 0x03, 0x00, 0x21];
     ppp_hdlc_data.extend_from_slice(&ipv4_pkt);
 
-    let pppoe_raw = compile_frames("host a { mac 02:00:00:00:00:01 }\nhost b { mac 02:00:00:00:00:02 }\ncompile { a -> b lcp }")[0].0[14..].to_vec();
+    let pppoe_raw = compile_frames("host a { mac 02:00:00:00:00:01 }\nhost b { mac 02:00:00:00:00:02 }\ncapture { a -> b lcp }")[0].0[14..].to_vec();
 
     let mut chdlc_data = vec![0x0F, 0x00, 0x08, 0x00];
     chdlc_data.extend_from_slice(&ipv4_pkt);
@@ -3494,7 +3494,7 @@ fn test_all_32_port_collision_groups_roundtrip() {
         let src = format!(
             "host h1 {{ ip 10.88.0.1 mac 02:11:22:33:44:01 }}\n\
              host h2 {{ ip 10.88.0.2 mac 02:11:22:33:44:02 }}\n\
-             compile {{ h1 -> h2 {stmt} }}\n"
+             capture {{ h1 -> h2 {stmt} }}\n"
         );
         let _ = assert_protocol_roundtrip(&format!("coll_{expected_kw}"), &src, expected_kw);
     }
@@ -3512,7 +3512,7 @@ fn test_multi_idb_pcapng_mctp_roundtrip_and_classic_pcap_rejection() {
     let mixed_src = r#"
         host h1 { ip 10.77.0.1 mac 02:11:22:33:44:01 }
         host h2 { ip 10.77.0.2 mac 02:11:22:33:44:02 }
-        compile {
+        capture {
             h1 -> h2 mctp dsteid 20 srceid 21 msgtype 0x7e
             h1 -> h2 dns qname "example.test"
             h1 -> h2 mctpc cmd 0x04
@@ -3587,7 +3587,7 @@ fn test_multi_idb_pcapng_mctp_roundtrip_and_classic_pcap_rejection() {
     let mctp_only_src = r#"
         host bmc { mac 02:00:00:00:00:01 }
         host nic { mac 02:00:00:00:00:02 }
-        compile { bmc -> nic pldm }
+        capture { bmc -> nic pldm }
     "#;
     let (only_frames, only_hosts) = frameassembly::backend::compile_program_with_metadata(
         &parse_program(mctp_only_src).unwrap(),
@@ -3638,18 +3638,18 @@ fn test_tls_pqc_keyshare_groups_roundtrip_and_sharkd() {
     let mut src = String::from(
         "host c { ip 10.66.0.1 mac 02:11:22:33:44:01 }\n\
          host s { ip 10.66.0.2 mac 02:11:22:33:44:02 }\n\
-         compile {\n",
+         capture {\n",
     );
     for (name, gid, ch_len, sh_len) in groups {
         let ch_src = format!(
             "host c {{ ip 10.66.0.1 mac 02:11:22:33:44:01 }}\n\
              host s {{ ip 10.66.0.2 mac 02:11:22:33:44:02 }}\n\
-             compile {{ c -> s tls clienthello sni \"pqc.example\" keyshare {name} }}\n"
+             capture {{ c -> s tls clienthello sni \"pqc.example\" keyshare {name} }}\n"
         );
         let sh_src = format!(
             "host c {{ ip 10.66.0.1 mac 02:11:22:33:44:01 }}\n\
              host s {{ ip 10.66.0.2 mac 02:11:22:33:44:02 }}\n\
-             compile {{ s -> c tls serverhello keyshare {name} }}\n"
+             capture {{ s -> c tls serverhello keyshare {name} }}\n"
         );
         let ch_frames = compile_frames(&ch_src);
         let sh_frames = compile_frames(&sh_src);
@@ -3687,7 +3687,7 @@ fn test_tls_pqc_keyshare_groups_roundtrip_and_sharkd() {
     }
     src.push_str("}\n");
 
-    let bad_src = "host c { ip 10.66.0.1 }\nhost s { ip 10.66.0.2 }\ncompile { c -> s tls clienthello keyshare secp384r1mlkem768 }\n";
+    let bad_src = "host c { ip 10.66.0.1 }\nhost s { ip 10.66.0.2 }\ncapture { c -> s tls clienthello keyshare secp384r1mlkem768 }\n";
     assert!(
         parse_program(bad_src).is_err(),
         "invalid keyshare secp384r1mlkem768 must fail validation"
@@ -3754,7 +3754,7 @@ fn test_gopherplus_afp_validation_and_dnp3_hsms_glbp_fixes() {
     let dnp3_frames = compile_frames(
         "host h1 { ip 10.1.0.1 mac 02:11:22:33:44:01 }\n\
          host h2 { ip 10.1.0.2 mac 02:11:22:33:44:02 }\n\
-         compile { h1 -> h2 dnp3 read }\n",
+         capture { h1 -> h2 dnp3 read }\n",
     );
     let tcp_off = 14 + 20 + 20;
     let dnp3_pay = &dnp3_frames[0].0[tcp_off..];
@@ -3762,7 +3762,7 @@ fn test_gopherplus_afp_validation_and_dnp3_hsms_glbp_fixes() {
 
     // HSMS defaults to secondary SEMI E37 port 5001 (avoids stock Wireshark 5000 RSL and 5500 VNC clashes).
     let hsms_frames = compile_frames(
-        "host h1 { ip 10.1.0.1 }\nhost h2 { ip 10.1.0.2 }\ncompile { h1 -> h2 hsms }\n",
+        "host h1 { ip 10.1.0.1 }\nhost h2 { ip 10.1.0.2 }\ncapture { h1 -> h2 hsms }\n",
     );
     assert_eq!(
         u16::from_be_bytes([hsms_frames[0].0[36], hsms_frames[0].0[37]]),
@@ -3771,7 +3771,7 @@ fn test_gopherplus_afp_validation_and_dnp3_hsms_glbp_fixes() {
 
     // GLBP defaults to srcport 3222, dstport 3222, ttl 1 while preserving explicit unicast dst_ip.
     let glbp_frames = compile_frames(
-        "host h1 { ip 10.1.0.1 }\nhost h2 { ip 10.1.0.2 }\ncompile { h1 -> h2 glbp }\n",
+        "host h1 { ip 10.1.0.1 }\nhost h2 { ip 10.1.0.2 }\ncapture { h1 -> h2 glbp }\n",
     );
     assert_eq!(glbp_frames[0].0[22], 1); // TTL
     assert_eq!(&glbp_frames[0].0[30..34], &[10, 1, 0, 2]);
@@ -3786,8 +3786,8 @@ fn test_gopherplus_afp_validation_and_dnp3_hsms_glbp_fixes() {
 
     // Semantic validation rejects byte-identical shadowing inputs on gopherplus and afp.
     for bad in [
-        "host a { ip 10.0.0.1 }\nhost b { ip 10.0.0.2 }\ncompile { a -> b gopherplus plusflag \"alt\" }\n",
-        "host a { ip 10.0.0.1 }\nhost b { ip 10.0.0.2 }\ncompile { a -> b afp dsicmd 1 }\n",
+        "host a { ip 10.0.0.1 }\nhost b { ip 10.0.0.2 }\ncapture { a -> b gopherplus plusflag \"alt\" }\n",
+        "host a { ip 10.0.0.1 }\nhost b { ip 10.0.0.2 }\ncapture { a -> b afp dsicmd 1 }\n",
     ] {
         assert!(
             parse_program(bad).is_err(),
@@ -3809,13 +3809,13 @@ fn test_all_1175_zero_arg_bitexact_idempotent_and_dual_transport() {
             format!(
                 "host a {{ ip 2001:db8:42:{idx:x}::1 mac 02:aa:00:00:00:01 }}\n\
                  host b {{ ip 2001:db8:42:{idx:x}::2 mac 02:aa:00:00:00:02 }}\n\
-                 compile {{ a -> b {kw} }}\n"
+                 capture {{ a -> b {kw} }}\n"
             )
         } else {
             format!(
                 "host a {{ ip 10.42.0.1 mac 02:aa:00:00:00:01 }}\n\
                  host b {{ ip 10.42.0.2 mac 02:aa:00:00:00:02 }}\n\
-                 compile {{ a -> b {kw} }}\n"
+                 capture {{ a -> b {kw} }}\n"
             )
         };
         let prog1 = parse_program(&src1).unwrap_or_else(|e| panic!("parse1 failed for {kw}: {e}"));
@@ -3885,7 +3885,7 @@ fn test_all_1175_zero_arg_bitexact_idempotent_and_dual_transport() {
     let dual_and_mods_src = "\
 host a { ip 10.50.0.1 mac 02:bb:00:00:00:01 }
 host b { ip 10.50.0.2 mac 02:bb:00:00:00:02 }
-compile {
+capture {
     a -> b dlt sessionid 42 appid \"TEST\" ctxid \"MAIN\" ecuid \"ECU2\" wait 1ms
     a -> b dlt transport tcp sessionid 42 appid \"TEST\" ctxid \"MAIN\" wait 1ms
     a -> b doirp transport tcp wait 1ms
@@ -3948,7 +3948,7 @@ compile {
     let hopopt_src = "\
 host a { ip 2001:db8:55::1 mac 02:bb:00:00:00:01 }
 host b { ip 2001:db8:55::2 mac 02:bb:00:00:00:02 }
-compile { a -> b hopopt optdata \"0102\" }
+capture { a -> b hopopt optdata \"0102\" }
 ";
     let hprog = parse_program(hopopt_src).expect("hopopt parse");
     let (hframes, hhosts) = compile_program_with_metadata(&hprog).expect("hopopt compile");
@@ -4019,10 +4019,10 @@ fn test_security_alerts_41_to_44_regressions() {
 
     // #42: Kerberos principal with consecutive slashes must encode empty segments as zero-length strings.
     let krb_simple = compile_frames(
-        "host a { ip 10.0.0.1 }\nhost b { ip 10.0.0.2 }\ncompile { a -> b kerberos cname \"svc/EXAMPLE.COM\" }\n",
+        "host a { ip 10.0.0.1 }\nhost b { ip 10.0.0.2 }\ncapture { a -> b kerberos cname \"svc/EXAMPLE.COM\" }\n",
     );
     let krb_empty_seg = compile_frames(
-        "host a { ip 10.0.0.1 }\nhost b { ip 10.0.0.2 }\ncompile { a -> b kerberos cname \"svc//EXAMPLE.COM\" }\n",
+        "host a { ip 10.0.0.1 }\nhost b { ip 10.0.0.2 }\ncapture { a -> b kerberos cname \"svc//EXAMPLE.COM\" }\n",
     );
     // Adding one empty GeneralString (tag 0x1B + len 0x00) plus 1 extra slash adds <= 4 bytes, never full principal length.
     assert!(
@@ -4033,7 +4033,7 @@ fn test_security_alerts_41_to_44_regressions() {
     // #43: Backend cumulative 300 MiB budget cap across frame + comment bytes.
     let big_payload = "A".repeat(55_000);
     let big_src = format!(
-        "host a {{ ip 10.0.0.1 }}\nhost b {{ ip 10.0.0.2 }}\ncompile {{ repeat 6000 {{ a -> b udp payload \"{big_payload}\" }} }}\n"
+        "host a {{ ip 10.0.0.1 }}\nhost b {{ ip 10.0.0.2 }}\ncapture {{ copies 6000 {{ a -> b udp payload \"{big_payload}\" }} }}\n"
     );
     let big_prog = parse_program(&big_src).expect("parse budget test program");
     let big_err = compile_program(&big_prog).expect_err("budget cap must reject >300 MiB output");
@@ -4048,7 +4048,7 @@ fn test_security_alerts_41_to_44_regressions() {
     for idx in 1..=70 {
         deep_src.push_str(&format!("flow f{idx}() {{ f{}() }}\n", idx - 1));
     }
-    deep_src.push_str("compile { f70() }\n");
+    deep_src.push_str("capture { f70() }\n");
     assert!(
         parse_program(&deep_src).is_err(),
         "deep flow chain (>64) must fail validation cleanly"

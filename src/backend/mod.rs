@@ -1,12 +1,14 @@
 //! Deterministic backend evaluation and `.pcap` / `PCAPNG` wire packet emission engine.
 //!
-//! This module evaluates a validated [`Program`] AST, materializes `random` host addresses and
-//! MAC alias chains upfront, applies 5-tier `default*` precedence with `perhost`/`perconnection`/
-//! `perpacket` scoping, handles `repeat` (exact byte + `wait` replay), `iterate` (stateful
-//! re-execution), and `sweep` (ascending/descending single-range expansion), enforces `maxmtu`
-//! without silent splitting, maintains bounded transport-scoped port and TCP/SCTP state machines,
-//! and emits nanosecond-precision wire frames via [`FrameSink`], [`compile_program_with_options`],
-//! and [`stream_program_to_capture_file`].
+//! This module evaluates a validated [`Program`] AST, materializes `random` host addresses (from
+//! coherent LAN default pools `10.0.0.0/24` and `fd00::/64` or explicit CIDRs) and MAC alias
+//! chains upfront, applies 4-tier `defaults {}` precedence with `host`/`session`/`packet` scoping,
+//! handles `copies` (exact byte + `wait` replay), `iterations` (stateful re-execution), direct
+//! single `a..b` ranges (ascending/descending), standalone `wait` timing deltas, `protocol`
+//! parameter lowering, and `mtu` enforcement without silent splitting, maintains bounded
+//! transport-scoped port (`49152` default) and TCP/SCTP state machines, and emits
+//! nanosecond-precision wire frames via [`FrameSink`], [`compile_program_with_options`], and
+//! [`stream_program_to_capture_file`].
 
 use crate::ast::field_bag::{FieldVal, apply_field_mod};
 use crate::ast::*;
@@ -34,8 +36,8 @@ use l2_l3_dispatch::{
 };
 use l7_dispatch::build_l7_packet_payload;
 use rng::{
-    RngState, default_os_seed, usable_ipv4_bounds, usable_ipv4_pool_size, usable_ipv6_bounds,
-    usable_ipv6_pool_size,
+    RngState, default_ipv4_cidr, default_ipv6_cidr, default_os_seed, usable_ipv4_bounds,
+    usable_ipv4_pool_size, usable_ipv6_bounds, usable_ipv6_pool_size,
 };
 use state::{
     Canonical4Tuple, DEFAULT_SRC_PORT, EndpointPairPorts, PortPairKey, PortQuery,
@@ -51,9 +53,9 @@ pub const MAX_EMITTED_FRAMES: usize = 100_000;
 /// Maximum cumulative compiled frame + comment bytes emitted by bounded in-memory compilations (`300 MiB`).
 const MAX_COMPILED_TOTAL_BYTES: usize = 300 * 1024 * 1024;
 
-/// Maximum pass-1 template cache retained in RAM for `repeat` replay (`16 MiB`).
+/// Maximum pass-1 template cache retained in RAM for `copies` replay (`16 MiB`).
 ///
-/// Blocks whose pass-1 output exceeds this threshold snapshot `(ExecutionState, RngState)` and
+/// Blocks whose pass-1 output exceeds this threshold snapshot `(ExecutionMaps, RngState)` and
 /// deterministically re-stream passes `2..=N` in bounded RAM.
 const REPEAT_CACHE_LIMIT_BYTES: usize = 16 * 1024 * 1024;
 
@@ -63,14 +65,14 @@ const MAX_FLOW_DEPTH: usize = 64;
 /// Default capture start epoch in Unix seconds (`2023-11-14T22:13:20Z`).
 const DEFAULT_CAPTURE_START_SEC: u64 = 1_700_000_000;
 
-/// Default post-packet interval (`10ms`) when no `wait` or `defaultwait` is configured.
+/// Default post-packet interval (`10ms`) when no `wait` or `defaults { wait }` is configured.
 const DEFAULT_WAIT_NS: u64 = 10_000_000;
 
-/// Default upper bound (`10ms`) for `wait random` when `randomwait` is omitted.
-const DEFAULT_RANDOM_WAIT_MAX_NS: u64 = 10_000_000;
+/// Default inclusive wait range (`0..=10ms`) for `wait random` when `random { wait }` is omitted.
+const DEFAULT_RANDOM_WAIT_RANGE_NS: (u64, u64) = (0, 10_000_000);
 
-/// Default exact byte length (`64`) for `payload random` when `randompayloadlength` is omitted.
-const DEFAULT_RANDOM_PAYLOAD_LEN: usize = 64;
+/// Default inclusive byte-length range (`64..=64`) for `payload random` when `random { payload }` is omitted.
+const DEFAULT_RANDOM_PAYLOAD_RANGE: (usize, usize) = (64, 64);
 
 /// Default IPv4 TTL / IPv6 Hop Limit fallback.
 const DEFAULT_TTL: u8 = 64;
@@ -181,24 +183,26 @@ pub(crate) enum BoundArg<'a> {
     Hex(Vec<u8>),
     /// Borrowed SNMP OID string slice.
     Oid(&'a str),
+    /// Resolved protocol keyword bound to a `protocol`-typed flow parameter.
+    Protocol(Protocol),
 }
 
-/// Identifier distinguishing the five `config { default* }` directive families.
+/// Identifier distinguishing the five `config { defaults { ... } }` directive families.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 enum DefaultKind {
-    /// Post-packet delay (`defaultwait`).
+    /// Post-packet delay (`defaults { wait }`).
     Wait,
-    /// IPv4 TTL / IPv6 Hop Limit (`defaultttl`).
+    /// IPv4 TTL / IPv6 Hop Limit (`defaults { ttl }`).
     Ttl,
-    /// Default ephemeral client source port (`defaultsrcport`).
+    /// Default ephemeral client source port (`defaults { srcport }`).
     SrcPort,
-    /// Default TCP receive window (`defaultwindow`).
+    /// Default TCP receive window (`defaults { win | window }`).
     Window,
-    /// Default IPv4 Identification field (`defaultipid`).
+    /// Default IPv4 Identification field (`defaults { ipid }`).
     Ipid,
 }
 
-/// Scoping key for `default* random perconnection`.
+/// Scoping key for `defaults { ... random session }`.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 enum PerConnKey {
     /// L4 port-bearing traffic keyed by transport class and canonical sorted 4-tuple.
@@ -232,7 +236,7 @@ enum PerConnKey {
     },
 }
 
-/// Cloneable mutable execution tables snapshotted only when a `repeat` block overflows `16 MiB`.
+/// Cloneable mutable execution tables snapshotted only when a `copies` block overflows `16 MiB`.
 #[derive(Debug, Clone, Default)]
 struct ExecutionMaps {
     /// Per-(host-pair, transport) active port inheritance state.
@@ -247,15 +251,15 @@ struct ExecutionMaps {
     sctp_associations: HashMap<Canonical4Tuple, SctpAssocState>,
     /// FIFO insertion order backing bounded eviction for `sctp_associations`.
     sctp_order: VecDeque<Canonical4Tuple>,
-    /// Cached `default* random perhost` values keyed by `(DefaultKind, host_decl_idx)`.
+    /// Cached `defaults { ... random host }` values keyed by `(DefaultKind, host_decl_idx)`.
     per_host_defaults: HashMap<(DefaultKind, usize), u64>,
-    /// Cached `default* random perconnection` values keyed by `(DefaultKind, PerConnKey)`.
+    /// Cached `defaults { ... random session }` values keyed by `(DefaultKind, PerConnKey)`.
     per_conn_defaults: HashMap<(DefaultKind, PerConnKey), u64>,
     /// FIFO insertion order backing bounded eviction for `per_conn_defaults`.
     per_conn_order: VecDeque<(DefaultKind, PerConnKey)>,
 }
 
-/// One pass-1 wire frame cached for `repeat` byte- and timing-identical replay.
+/// One pass-1 wire frame cached for `copies` byte- and timing-identical replay.
 #[derive(Debug, Clone)]
 struct RepeatTemplateFrame {
     /// Exact serialized frame bytes from pass 1.
@@ -268,20 +272,26 @@ struct RepeatTemplateFrame {
     protocol: Protocol,
     /// Exact post-frame delay in nanoseconds applied during pass 1.
     wait_after_ns: u64,
+    /// Whether `wait_after_ns` came from an implicit default wait (replaceable by standalone `wait`).
+    was_implicit: bool,
 }
 
-/// Active pass-1 template buffer for a single enclosing `repeat` block (`count > 1`).
+/// Active pass-1 template buffer for a single enclosing `copies` block (`count > 1`).
 #[derive(Debug, Default)]
 struct RepeatCapture {
     /// Cached frames captured during pass 1 while `cached_bytes <= REPEAT_CACHE_LIMIT_BYTES`.
     frames: Vec<RepeatTemplateFrame>,
+    /// Leading standalone `wait` duration accumulated before the first emitted frame in pass 1.
+    leading_wait_ns: u64,
+    /// Whether a standalone `wait` appeared before pass 1 emitted its first frame.
+    has_leading_wait: bool,
     /// Cumulative bytes currently held in `frames`.
     cached_bytes: usize,
     /// Set once pass 1 exceeds `16 MiB`; clears `frames` and triggers snapshot re-streaming.
     overflowed: bool,
 }
 
-/// Mutable compiler state threaded across recursive `compile`, `flow`, `repeat`, `iterate`, and `sweep`.
+/// Mutable compiler state threaded across recursive `capture`, `flow`, `copies`, `iterations`, and `wait`.
 struct ExecutionState<'a> {
     /// Reference to the root [`Program`] for `config` defaults and limits.
     program: &'a Program<'a>,
@@ -295,13 +305,15 @@ struct ExecutionState<'a> {
     flows: &'a HashMap<String, &'a FlowDef<'a>>,
     /// Monotonic simulated wire clock in nanoseconds.
     current_time_ns: u64,
+    /// Implicit default wait appended after the immediately preceding packet, if any.
+    last_implicit_wait_ns: Option<u64>,
     /// Active deterministic PRNG state.
     rng: RngState,
     /// Cloneable connection/default state tables.
     maps: ExecutionMaps,
     /// Per-compile SNMPv3 USM localized-key cache avoiding repeated 1 MiB key-stretching loops.
     snmp_usm_cache: SnmpUsmKeyCache,
-    /// Active pass-1 capture buffers for enclosing `repeat` blocks.
+    /// Active pass-1 capture buffers for enclosing `copies` blocks.
     repeat_captures: Vec<RepeatCapture>,
     /// Total emitted frame count across the entire compile.
     emitted_count: u64,
@@ -328,7 +340,7 @@ pub(crate) fn err_msg(err: CompilerError) -> String {
 /// use frameassembly::backend::resolve_endpoint;
 /// use frameassembly::parser::parse_program;
 ///
-/// let prog = parse_program("host h1 { ip 10.0.0.1 }\ncompile { h1 -> h1 icmp }").unwrap();
+/// let prog = parse_program("host h1 { ip 10.0.0.1 }\ncapture { h1 -> h1 icmp }").unwrap();
 /// let mut env = HashMap::new();
 /// env.insert("h1", prog.hosts[0].clone());
 /// assert!(resolve_endpoint(&Argument::Variable("h1"), &env).is_ok());
@@ -554,126 +566,216 @@ const fn protocol_has_payload_dst_ip(protocol: Protocol) -> bool {
     protocol_has_payload_src_ip(protocol) || matches!(protocol, Protocol::Aodv)
 }
 
-/// Draws `count` distinct usable IPv4 addresses from `config.random_ipv4` (or default RFC 1918 pools).
-fn draw_distinct_random_ipv4(
-    count: usize,
-    cidr: Option<&CidrBlock>,
-    rng: &mut RngState,
-) -> Result<Vec<Ipv4Addr>, String> {
-    if count == 0 {
-        return Ok(Vec::new());
-    }
-    if let Some(block) = cidr {
-        let pool_size = usable_ipv4_pool_size(block)?;
-        if (count as u64) > pool_size {
-            return Err(alloc::format!(
-                "randomip pool {}/{} exhausted: cannot allocate {count} distinct random IPv4 hosts (only {pool_size} usable addresses)",
-                block.addr,
-                block.prefix_len
-            ));
-        }
-        let (first, last) = usable_ipv4_bounds(block)?;
-        // Avoid birthday-paradox stalls on dense small pools using partial Fisher-Yates.
-        if pool_size <= 65_536 && (count as u64) * 4 >= pool_size {
-            let mut pool: Vec<u32> = (first..=last).collect();
-            for i in 0..count {
-                let j = rng.next_range_u64(i as u64, (pool.len() - 1) as u64) as usize;
-                pool.swap(i, j);
-            }
-            return Ok(pool.into_iter().take(count).map(Ipv4Addr::from).collect());
-        }
-        let mut used = HashSet::with_capacity(count);
-        let mut out = Vec::with_capacity(count);
-        while out.len() < count {
-            let candidate = rng.next_usable_ipv4(block)?;
-            if used.insert(candidate) {
-                out.push(candidate);
-            }
-        }
-        return Ok(out);
-    }
-
-    let mut used = HashSet::with_capacity(count);
-    let mut out = Vec::with_capacity(count);
-    while out.len() < count {
-        let candidate = rng.next_default_ipv4();
-        if used.insert(candidate) {
-            out.push(candidate);
-        }
-    }
-    Ok(out)
+/// Returns `true` when `slot` expects an IPv4/IPv6 address (enabling `host -> IpAddr` extraction).
+fn is_ip_slot(slot: &str) -> bool {
+    matches!(
+        slot,
+        "rdata"
+            | "srcip"
+            | "dstip"
+            | "yiaddr"
+            | "ciaddr"
+            | "siaddr"
+            | "giaddr"
+            | "router"
+            | "dnsserver"
+            | "nexthop"
+            | "target"
+            | "spa"
+            | "tpa"
+            | "gateway"
+            | "addr"
+            | "bgpid"
+            | "lsrid"
+            | "nasip"
+            | "agentip"
+            | "ip"
+            | "ipv4"
+            | "ipv6"
+    )
 }
 
-/// Draws `count` distinct usable IPv6 addresses from `config.random_ipv6` (or default `fd00::/8`).
-fn draw_distinct_random_ipv6(
-    count: usize,
-    cidr: Option<&CidrBlock>,
+/// Allocates one distinct usable IPv4 address from `cidr`, tracking collisions globally in `used`
+/// and building a shuffled dense pool on demand for small subnets.
+fn allocate_distinct_v4(
+    cidr: &CidrBlock,
+    host_name: &str,
+    used: &mut HashSet<Ipv4Addr>,
+    dense_pools: &mut HashMap<CidrBlock, Vec<u32>>,
     rng: &mut RngState,
-) -> Result<Vec<Ipv6Addr>, String> {
-    if count == 0 {
-        return Ok(Vec::new());
+) -> Result<Ipv4Addr, String> {
+    let pool_size = usable_ipv4_pool_size(cidr)?;
+    let (first, last) = usable_ipv4_bounds(cidr)?;
+    if let Some(pool) = dense_pools.get_mut(cidr) {
+        while let Some(raw) = pool.pop() {
+            let ip = Ipv4Addr::from(raw);
+            if used.insert(ip) {
+                return Ok(ip);
+            }
+        }
+        return Err(alloc::format!(
+            "random ip pool {}/{} exhausted: cannot allocate distinct IPv4 address for host '{host_name}' (only {pool_size} usable addresses)",
+            cidr.addr,
+            cidr.prefix_len
+        ));
     }
-    if let Some(block) = cidr {
-        let pool_size = usable_ipv6_pool_size(block)?;
-        if (count as u128) > pool_size {
+    if pool_size <= 65_536 {
+        let mut pool: Vec<u32> = (first..=last)
+            .filter(|&raw| !used.contains(&Ipv4Addr::from(raw)))
+            .collect();
+        if pool.is_empty() {
             return Err(alloc::format!(
-                "randomip pool {}/{} exhausted: cannot allocate {count} distinct random IPv6 hosts (only {pool_size} usable addresses)",
-                block.addr,
-                block.prefix_len
+                "random ip pool {}/{} exhausted: cannot allocate distinct IPv4 address for host '{host_name}' (only {pool_size} usable addresses)",
+                cidr.addr,
+                cidr.prefix_len
             ));
         }
-        let (first, last) = usable_ipv6_bounds(block)?;
-        if pool_size <= 65_536 && (count as u128) * 4 >= pool_size {
-            let mut pool: Vec<u128> = (first..=last).collect();
-            for i in 0..count {
-                let j = rng.next_range_u64(i as u64, (pool.len() - 1) as u64) as usize;
-                pool.swap(i, j);
-            }
-            return Ok(pool.into_iter().take(count).map(Ipv6Addr::from).collect());
+        for i in (1..pool.len()).rev() {
+            let j = rng.next_range_u64(0, i as u64) as usize;
+            pool.swap(i, j);
         }
-        let mut used = HashSet::with_capacity(count);
-        let mut out = Vec::with_capacity(count);
-        while out.len() < count {
-            let candidate = rng.next_usable_ipv6(block)?;
-            if used.insert(candidate) {
-                out.push(candidate);
-            }
-        }
-        return Ok(out);
+        let chosen = pool.pop().map(Ipv4Addr::from).ok_or_else(|| {
+            alloc::format!(
+                "random ip pool {}/{} exhausted for host '{host_name}'",
+                cidr.addr,
+                cidr.prefix_len
+            )
+        })?;
+        used.insert(chosen);
+        dense_pools.insert(*cidr, pool);
+        return Ok(chosen);
     }
-
-    let mut used = HashSet::with_capacity(count);
-    let mut out = Vec::with_capacity(count);
-    while out.len() < count {
-        let candidate = rng.next_default_ipv6();
+    loop {
+        let candidate = rng.next_usable_ipv4(cidr)?;
         if used.insert(candidate) {
-            out.push(candidate);
+            return Ok(candidate);
         }
     }
-    Ok(out)
 }
 
-/// Resolves all declared hosts upfront: distinct random IPs, single-materialized random MACs,
-/// and cycle-checked `mac <other_host>` alias chains using `host_order_index` for auto-MACs.
+/// Allocates one distinct usable IPv6 address from `cidr`, tracking collisions globally in `used`
+/// and building a shuffled dense pool on demand for small subnets.
+fn allocate_distinct_v6(
+    cidr: &CidrBlock,
+    host_name: &str,
+    used: &mut HashSet<Ipv6Addr>,
+    dense_pools: &mut HashMap<CidrBlock, Vec<u128>>,
+    rng: &mut RngState,
+) -> Result<Ipv6Addr, String> {
+    let pool_size = usable_ipv6_pool_size(cidr)?;
+    let (first, last) = usable_ipv6_bounds(cidr)?;
+    if let Some(pool) = dense_pools.get_mut(cidr) {
+        while let Some(raw) = pool.pop() {
+            let ip = Ipv6Addr::from(raw);
+            if used.insert(ip) {
+                return Ok(ip);
+            }
+        }
+        return Err(alloc::format!(
+            "random ip pool {}/{} exhausted: cannot allocate distinct IPv6 address for host '{host_name}' (only {pool_size} usable addresses)",
+            cidr.addr,
+            cidr.prefix_len
+        ));
+    }
+    if pool_size <= 65_536 {
+        let mut pool: Vec<u128> = (first..=last)
+            .filter(|&raw| !used.contains(&Ipv6Addr::from(raw)))
+            .collect();
+        if pool.is_empty() {
+            return Err(alloc::format!(
+                "random ip pool {}/{} exhausted: cannot allocate distinct IPv6 address for host '{host_name}' (only {pool_size} usable addresses)",
+                cidr.addr,
+                cidr.prefix_len
+            ));
+        }
+        for i in (1..pool.len()).rev() {
+            let j = rng.next_range_u64(0, i as u64) as usize;
+            pool.swap(i, j);
+        }
+        let chosen = pool.pop().map(Ipv6Addr::from).ok_or_else(|| {
+            alloc::format!(
+                "random ip pool {}/{} exhausted for host '{host_name}'",
+                cidr.addr,
+                cidr.prefix_len
+            )
+        })?;
+        used.insert(chosen);
+        dense_pools.insert(*cidr, pool);
+        return Ok(chosen);
+    }
+    loop {
+        let candidate = rng.next_usable_ipv6(cidr)?;
+        if used.insert(candidate) {
+            return Ok(candidate);
+        }
+    }
+}
+
+/// Resolves all declared hosts upfront: distinct random IPs (allocating narrower per-host subnets
+/// before wider default pools), single-materialized random MACs, and cycle-checked
+/// `mac <other_host>` alias chains using dense-ranked `host_order_index` for auto-MACs.
 fn resolve_all_hosts<'a>(
     program: &'a Program<'a>,
     rng: &mut RngState,
 ) -> Result<Vec<ResolvedHost<'a>>, String> {
-    let mut rand_v4_count = 0usize;
-    let mut rand_v6_count = 0usize;
-    for host in &program.hosts {
+    let default_v4 = program.config.random_ipv4.unwrap_or_else(default_ipv4_cidr);
+    let default_v6 = program.config.random_ipv6.unwrap_or_else(default_ipv6_cidr);
+
+    let mut v4_requests: Vec<(u64, usize, CidrBlock)> = Vec::new();
+    let mut v6_requests: Vec<(u128, usize, CidrBlock)> = Vec::new();
+    for (decl_idx, host) in program.hosts.iter().enumerate() {
         match host.ip_spec {
-            Some(HostIpSpec::RandomV4) => rand_v4_count += 1,
-            Some(HostIpSpec::RandomV6) => rand_v6_count += 1,
-            _ => {}
+            Some(HostIpSpec::RandomDefaultV4) | Some(HostIpSpec::RandomV4) => {
+                v4_requests.push((usable_ipv4_pool_size(&default_v4)?, decl_idx, default_v4));
+            }
+            Some(HostIpSpec::RandomV6) => {
+                v6_requests.push((usable_ipv6_pool_size(&default_v6)?, decl_idx, default_v6));
+            }
+            Some(HostIpSpec::RandomSubnet(cidr)) => match cidr.addr {
+                IpAddr::V4(_) => {
+                    v4_requests.push((usable_ipv4_pool_size(&cidr)?, decl_idx, cidr));
+                }
+                IpAddr::V6(_) => {
+                    v6_requests.push((usable_ipv6_pool_size(&cidr)?, decl_idx, cidr));
+                }
+            },
+            Some(HostIpSpec::Literal(_)) | None => {}
         }
     }
-    let mut v4_iter =
-        draw_distinct_random_ipv4(rand_v4_count, program.config.random_ipv4.as_ref(), rng)?
-            .into_iter();
-    let mut v6_iter =
-        draw_distinct_random_ipv6(rand_v6_count, program.config.random_ipv6.as_ref(), rng)?
-            .into_iter();
+    // Allocate smallest subnets first (breaking ties by declaration order) so narrow per-host
+    // subnets are never starved by broader pool draws.
+    v4_requests.sort_unstable_by_key(|&(pool_size, decl_idx, _)| (pool_size, decl_idx));
+    v6_requests.sort_unstable_by_key(|&(pool_size, decl_idx, _)| (pool_size, decl_idx));
+
+    let mut assigned_ips: Vec<Option<IpAddr>> = vec![None; program.hosts.len()];
+    let mut used_v4: HashSet<Ipv4Addr> = HashSet::with_capacity(v4_requests.len());
+    let mut dense_v4: HashMap<CidrBlock, Vec<u32>> = HashMap::new();
+    for (_, decl_idx, cidr) in v4_requests {
+        let host_name = program.hosts[decl_idx].name;
+        let ip = allocate_distinct_v4(&cidr, host_name, &mut used_v4, &mut dense_v4, rng)?;
+        assigned_ips[decl_idx] = Some(IpAddr::V4(ip));
+    }
+    let mut used_v6: HashSet<Ipv6Addr> = HashSet::with_capacity(v6_requests.len());
+    let mut dense_v6: HashMap<CidrBlock, Vec<u128>> = HashMap::new();
+    for (_, decl_idx, cidr) in v6_requests {
+        let host_name = program.hosts[decl_idx].name;
+        let ip = allocate_distinct_v6(&cidr, host_name, &mut used_v6, &mut dense_v6, rng)?;
+        assigned_ips[decl_idx] = Some(IpAddr::V6(ip));
+    }
+
+    // Dense-rank `host_order_index` (tolerating 0- or 1-based producers) so auto-MACs number
+    // main-file hosts `1..=K` first, then imported hosts, independent of declaration order.
+    let mut rank_order: Vec<(usize, usize)> = program
+        .hosts
+        .iter()
+        .enumerate()
+        .map(|(decl_idx, host)| (host.host_order_index.unwrap_or(decl_idx), decl_idx))
+        .collect();
+    rank_order.sort_unstable();
+    let mut mac_rank = vec![0usize; program.hosts.len()];
+    for (rank, (_, decl_idx)) in rank_order.into_iter().enumerate() {
+        mac_rank[decl_idx] = rank;
+    }
 
     let mut resolved: Vec<ResolvedHost<'a>> = Vec::with_capacity(program.hosts.len());
     let mut lower_to_idx: HashMap<String, usize> = HashMap::with_capacity(program.hosts.len());
@@ -682,11 +784,11 @@ fn resolve_all_hosts<'a>(
     for (decl_idx, host) in program.hosts.iter().enumerate() {
         let mut def = host.clone();
         match host.ip_spec {
-            Some(HostIpSpec::RandomV4) => {
-                def.ip = v4_iter.next().map(IpAddr::V4);
-            }
-            Some(HostIpSpec::RandomV6) => {
-                def.ip = v6_iter.next().map(IpAddr::V6);
+            Some(HostIpSpec::RandomDefaultV4)
+            | Some(HostIpSpec::RandomV4)
+            | Some(HostIpSpec::RandomV6)
+            | Some(HostIpSpec::RandomSubnet(_)) => {
+                def.ip = assigned_ips[decl_idx];
             }
             Some(HostIpSpec::Literal(ip)) => {
                 def.ip = Some(ip);
@@ -705,7 +807,7 @@ fn resolve_all_hosts<'a>(
             }
             None => {}
         }
-        let mac_order_idx = host.host_order_index.unwrap_or(decl_idx);
+        let mac_order_idx = mac_rank[decl_idx];
         lower_to_idx.insert(host.name.to_ascii_lowercase(), decl_idx);
         resolved.push(ResolvedHost {
             host_def: def,
@@ -774,8 +876,10 @@ fn resolve_all_hosts<'a>(
 fn draw_default_random(kind: DefaultKind, config: &ConfigBlock<'_>, rng: &mut RngState) -> u64 {
     match kind {
         DefaultKind::Wait => {
-            let limit = config.random_wait_ns.unwrap_or(DEFAULT_RANDOM_WAIT_MAX_NS);
-            rng.next_range_u64(0, limit)
+            let range = config
+                .random_wait_ns
+                .unwrap_or(DEFAULT_RANDOM_WAIT_RANGE_NS);
+            rng.next_wait_ns(range)
         }
         DefaultKind::Ttl => u64::from(rng.next_range_u8(1, 255)),
         DefaultKind::SrcPort => u64::from(rng.next_range_u16(49_152, 65_535)),
@@ -784,25 +888,7 @@ fn draw_default_random(kind: DefaultKind, config: &ConfigBlock<'_>, rng: &mut Rn
     }
 }
 
-/// Selects the matching `DefaultRule` using Tier 2 (per-protocol) over Tier 4 (general).
-fn select_default_rule<T>(
-    rules: &[DefaultRule<T>],
-    protocol: Protocol,
-) -> (Option<&DefaultValueSpec<T>>, Option<&DefaultValueSpec<T>>) {
-    let per_proto = rules
-        .iter()
-        .rev()
-        .find(|rule| rule.protocol == Some(protocol))
-        .map(|rule| &rule.value);
-    let general = rules
-        .iter()
-        .rev()
-        .find(|rule| rule.protocol.is_none())
-        .map(|rule| &rule.value);
-    (per_proto, general)
-}
-
-/// Returns the built-in RFC protocol TTL rule (Tier 3), if any.
+/// Returns the built-in RFC protocol TTL rule (Tier 2), if any.
 fn builtin_protocol_ttl(protocol: Protocol, src_ip: IpAddr) -> Option<u8> {
     if matches!(protocol, Protocol::Ndp | Protocol::Vrrp | Protocol::Bfd)
         || (protocol == Protocol::Arp && src_ip.is_ipv6())
@@ -829,7 +915,7 @@ fn builtin_protocol_ttl(protocol: Protocol, src_ip: IpAddr) -> Option<u8> {
     }
 }
 
-/// Materializes a [`DefaultValueSpec`] honoring `perhost`, `perconnection`, and `perpacket` scoping.
+/// Materializes a [`DefaultValueSpec`] honoring `host`, `session`, and `packet` scoping.
 fn eval_default_spec<T: Copy + Into<u64>>(
     kind: DefaultKind,
     spec: &DefaultValueSpec<T>,
@@ -839,10 +925,10 @@ fn eval_default_spec<T: Copy + Into<u64>>(
 ) -> u64 {
     match spec {
         DefaultValueSpec::Fixed(v) => (*v).into(),
-        DefaultValueSpec::Random(RandomGranularity::PerPacket) => {
+        DefaultValueSpec::Random(RandomGranularity::Packet) => {
             draw_default_random(kind, &state.program.config, &mut state.rng)
         }
-        DefaultValueSpec::Random(RandomGranularity::PerHost) => {
+        DefaultValueSpec::Random(RandomGranularity::Host) => {
             let key = (kind, src_decl_idx);
             if let Some(&val) = state.maps.per_host_defaults.get(&key) {
                 val
@@ -852,7 +938,7 @@ fn eval_default_spec<T: Copy + Into<u64>>(
                 val
             }
         }
-        DefaultValueSpec::Random(RandomGranularity::PerConnection) => {
+        DefaultValueSpec::Random(RandomGranularity::Session) => {
             let key = (kind, conn_key);
             if let Some(&val) = state.maps.per_conn_defaults.get(&key) {
                 val
@@ -870,30 +956,21 @@ fn eval_default_spec<T: Copy + Into<u64>>(
     }
 }
 
-/// Resolves a `default*` value using the exact 5-tier precedence:
-/// `line > per-proto config > built-in proto rule > general config > built-in fallback`.
-#[allow(
-    clippy::too_many_arguments,
-    reason = "evaluates 5-tier default precedence with host and connection scoping without extra wrapper structs"
-)]
+/// Resolves a `config { defaults { ... } }` value using exact 4-tier precedence:
+/// `line > built-in RFC proto rule > defaults {} > built-in fallback`.
 fn resolve_default_value<T: Copy + Into<u64>>(
     kind: DefaultKind,
-    rules: &[DefaultRule<T>],
-    protocol: Protocol,
+    configured: Option<&DefaultValueSpec<T>>,
     builtin_proto_rule: Option<u64>,
     builtin_fallback: u64,
     src_decl_idx: usize,
     conn_key: PerConnKey,
     state: &mut ExecutionState<'_>,
 ) -> u64 {
-    let (per_proto, general) = select_default_rule(rules, protocol);
-    if let Some(spec) = per_proto {
-        return eval_default_spec(kind, spec, src_decl_idx, conn_key, state);
-    }
     if let Some(rule_val) = builtin_proto_rule {
         return rule_val;
     }
-    if let Some(spec) = general {
+    if let Some(spec) = configured {
         return eval_default_spec(kind, spec, src_decl_idx, conn_key, state);
     }
     builtin_fallback
@@ -931,8 +1008,9 @@ fn draw_random_for_slot(
             BoundArg::Int(i128::from(rng.next_range_u16(0, u16::MAX)))
         }
         "srcmac" | "dstmac" | "chaddr" => BoundArg::Mac(rng.next_mac_local_unicast()),
-        "srcip" | "dstip" | "ciaddr" | "yiaddr" | "siaddr" | "router" | "dnsserver" | "nexthop"
-        | "bgpid" | "lsrid" | "gateway" => {
+        "srcip" | "dstip" | "ciaddr" | "yiaddr" | "siaddr" | "giaddr" | "router" | "dnsserver"
+        | "nexthop" | "bgpid" | "lsrid" | "gateway" | "target" | "spa" | "tpa" | "addr"
+        | "nasip" | "agentip" | "rdata" => {
             let ip = if src_ip.is_ipv6() {
                 if let Some(ref cidr) = config.random_ipv6 {
                     IpAddr::V6(rng.next_usable_ipv6(cidr)?)
@@ -947,36 +1025,62 @@ fn draw_random_for_slot(
             BoundArg::Ip(ip)
         }
         "wait" => {
-            let limit = config.random_wait_ns.unwrap_or(DEFAULT_RANDOM_WAIT_MAX_NS);
-            BoundArg::DurationNs(rng.next_range_u64(0, limit))
+            let range = config
+                .random_wait_ns
+                .unwrap_or(DEFAULT_RANDOM_WAIT_RANGE_NS);
+            BoundArg::DurationNs(rng.next_wait_ns(range))
         }
         "payload" | "hexpayload" => {
-            let len = config
-                .random_payload_length
-                .unwrap_or(DEFAULT_RANDOM_PAYLOAD_LEN);
-            BoundArg::Hex(rng.next_bytes(len))
+            let range = config
+                .random_payload_bytes
+                .unwrap_or(DEFAULT_RANDOM_PAYLOAD_RANGE);
+            BoundArg::Hex(rng.next_payload_bytes(range))
         }
         _ => BoundArg::Int(i128::from(rng.next_range_u32(0, u32::MAX))),
     })
 }
 
 /// Evaluates a concrete [`Argument`] into a [`BoundArg`] (drawing `random` once per call site).
+///
+/// Mirrors `parser::validation` resolution for protocol-keyword collisions: when `param_ty` is
+/// not explicitly [`ParamType::Protocol`], [`Argument::Protocol`] checks enclosing flow
+/// parameters and declared hosts first so hosts named like protocol keywords (`h1`, `radius`,
+/// `nms`, `ms`, `nop`) still resolve as host endpoints (and coerce to IP when `param_ty` is
+/// `ip`/`ipv4`/`ipv6`).
 fn eval_argument<'a>(
     arg: &Argument<'a>,
     outer_params: Option<&HashMap<String, BoundArg<'a>>>,
     state: &mut ExecutionState<'a>,
-    slot_hint: Option<&str>,
-    ip_family_hint: IpAddr,
+    param_ty: Option<ParamType>,
 ) -> Result<BoundArg<'a>, String> {
+    let coerce_host_to_ip = matches!(
+        param_ty,
+        Some(ParamType::Ip | ParamType::Ipv4 | ParamType::Ipv6)
+    );
+    let finish_host = |resolved: BoundArg<'a>| -> Result<BoundArg<'a>, String> {
+        if coerce_host_to_ip && let BoundArg::Host(ref h) = resolved {
+            let ip = h
+                .host_def
+                .ip
+                .ok_or_else(|| alloc::format!("Host '{}' has no IP address", h.host_def.name))?;
+            return Ok(BoundArg::Ip(ip));
+        }
+        Ok(resolved)
+    };
     match arg {
         Argument::Variable(name) => {
-            if let Some(params) = outer_params
+            let resolved = if let Some(params) = outer_params
                 && let Some(val) = params.get(&name.to_ascii_lowercase())
             {
-                return Ok(val.clone());
-            }
-            let host = lookup_resolved_host(name, state.hosts_exact, state.hosts_lower)?;
-            Ok(BoundArg::Host(host))
+                val.clone()
+            } else {
+                BoundArg::Host(lookup_resolved_host(
+                    name,
+                    state.hosts_exact,
+                    state.hosts_lower,
+                )?)
+            };
+            finish_host(resolved)
         }
         Argument::Int(n) => Ok(BoundArg::Int(*n)),
         Argument::Ip(ip) => Ok(BoundArg::Ip(*ip)),
@@ -986,14 +1090,50 @@ fn eval_argument<'a>(
         Argument::Text(s) => Ok(BoundArg::Text(s.clone())),
         Argument::Hex(b) => Ok(BoundArg::Hex(b.clone())),
         Argument::Oid(o) => Ok(BoundArg::Oid(o)),
+        Argument::Protocol(proto) if param_ty == Some(ParamType::Protocol) => {
+            Ok(BoundArg::Protocol(*proto))
+        }
+        Argument::Protocol(proto) => {
+            let kw = proto.meta().keyword;
+            if let Some(params) = outer_params
+                && let Some(val) = params.get(&kw.to_ascii_lowercase())
+            {
+                return finish_host(val.clone());
+            }
+            if let Ok(host) = lookup_resolved_host(kw, state.hosts_exact, state.hosts_lower) {
+                return finish_host(BoundArg::Host(host));
+            }
+            Ok(BoundArg::Protocol(*proto))
+        }
         Argument::Random => {
-            let slot = slot_hint.unwrap_or("");
+            let slot = param_ty
+                .map(|ty| match ty {
+                    ParamType::Port => "dstport",
+                    ParamType::Vlan => "vlan",
+                    ParamType::Mac => "srcmac",
+                    ParamType::Duration => "wait",
+                    ParamType::Ipv4 | ParamType::Ipv6 | ParamType::Ip => "srcip",
+                    ParamType::Hex => "hexpayload",
+                    ParamType::Host
+                    | ParamType::Protocol
+                    | ParamType::Cidr
+                    | ParamType::Netmask
+                    | ParamType::Int
+                    | ParamType::String
+                    | ParamType::Oid => "",
+                })
+                .unwrap_or("");
+            let ip_family_hint = if param_ty == Some(ParamType::Ipv6) {
+                IpAddr::V6(Ipv6Addr::UNSPECIFIED)
+            } else {
+                IpAddr::V4(Ipv4Addr::UNSPECIFIED)
+            };
             let drawn =
                 draw_random_for_slot(slot, ip_family_hint, &state.program.config, &mut state.rng)?;
             Ok(drawn)
         }
         Argument::Range { .. } => Err(String::from(
-            "Range argument can only be expanded inside sweep { ... }",
+            "Range argument cannot be passed directly in this position",
         )),
     }
 }
@@ -1328,13 +1468,19 @@ fn apply_header_binding<'a>(
 }
 
 /// Applies non-string [`BoundArg`] values directly onto schema-backed [`ProtocolSpec`] variants
-/// via `apply_field_mod` (covering payload `srcip`/`dstip` on `proxy`, `userlog`, `brp`, `aodv`).
+/// via `apply_field_mod` (covering payload `srcip`/`dstip` and `host -> IpAddr` extraction).
 fn apply_schema_spec_binding<'a>(
     spec: &mut ProtocolSpec<'a>,
     slot: &'static str,
     val: &BoundArg<'a>,
 ) {
     let field_val = match val {
+        BoundArg::Host(h) => {
+            let Some(ip) = h.host_def.ip else {
+                return;
+            };
+            FieldVal::Ip(ip)
+        }
         BoundArg::Int(n) if *n >= 0 => FieldVal::U64(*n as u64),
         BoundArg::Int(n) => FieldVal::I64(*n as i64),
         BoundArg::Ip(ip) => FieldVal::Ip(*ip),
@@ -1346,8 +1492,8 @@ fn apply_schema_spec_binding<'a>(
     let _ = apply_field_mod(spec, slot, &field_val);
 }
 
-/// Resolves `(src_port, dst_port)` using transport-scoped [`EndpointPairPorts`] and 5-tier
-/// `defaultsrcport` precedence (`line > per-proto > general > 12345`).
+/// Resolves `(src_port, dst_port)` using transport-scoped [`EndpointPairPorts`] and 4-tier
+/// `defaults { srcport }` precedence (`line > defaults {} > 49152`).
 fn resolve_and_record_ports(
     stmt: &FrameStatement<'_>,
     src_decl_idx: usize,
@@ -1397,8 +1543,7 @@ fn resolve_and_record_ports(
             };
             resolve_default_value(
                 DefaultKind::SrcPort,
-                &state.program.config.default_srcport,
-                stmt.protocol,
+                state.program.config.default_srcport.as_ref(),
                 None,
                 u64::from(DEFAULT_SRC_PORT),
                 src_decl_idx,
@@ -1453,9 +1598,7 @@ fn resolve_and_record_ports(
             stored_client.is_some()
                 && state::can_inherit_client_port(pair, &stmt.protocol, is_raw_l4)
         });
-        if !src_is_server
-            && !has_inherited_client
-            && !state.program.config.default_srcport.is_empty()
+        if !src_is_server && !has_inherited_client && state.program.config.default_srcport.is_some()
         {
             let conn_key = PerConnKey::ClientPort {
                 transport: transport_class,
@@ -1465,8 +1608,7 @@ fn resolve_and_record_ports(
             };
             Some(resolve_default_value(
                 DefaultKind::SrcPort,
-                &state.program.config.default_srcport,
-                stmt.protocol,
+                state.program.config.default_srcport.as_ref(),
                 None,
                 u64::from(DEFAULT_SRC_PORT),
                 src_decl_idx,
@@ -1495,12 +1637,12 @@ fn resolve_and_record_ports(
     )
 }
 
-/// Checks `config.max_mtu` against the serialized wire frame without splitting or truncating.
-fn enforce_max_mtu(
+/// Checks `config.mtu` against the serialized wire frame without splitting or truncating.
+fn enforce_mtu(
     frame: &[u8],
     stmt: &FrameStatement<'_>,
     linktype: u32,
-    max_mtu: u32,
+    mtu: u32,
 ) -> Result<(), String> {
     let (payload_len, effective_max) = measure_l2_payload_for_mtu(
         frame,
@@ -1508,25 +1650,39 @@ fn enforce_max_mtu(
         stmt.protocol == Protocol::Vlan,
         stmt.protocol == Protocol::Qinq,
         linktype,
-        max_mtu,
+        mtu,
     );
     if payload_len > effective_max as usize {
         return Err(alloc::format!(
-            "Frame at byte offset {} exceeds maxmtu {effective_max}: L2 payload is {payload_len} bytes",
+            "Frame at byte offset {} exceeds mtu {effective_max}: L2 payload is {payload_len} bytes",
             stmt.span.0
         ));
     }
     Ok(())
 }
 
-/// Synthesizes a single wire frame, enforces `limits` and `max_mtu`, emits to `sink`, captures
-/// pass-1 `repeat` templates, and advances the simulated nanosecond clock.
+/// Maps a [`Protocol`] keyword to its Layer 4 [`TransportProto`] override, if valid.
+fn transport_from_protocol(protocol: Protocol) -> Result<TransportProto, String> {
+    match protocol {
+        Protocol::Tcp => Ok(TransportProto::Tcp),
+        Protocol::Udp => Ok(TransportProto::Udp),
+        Protocol::Sctp => Ok(TransportProto::Sctp),
+        Protocol::Dccp => Ok(TransportProto::Dccp),
+        Protocol::Udplite => Ok(TransportProto::Udplite),
+        other => Err(alloc::format!(
+            "Protocol '{other:?}' cannot be used as a transport override (expected tcp, udp, sctp, dccp, or udplite)"
+        )),
+    }
+}
+
+/// Synthesizes a single wire frame, enforces `limits` and `mtu`, emits to `sink`, captures
+/// pass-1 `copies` templates, and advances the simulated nanosecond clock.
 fn execute_statement<'a>(
     raw_stmt: &FrameStatement<'a>,
     caller_ep: &ResolvedHost<'a>,
     callee_ep: &ResolvedHost<'a>,
     param_map: Option<&HashMap<String, BoundArg<'a>>>,
-    sweep_override: Option<(&'static str, BoundArg<'a>)>,
+    range_override: Option<(&'static str, BoundArg<'a>)>,
     state: &mut ExecutionState<'a>,
     sink: &mut impl FrameSink,
 ) -> Result<(), String> {
@@ -1546,18 +1702,56 @@ fn execute_statement<'a>(
         .host_def
         .ip
         .unwrap_or(IpAddr::V4(Ipv4Addr::UNSPECIFIED));
+    let has_explicit_wait = raw_stmt.wait.is_some()
+        || raw_stmt.wait_random
+        || raw_stmt.bindings.iter().any(|b| b.slot == "wait");
 
-    // Apply `FieldBinding` substitutions (`Param`, `Random`, or `sweep` override) onto a local copy.
+    // Apply `protocol_param`, `transport_param`, and `FieldBinding` substitutions onto a local copy.
     let needs_clone = !raw_stmt.bindings.is_empty()
-        || sweep_override.is_some()
+        || range_override.is_some()
         || raw_stmt.payload_random
-        || raw_stmt.wait_random;
+        || raw_stmt.wait_random
+        || raw_stmt.protocol_param.is_some()
+        || raw_stmt.transport_param.is_some();
     let mut owned_stmt;
     let mut spec_overrides: Vec<(&'static str, BoundArg<'a>)> = Vec::new();
     let stmt: &FrameStatement<'a> = if needs_clone {
         owned_stmt = raw_stmt.clone();
+        if let Some(proto_param_name) = raw_stmt.protocol_param {
+            let bound = param_map
+                .and_then(|params| params.get(&proto_param_name.to_ascii_lowercase()))
+                .ok_or_else(|| {
+                    alloc::format!(
+                        "Undefined flow parameter '{proto_param_name}' in protocol position"
+                    )
+                })?;
+            let BoundArg::Protocol(proto) = bound else {
+                return Err(alloc::format!(
+                    "Flow parameter '{proto_param_name}' in protocol position must bind to a protocol"
+                ));
+            };
+            if owned_stmt.protocol != *proto {
+                owned_stmt.protocol = *proto;
+                owned_stmt.protocol_spec = None;
+            }
+        }
+        if let Some(tr_param_name) = raw_stmt.transport_param {
+            let bound = param_map
+                .and_then(|params| params.get(&tr_param_name.to_ascii_lowercase()))
+                .ok_or_else(|| {
+                    alloc::format!(
+                        "Undefined flow parameter '{tr_param_name}' in transport position"
+                    )
+                })?;
+            let BoundArg::Protocol(proto) = bound else {
+                return Err(alloc::format!(
+                    "Flow parameter '{tr_param_name}' in transport position must bind to a transport protocol"
+                ));
+            };
+            owned_stmt.l4.transport = Some(transport_from_protocol(*proto)?);
+        }
         for binding in &raw_stmt.bindings {
-            let bound = match &binding.value {
+            let raw_bound = match &binding.value {
                 FieldBindingValue::Param(param_name) => {
                     if let Some(params) = param_map
                         && let Some(val) = params.get(&param_name.to_ascii_lowercase())
@@ -1578,17 +1772,30 @@ fn execute_statement<'a>(
                     &mut state.rng,
                 )?,
                 FieldBindingValue::Range { .. } => {
-                    if let Some((sw_slot, ref sw_val)) = sweep_override
-                        && sw_slot == binding.slot
+                    if let Some((rg_slot, ref rg_val)) = range_override
+                        && rg_slot == binding.slot
                     {
-                        sw_val.clone()
+                        rg_val.clone()
                     } else {
                         return Err(alloc::format!(
-                            "Range binding on '{}' must be expanded inside sweep {{ ... }}",
+                            "Range binding on '{}' could not be resolved",
                             binding.slot
                         ));
                     }
                 }
+            };
+            let bound = match raw_bound {
+                BoundArg::Host(ref h) if is_ip_slot(binding.slot) => {
+                    let ip = h.host_def.ip.ok_or_else(|| {
+                        alloc::format!(
+                            "Host '{}' has no IP address for modifier '{}'",
+                            h.host_def.name,
+                            binding.slot
+                        )
+                    })?;
+                    BoundArg::Ip(ip)
+                }
+                other => other,
             };
             if !apply_header_binding(binding.slot, &bound, &mut owned_stmt) {
                 if let Some(ref mut spec) = owned_stmt.protocol_spec {
@@ -1597,32 +1804,61 @@ fn execute_statement<'a>(
                 spec_overrides.push((binding.slot, bound));
             }
         }
-        if let Some((sw_slot, sw_val)) = sweep_override
-            && !raw_stmt.bindings.iter().any(|b| b.slot == sw_slot)
-            && !apply_header_binding(sw_slot, &sw_val, &mut owned_stmt)
+        if let Some((rg_slot, raw_rg_val)) = range_override
+            && !raw_stmt.bindings.iter().any(|b| b.slot == rg_slot)
         {
-            if let Some(ref mut spec) = owned_stmt.protocol_spec {
-                apply_schema_spec_binding(spec, sw_slot, &sw_val);
+            let rg_val = match raw_rg_val {
+                BoundArg::Host(ref h) if is_ip_slot(rg_slot) => {
+                    let ip = h.host_def.ip.ok_or_else(|| {
+                        alloc::format!(
+                            "Host '{}' has no IP address for modifier '{rg_slot}'",
+                            h.host_def.name
+                        )
+                    })?;
+                    BoundArg::Ip(ip)
+                }
+                other => other,
+            };
+            if !apply_header_binding(rg_slot, &rg_val, &mut owned_stmt) {
+                if let Some(ref mut spec) = owned_stmt.protocol_spec {
+                    apply_schema_spec_binding(spec, rg_slot, &rg_val);
+                }
+                spec_overrides.push((rg_slot, rg_val));
             }
-            spec_overrides.push((sw_slot, sw_val));
         }
         if owned_stmt.payload_random {
-            let len = state
+            let range = state
                 .program
                 .config
-                .random_payload_length
-                .unwrap_or(DEFAULT_RANDOM_PAYLOAD_LEN);
-            owned_stmt.hex_payload = Some(state.rng.next_bytes(len));
+                .random_payload_bytes
+                .unwrap_or(DEFAULT_RANDOM_PAYLOAD_RANGE);
+            owned_stmt.hex_payload = Some(state.rng.next_payload_bytes(range));
             owned_stmt.payload_random = false;
         }
         if owned_stmt.wait_random {
-            let limit = state
+            let range = state
                 .program
                 .config
                 .random_wait_ns
-                .unwrap_or(DEFAULT_RANDOM_WAIT_MAX_NS);
-            owned_stmt.wait = Some(state.rng.next_range_u64(0, limit));
+                .unwrap_or(DEFAULT_RANDOM_WAIT_RANGE_NS);
+            owned_stmt.wait = Some(state.rng.next_wait_ns(range));
             owned_stmt.wait_random = false;
+        }
+        // Mirror `FrameBuilder::finish()` default TCP flags after lowering a dynamic `protocol_param`.
+        if raw_stmt.protocol_param.is_some()
+            && owned_stmt.protocol == Protocol::Tcp
+            && owned_stmt.flags.is_empty()
+        {
+            if owned_stmt.payload.is_some()
+                || owned_stmt.payload_bytes.is_some()
+                || owned_stmt.hex_payload.is_some()
+                || owned_stmt.payload_random
+            {
+                owned_stmt.flags.push(TcpFlag::Psh);
+                owned_stmt.flags.push(TcpFlag::Ack);
+            } else {
+                owned_stmt.flags.push(TcpFlag::Syn);
+            }
         }
         &owned_stmt
     } else {
@@ -1677,14 +1913,13 @@ fn execute_statement<'a>(
 
     let payload_bytes = stmt.effective_payload().unwrap_or(&[]);
 
-    // 5-tier precedence for `defaultttl` and `defaultipid`.
+    // 4-tier precedence for `defaults { ttl }` and `defaults { ipid }`.
     let mut effective_l3 = stmt.l3.clone();
     if effective_l3.ttl.is_none() {
         let builtin_rule = builtin_protocol_ttl(stmt.protocol, src_ip).map(u64::from);
         let ttl = resolve_default_value(
             DefaultKind::Ttl,
-            &state.program.config.default_ttl,
-            stmt.protocol,
+            state.program.config.default_ttl.as_ref(),
             builtin_rule,
             u64::from(DEFAULT_TTL),
             src_host.decl_idx,
@@ -1695,12 +1930,11 @@ fn execute_statement<'a>(
     }
     if effective_l3.ipid.is_none()
         && src_ip.is_ipv4()
-        && !state.program.config.default_ipid.is_empty()
+        && state.program.config.default_ipid.is_some()
     {
         let ipid = resolve_default_value(
             DefaultKind::Ipid,
-            &state.program.config.default_ipid,
-            stmt.protocol,
+            state.program.config.default_ipid.as_ref(),
             None,
             u64::from(DEFAULT_IPID),
             src_host.decl_idx,
@@ -1712,11 +1946,10 @@ fn execute_statement<'a>(
 
     let is_stream_tcp = statement_uses_tcp(stmt);
     let effective_win =
-        if stmt.win.is_none() && is_stream_tcp && !state.program.config.default_window.is_empty() {
+        if stmt.win.is_none() && is_stream_tcp && state.program.config.default_window.is_some() {
             Some(resolve_default_value(
                 DefaultKind::Window,
-                &state.program.config.default_window,
-                stmt.protocol,
+                state.program.config.default_window.as_ref(),
                 None,
                 u64::from(DEFAULT_TCP_WINDOW),
                 src_host.decl_idx,
@@ -1914,8 +2147,7 @@ fn execute_statement<'a>(
         &mut state.maps.sctp_order,
         &spec_overrides,
     ) {
-        frame_result
-            .map_err(|err| format_mtu_or_wire_err(err, stmt, state.program.config.max_mtu))?
+        frame_result.map_err(|err| format_mtu_or_wire_err(err, stmt, state.program.config.mtu))?
     } else {
         let (actual_payload, is_tcp) = if let Some(dispatch_result) = l7_dispatch {
             (dispatch_result.payload, dispatch_result.is_tcp)
@@ -2041,7 +2273,7 @@ fn execute_statement<'a>(
             let ip_pkt =
                 crate::packet::build_ip_packet(src_ip, dst_ip, 132, &effective_l3, &l4_payload)
                     .map_err(|e| {
-                        format_mtu_or_wire_err(err_msg(e), stmt, state.program.config.max_mtu)
+                        format_mtu_or_wire_err(err_msg(e), stmt, state.program.config.mtu)
                     })?;
             crate::packet::build_ethernet_and_l2(
                 src_mac,
@@ -2075,7 +2307,7 @@ fn execute_statement<'a>(
                 stmt.urgent,
                 Some(&actual_payload),
             )
-            .map_err(|e| format_mtu_or_wire_err(err_msg(e), stmt, state.program.config.max_mtu))?
+            .map_err(|e| format_mtu_or_wire_err(err_msg(e), stmt, state.program.config.mtu))?
         }
     };
 
@@ -2088,12 +2320,12 @@ fn execute_statement<'a>(
         crate::pcap::LINKTYPE_ETHERNET
     };
 
-    if let Some(max_mtu) = state.program.config.max_mtu {
-        enforce_max_mtu(&packet_data, stmt, linktype, max_mtu)?;
+    if let Some(mtu) = state.program.config.mtu {
+        enforce_mtu(&packet_data, stmt, linktype, mtu)?;
     }
 
-    let wait_after_ns = if let Some(w) = stmt.wait {
-        w
+    let (wait_after_ns, was_implicit) = if let Some(w) = stmt.wait {
+        (w, !has_explicit_wait)
     } else {
         let final_conn_key = if port_slot.is_some() {
             let (ep1, ep2) = canonical_4tuple((src_ip, src_port), (dst_ip, dst_port)).0;
@@ -2105,16 +2337,16 @@ fn execute_statement<'a>(
         } else {
             conn_key
         };
-        resolve_default_value(
+        let w = resolve_default_value(
             DefaultKind::Wait,
-            &state.program.config.default_wait,
-            stmt.protocol,
+            state.program.config.default_wait.as_ref(),
             None,
             DEFAULT_WAIT_NS,
             src_host.decl_idx,
             final_conn_key,
             state,
-        )
+        );
+        (w, true)
     };
 
     emit_single_frame(
@@ -2123,29 +2355,68 @@ fn execute_statement<'a>(
         linktype,
         stmt.protocol,
         wait_after_ns,
+        was_implicit,
         state,
         sink,
         true,
     )
 }
 
-/// Rewrites `> 65,535 B` wire-limit errors to clearly report `maxmtu` when configured.
-fn format_mtu_or_wire_err(err: String, stmt: &FrameStatement<'_>, max_mtu: Option<u32>) -> String {
-    if let Some(limit) = max_mtu
+/// Rewrites `> 65,535 B` wire-limit errors to clearly report `mtu` when configured.
+fn format_mtu_or_wire_err(err: String, stmt: &FrameStatement<'_>, mtu: Option<u32>) -> String {
+    if let Some(limit) = mtu
         && err.contains("65,535")
     {
         return alloc::format!(
-            "Frame at byte offset {} exceeds maxmtu {limit} ({err})",
+            "Frame at byte offset {} exceeds mtu {limit} ({err})",
             stmt.span.0
         );
     }
     err
 }
 
-/// Accounts limits, pushes into active `repeat` capture buffers, emits to `sink`, and advances clock.
+/// Applies a standalone `wait <duration | random>` statement.
+///
+/// Subtracts the immediately preceding packet's implicit default wait (if any) so `wait 30s`
+/// produces an exact `+30.000s` gap rather than `+30.010s`, while consecutive standalone `wait`
+/// statements sum cleanly. Also updates active `copies` pass-1 template timing.
+fn apply_standalone_wait(duration_ns: Option<u64>, random: bool, state: &mut ExecutionState<'_>) {
+    let wait_ns = if random {
+        let range = state
+            .program
+            .config
+            .random_wait_ns
+            .unwrap_or(DEFAULT_RANDOM_WAIT_RANGE_NS);
+        state.rng.next_wait_ns(range)
+    } else {
+        duration_ns.unwrap_or(0)
+    };
+    let implicit = state.last_implicit_wait_ns.take().unwrap_or(0);
+    state.current_time_ns = state
+        .current_time_ns
+        .saturating_sub(implicit)
+        .saturating_add(wait_ns);
+    for cap in &mut state.repeat_captures {
+        if cap.overflowed {
+            continue;
+        }
+        if let Some(last) = cap.frames.last_mut() {
+            last.wait_after_ns = last
+                .wait_after_ns
+                .saturating_sub(implicit)
+                .saturating_add(wait_ns);
+            last.was_implicit = false;
+        } else {
+            cap.leading_wait_ns = cap.leading_wait_ns.saturating_add(wait_ns);
+            cap.has_leading_wait = true;
+        }
+    }
+}
+
+/// Accounts limits, pushes into active `copies` capture buffers, emits to `sink`, and advances clock.
 #[allow(
     clippy::too_many_arguments,
-    reason = "single unified emission funnel for synthesized and repeat-replayed frames"
+    reason = "single unified emission funnel for synthesized and copies-replayed frames"
 )]
 fn emit_single_frame(
     data: Vec<u8>,
@@ -2153,6 +2424,7 @@ fn emit_single_frame(
     linktype: u32,
     protocol: Protocol,
     wait_after_ns: u64,
+    was_implicit: bool,
     state: &mut ExecutionState<'_>,
     sink: &mut impl FrameSink,
     record_in_captures: bool,
@@ -2199,6 +2471,7 @@ fn emit_single_frame(
                     linktype,
                     protocol,
                     wait_after_ns,
+                    was_implicit,
                 });
             }
         }
@@ -2217,6 +2490,7 @@ fn emit_single_frame(
     })?;
     state.emitted_count = state.emitted_count.saturating_add(1);
     state.current_time_ns = state.current_time_ns.saturating_add(wait_after_ns);
+    state.last_implicit_wait_ns = was_implicit.then_some(wait_after_ns);
     Ok(())
 }
 
@@ -2228,13 +2502,13 @@ fn execute_flow_invocation<'a>(
     sink: &mut impl FrameSink,
     depth: usize,
 ) -> Result<(), String> {
-    // Detect if a single `Argument::Range` appears inside this invocation (e.g. `sweep { probe(c, s, 20..25) }`).
+    // Detect if a single `Argument::Range` appears inside this invocation (e.g. `probe(c, s, 20..25)`).
     let mut range_arg_idx = None;
     for (idx, arg) in invocation.args.iter().enumerate() {
         if matches!(arg, Argument::Range { .. }) {
             if range_arg_idx.is_some() {
                 return Err(alloc::format!(
-                    "Flow invocation '{}' contains more than one range argument inside sweep",
+                    "Flow invocation '{}' contains more than one range argument",
                     invocation.name
                 ));
             }
@@ -2296,27 +2570,7 @@ fn execute_flow_invocation_single<'a>(
             val.clone()
         } else {
             let param_ty = flow.typed_params.get(arg_index).and_then(|fp| fp.ty);
-            let slot_hint = param_ty.map(|ty| match ty {
-                ParamType::Port => "dstport",
-                ParamType::Vlan => "vlan",
-                ParamType::Mac => "srcmac",
-                ParamType::Time => "wait",
-                ParamType::Ipv4 | ParamType::Ipv6 | ParamType::Ip => "srcip",
-                ParamType::Hex => "hexpayload",
-                _ => "",
-            });
-            let ip_family_hint = if param_ty == Some(ParamType::Ipv6) {
-                IpAddr::V6(Ipv6Addr::UNSPECIFIED)
-            } else {
-                IpAddr::V4(Ipv4Addr::UNSPECIFIED)
-            };
-            eval_argument(
-                &invocation.args[arg_index],
-                outer_params,
-                state,
-                slot_hint,
-                ip_family_hint,
-            )?
+            eval_argument(&invocation.args[arg_index], outer_params, state, param_ty)?
         };
         param_map.insert(param_name.to_ascii_lowercase(), bound);
     }
@@ -2344,6 +2598,9 @@ fn resolve_range_arg<'a>(
                 return match bound {
                     BoundArg::Int(v) => Ok(Argument::Int(*v)),
                     BoundArg::Ip(ip) => Ok(Argument::Ip(*ip)),
+                    BoundArg::Host(h) => h.host_def.ip.map(Argument::Ip).ok_or_else(|| {
+                        alloc::format!("Host '{name}' has no IP address for range endpoint")
+                    }),
                     _ => Err(alloc::format!(
                         "Range endpoint '{name}' must bind to an integer, port, VLAN, or IP address"
                     )),
@@ -2372,7 +2629,7 @@ fn execute_frame_with_optional_range<'a>(
         if let FieldBindingValue::Range { start, end } = &binding.value {
             if range_binding.is_some() {
                 return Err(String::from(
-                    "A single statement inside sweep { ... } may contain at most one range",
+                    "A single packet statement may contain at most one range",
                 ));
             }
             range_binding = Some((binding.slot, start.as_ref(), end.as_ref()));
@@ -2396,7 +2653,7 @@ fn execute_frame_with_optional_range<'a>(
     execute_statement(stmt, &caller_ep, &callee_ep, param_map, None, state, sink)
 }
 
-/// Executes a `repeat N { ... }` block: replays pass 1's exact bytes and `wait` cadence across
+/// Executes a `copies N { ... }` block: replays pass 1's exact bytes and `wait` cadence across
 /// copies `2..=N`, caching up to `16 MiB` and falling back to `(ExecutionMaps, RngState)`
 /// snapshot re-streaming in bounded RAM above that threshold.
 fn execute_repeat<'a, S: FrameSink>(
@@ -2414,6 +2671,7 @@ fn execute_repeat<'a, S: FrameSink>(
 
     let snap_maps_before = state.maps.clone();
     let snap_rng_before = state.rng.clone();
+    let snap_last_implicit_before = state.last_implicit_wait_ns;
 
     state.repeat_captures.push(RepeatCapture::default());
     let pass1_res = run_pass(state, sink);
@@ -2425,10 +2683,13 @@ fn execute_repeat<'a, S: FrameSink>(
     };
 
     if !cap.overflowed {
-        if cap.frames.is_empty() {
+        if cap.frames.is_empty() && !cap.has_leading_wait {
             return Ok(());
         }
         for _ in 1..count {
+            if cap.has_leading_wait {
+                apply_standalone_wait(Some(cap.leading_wait_ns), false, state);
+            }
             for tpl in &cap.frames {
                 emit_single_frame(
                     tpl.data.clone(),
@@ -2436,6 +2697,7 @@ fn execute_repeat<'a, S: FrameSink>(
                     tpl.linktype,
                     tpl.protocol,
                     tpl.wait_after_ns,
+                    tpl.was_implicit,
                     state,
                     sink,
                     true,
@@ -2448,12 +2710,12 @@ fn execute_repeat<'a, S: FrameSink>(
     // Pass 1 exceeded `16 MiB`: save pass-1 end state and deterministically re-stream passes `2..=N`.
     let pass1_end_maps = core::mem::replace(&mut state.maps, snap_maps_before.clone());
     let pass1_end_rng = core::mem::replace(&mut state.rng, snap_rng_before.clone());
+    let pass1_end_last_implicit = state.last_implicit_wait_ns;
     let mut err_opt = None;
     for _ in 1..count {
         state.maps = snap_maps_before.clone();
         state.rng = snap_rng_before.clone();
-        // Suppress recording into outer caches only? Outer caches handle overflow naturally
-        // because they also overflowed once pass 1 exceeded `16 MiB`.
+        state.last_implicit_wait_ns = snap_last_implicit_before;
         if let Err(err) = run_pass(state, sink) {
             err_opt = Some(err);
             break;
@@ -2461,13 +2723,14 @@ fn execute_repeat<'a, S: FrameSink>(
     }
     state.maps = pass1_end_maps;
     state.rng = pass1_end_rng;
+    state.last_implicit_wait_ns = pass1_end_last_implicit;
     if let Some(err) = err_opt {
         return Err(err);
     }
     Ok(())
 }
 
-/// Recursively executes `flow` body statements (`frame`, invocation, `repeat`, `iterate`, `sweep`).
+/// Recursively executes `flow` body statements (`frame`, invocation, `wait`, `copies`, `iterations`).
 fn execute_flow_statements<'a>(
     body: &[FlowStatement<'a>],
     param_map: Option<&HashMap<String, BoundArg<'a>>>,
@@ -2483,35 +2746,37 @@ fn execute_flow_statements<'a>(
             FlowStatement::Invocation(inv) => {
                 execute_flow_invocation(inv, param_map, state, sink, depth)?;
             }
-            FlowStatement::Repeat { count, body, .. } => {
+            FlowStatement::Wait {
+                duration_ns,
+                random,
+                ..
+            } => {
+                apply_standalone_wait(*duration_ns, *random, state);
+            }
+            FlowStatement::Copies { count, body, .. } => {
                 execute_repeat(*count, state, sink, |st, sk| {
                     execute_flow_statements(body, param_map, st, sk, depth)
                 })?;
             }
-            FlowStatement::Iterate { count, body, .. } => {
+            FlowStatement::Iterations { count, body, .. } => {
                 for iter_idx in 0..*count {
                     let before = state.emitted_count;
+                    let before_time = state.current_time_ns;
                     execute_flow_statements(body, param_map, state, sink, depth)?;
-                    if iter_idx == 0 && state.emitted_count == before {
+                    if iter_idx == 0
+                        && state.emitted_count == before
+                        && state.current_time_ns == before_time
+                    {
                         break;
                     }
                 }
-            }
-            FlowStatement::Sweep { body, .. } => {
-                execute_flow_statements(
-                    core::slice::from_ref(body.as_ref()),
-                    param_map,
-                    state,
-                    sink,
-                    depth,
-                )?;
             }
         }
     }
     Ok(())
 }
 
-/// Recursively executes `compile` block statements (`frame`, invocation, `repeat`, `iterate`, `sweep`).
+/// Recursively executes `capture` block statements (`frame`, invocation, `wait`, `copies`, `iterations`).
 fn execute_run_statements<'a>(
     statements: &[RunStatement<'a>],
     state: &mut ExecutionState<'a>,
@@ -2525,22 +2790,30 @@ fn execute_run_statements<'a>(
             RunStatement::Frame(frame_stmt) => {
                 execute_frame_with_optional_range(frame_stmt, None, state, sink)?;
             }
-            RunStatement::Repeat { count, body, .. } => {
+            RunStatement::Wait {
+                duration_ns,
+                random,
+                ..
+            } => {
+                apply_standalone_wait(*duration_ns, *random, state);
+            }
+            RunStatement::Copies { count, body, .. } => {
                 execute_repeat(*count, state, sink, |st, sk| {
                     execute_run_statements(body, st, sk)
                 })?;
             }
-            RunStatement::Iterate { count, body, .. } => {
+            RunStatement::Iterations { count, body, .. } => {
                 for iter_idx in 0..*count {
                     let before = state.emitted_count;
+                    let before_time = state.current_time_ns;
                     execute_run_statements(body, state, sink)?;
-                    if iter_idx == 0 && state.emitted_count == before {
+                    if iter_idx == 0
+                        && state.emitted_count == before
+                        && state.current_time_ns == before_time
+                    {
                         break;
                     }
                 }
-            }
-            RunStatement::Sweep { body, .. } => {
-                execute_run_statements(core::slice::from_ref(body.as_ref()), state, sink)?;
             }
         }
     }
@@ -2629,6 +2902,7 @@ fn run_with_prepared_context<'a>(
         hosts_lower: &hosts_lower,
         flows: &flows,
         current_time_ns: start_ns,
+        last_implicit_wait_ns: None,
         rng,
         maps: ExecutionMaps::default(),
         snmp_usm_cache: SnmpUsmKeyCache::default(),
@@ -2751,7 +3025,7 @@ pub fn compile_program_with_metadata(
 /// use frameassembly::parser::parse_program;
 /// use frameassembly::backend::compile_program;
 ///
-/// let src = "host a { ip 10.0.0.1 }\nhost b { ip 10.0.0.2 }\nflow f(c, s) { c -> s icmp echorequest }\ncompile { f(a, b) }";
+/// let src = "host a { ip 10.0.0.1 }\nhost b { ip 10.0.0.2 }\nflow f(c, s) { c -> s icmp echorequest }\ncapture { f(a, b) }";
 /// let program = parse_program(src).unwrap();
 /// let packets = compile_program(&program).unwrap();
 /// assert_eq!(packets.len(), 1);
@@ -2777,7 +3051,7 @@ pub fn compile_program(program: &Program) -> Result<Vec<(Vec<u8>, u64)>, String>
 /// use frameassembly::parser::parse_program;
 /// use frameassembly::backend::generate_pcap;
 ///
-/// let program = parse_program("host a { ip 10.0.0.1 }\ncompile { a -> a icmp }").unwrap();
+/// let program = parse_program("host a { ip 10.0.0.1 }\ncapture { a -> a icmp }").unwrap();
 /// generate_pcap(&program, "output.pcap").unwrap();
 /// ```
 ///

@@ -48,6 +48,28 @@ FENCED_BLOCK_PATTERN = re.compile(
 ANY_FENCE_OPEN_PATTERN = re.compile(r"```(?:frameassembly|frasm)\b")
 TOKEN_WORD_PATTERN = re.compile(r"\b[a-z][a-z0-9]*\b")
 
+STRUCTURAL_SKIP_TOKENS = frozenset(
+    {
+        "host",
+        "ip",
+        "ipv4",
+        "ipv6",
+        "mac",
+        "config",
+        "flow",
+        "capture",
+        "copies",
+        "iterations",
+        "ns",
+        "us",
+        "ms",
+        "s",
+        "m",
+        "h",
+        "d",
+    }
+)
+
 PCAPNG_SHB_TYPE = 0x0A0D0D0A
 PCAPNG_IDB_TYPE = 0x00000001
 PCAPNG_EPB_TYPE = 0x00000006
@@ -412,18 +434,24 @@ def build_corrupted_completion(record: dict[str, Any], variant: int) -> list[dic
         return [{"role": "assistant", "content": ref_frasm}]
     if mode == 1:
         # Strict-lowercase syntax violation (uppercase keyword)
-        bad = ref_frasm.replace("compile", "COMPILE", 1)
+        bad = re.sub(r"\bcapture\b", "CAPTURE", ref_frasm, count=1)
+        if bad == ref_frasm:
+            bad = ref_frasm.replace("host ", "HOST ", 1)
         return [{"role": "assistant", "content": f"```frameassembly\n{bad}\n```"}]
     if mode == 2:
         # Invalid modifier syntax violation
-        req_mods = record.get("required_modifiers") or record["expected_protocols"]
+        req_mods = [
+            mod
+            for mod in (record.get("required_modifiers") or [])
+            if mod not in STRUCTURAL_SKIP_TOKENS
+        ] or record["expected_protocols"]
         target_mod = req_mods[0]
         bad = re.sub(rf"\b{re.escape(target_mod)}\b", "INVALIDMOD", ref_frasm, count=1)
         return [{"role": "assistant", "content": f"```frameassembly\n{bad}\n```"}]
     if mode == 3:
-        # Compilable wrong packet count (wrap compile body in extra repeat 3 { ... } so count triples)
+        # Compilable wrong packet count (wrap capture body in extra copies 3 { ... } so count triples)
         stripped_ref = ref_frasm.rstrip()
-        bad = stripped_ref.replace("compile {\n", "compile {\n    repeat 3 {\n", 1)
+        bad = stripped_ref.replace("capture {\n", "capture {\n    copies 3 {\n", 1)
         if bad.endswith("}"):
             bad = bad[:-1] + "    }\n}"
         return [{"role": "assistant", "content": f"```frameassembly\n{bad}\n```"}]
@@ -432,12 +460,14 @@ def build_corrupted_completion(record: dict[str, Any], variant: int) -> list[dic
     host_blocks = "\n".join(match[0] for match in host_matches)
     h1, h2 = host_matches[0][1], host_matches[1][1]
     exp_set = set(record.get("expected_protocols", ()))
-    both_have_ip = all(re.search(r"\bip\s+", match[0]) is not None for match in host_matches[:2])
+    both_have_ip = all(
+        re.search(r"\b(?:ip|ipv4|ipv6)\s+", match[0]) is not None for match in host_matches[:2]
+    )
     if not both_have_ip:
         wrong_proto = "lldp" if "arp" in exp_set else "arp"
     else:
         wrong_proto = "finger" if "whois" in exp_set else "whois"
-    bad = f"{host_blocks}\ncompile {{\n    {h1} -> {h2} {wrong_proto}\n}}"
+    bad = f"{host_blocks}\ncapture {{\n    {h1} -> {h2} {wrong_proto}\n}}"
     return [{"role": "assistant", "content": f"```frameassembly\n{bad}\n```"}]
 
 

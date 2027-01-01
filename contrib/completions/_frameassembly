@@ -9,6 +9,7 @@ _frameassembly() {
     local integer index pos_count=0 skip_next=0 has_output_flag=0 has_key_flag=0 has_save_key_flag=0
 
     subcommands=(
+        'new:Create a new starter .frasm file from the default template'
         'show:Inspect a .frasm file or .pcap/.pcapng capture as a packet ladder'
         'reverse:Reverse a .pcap or .pcapng capture into .frasm code'
         'update:Update frameassembly to the newest release'
@@ -120,6 +121,13 @@ _frameassembly() {
     fi
 
     case "$subcmd" in
+        new)
+            _describe -t options 'frameassembly options' global_flags && ret=0
+            if (( pos_count == 1 )) && [[ "$PREFIX" != -?* ]]; then
+                _files -g '*.(frasm|FRASM)' && ret=0
+            fi
+            return ret
+            ;;
         show)
             _describe -t options 'frameassembly options' global_flags && ret=0
             if (( pos_count == 1 )) && [[ "$PREFIX" != -?* ]]; then

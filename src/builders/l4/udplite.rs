@@ -126,7 +126,7 @@ mod tests {
         let src = "\
 host a { ip 10.0.0.1 }
 host b { ip 10.0.0.2 }
-compile {
+capture {
     a -> b udplite
     a -> b udplite coverage 8 payload \"hello\"
     a -> b dns transport udplite
@@ -180,11 +180,11 @@ compile {
         let _ = compile_to_pcap(&reversed.frasm);
 
         for bad in [
-            "host a { ip 10.0.0.1 }\nhost b { ip 10.0.0.2 }\ncompile { a -> b udplite coverage 1 }",
-            "host a { ip 10.0.0.1 }\nhost b { ip 10.0.0.2 }\ncompile { a -> b udplite coverage 7 }",
-            "host a { ip 10.0.0.1 }\nhost b { ip 10.0.0.2 }\ncompile { a -> b udplite nochecksum }",
-            "host a { ip 10.0.0.1 }\nhost b { ip 10.0.0.2 }\ncompile { a -> b dns transport udplite nochecksum }",
-            "host a { ip 10.0.0.1 }\nhost b { ip 10.0.0.2 }\ncompile { a -> b dns transport udplite seq 42 }",
+            "host a { ip 10.0.0.1 }\nhost b { ip 10.0.0.2 }\ncapture { a -> b udplite coverage 1 }",
+            "host a { ip 10.0.0.1 }\nhost b { ip 10.0.0.2 }\ncapture { a -> b udplite coverage 7 }",
+            "host a { ip 10.0.0.1 }\nhost b { ip 10.0.0.2 }\ncapture { a -> b udplite nochecksum }",
+            "host a { ip 10.0.0.1 }\nhost b { ip 10.0.0.2 }\ncapture { a -> b dns transport udplite nochecksum }",
+            "host a { ip 10.0.0.1 }\nhost b { ip 10.0.0.2 }\ncapture { a -> b dns transport udplite seq 42 }",
         ] {
             assert!(
                 parse_program(bad).is_err(),

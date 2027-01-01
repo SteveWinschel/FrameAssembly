@@ -13,8 +13,9 @@ use std::collections::{HashMap, VecDeque};
 
 use crate::ast::{Direction, Protocol, SnmpPduType, TransportProto};
 
-/// Default ephemeral client source port (`12345`) assigned when no port is specified or inherited.
-pub(crate) const DEFAULT_SRC_PORT: u16 = 12345;
+/// Default ephemeral client source port (`49152`, RFC 6335 dynamic/ephemeral range) assigned
+/// when no port is specified or inherited.
+pub(crate) const DEFAULT_SRC_PORT: u16 = 49152;
 
 /// Maximum tracked connection/association entries retained simultaneously in memory.
 ///
@@ -203,7 +204,7 @@ pub(crate) fn rotate_closed_client_port(
     let mut candidate = if (1024..65535).contains(&src_port) {
         src_port + 1
     } else {
-        12346
+        49153
     };
     for _ in 0..1024 {
         if candidate == dst_port {

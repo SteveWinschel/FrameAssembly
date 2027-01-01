@@ -186,13 +186,14 @@ jobs:
 
             cat <<EOF > "$stage/quickstart.frasm"
           // FrameAssembly ${{ needs.prepare.outputs.version }} Quickstart
-          // Preview ladder: frameassembly show quickstart.frasm
-          // Compile PCAP:   frameassembly quickstart.frasm quickstart.pcap
+          // Documentation: https://frameassembly-lang.dev/learn
+          // Preview ladder: frameassembly show quickstart   (or quickstart.frasm)
+          // Compile PCAP:   frameassembly quickstart        (writes quickstart.pcap)
 
           host client { ip 10.0.0.10 mac 00:11:22:33:44:55 }
           host server { ip 10.0.0.20 mac aa:bb:cc:dd:ee:ff }
 
-          compile {
+          capture {
               client -> server tcp syn srcport 51234 dstport 80 win 65535 mss 1460 wait 1ms
               client <- server tcp syn ack win 65535 mss 1460 wait 1ms
               client -> server tcp ack wait 1ms

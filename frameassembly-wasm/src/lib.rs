@@ -21,7 +21,7 @@
 //! LF, CRLF, and bare CR line breaks) into zero-based UTF-16 line and column coordinates.
 
 use core::net::IpAddr;
-use std::collections::{BTreeMap, HashMap, HashSet};
+use std::collections::BTreeMap;
 
 use frameassembly::ast::TransportProto;
 use frameassembly::ast::registry::{
@@ -34,7 +34,7 @@ use frameassembly::backend::{
 };
 use frameassembly::error::{CompilerError, CompilerWarning};
 use frameassembly::inspect::summarize_frame_with_linktype;
-use frameassembly::linker::load_virtual_project;
+use frameassembly::linker::{PRELUDE_FLOW_METADATA, load_virtual_project};
 use frameassembly::parser::{CompileLimits, parse_program};
 use frameassembly::pcap::{
     serialize_classic_pcap_with_linktypes, serialize_pcapng, serialize_pcapng_with_linktypes,
@@ -108,7 +108,14 @@ export interface IdeBlockSymbol {
 export interface IdeSymbolAnalysis {
     hosts: IdeHostSymbol[];
     flows: IdeFlowSymbol[];
-    compile?: IdeBlockSymbol;
+    capture?: IdeBlockSymbol;
+}
+
+export interface IdePreludeFlowInfo {
+    name: string;
+    module: string;
+    signature: string;
+    summary: string;
 }
 
 export interface IdeProtocolInfo {
@@ -124,6 +131,7 @@ export interface IdeProtocolInfo {
 
 export interface IdeLanguageData {
     protocols: IdeProtocolInfo[];
+    preludeFlows: IdePreludeFlowInfo[];
     universalModifiers: string[];
     structuralKeywords: string[];
     timeUnits: string[];
@@ -245,13 +253,13 @@ pub struct IdeFlowSymbol {
     pub selection_range: IdeRange,
 }
 
-/// UTF-16 span metadata for the top-level `compile { ... }` block.
+/// UTF-16 span metadata for the top-level `capture { ... }` block.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct IdeBlockSymbol {
-    /// Full `compile { ... }` block UTF-16 span.
+    /// Full `capture { ... }` block UTF-16 span.
     pub range: IdeRange,
-    /// UTF-16 span of the `compile` keyword token.
+    /// UTF-16 span of the `capture` keyword token.
     pub selection_range: IdeRange,
 }
 
@@ -263,8 +271,22 @@ pub struct IdeSymbolAnalysis {
     pub hosts: Vec<IdeHostSymbol>,
     /// Declared `flow` symbols in source order.
     pub flows: Vec<IdeFlowSymbol>,
-    /// Optional `compile` block symbol.
-    pub compile: Option<IdeBlockSymbol>,
+    /// Optional `capture` block symbol.
+    pub capture: Option<IdeBlockSymbol>,
+}
+
+/// Metadata descriptor for an automatic lazy standard-library prelude flow.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct IdePreludeFlowInfo {
+    /// Strictly lowercase reserved flow name (e.g. `"tcphandshake"`, `"ping"`, `"tcpreset"`).
+    pub name: &'static str,
+    /// Embedded module path under `stdlib/` (e.g. `"stdlib/tcp.frasm"`).
+    pub module: &'static str,
+    /// Full flow signature (e.g. `"tcphandshake(c, s, port sport, port dport)"`).
+    pub signature: &'static str,
+    /// Concise human-readable description for editor Hover and completion documentation.
+    pub summary: &'static str,
 }
 
 /// Registry-backed protocol descriptor returned inside [`IdeLanguageData`].
@@ -295,9 +317,11 @@ pub struct IdeProtocolInfo {
 pub struct IdeLanguageData {
     /// Metadata for all 1,175 built-in FrameAssembly protocols.
     pub protocols: Vec<IdeProtocolInfo>,
+    /// Metadata for all 16 automatic lazy standard-library prelude flows.
+    pub prelude_flows: Vec<IdePreludeFlowInfo>,
     /// Universal frame modifier keywords (`wait`, `vlan`, `dscp`, `ttl`, `srcport`, `dstport`, etc.).
     pub universal_modifiers: &'static [&'static str],
-    /// Top-level structural keywords (`host`, `ip`, `mac`, `flow`, `compile`, `repeat`).
+    /// Top-level structural keywords (`config`, `host`, `ip`, `mac`, `flow`, `capture`, `copies`, `iterations`, etc.).
     pub structural_keywords: &'static [&'static str],
     /// Duration unit suffixes (`ns`, `us`, `ms`, `s`, `m`).
     pub time_units: &'static [&'static str],
@@ -918,8 +942,10 @@ fn is_mac_literal(raw: &str) -> bool {
     colon || hyphen || cisco
 }
 
-/// Computes the effective lowercase colon-hex MAC address for a host using 0-based main-file-first
-/// `host_order_index` numbering (matching `frameassembly::linker` and `backend::derive_host_mac`).
+/// Computes the effective MAC display string for a host using 0-based main-file-first
+/// `host_order_index` numbering (`frameassembly::linker` and `backend::derive_host_mac`),
+/// reporting `"random (02:xx:xx:xx:xx:xx)"` for `mac random` and `"alias -> <other_host>"`
+/// for host MAC aliases.
 fn compute_derived_host_mac(
     explicit_mac: Option<&str>,
     ip_str: Option<&str>,
@@ -927,9 +953,12 @@ fn compute_derived_host_mac(
 ) -> String {
     if let Some(mac) = explicit_mac {
         if mac.eq_ignore_ascii_case("random") {
-            return "random".to_string();
+            return "random (02:xx:xx:xx:xx:xx)".to_string();
         }
-        return mac.to_ascii_lowercase();
+        if is_mac_literal(mac) {
+            return mac.to_ascii_lowercase();
+        }
+        return format!("alias -> {mac}");
     }
     if let Some(raw_ip) = ip_str
         && let Ok(ip) = raw_ip.parse::<IpAddr>()
@@ -964,32 +993,24 @@ fn compute_derived_host_mac(
     )
 }
 
-/// Resolves a host's Hover `derived_mac` across literal MACs, `mac random`, and cycle-safe
-/// `mac <other_host>` alias chains using main-file-first 0-based `host_order_index` numbering.
-fn resolve_symbol_derived_mac(
-    host_idx: usize,
-    hosts: &[IdeHostSymbol],
-    by_lower: &HashMap<String, usize>,
-    visited: &mut HashSet<usize>,
-) -> String {
-    let Some(host) = hosts.get(host_idx) else {
-        return compute_derived_host_mac(None, None, host_idx);
-    };
-    if let Some(mac_val) = host.mac.as_deref() {
-        if mac_val.eq_ignore_ascii_case("random") {
-            return "random".to_string();
-        }
-        if is_mac_literal(mac_val) {
-            return mac_val.to_ascii_lowercase();
-        }
-        if visited.insert(host_idx)
-            && let Some(&target_idx) = by_lower.get(&mac_val.to_ascii_lowercase())
+/// Formats a host `ip`/`ipv4`/`ipv6` token (plus optional trailing CIDR pool) for [`IdeHostSymbol`],
+/// reporting `"random (<cidr>)"`, `"random (10.0.0.0/24)"` (for `ip`/`ipv4`), or
+/// `"random (fd00::/64)"` (for `ipv6`).
+fn format_host_ip_symbol(field_kw: &str, value: &str, next_cidr: Option<&str>) -> (String, usize) {
+    if value.eq_ignore_ascii_case("random") {
+        if let Some(cidr) = next_cidr
+            && cidr.contains('/')
         {
-            return resolve_symbol_derived_mac(target_idx, hosts, by_lower, visited);
+            return (format!("random ({cidr})"), 3);
         }
-        return mac_val.to_string();
+        let default_pool = if field_kw == "ipv6" {
+            "fd00::/64"
+        } else {
+            "10.0.0.0/24"
+        };
+        return (format!("random ({default_pool})"), 2);
     }
-    compute_derived_host_mac(None, host.ip.as_deref(), host_idx)
+    (value.to_string(), 2)
 }
 
 /// Advances `idx` from an opening `{` at `tokens[*idx]` past its matching `}`, returning the
@@ -1018,7 +1039,7 @@ fn consume_balanced_braces(
     last_end
 }
 
-/// Extracts fault-tolerant `host`, `flow`, and `compile` symbol definitions and UTF-16 ranges from
+/// Extracts fault-tolerant `host`, `flow`, and `capture` symbol definitions and UTF-16 ranges from
 /// `source`, preserving outline, hover, and go-to-definition even while unrelated lines are mid-edit.
 pub fn analyze_frasm_symbols_data(source: &str) -> IdeSymbolAnalysis {
     if source.len() > MAX_WASM_SOURCE_BYTES {
@@ -1048,12 +1069,26 @@ pub fn analyze_frasm_symbols_data(source: &str) -> IdeSymbolAnalysis {
                         let mut field_cursor = body_start;
                         while field_cursor < body_end {
                             match tokens.get(field_cursor) {
-                                Some(&(SymbolToken::Word("ip" | "ipv4" | "ipv6"), _, _)) => {
+                                Some(&(
+                                    SymbolToken::Word(field_kw @ ("ip" | "ipv4" | "ipv6")),
+                                    _,
+                                    _,
+                                )) => {
                                     if let Some(&(SymbolToken::Word(val), _, _)) =
                                         tokens.get(field_cursor + 1)
                                     {
-                                        ip = Some(val.to_string());
-                                        field_cursor += 2;
+                                        let next_cidr = match tokens.get(field_cursor + 2) {
+                                            Some(&(SymbolToken::Word(c), _, _))
+                                                if field_cursor + 2 < body_end =>
+                                            {
+                                                Some(c)
+                                            }
+                                            _ => None,
+                                        };
+                                        let (formatted, step) =
+                                            format_host_ip_symbol(field_kw, val, next_cidr);
+                                        ip = Some(formatted);
+                                        field_cursor += step;
                                         continue;
                                     }
                                 }
@@ -1160,13 +1195,13 @@ pub fn analyze_frasm_symbols_data(source: &str) -> IdeSymbolAnalysis {
                     });
                 }
             }
-            SymbolToken::Word("compile") => {
+            SymbolToken::Word("capture") => {
                 cursor += 1;
                 let mut block_end = kw_end;
                 if matches!(tokens.get(cursor), Some((SymbolToken::LBrace, _, _))) {
                     block_end = consume_balanced_braces(&tokens, &mut cursor, source.len());
                 }
-                analysis.compile = Some(IdeBlockSymbol {
+                analysis.capture = Some(IdeBlockSymbol {
                     range: make_ide_range(source, kw_start, block_end.max(kw_end)),
                     selection_range: make_ide_range(source, kw_start, kw_end),
                 });
@@ -1180,27 +1215,10 @@ pub fn analyze_frasm_symbols_data(source: &str) -> IdeSymbolAnalysis {
         }
     }
 
-    // Resolve `mac <other_host>` aliases using main-file-first 0-based `host_order_index` order.
-    let by_lower: HashMap<String, usize> = analysis
-        .hosts
-        .iter()
-        .enumerate()
-        .map(|(idx, host)| (host.name.to_ascii_lowercase(), idx))
-        .collect();
-    let derived_macs: Vec<String> = (0..analysis.hosts.len())
-        .map(|idx| {
-            let mut visited = HashSet::new();
-            resolve_symbol_derived_mac(idx, &analysis.hosts, &by_lower, &mut visited)
-        })
-        .collect();
-    for (host, resolved_mac) in analysis.hosts.iter_mut().zip(derived_macs) {
-        host.derived_mac = resolved_mac;
-    }
-
     analysis
 }
 
-/// Analyzes `.frasm` source and returns fault-tolerant `host`, `flow`, and `compile` UTF-16 symbols
+/// Analyzes `.frasm` source and returns fault-tolerant `host`, `flow`, and `capture` UTF-16 symbols
 /// for VS Code Outline, Hover, Go-to-Definition, and Completion providers.
 ///
 /// # Errors
@@ -1263,8 +1281,19 @@ pub fn get_frasm_language_data_model() -> IdeLanguageData {
         })
         .collect();
 
+    let prelude_flows = PRELUDE_FLOW_METADATA
+        .iter()
+        .map(|meta| IdePreludeFlowInfo {
+            name: meta.name,
+            module: meta.module,
+            signature: meta.signature,
+            summary: meta.summary,
+        })
+        .collect();
+
     IdeLanguageData {
         protocols,
+        prelude_flows,
         universal_modifiers: UNIVERSAL_MODIFIERS,
         structural_keywords: STRUCTURAL_KEYWORDS,
         time_units: TIME_UNITS,
@@ -1807,7 +1836,7 @@ mod tests {
     /// surrogate pairs to zero-based UTF-16 line and column indices and clamps mid-character offsets.
     #[test]
     fn test_utf16_line_col_handles_multibyte_utf8_and_surrogate_pairs() {
-        let src = "host host1 { ip 10.0.0.1 }\n// 🔥\ncompile { host1 -> host1 icmp }";
+        let src = "host host1 { ip 10.0.0.1 }\n// 🔥\ncapture { host1 -> host1 icmp }";
         assert_eq!(byte_offset_to_utf16_line_col(src, 0), (0, 0));
         let line2_start = src.find("//").unwrap_or(0);
         assert_eq!(byte_offset_to_utf16_line_col(src, line2_start + 7), (1, 5));
@@ -1828,7 +1857,7 @@ mod tests {
     /// and zero-width EOF clamping without off-by-one UTF-16 column drift.
     #[test]
     fn test_utf16_line_col_handles_crlf_bare_cr_and_eof_clamp() {
-        let crlf = "host a { ip 10.0.0.1 }\r\n// 🔥\r\ncompile { a -> a icmp }";
+        let crlf = "host a { ip 10.0.0.1 }\r\n// 🔥\r\ncapture { a -> a icmp }";
         let comment_pos = crlf.find("//").unwrap_or(0);
         assert_eq!(
             byte_offset_to_utf16_line_col(crlf, comment_pos - 2),
@@ -1843,7 +1872,7 @@ mod tests {
             (2, 7)
         );
 
-        let bare_cr = "host a { ip 10.0.0.1 }\r// 🔥\rcompile { a -> a icmp }";
+        let bare_cr = "host a { ip 10.0.0.1 }\r// 🔥\rcapture { a -> a icmp }";
         let bare_comment_pos = bare_cr.find("//").unwrap_or(0);
         assert_eq!(
             byte_offset_to_utf16_line_col(bare_cr, bare_comment_pos),
@@ -1858,7 +1887,7 @@ mod tests {
             (2, 0)
         );
 
-        let crlf_err = "host a { ip 10.0.0.1 }\r\ncompile {\r\n    a -> a icmp ECHO_REQUEST\r\n}";
+        let crlf_err = "host a { ip 10.0.0.1 }\r\ncapture {\r\n    a -> a icmp ECHO_REQUEST\r\n}";
         let diagnostics = validate_frasm_to_diagnostics(crlf_err);
         assert_eq!(diagnostics.len(), 1);
         assert_eq!(diagnostics[0].start_line, 2);
@@ -1886,7 +1915,7 @@ mod tests {
 
         let src = "host host1 { ip 192.0.2.10 mac 00:11:22:33:44:55 }\n\
                    host host2 { ip 192.0.2.20 mac 00:aa:bb:cc:dd:ee }\n\
-                   compile {\n\
+                   capture {\n\
                        host1 -> host2 vlan 100 dns query txid 0x1a2b qname \"example.com\" qtype \"a\"\n\
                    }";
         assert!(validate_frasm_to_diagnostics(src).is_empty());
@@ -1919,7 +1948,7 @@ mod tests {
     fn test_validate_frasm_semantics_symbols_and_registry_data() {
         let bad_sem = "host host1 { ip 10.0.0.1 }\n\
                        host host2 { ip 2001:db8::2 }\n\
-                       compile {\n\
+                       capture {\n\
                            host1 -> host2 icmp echorequest\n\
                        }";
         let diagnostics = validate_frasm_to_diagnostics(bad_sem);
@@ -1927,7 +1956,7 @@ mod tests {
         assert_eq!(diagnostics[0].start_line, 3);
 
         let bad_kw = "host host1 { ip 10.0.0.1 }\n\
-                      compile {\n\
+                      capture {\n\
                           host1 -> host1 icmp echo_request\n\
                       }";
         let kw_diags = validate_frasm_to_diagnostics(bad_kw);
@@ -1944,7 +1973,7 @@ mod tests {
                         flow web(c, s) {\n\
                             c -> s tls clienthello sni \"unclosed\n\
                         }\n\
-                        compile { web(client, server) }";
+                        capture { web(client, server) }";
         let symbols = analyze_frasm_symbols_data(mid_edit);
         assert_eq!(symbols.hosts.len(), 2);
         assert_eq!(symbols.hosts[0].name, "client");
@@ -1955,13 +1984,19 @@ mod tests {
         assert_eq!(symbols.flows[0].name, "web");
         assert_eq!(symbols.flows[0].params.len(), 2);
         assert_eq!(symbols.flows[0].params[0].name, "c");
-        assert!(symbols.compile.is_some());
+        assert!(symbols.capture.is_some());
 
         let lang = get_frasm_language_data_model();
         assert_eq!(lang.protocols.len(), 1175);
+        assert_eq!(lang.prelude_flows.len(), 16);
+        assert!(lang.prelude_flows.iter().any(|f| f.name == "ping"));
+        assert!(lang.prelude_flows.iter().any(|f| f.name == "tcpreset"));
+        assert!(!lang.prelude_flows.iter().any(|f| f.name == "ping4"));
         assert!(lang.universal_modifiers.contains(&"wait"));
-        assert!(lang.structural_keywords.contains(&"compile"));
+        assert!(lang.structural_keywords.contains(&"capture"));
         assert!(lang.time_units.contains(&"ms"));
+        assert!(lang.time_units.contains(&"h"));
+        assert!(lang.time_units.contains(&"d"));
 
         let mdns = lang
             .protocols
@@ -1987,7 +2022,7 @@ mod tests {
     /// Verifies `compile_frasm_to_pcap` classic libpcap magic bytes (usec & nsec) and AST `PacketPreview.protocol`.
     #[test]
     fn test_compile_frasm_to_pcap_classic_magic_and_ast_protocol_labels() {
-        let usec_src = "host a { ip 10.0.0.1 }\nhost b { ip 10.0.0.2 }\ncompile {\n    a -> b http2 ping streamid 0 wait 5ms\n    a <- b websocket text payload \"ok\" wait 5ms\n}";
+        let usec_src = "host a { ip 10.0.0.1 }\nhost b { ip 10.0.0.2 }\ncapture {\n    a -> b http2 ping streamid 0 wait 5ms\n    a <- b websocket text payload \"ok\" wait 5ms\n}";
         let pcap_bytes = compile_frasm_to_pcap(usec_src).expect("compile classic .pcap");
         assert!(pcap_bytes.len() > 40);
         assert!(
@@ -2006,7 +2041,7 @@ mod tests {
         let reversed = reverse_pcap_to_result(&pcap_bytes).expect("reverse classic .pcap");
         assert_eq!(reversed.packet_count, 2);
 
-        let nsec_src = "host a { ip 10.0.0.1 }\nhost b { ip 10.0.0.2 }\ncompile {\n    a -> b icmp wait 500ns\n    a <- b icmp\n}";
+        let nsec_src = "host a { ip 10.0.0.1 }\nhost b { ip 10.0.0.2 }\ncapture {\n    a -> b icmp wait 500ns\n    a <- b icmp\n}";
         let nsec_bytes = compile_frasm_to_pcap(nsec_src).expect("compile nanosecond .pcap");
         assert!(
             matches!(
@@ -2024,11 +2059,11 @@ mod tests {
     fn test_v330_inspect_delegation_pcapng_metadata_and_reverse() {
         let src = "host h1 { ip 10.10.0.1 mac 00:11:22:33:44:01 }\n\
                    host h2 { ip 10.10.0.2 mac 00:11:22:33:44:02 }\n\
-                   compile {\n\
+                   capture {\n\
                        h1 -> h2 pppoe comment \"pppoe pdi\" wait 5ms\n\
                        h1 -> h2 profinet wait 5ms\n\
                        h1 -> h2 ngap comment \"5g ngap\" wait 5ms\n\
-                       repeat 2 {\n\
+                       copies 2 {\n\
                            h1 -> h2 llmnr wait 2ms\n\
                        }\n\
                    }";
@@ -2057,14 +2092,14 @@ mod tests {
 
         let srv6_src = "host v6a { ip 2001:db8::1 mac 00:11:22:33:44:11 }\n\
                         host v6b { ip 2001:db8::2 mac 00:11:22:33:44:22 }\n\
-                        compile { v6a -> v6b srv6 }";
+                        capture { v6a -> v6b srv6 }";
         let srv6_previews = inspect_frasm_to_previews(srv6_src).expect("inspect srv6");
         assert_eq!(srv6_previews.len(), 1);
         assert_eq!(srv6_previews[0].protocol, "SRV6");
         assert_eq!(srv6_previews[0].source_dest, "2001:db8::1 -> 2001:db8::2");
         assert!(srv6_previews[0].summary.contains("SRv6"));
 
-        let mctp_src = "host bmc { mac 02:00:00:00:00:01 }\nhost nic { mac 02:00:00:00:00:02 }\ncompile { bmc -> nic pldm }";
+        let mctp_src = "host bmc { mac 02:00:00:00:00:01 }\nhost nic { mac 02:00:00:00:00:02 }\ncapture { bmc -> nic pldm }";
         let mctp_previews = inspect_frasm_to_previews(mctp_src).expect("inspect mctp pldm");
         assert_eq!(mctp_previews.len(), 1);
         assert_eq!(mctp_previews[0].protocol, "PLDM");
@@ -2098,7 +2133,7 @@ mod tests {
         let oversized_syms = analyze_frasm_symbols_data(&oversized_source);
         assert!(oversized_syms.hosts.is_empty());
         assert!(oversized_syms.flows.is_empty());
-        assert!(oversized_syms.compile.is_none());
+        assert!(oversized_syms.capture.is_none());
 
         // Partial byte span inside an astral UTF-8 emoji expands to enclose the full scalar.
         let emoji_src = "🔥\r\n";
@@ -2107,12 +2142,12 @@ mod tests {
         assert_eq!(byte_offset_to_utf16_line_col(emoji_src, 6), (1, 0));
 
         // Leading UTF-8 BOM must not prevent symbol extraction or skew UTF-16 columns.
-        let bom_src = "\u{feff}host h1 { ip 10.0.0.1 }\r\ncompile { h1 -> h1 icmp }";
+        let bom_src = "\u{feff}host h1 { ip 10.0.0.1 }\r\ncapture { h1 -> h1 icmp }";
         let bom_syms = analyze_frasm_symbols_data(bom_src);
         assert_eq!(bom_syms.hosts.len(), 1);
         assert_eq!(bom_syms.hosts[0].name, "h1");
         assert_eq!(bom_syms.hosts[0].selection_range.start_col, 6);
-        assert!(bom_syms.compile.is_some());
+        assert!(bom_syms.capture.is_some());
 
         let oversized_pcap = vec![0u8; MAX_WASM_PCAP_BYTES + 1];
         let rev_err =
@@ -2126,26 +2161,35 @@ mod tests {
         assert_eq!(rev_err.error, rev_err.message);
     }
 
-    /// Verifies v4.0.0 warning diagnostics, seeded determinism, lazy paged inspection, virtual
-    /// multi-file project loading, standalone libraries, and `derived_mac` alias resolution.
+    /// Verifies v4.0.0 warning mapping, `copies` zero-warning exact cloning, seeded determinism,
+    /// lazy paged inspection, virtual multi-module projects (`config { modules { ... } }`),
+    /// standalone libraries, `ip random [<cidr>]` / `mac` alias symbols, and 0-arg / 15-type flows.
     #[test]
     fn test_v4_warnings_seeds_paging_and_virtual_projects() {
-        let warn_src = "host a { ipv4 10.0.0.1 }\n\
-                        host b { ipv4 10.0.0.2 }\n\
-                        compile {\n\
-                            repeat 2 {\n\
-                                a -> b tcp syn\n\
-                            }\n\
-                        }";
-        let warn_diags = validate_frasm_to_diagnostics(warn_src);
-        assert_eq!(warn_diags.len(), 1);
-        assert_eq!(warn_diags[0].severity, "warning");
-        assert!(warn_diags[0].message.contains("repeat"));
-        assert!(compile_frasm_to_pcapng_bytes(warn_src).is_ok());
+        let copies_src = "host a { ipv4 10.0.0.1 }\n\
+                          host b { ipv4 10.0.0.2 }\n\
+                          capture {\n\
+                              copies 2 {\n\
+                                  a -> b tcp syn\n\
+                              }\n\
+                          }";
+        assert!(validate_frasm_to_diagnostics(copies_src).is_empty());
+        assert!(compile_frasm_to_pcapng_bytes(copies_src).is_ok());
 
-        let rand_src = "host c { ipv4 random mac random }\n\
+        let mut synth_diags = Vec::new();
+        let synth_warn = CompilerWarning {
+            file: None,
+            message: "synthetic warning".to_string(),
+            span: (0, 4),
+            help: None,
+        };
+        push_compiler_warning(copies_src, None, &synth_warn, &mut synth_diags);
+        assert_eq!(synth_diags.len(), 1);
+        assert_eq!(synth_diags[0].severity, "warning");
+
+        let rand_src = "host c { ip random 198.51.100.0/24 mac random }\n\
                         host s { ipv4 10.0.0.2 mac c }\n\
-                        compile {\n\
+                        capture {\n\
                             c -> s udp payload random\n\
                         }";
         let run_a1 = compile_frasm_to_pcapng_bytes_with_seed(rand_src, Some(42)).expect("seed 42a");
@@ -2162,8 +2206,8 @@ mod tests {
 
         let paged_src = "host h1 { ipv4 10.0.0.1 }\n\
                          host h2 { ipv4 10.0.0.2 }\n\
-                         compile {\n\
-                             iterate 5 {\n\
+                         capture {\n\
+                             iterations 5 {\n\
                                  h1 -> h2 icmp echorequest wait 1ms\n\
                              }\n\
                          }";
@@ -2179,9 +2223,9 @@ mod tests {
             "lib/hosts.frasm".to_string(),
             "host remote { ipv4 10.0.0.2 }".to_string(),
         );
-        let entry = "config { import \"lib/hosts.frasm\" }\n\
+        let entry = "config { modules { \"lib/hosts\" } }\n\
                      host local { ipv4 10.0.0.1 }\n\
-                     compile { local -> remote icmp echorequest }";
+                     capture { local -> remote icmp echorequest }";
         assert!(
             validate_frasm_project_to_diagnostics("main.frasm", entry, &vfiles, false).is_empty()
         );
@@ -2206,27 +2250,39 @@ mod tests {
             "lib/bad.frasm".to_string(),
             "host remote { ipv4 10.0.0.2 }\nhost dup { ipv4 10.0.0.3 }".to_string(),
         );
-        let dup_entry = "config { import \"lib/bad.frasm\" }\n\
+        let dup_entry = "config { modules { \"lib/bad.frasm\" } }\n\
                          host dup { ipv4 10.0.0.4 }\n\
-                         compile { dup -> remote icmp }";
+                         capture { dup -> remote icmp }";
         let proj_errs =
             validate_frasm_project_to_diagnostics("main.frasm", dup_entry, &bad_files, false);
         assert_eq!(proj_errs.len(), 1);
         assert_eq!(proj_errs[0].severity, "error");
         assert!(proj_errs[0].file.is_some());
 
-        let sym_src = "host a { ipv4 10.0.0.1 }\n\
-                       host b { ipv4 10.0.0.2 mac a }\n\
-                       host r { ipv4 random mac random }\n\
-                       flow probe(port sport, text data) { a -> b udp srcport sport }\n\
-                       compile { a -> b icmp }";
+        let sym_src = "host scanner { ip random 198.51.100.0/24 mac random }\n\
+                       host v4rand { ip random mac scanner }\n\
+                       host v6rand { ipv6 random }\n\
+                       host plain { ipv4 10.0.0.10 }\n\
+                       flow healthcheck() { ping(scanner, v4rand) }\n\
+                       flow probe(protocol p, duration d, string s) { plain -> v4rand p wait d }\n\
+                       capture { healthcheck() }";
         let syms = analyze_frasm_symbols_data(sym_src);
-        assert_eq!(syms.hosts.len(), 3);
-        assert_eq!(syms.hosts[0].derived_mac, "00:00:00:00:00:01");
-        assert_eq!(syms.hosts[1].derived_mac, "00:00:00:00:00:01");
-        assert_eq!(syms.hosts[2].derived_mac, "random");
-        assert_eq!(syms.flows[0].params.len(), 2);
-        assert_eq!(syms.flows[0].params[0].name, "sport");
-        assert_eq!(syms.flows[0].params[1].name, "data");
+        assert_eq!(syms.hosts.len(), 4);
+        assert_eq!(
+            syms.hosts[0].ip.as_deref(),
+            Some("random (198.51.100.0/24)")
+        );
+        assert_eq!(syms.hosts[0].derived_mac, "random (02:xx:xx:xx:xx:xx)");
+        assert_eq!(syms.hosts[1].ip.as_deref(), Some("random (10.0.0.0/24)"));
+        assert_eq!(syms.hosts[1].derived_mac, "alias -> scanner");
+        assert_eq!(syms.hosts[2].ip.as_deref(), Some("random (fd00::/64)"));
+        assert_eq!(syms.hosts[3].derived_mac, "00:00:00:00:00:04");
+        assert_eq!(syms.flows.len(), 2);
+        assert!(syms.flows[0].params.is_empty());
+        assert_eq!(syms.flows[1].params.len(), 3);
+        assert_eq!(syms.flows[1].params[0].name, "p");
+        assert_eq!(syms.flows[1].params[1].name, "d");
+        assert_eq!(syms.flows[1].params[2].name, "s");
+        assert!(syms.capture.is_some());
     }
 }

@@ -21,19 +21,21 @@
 //! FrameAssembly is the **upstream packet-crafting compiler** in your network testing and analysis
 //! pipeline—never a competitor to packet analyzers or live wire injectors:
 //!
-//! 1. **Compile, Inspect, Decompile & Update (`frameassembly` / `show` / `reverse` / `update`)**: Turn a declarative `.frasm`
+//! 1. **Compile, Scaffold, Inspect, Decompile & Update (`frameassembly` / `new` / `show` / `reverse` / `update`)**: Turn a declarative `.frasm`
 //!    specification into a deterministic `.pcap` / `.pcapng` file with automatic
-//!    RFC defaults, `config { ... }` controls (`randomseed`, `randomip`, `default*`, `capturestart`,
-//!    `maxmtu`, `typing static`, `implicitsweep`, `use`, `import`), 4-tuple TCP `SEQ`/`ACK` progression,
-//!    bidirectional port inheritance across `->` and `<-`, exact-copy `repeat <count> { ... }`,
-//!    stateful `iterate <count> { ... }`, lazy `sweep { ... }` ranges, IPv4/IPv6 dual-stack flow
-//!    reuse, and full SNMPv3 USM (`MD5`/`SHA-1`/`SHA-2` + `DES`/`AES`) cryptography
-//!    (`frameassembly demo.frasm output.pcap`)—preview any `.frasm` or `.pcap`/`.pcapng` packet
-//!    ladder in the terminal with `frameassembly show demo.frasm` (via [`inspect`]), decompile an
-//!    existing `.pcap` / `.pcapng` capture back into canonical `.frasm` code with
-//!    `frameassembly reverse capture.pcap` (or `-c` with optional `--save-key` / `--key`), or keep
-//!    the CLI current with `frameassembly update` (lean CLI: root default-compile plus 3 action
-//!    subcommands `show`, `reverse`, and `update`, with built-in `-h`/`--help` and `-V`/`--version`).
+//!    RFC defaults, scoped `config { ... }` controls (`modules { ... }`, `mtu`, RFC 3339 or Unix
+//!    `capturestart`, `typing implicit | explicit`, `random { seed  ip  wait  payload }`, and flat
+//!    `defaults { wait  ttl  srcport  win  ipid }`), the lazy 16-flow automatic prelude, 4-tuple TCP
+//!    `SEQ`/`ACK` progression, bidirectional port inheritance across `->` and `<-`, exact-copy
+//!    `copies <count> { ... }`, stateful `iterations <count> { ... }`, direct single `a..b` ranges,
+//!    standalone `wait <duration | random>`, `15` flow parameter types (including `protocol`,
+//!    `duration`, and `string`), and full SNMPv3 USM (`MD5`/`SHA-1`/`SHA-2` + `DES`/`AES`)
+//!    cryptography (`frameassembly demo`)—scaffold a starter file with `frameassembly new demo`,
+//!    preview any `.frasm` or `.pcap`/`.pcapng` packet ladder in the terminal with
+//!    `frameassembly show demo.frasm` (via [`inspect`]), decompile an existing `.pcap` / `.pcapng`
+//!    capture back into canonical `.frasm` code with `frameassembly reverse trace` (or `-c` with
+//!    optional `--save-key` / `--key`), or keep the CLI current with `frameassembly update` (with
+//!    built-in `-h`/`--help` and `-V`/`--version`).
 //! 2. **Inspect & Dissect (`Wireshark` / `tshark`)**: Open the generated `.pcap` in Wireshark or
 //!    assert protocol fields in automated CI pipelines with `tshark -r output.pcap -V`.
 //! 3. **Replay & Validate (`tcpreplay` / `Suricata` / `Zeek`)**: Inject the synthesized `.pcap`
@@ -65,7 +67,7 @@
 //!     c -> s dns query txid 0x1a2b qname "example.com" qtype "A"
 //!     c <- s dns response txid 0x1a2b qname "example.com" qtype "A" rdata "93.184.216.34"
 //! }
-//! compile { dns_resolve(client, server) }
+//! capture { dns_resolve(client, server) }
 //! ```
 //!
 //! ```console
@@ -82,7 +84,7 @@
 //! flow snmpv3_trap(r, s) {
 //!     r -> s snmp3 trap user "admin" engineid "80001f8880510001" auth sha256 "authpass123" priv aes "privpass123" oid 1.3.6.1.6.3.1.1.5.3
 //! }
-//! compile { snmpv3_trap(router, soc) }
+//! capture { snmpv3_trap(router, soc) }
 //! ```
 //!
 //! ```console
@@ -100,7 +102,7 @@
 //!     h -> b qinq 850 innervlan 12 icmp echorequest
 //!     h <- b qinq 850 innervlan 12 icmp echoreply
 //! }
-//! compile { qinq_flow(hub, branch) }
+//! capture { qinq_flow(hub, branch) }
 //! ```
 //!
 //! ```console
@@ -121,7 +123,7 @@
 //!     c -> s http get uri "/malicious-probe" hosthdr "target.local" wait 5ms
 //!     c <- s http status 403 reason "Forbidden" body "Blocked" wait 2ms
 //! }
-//! compile { ids_probe(client, server) }
+//! capture { ids_probe(client, server) }
 //! ```
 //!
 //! ```console
@@ -139,7 +141,7 @@
 //!     c -> r radius accessrequest user "alice" nasip 10.0.0.10
 //!     c <- r radius accessaccept
 //! }
-//! compile { auth_lifecycle(client, radius) }
+//! capture { auth_lifecycle(client, radius) }
 //! ```
 //!
 //! ```console
@@ -156,7 +158,7 @@
 //! flow dnp3_poll(m, o) {
 //!     m -> o dnp3 read src 10 dst 20 group 1 variation 2
 //! }
-//! compile { dnp3_poll(scada_master, rtu_outstation) }
+//! capture { dnp3_poll(scada_master, rtu_outstation) }
 //! ```
 //!
 //! ```console
@@ -168,7 +170,7 @@
 //! `.frasm` is the canonical file extension for FrameAssembly network packet specifications
 //! (IANA vendor media type `text/vnd.frameassembly`, specified in
 //! [frameassembly-lang.dev/docs](<https://frameassembly-lang.dev/docs>)).
-//! FrameAssembly `.frasm` files (`host`, `flow`, `compile`, `->`, `<-`, `//` comments) are completely
+//! FrameAssembly `.frasm` files (`config`, `host`, `flow`, `capture`, `->`, `<-`, `//` comments) are completely
 //! distinct from x86 Flat Assembler `.fasm` source files (`; ` comments, `format PE`/`ELF`, x86
 //! mnemonics) and SymbiFlow/F4PGA FPGA `.fasm` bitstream assembly files (`#` comments, hardware tile bit paths).
 //!
@@ -176,12 +178,13 @@
 //!
 //! 1. **Stage 1 — Zero-Copy Lexical Analysis ([`lexer`])**: [`logos`]-powered DFA scanner
 //!    ([`lexer::lex`]) recognizing strict-lowercase `[a-z0-9]+` DSL keywords, all 1,175 protocols,
-//!    nanosecond-to-minute time units (`ns`, `us`, `ms`, `s`, `m`), IPv4/IPv6/MAC literals, and
+//!    nanosecond-to-day time units (`ns`, `us`, `ms`, `s`, `m`, `h`, `d`), IPv4/IPv6/MAC literals, and
 //!    ASN.1 OIDs without heap string allocations.
 //! 2. **Stage 2 — Two-Phase Token-Slice Parsing ([`parser`], [`ast`])**: [`winnow`] combinator
 //!    parser ([`parser::parse_program`]) operating over [`parser::Stream`] (with optional UTF-8 BOM
 //!    `\u{feff}` skipped at lexer level so byte spans stay aligned)
-//!    with `repeat <u64> { ... }`, nested `flow` calls, and protocol-scoped modifier dispatch so
+//!    with `copies <u64> { ... }`, `iterations <u64> { ... }`, direct `a..b` ranges, standalone
+//!    `wait`, nested `flow` calls, and protocol-scoped modifier dispatch so
 //!    shared sub-keywords never shadow across protocol boundaries.
 //! 3. **Stage 3 — Semantic Validation ([`parser::validate_semantics`], [`error`])**: Enforces
 //!    case-insensitive symbol uniqueness, flow arity, nested-flow cycle & depth checks, homogeneous
@@ -194,9 +197,10 @@
 //!    corruption overrides (`badipchecksum`, `badchecksum`, `nochecksum`, `badfcs`), and
 //!    RFC 3414/3826/7860 SNMPv3 USM key localization (`Ku -> Kul`), `DES-CBC`/`AES-128-CFB`, and
 //!    truncated HMAC signing.
-//! 5. **Stage 5 — Stateful 4-Tuple & Bidirectional Port Engine ([`backend`])**: Expands `repeat`
-//!    loops and nested `flow` invocations (with unshadowed global `host` access), tracks two-stage
-//!    port inheritance across `->` and `<-`, shares canonical 4-tuple TCP sequence/acknowledgment
+//! 5. **Stage 5 — Stateful 4-Tuple & Bidirectional Port Engine ([`backend`])**: Expands `copies`,
+//!    `iterations`, direct `a..b` ranges, standalone `wait`, and nested `flow` invocations (with
+//!    unshadowed global `host` access), tracks two-stage port inheritance across `->` and `<-`
+//!    (default ephemeral `srcport 49152`), shares canonical 4-tuple TCP sequence/acknowledgment
 //!    state across raw `tcp` and L7 protocols, preserves dynamic builder ports/multicast targets,
 //!    and derives RFC 1112 (`01:00:5e:xx:xx:xx`) and RFC 2464 (`33:33:xx:xx:xx:xx`) multicast MACs.
 //! 6. **Stage 6 — Classic `.pcap` & Nanosecond `PCAPNG` Serialization ([`pcap`]), Terminal Inspection ([`inspect`]) & 5-Stage Reverse PCAP Decompiler ([`reverse`])**: Emits classic libpcap `.pcap` files
@@ -259,7 +263,7 @@
 //! }
 //!
 //! // Build the output capture
-//! compile {
+//! capture {
 //!     web_session(client, web_server)
 //! }
 //! ```
@@ -281,7 +285,7 @@
 //!         c <- s modbus txid 1 unitid 1 readholdingregisters isresponse value 42 wait 5ms
 //!     }
 //!
-//!     compile {
+//!     capture {
 //!         modbus_poll(sensor, plc)
 //!     }
 //! "#;
@@ -304,7 +308,7 @@
 //!     host v4_host { ip 10.0.0.1 }
 //!     host v6_host { ip 2001:db8::1 }
 //!     flow bad_ping(a, b) { a -> b icmp echorequest }
-//!     compile { bad_ping(v4_host, v6_host) }
+//!     capture { bad_ping(v4_host, v6_host) }
 //! "#;
 //!
 //! let err = parse_program(invalid_frasm).expect_err("mixed address families must fail");

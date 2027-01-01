@@ -88,7 +88,7 @@
         "mimetypes": [
           "text/vnd.frameassembly"
         ],
-        "firstLine": "^(?:host|flow|compile|//)",
+        "firstLine": "^(?:config|host|flow|capture|//)",
         "configuration": "./language-configuration.json",
         "icon": {
           "light": "./icons/frasm.svg",

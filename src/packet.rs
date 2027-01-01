@@ -821,22 +821,22 @@ pub fn build_ip_packet(
     }
 }
 
-/// Returns the exact Layer 2 payload length enforced against `config.max_mtu`.
+/// Returns the exact Layer 2 payload length enforced against `config.mtu`.
 ///
 /// For Ethernet II frames, subtracts the 14-byte base header, any outer VLAN (`4` B) or QinQ
 /// (`8` B) tag, and any trailing CRC-32 FCS (`4` B), leaving MPLS `4*N` label shims inside the
 /// payload. For `LINUX_SLL2` frames, exempts the 20-byte pseudo-header. Also returns the
-/// effective MTU ceiling (capping IEEE 802.3 LLC length-framed packets at `min(max_mtu, 1500)`).
+/// effective MTU ceiling (capping IEEE 802.3 LLC length-framed packets at `min(mtu, 1500)`).
 pub(crate) fn measure_l2_payload_for_mtu(
     frame: &[u8],
     l2: &L2Modifiers,
     protocol_is_vlan: bool,
     protocol_is_qinq: bool,
     linktype: u32,
-    configured_max_mtu: u32,
+    configured_mtu: u32,
 ) -> (usize, u32) {
     if linktype == crate::pcap::LINKTYPE_LINUX_SLL2 {
-        return (frame.len().saturating_sub(20), configured_max_mtu);
+        return (frame.len().saturating_sub(20), configured_mtu);
     }
     let outer_tag_len = if l2.qinq.is_some() || protocol_is_qinq {
         8usize
@@ -854,9 +854,9 @@ pub(crate) fn measure_l2_payload_for_mtu(
     let is_ieee8023_llc = frame.len() >= et_offset.saturating_add(2)
         && u16::from_be_bytes([frame[et_offset], frame[et_offset + 1]]) <= 1500;
     let effective_max = if is_ieee8023_llc {
-        configured_max_mtu.min(1500)
+        configured_mtu.min(1500)
     } else {
-        configured_max_mtu
+        configured_mtu
     };
     (payload_len, effective_max)
 }
@@ -1025,7 +1025,7 @@ pub fn build_ieee8023_llc_frame(
 /// let packet = build_wire_packet(
 ///     src_ip, dst_ip, mac, mac,
 ///     &L2Modifiers::default(), &L3Modifiers::default(), &L4Modifiers::default(),
-///     true, 12345, 80, &[frameassembly::ast::TcpFlag::Syn],
+///     true, 49152, 80, &[frameassembly::ast::TcpFlag::Syn],
 ///     None, None, None, None, Some(b"Hello"),
 /// ).unwrap();
 /// assert!(!packet.is_empty());

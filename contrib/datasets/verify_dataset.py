@@ -38,14 +38,15 @@ ALLOWED_IPV6_NETS = (
 )
 
 IPV4_CONTEXT_PATTERN = re.compile(
-    r'\b(?:ip|rdata|prefix|nexthop|nlri|withdraw|nasip|framedip|routerid|areaid|bgpid|vip|'
+    r'\b(?:ip|ipv4|rdata|prefix|nexthop|nlri|withdraw|nasip|framedip|routerid|areaid|bgpid|vip|'
     r'agentip|ciaddr|yiaddr|siaddr|router|dnsserver|gateway|group|spa|senderip|tpa|targetip|'
-    r'clientip|serverip|addr|rasaddr)\s+"?(\d{1,3}(?:\.\d{1,3}){3})(?:/\d{1,2})?"?\b'
+    r'clientip|serverip|addr|rasaddr)\s+(?:random\s+)?'
+    r'"?(\d{1,3}(?:\.\d{1,3}){3})(?:/\d{1,2})?"?\b'
 )
 
 IPV6_CONTEXT_PATTERN = re.compile(
-    r'\b(?:ip|rdata|prefix|nexthop|nlri|withdraw|target|multicastaddr|addr|rasaddr|gateway)\s+'
-    r'"?([0-9a-fA-F:]*:[0-9a-fA-F:]+)(?:/\d{1,3})?"?'
+    r'\b(?:ip|ipv6|rdata|prefix|nexthop|nlri|withdraw|target|multicastaddr|addr|rasaddr|gateway)\s+'
+    r'(?:random\s+)?"?([0-9a-fA-F:]*:[0-9a-fA-F:]+)(?:/\d{1,3})?"?'
 )
 
 FENCED_FRASM_PATTERN = re.compile(
@@ -79,6 +80,25 @@ REQUIRED_NEW_DPO_CATEGORIES = {
     "out_of_range_numeric_or_enum",
     "invalid_transport_override",
     "wave3_semantic_bounds",
+    "v4_structural_migration",
+}
+
+EXPECTED_PRELUDE_FLOW_COUNT = 16
+EXPECTED_DATATYPE_COUNT = 15
+EXPECTED_PROTOCOLS_SCHEMA_VERSION = "1.1"
+REQUIRED_PRELUDE_FLOW_KEYS = {
+    "name",
+    "module",
+    "signature",
+    "params",
+    "emitted_packets",
+    "summary",
+}
+REQUIRED_DATATYPE_KEYS = {
+    "name",
+    "allows_random",
+    "allows_range",
+    "summary",
 }
 
 SFT_3TURN_ROLES = ("system", "user", "assistant")
@@ -92,7 +112,7 @@ EXPECTED_RLVR_FAMILIES = {
     "mctp_multi_linktype",
 }
 
-EXPECTED_RELEASE_DATE = "2026-12-31"
+EXPECTED_RELEASE_DATE = "2027-01-01"
 EXPECTED_PROTOCOL_COUNT = 1175
 EXPECTED_CONFIG_COUNT = 7
 EXPECTED_SPLIT_COUNT = 13
@@ -412,8 +432,8 @@ def extract_any_assistant_frasm(assistant_text: str, context: str) -> str:
     extracted = matches[0].strip()
     if not extracted:
         raise AssertionError(f"Empty fenced .frasm block in {context}")
-    if "host " not in extracted or "compile" not in extracted:
-        raise AssertionError(f"Assistant .frasm block missing host/compile structure in {context}")
+    if "host " not in extracted or "capture" not in extracted:
+        raise AssertionError(f"Assistant .frasm block missing host/capture structure in {context}")
     return extracted
 
 
@@ -861,11 +881,75 @@ def validate_metadata(file_stats: dict[str, tuple[int, int, str]]) -> None:
     protocols_catalog = json.loads((DATASETS_ROOT / "protocols.json").read_text(encoding="utf-8"))
     if not isinstance(protocols_catalog, dict):
         raise AssertionError("datasets/protocols.json root must be a JSON object")
+    if protocols_catalog.get("schema_version") != EXPECTED_PROTOCOLS_SCHEMA_VERSION:
+        raise AssertionError(
+            f"datasets/protocols.json schema_version != {EXPECTED_PROTOCOLS_SCHEMA_VERSION!r}: "
+            f"{protocols_catalog.get('schema_version')!r}"
+        )
     if protocols_catalog.get("frameassembly_version") != "4.0.0":
         raise AssertionError(
             f"datasets/protocols.json frameassembly_version != '4.0.0': "
             f"{protocols_catalog.get('frameassembly_version')!r}"
         )
+    if protocols_catalog.get("release_date") != EXPECTED_RELEASE_DATE:
+        raise AssertionError(
+            f"datasets/protocols.json release_date != {EXPECTED_RELEASE_DATE!r}: "
+            f"{protocols_catalog.get('release_date')!r}"
+        )
+    if protocols_catalog.get("prelude_flow_count") != EXPECTED_PRELUDE_FLOW_COUNT:
+        raise AssertionError(
+            f"datasets/protocols.json prelude_flow_count != {EXPECTED_PRELUDE_FLOW_COUNT}: "
+            f"{protocols_catalog.get('prelude_flow_count')!r}"
+        )
+    prelude_flows = protocols_catalog.get("prelude_flows")
+    if not isinstance(prelude_flows, list) or len(prelude_flows) != EXPECTED_PRELUDE_FLOW_COUNT:
+        raise AssertionError(
+            f"datasets/protocols.json expected {EXPECTED_PRELUDE_FLOW_COUNT} prelude_flows, "
+            f"found {len(prelude_flows) if isinstance(prelude_flows, list) else type(prelude_flows)}"
+        )
+    seen_prelude_names: set[str] = set()
+    for idx, entry in enumerate(prelude_flows):
+        if not isinstance(entry, dict) or not REQUIRED_PRELUDE_FLOW_KEYS.issubset(entry.keys()):
+            raise AssertionError(
+                f"datasets/protocols.json prelude_flows[{idx}] missing required keys"
+            )
+        fname = entry["name"]
+        if not isinstance(fname, str) or not fname or fname in seen_prelude_names:
+            raise AssertionError(
+                f"datasets/protocols.json invalid or duplicate prelude flow name {fname!r}"
+            )
+        seen_prelude_names.add(fname)
+        if not isinstance(entry["params"], list) or not isinstance(entry["emitted_packets"], int):
+            raise AssertionError(
+                f"datasets/protocols.json prelude_flows[{idx}] invalid params or emitted_packets"
+            )
+    if protocols_catalog.get("datatype_count") != EXPECTED_DATATYPE_COUNT:
+        raise AssertionError(
+            f"datasets/protocols.json datatype_count != {EXPECTED_DATATYPE_COUNT}: "
+            f"{protocols_catalog.get('datatype_count')!r}"
+        )
+    datatypes = protocols_catalog.get("datatypes")
+    if not isinstance(datatypes, list) or len(datatypes) != EXPECTED_DATATYPE_COUNT:
+        raise AssertionError(
+            f"datasets/protocols.json expected {EXPECTED_DATATYPE_COUNT} datatypes, "
+            f"found {len(datatypes) if isinstance(datatypes, list) else type(datatypes)}"
+        )
+    seen_datatype_names: set[str] = set()
+    for idx, entry in enumerate(datatypes):
+        if not isinstance(entry, dict) or not REQUIRED_DATATYPE_KEYS.issubset(entry.keys()):
+            raise AssertionError(f"datasets/protocols.json datatypes[{idx}] missing required keys")
+        dt_name = entry["name"]
+        if not isinstance(dt_name, str) or not dt_name or dt_name in seen_datatype_names:
+            raise AssertionError(
+                f"datasets/protocols.json invalid or duplicate datatype name {dt_name!r}"
+            )
+        seen_datatype_names.add(dt_name)
+        if not isinstance(entry["allows_random"], bool) or not isinstance(
+            entry["allows_range"], bool
+        ):
+            raise AssertionError(
+                f"datasets/protocols.json datatypes[{idx}] allows_random/allows_range must be bool"
+            )
     if protocols_catalog.get("protocol_count") != EXPECTED_PROTOCOL_COUNT:
         raise AssertionError(
             f"datasets/protocols.json protocol_count != {EXPECTED_PROTOCOL_COUNT}: "
@@ -1009,6 +1093,8 @@ def validate_metadata(file_stats: dict[str, tuple[int, int, str]]) -> None:
         raise AssertionError("Kaggle title length must be 6..=50")
     if not (20 <= len(kaggle.get("subtitle", "")) <= 80):
         raise AssertionError("Kaggle subtitle length must be 20..=80")
+    if "60K" not in kaggle.get("subtitle", ""):
+        raise AssertionError(f"Kaggle subtitle should reference '60K': {kaggle.get('subtitle')!r}")
     kaggle_paths = {res.get("path") for res in kaggle.get("resources", [])}
     if kaggle_paths != set(SPLIT_SPECS.keys()):
         raise AssertionError("Kaggle dataset-metadata.json resources do not match 13 splits")
@@ -1099,7 +1185,9 @@ def main() -> int:
     )
     print("OK: zero cross-split train/test/eval leakage (prompts, .frasm, hex)")
     print(
-        f"OK: zero 0x00/0x0D bytes; protocols.json ({EXPECTED_PROTOCOL_COUNT}), Croissant 1.0 + RAI, "
+        f"OK: zero 0x00/0x0D bytes; protocols.json v{EXPECTED_PROTOCOLS_SCHEMA_VERSION} "
+        f"({EXPECTED_PROTOCOL_COUNT} protocols, {EXPECTED_PRELUDE_FLOW_COUNT} prelude_flows, "
+        f"{EXPECTED_DATATYPE_COUNT} datatypes), Croissant 1.0 + RAI, "
         f"Kaggle, Zenodo, CITATION.cff ({EXPECTED_RELEASE_DATE}), README.md"
     )
     return 0

@@ -31,7 +31,7 @@ fn test_v2_strict_lowercase_keywords_and_flexible_hyphenated_identifiers() {
             Client_A <- srv-node-2 http status 200 reason "OK" body "{\"ok\":true}" wait 1m
         }
 
-        compile {
+        capture {
             handshake-v2(fw-dmz-01, CORE_SW_1)
             handshake-v2(fw-dmz-01, CORE_SW_1)
             fw-dmz-01 -> CORE_SW_1 dns query txid 0x1234 qname "example.com" qtype "a" wait 10ms
@@ -45,7 +45,7 @@ fn test_v2_strict_lowercase_keywords_and_flexible_hyphenated_identifiers() {
     let snmp_frasm = r#"
         host agent-01 { ip 192.168.10.1 mac 00:11:22:33:44:01 }
         host nms_srv  { ip 192.168.10.2 mac 00:11:22:33:44:02 }
-        compile {
+        capture {
             agent-01 -> nms_srv snmp3 trap user "admin" engineid "80001f8880510001" engineboots 3 enginetime 1200 auth sha256 "authpass123" priv aes "privpass123" varbind 1.3.6.1.2.1.1.3.0 timeticks 5000 wait 250ns
             agent-01 -> nms_srv icmp echorequest id 1 seq 1 wait 40us
             agent-01 <- nms_srv icmp echoreply id 1 seq 1 wait 12ms
@@ -70,24 +70,24 @@ fn test_v2_strict_lowercase_keywords_and_flexible_hyphenated_identifiers() {
 fn test_keyword_typo_and_loop_diagnostics() {
     let cases: &[(&str, &str)] = &[
         (
-            "HOST h1 { ip 10.0.0.1 }\nhost h2 { ip 10.0.0.2 }\ncompile { h1 -> h2 icmp }\n",
+            "HOST h1 { ip 10.0.0.1 }\nhost h2 { ip 10.0.0.2 }\ncapture { h1 -> h2 icmp }\n",
             "replace 'HOST' with 'host'",
         ),
         (
-            "host h1 { ip 10.0.0.1 }\nhost h2 { ip 10.0.0.2 }\ncompile { h1 -> h2 icmp echo_request }\n",
+            "host h1 { ip 10.0.0.1 }\nhost h2 { ip 10.0.0.2 }\ncapture { h1 -> h2 icmp echo_request }\n",
             "replace 'echo_request' with 'echorequest'",
         ),
         (
-            "host h1 { ip 10.0.0.1 }\nhost h2 { ip 10.0.0.2 }\ncompile { h1 -> h2 tcp syn SACK_PERM }\n",
+            "host h1 { ip 10.0.0.1 }\nhost h2 { ip 10.0.0.2 }\ncapture { h1 -> h2 tcp syn SACK_PERM }\n",
             "replace 'SACK_PERM' with 'sackperm'",
         ),
         (
-            "host h1 { ip 10.0.0.1 }\nhost h2 { ip 10.0.0.2 }\ncompile { h1 -> h2 http get host-hdr \"a.com\" }\n",
+            "host h1 { ip 10.0.0.1 }\nhost h2 { ip 10.0.0.2 }\ncapture { h1 -> h2 http get host-hdr \"a.com\" }\n",
             "replace 'host-hdr' with 'hosthdr'",
         ),
         (
-            "host h1 { ip 10.0.0.1 }\nhost h2 { ip 10.0.0.2 }\nflow f(a, b) { a -> b icmp }\ncompile { loop 2 { f(h1, h2) } }\n",
-            "replace 'loop' with 'iterate'",
+            "host h1 { ip 10.0.0.1 }\nhost h2 { ip 10.0.0.2 }\nflow f(a, b) { a -> b icmp }\ncapture { loop 2 { f(h1, h2) } }\n",
+            "replace 'loop' with 'iterations'",
         ),
     ];
 
@@ -109,7 +109,7 @@ fn test_v2_whois_vs_bacnet_whois_and_unified_hellotime() {
     let frasm_source = r#"
         host h1 { ip 10.0.0.1 mac 00:11:22:33:44:01 }
         host h2 { ip 10.0.0.2 mac 00:11:22:33:44:02 }
-        compile {
+        capture {
             h1 -> h2 whois domain "example.com"
             h1 -> h2 bacnet whois objectinstance 100
             h1 -> h2 stp hellotime 512 maxage 5120 forwarddelay 3840
@@ -129,7 +129,7 @@ fn test_v2_whois_vs_bacnet_whois_and_unified_hellotime() {
     let bad_hsrp = r#"
         host h1 { ip 10.0.0.1 }
         host h2 { ip 10.0.0.2 }
-        compile {
+        capture {
             h1 -> h2 hsrp group 1 hellotime 300 vip 10.0.0.254
         }
     "#;
@@ -147,31 +147,31 @@ fn test_reproduce_and_document_e2e_masked_parser_bugs() {
     let cases = [
         (
             "FTP CODE and REPLY",
-            "host b_c1 { ip 10.6.1.1 }\nhost b_s1 { ip 10.6.1.2 }\nflow bf1(c, s) { c <- s ftp code 331 reply \"Password required\" }\ncompile { bf1(b_c1, b_s1) }",
+            "host b_c1 { ip 10.6.1.1 }\nhost b_s1 { ip 10.6.1.2 }\nflow bf1(c, s) { c <- s ftp code 331 reply \"Password required\" }\ncapture { bf1(b_c1, b_s1) }",
         ),
         (
             "SMTP CODE and REPLY",
-            "host b_m1 { ip 10.6.2.1 }\nhost b_m2 { ip 10.6.2.2 }\nflow bf2(m1, m2) { m1 <- m2 smtp code 250 reply \"250-mail.dest.org\" }\ncompile { bf2(b_m1, b_m2) }",
+            "host b_m1 { ip 10.6.2.1 }\nhost b_m2 { ip 10.6.2.2 }\nflow bf2(m1, m2) { m1 <- m2 smtp code 250 reply \"250-mail.dest.org\" }\ncapture { bf2(b_m1, b_m2) }",
         ),
         (
             "PTP DOMAIN unquoted integer",
-            "host b_gm { ip 10.6.3.1 }\nhost b_sl { ip 10.6.3.2 }\nflow bf3(m, s) { m -> s ptp msgtype sync domain 0 }\ncompile { bf3(b_gm, b_sl) }",
+            "host b_gm { ip 10.6.3.1 }\nhost b_sl { ip 10.6.3.2 }\nflow bf3(m, s) { m -> s ptp msgtype sync domain 0 }\ncapture { bf3(b_gm, b_sl) }",
         ),
         (
             "RADIUS CODE ACCESS_REQUEST",
-            "host b_nas { ip 10.6.4.1 }\nhost b_rad { ip 10.6.4.2 }\nflow bf4(n, r) { n -> r radius code accessrequest id 1 user \"alice\" }\ncompile { bf4(b_nas, b_rad) }",
+            "host b_nas { ip 10.6.4.1 }\nhost b_rad { ip 10.6.4.2 }\nflow bf4(n, r) { n -> r radius code accessrequest id 1 user \"alice\" }\ncapture { bf4(b_nas, b_rad) }",
         ),
         (
             "MEMCACHED KEY",
-            "host b_app { ip 10.6.5.1 }\nhost b_mc { ip 10.6.5.2 }\nflow bf5(a, d) { a -> d memcached get key \"session:123\" }\ncompile { bf5(b_app, b_mc) }",
+            "host b_app { ip 10.6.5.1 }\nhost b_mc { ip 10.6.5.2 }\nflow bf5(a, d) { a -> d memcached get key \"session:123\" }\ncapture { bf5(b_app, b_mc) }",
         ),
         (
             "TACACS TYPE AUTHEN",
-            "host b_tc { ip 10.6.6.1 }\nhost b_ts { ip 10.6.6.2 }\nflow bf6(c, s) { c -> s tacacs type authen user \"admin\" }\ncompile { bf6(b_tc, b_ts) }",
+            "host b_tc { ip 10.6.6.1 }\nhost b_ts { ip 10.6.6.2 }\nflow bf6(c, s) { c -> s tacacs type authen user \"admin\" }\ncapture { bf6(b_tc, b_ts) }",
         ),
         (
             "TFTP MODE octet",
-            "host b_pxe { ip 10.6.7.1 }\nhost b_tftp { ip 10.6.7.2 }\nflow bf7(c, s) { c -> s tftp rrq filename \"boot.bin\" mode \"octet\" }\ncompile { bf7(b_pxe, b_tftp) }",
+            "host b_pxe { ip 10.6.7.1 }\nhost b_tftp { ip 10.6.7.2 }\nflow bf7(c, s) { c -> s tftp rrq filename \"boot.bin\" mode \"octet\" }\ncapture { bf7(b_pxe, b_tftp) }",
         ),
     ];
 
@@ -186,10 +186,10 @@ fn test_reproduce_and_document_e2e_masked_parser_bugs() {
 }
 
 // ============================================================================
-// 2. Inline `compile { ... }`, `repeat`, Nested `flow` & LL(2) Lookahead
+// 2. Inline `capture { ... }`, `repeat`, Nested `flow` & LL(2) Lookahead
 // ============================================================================
 
-/// Verifies that directional statements directly inside `compile { ... }` compile to the exact
+/// Verifies that directional statements directly inside `capture { ... }` compile to the exact
 /// same bytes and timestamps as equivalent `flow` declarations.
 #[test]
 fn test_inline_compile_statements_without_flows_match_flow_invocation() {
@@ -197,7 +197,7 @@ fn test_inline_compile_statements_without_flows_match_flow_invocation() {
         host client { ip 10.0.0.10 mac 00:1c:73:aa:bb:01 }
         host server { ip 10.0.0.20 mac 00:1c:73:aa:bb:02 }
 
-        compile {
+        capture {
             client -> server tcp syn srcport 49152 dstport 443 seq 1000 win 65535 mss 1460 wait 1ms
             client <- server tcp syn ack seq 5000 acknum 1001 win 65535 mss 1460 wait 1ms
             client -> server tcp ack win 65535 wait 1ms
@@ -218,7 +218,7 @@ fn test_inline_compile_statements_without_flows_match_flow_invocation() {
             c <- s tls serverhello wait 2ms
         }
 
-        compile {
+        capture {
             tls_handshake(client, server)
         }
     "#;
@@ -229,7 +229,7 @@ fn test_inline_compile_statements_without_flows_match_flow_invocation() {
     assert_eq!(inline_frames, flow_frames);
 }
 
-/// Verifies mixing inline frame statements with `flow` invocations inside `compile { ... }`.
+/// Verifies mixing inline frame statements with `flow` invocations inside `capture { ... }`.
 #[test]
 fn test_mixing_inline_statements_and_flow_invocations_in_compile() {
     let frasm_source = r#"
@@ -241,7 +241,7 @@ fn test_mixing_inline_statements_and_flow_invocations_in_compile() {
             a <- b icmp echoreply id 0x0042 seq 1 wait 2ms
         }
 
-        compile {
+        capture {
             h1 -> h2 arp request wait 1ms
             h1 <- h2 arp reply wait 1ms
             ping_exchange(h1, h2)
@@ -265,14 +265,14 @@ fn test_mixing_inline_statements_and_flow_invocations_in_compile() {
     assert_eq!(u16::from_be_bytes([frames[11].0[34], frames[11].0[35]]), 53);
 }
 
-/// Verifies 4-tuple TCP sequence/ack progression and bidirectional port inheritance inside inline `compile { ... }`.
+/// Verifies 4-tuple TCP sequence/ack progression and bidirectional port inheritance inside inline `capture { ... }`.
 #[test]
 fn test_inline_compile_tcp_4tuple_seq_ack_and_port_inheritance() {
     let frasm_source = r#"
         host client { ip 10.1.1.10 mac 00:00:00:00:00:01 }
         host server { ip 10.1.1.20 mac 00:00:00:00:00:02 }
 
-        compile {
+        capture {
             client -> server tcp syn srcport 54321 dstport 8080 seq 1000
             client <- server tcp syn ack seq 2000
             client -> server tcp ack
@@ -362,7 +362,7 @@ fn test_ll2_boundary_lookahead_contextual_keywords_as_host_and_flow_identifiers(
             type -> id icmp echoreply
         }
 
-        compile {
+        capture {
             iphost -> machost tcp syn srcport 40000 dstport 80
             ttl <- seq tcp syn ack
             ack -> win udp srcport 5000 dstport 5001 payload "hello"
@@ -382,7 +382,7 @@ fn test_ll2_boundary_lookahead_contextual_keywords_as_host_and_flow_identifiers(
     assert_eq!(frames.len(), 17);
 }
 
-/// Verifies nested `repeat <n> { ... }`, zero-iteration `repeat 0 { ... }`, cumulative `wait`,
+/// Verifies nested `repeat <n> { ... }`, zero-iteration `copies 0 { ... }`, cumulative `wait`,
 /// UTF-8 BOM skipping, multiline `hexpayload`, unclosed-string rejection, and EOF `//` comments.
 #[test]
 fn test_repeat_wait_bom_multiline_hexpayload_and_eof_comments() {
@@ -390,15 +390,15 @@ fn test_repeat_wait_bom_multiline_hexpayload_and_eof_comments() {
 host c { ip 10.88.0.1 mac 00:11:22:33:44:01 }
 host s { ip 10.88.0.2 mac 00:11:22:33:44:02 }
 flow burst(x, y) {
-    iterate 2 {
+    iterations 2 {
         x -> y tcp psh ack payload \"ab\" wait 2ms
     }
 }
-compile {
-    repeat 0 {
+capture {
+    copies 0 {
         c -> s arp
     }
-    iterate 2 {
+    iterations 2 {
         burst(c, s)
     }
     c -> s udp srcport 4000 dstport 5000
@@ -430,10 +430,10 @@ compile {
     assert_eq!(&frames[4].0[42..], &[0xDE, 0xAD, 0xBE, 0xEF]);
 
     let inline_eof =
-        "host a { ip 10.0.0.1 }\nhost b { ip 10.0.0.2 }\ncompile { a -> b icmp } // eof";
+        "host a { ip 10.0.0.1 }\nhost b { ip 10.0.0.2 }\ncapture { a -> b icmp } // eof";
     assert_eq!(compile_frames(inline_eof).len(), 1);
 
-    let unclosed = "host a { ip 10.0.0.1 }\nhost b { ip 10.0.0.2 }\ncompile { a -> b udp hexpayload \"dead\nbeef\" }";
+    let unclosed = "host a { ip 10.0.0.1 }\nhost b { ip 10.0.0.2 }\ncapture { a -> b udp hexpayload \"dead\nbeef\" }";
     let err = parse_program(unclosed).unwrap_err();
     assert!(matches!(err, CompilerError::LexError { .. }));
 }
@@ -451,7 +451,7 @@ fn test_mac_only_hosts_across_all_8_layer2_protocols() {
         host host2 { mac 00-1C-73-00-00-02 }
         host host3 { mac 001c.7300.0003 }
 
-        compile {
+        capture {
             host1 -> host2 stp rootid "32768/00:1c:73:00:00:01" bridgeid "32768/00:1c:73:00:00:01" portid 0x8001 cost 4
             host1 -> host2 stp rstp cost 2000
             host1 -> host2 lldp chassisid "sw1.dc" portid "Ethernet1" ttl 120 sysname "leaf-01"
@@ -502,7 +502,7 @@ fn test_empty_host_declaration_rejected() {
     let empty_host_frasm = r#"
         host h1 { }
         host h2 { mac 00:1c:73:00:00:02 }
-        compile {
+        capture {
             h1 -> h2 lldp
         }
     "#;
@@ -535,7 +535,7 @@ fn test_mac_only_host_rejected_for_l3_l4_l7_ip_requiring_protocols() {
 
     for proto_stmt in protocols {
         let inline_caller_src = format!(
-            "host l2_only {{ mac 00:1c:73:00:00:01 }}\nhost ip_host {{ ip 10.0.0.2 }}\ncompile {{\n    l2_only -> ip_host {proto_stmt}\n}}"
+            "host l2_only {{ mac 00:1c:73:00:00:01 }}\nhost ip_host {{ ip 10.0.0.2 }}\ncapture {{\n    l2_only -> ip_host {proto_stmt}\n}}"
         );
         let err = parse_program(&inline_caller_src)
             .expect_err("MAC-only caller must fail for IP-requiring protocol");
@@ -550,7 +550,7 @@ fn test_mac_only_host_rejected_for_l3_l4_l7_ip_requiring_protocols() {
         }
 
         let flow_callee_src = format!(
-            "host ip_host {{ ip 10.0.0.1 }}\nhost l2_only {{ mac 00:1c:73:00:00:02 }}\nflow test_f(a, b) {{\n    a -> b {proto_stmt}\n}}\ncompile {{\n    test_f(ip_host, l2_only)\n}}"
+            "host ip_host {{ ip 10.0.0.1 }}\nhost l2_only {{ mac 00:1c:73:00:00:02 }}\nflow test_f(a, b) {{\n    a -> b {proto_stmt}\n}}\ncapture {{\n    test_f(ip_host, l2_only)\n}}"
         );
         let err = parse_program(&flow_callee_src)
             .expect_err("MAC-only callee must fail for IP-requiring protocol");
@@ -577,14 +577,14 @@ fn test_adversarial_semantic_mixed_ipv4_ipv6() {
         host mix_v4_a { ip 192.168.1.1 }
         host mix_v6_b { ip 2001:db8::1 }
         flow mix_fwd(ma, mb) { ma -> mb tcp syn }
-        compile { mix_fwd(mix_v4_a, mix_v6_b) }"#;
+        capture { mix_fwd(mix_v4_a, mix_v6_b) }"#;
     assert_semantic_error(script_forward, "Mixed IPv4 and IPv6");
 
     let script_reverse = r#"
         host mix_v6_c { ip 2001:db8::2 }
         host mix_v4_d { ip 192.168.1.2 }
         flow mix_rev(mc, md) { mc <- md udp }
-        compile { mix_rev(mix_v6_c, mix_v4_d) }"#;
+        capture { mix_rev(mix_v6_c, mix_v4_d) }"#;
     assert_semantic_error(script_reverse, "Mixed IPv4 and IPv6");
 }
 
@@ -595,21 +595,21 @@ fn test_adversarial_semantic_out_of_range_vlan() {
         host v0_cli { ip 10.11.0.1 }
         host v0_srv { ip 10.11.0.2 }
         flow vlan_zero_f(vc0, vs0) { vc0 -> vs0 tcp syn vlan 0 }
-        compile { vlan_zero_f(v0_cli, v0_srv) }"#;
+        capture { vlan_zero_f(v0_cli, v0_srv) }"#;
     assert!(parse_program(script_zero).is_ok());
 
     let script_4095 = r#"
         host v_max_cli { ip 10.11.1.1 }
         host v_max_srv { ip 10.11.1.2 }
         flow vlan_4095_f(vcm, vsm) { vcm -> vsm tcp syn vlan 4095 }
-        compile { vlan_4095_f(v_max_cli, v_max_srv) }"#;
+        capture { vlan_4095_f(v_max_cli, v_max_srv) }"#;
     assert!(parse_program(script_4095).is_ok());
 
     let script_4096 = r#"
         host v_hi_cli { ip 10.11.2.1 }
         host v_hi_srv { ip 10.11.2.2 }
         flow vlan_4096_f(vch, vsh) { vch -> vsh tcp syn vlan 4096 }
-        compile { vlan_4096_f(v_hi_cli, v_hi_srv) }"#;
+        capture { vlan_4096_f(v_hi_cli, v_hi_srv) }"#;
     assert_semantic_error(script_4096, "VLAN ID 4096 out of range");
 }
 
@@ -620,7 +620,7 @@ fn test_adversarial_semantic_out_of_range_dscp() {
         host dscp_c { ip 10.12.0.1 }
         host dscp_s { ip 10.12.0.2 }
         flow dscp_bad_f(dc, ds) { dc -> ds udp dscp 64 }
-        compile { dscp_bad_f(dscp_c, dscp_s) }"#;
+        capture { dscp_bad_f(dscp_c, dscp_s) }"#;
     assert_semantic_error(dscp_bad_script, "DSCP 64 out of range");
 }
 
@@ -631,7 +631,7 @@ fn test_adversarial_semantic_out_of_range_ecn() {
         host ecn_c { ip 10.13.0.1 }
         host ecn_s { ip 10.13.0.2 }
         flow ecn_bad_f(ec, es) { ec -> es udp ecn 4 }
-        compile { ecn_bad_f(ecn_c, ecn_s) }"#;
+        capture { ecn_bad_f(ecn_c, ecn_s) }"#;
     assert_semantic_error(ecn_bad_script, "ECN 4 out of range");
 }
 
@@ -642,7 +642,7 @@ fn test_adversarial_semantic_out_of_range_ttl() {
         host ttl_c { ip 10.14.0.1 }
         host ttl_s { ip 10.14.0.2 }
         flow ttl_bad_f(tc, ts) { tc -> ts udp ttl 256 }
-        compile { ttl_bad_f(ttl_c, ttl_s) }"#;
+        capture { ttl_bad_f(ttl_c, ttl_s) }"#;
     assert_semantic_error(ttl_bad_script, "TTL 256 out of range");
 }
 
@@ -653,7 +653,7 @@ fn test_adversarial_semantic_out_of_range_and_ipv4_flowlabel() {
         host fl_c6 { ip fe80::11 }
         host fl_s6 { ip fe80::12 }
         flow fl_bad_f(fc, fs) { fc -> fs tcp syn flowlabel 1048576 }
-        compile { fl_bad_f(fl_c6, fl_s6) }"#;
+        capture { fl_bad_f(fl_c6, fl_s6) }"#;
     assert_semantic_error(fl_bad_script, "FLOWLABEL 1048576 out of range");
 
     let fl_v4_script = r#"
@@ -661,7 +661,7 @@ fn test_adversarial_semantic_out_of_range_and_ipv4_flowlabel() {
         host fl_v4_b { ip 10.80.4.2 }
         flow flowlabel_ipv4_ignore(v4_s, v4_d) {
             v4_s -> v4_d flowlabel 99999 udp payload "v4_flowlabel"
-        } compile { flowlabel_ipv4_ignore(fl_v4_a, fl_v4_b) }"#;
+        } capture { flowlabel_ipv4_ignore(fl_v4_a, fl_v4_b) }"#;
     let err = parse_program(fl_v4_script)
         .expect_err("flowlabel on IPv4 endpoints must fail semantic validation");
     match err {
@@ -683,7 +683,7 @@ fn test_adversarial_semantic_out_of_range_gentrap() {
         host gt_c { ip 10.15.0.1 }
         host gt_s { ip 10.15.0.2 }
         flow gt_bad_f(gc, gs) { gc -> gs snmp1 gentrap 7 }
-        compile { gt_bad_f(gt_c, gt_s) }"#;
+        capture { gt_bad_f(gt_c, gt_s) }"#;
     assert_semantic_error(gt_bad_script, "GENTRAP 7 out of range");
 }
 
@@ -693,7 +693,7 @@ fn test_adversarial_semantic_duplicate_host() {
     let dup_host_script = r#"
         host my_host { ip 10.16.0.1 }
         host my_host { ip 10.16.0.2 }
-        compile {}"#;
+        capture {}"#;
     assert_semantic_error(dup_host_script, "Duplicate host declaration: 'my_host'");
 }
 
@@ -705,7 +705,7 @@ fn test_adversarial_semantic_duplicate_flow() {
         host df_h2 { ip 10.17.0.2 }
         flow my_flow(a, b) { a -> b udp }
         flow my_flow(x, y) { x -> y tcp syn }
-        compile { my_flow(df_h1, df_h2) }"#;
+        capture { my_flow(df_h1, df_h2) }"#;
     assert_semantic_error(dup_flow_script, "Duplicate flow declaration: 'my_flow'");
 }
 
@@ -715,7 +715,7 @@ fn test_adversarial_semantic_duplicate_flow_params() {
     let dup_param_script = r#"
         host dp_h1 { ip 10.18.0.1 }
         flow f(dup, dup) { dup -> dup udp }
-        compile { f(dp_h1, dp_h1) }"#;
+        capture { f(dp_h1, dp_h1) }"#;
     assert_semantic_error(dup_param_script, "Duplicate parameter 'dup' in flow 'f'");
 }
 
@@ -726,21 +726,21 @@ fn test_adversarial_semantic_duplicate_statement_modifier_keys() {
         host dm_c1 { ip 10.19.1.1 }
         host dm_s1 { ip 10.19.1.2 }
         flow dm_f1(c1, s1) { c1 -> s1 udp ttl 10 ttl 20 }
-        compile { dm_f1(dm_c1, dm_s1) }"#;
+        capture { dm_f1(dm_c1, dm_s1) }"#;
     assert_semantic_error(script_ttl, "Duplicate statement modifier 'ttl'");
 
     let script_vlan = r#"
         host dm_c2 { ip 10.19.2.1 }
         host dm_s2 { ip 10.19.2.2 }
         flow dm_f2(c2, s2) { c2 -> s2 udp vlan 100 vlan 200 }
-        compile { dm_f2(dm_c2, dm_s2) }"#;
+        capture { dm_f2(dm_c2, dm_s2) }"#;
     assert_semantic_error(script_vlan, "Duplicate statement modifier 'vlan'");
 
     let script_srcport = r#"
         host dm_c3 { ip 10.19.3.1 }
         host dm_s3 { ip 10.19.3.2 }
         flow dm_f3(c3, s3) { c3 -> s3 tcp syn srcport 1000 srcport 2000 }
-        compile { dm_f3(dm_c3, dm_s3) }"#;
+        capture { dm_f3(dm_c3, dm_s3) }"#;
     assert_semantic_error(script_srcport, "Duplicate statement modifier 'srcport'");
 }
 
@@ -751,7 +751,7 @@ fn test_adversarial_semantic_duplicate_tcp_flags() {
         host tf_c { ip 10.20.0.1 }
         host tf_s { ip 10.20.0.2 }
         flow tf_f(tc, ts) { tc -> ts tcp syn syn }
-        compile { tf_f(tf_c, tf_s) }"#;
+        capture { tf_f(tf_c, tf_s) }"#;
     assert_semantic_error(
         dup_flag_script,
         "Duplicate statement modifier: TCP flag 'syn' specified multiple times",
@@ -765,7 +765,7 @@ fn test_adversarial_semantic_duplicate_conflicting_payloads() {
         host bp_c { ip 10.21.0.1 }
         host bp_s { ip 10.21.0.2 }
         flow bp_f(bc, bs) { bc -> bs udp payload "hello" hexpayload "68656c6c6f" }
-        compile { bp_f(bp_c, bp_s) }"#;
+        capture { bp_f(bp_c, bp_s) }"#;
     assert_semantic_error(
         both_pay_script,
         "cannot specify both 'payload' and 'hexpayload'",
@@ -779,14 +779,14 @@ fn test_adversarial_semantic_invalid_cross_protocol_modifiers() {
         host xp_c1 { ip 10.22.1.1 }
         host xp_s1 { ip 10.22.1.2 }
         flow xp_f1(a1, b1) { a1 -> b1 udp syn }
-        compile { xp_f1(xp_c1, xp_s1) }"#;
+        capture { xp_f1(xp_c1, xp_s1) }"#;
     assert_semantic_error(script_udp_flags, "TCP flags cannot be used with 'udp'");
 
     let script_udp_seq = r#"
         host xp_c2 { ip 10.22.2.1 }
         host xp_s2 { ip 10.22.2.2 }
         flow xp_f2(a2, b2) { a2 -> b2 udp seq 1000 }
-        compile { xp_f2(xp_c2, xp_s2) }"#;
+        capture { xp_f2(xp_c2, xp_s2) }"#;
     assert_semantic_error(
         script_udp_seq,
         "'seq'/'acknum'/'win' cannot be used with 'udp'",
@@ -796,7 +796,7 @@ fn test_adversarial_semantic_invalid_cross_protocol_modifiers() {
         host xp_c3 { ip 10.22.3.1 }
         host xp_s3 { ip 10.22.3.2 }
         flow xp_f3(a3, b3) { a3 -> b3 udp community "public" }
-        compile { xp_f3(xp_c3, xp_s3) }"#;
+        capture { xp_f3(xp_c3, xp_s3) }"#;
     assert_parse_error(
         script_udp_snmp,
         "unexpected modifier 'community' for protocol 'udp'",
@@ -806,7 +806,7 @@ fn test_adversarial_semantic_invalid_cross_protocol_modifiers() {
         host xp_c4 { ip 10.22.4.1 }
         host xp_s4 { ip 10.22.4.2 }
         flow xp_f4(a4, b4) { a4 -> b4 tcp syn community "public" }
-        compile { xp_f4(xp_c4, xp_s4) }"#;
+        capture { xp_f4(xp_c4, xp_s4) }"#;
     assert_parse_error(
         script_tcp_snmp,
         "unexpected modifier 'community' for protocol 'tcp'",
@@ -816,14 +816,14 @@ fn test_adversarial_semantic_invalid_cross_protocol_modifiers() {
         host xp_c5 { ip 10.22.5.1 }
         host xp_s5 { ip 10.22.5.2 }
         flow xp_f5(a5, b5) { a5 -> b5 snmp1 syn }
-        compile { xp_f5(xp_c5, xp_s5) }"#;
+        capture { xp_f5(xp_c5, xp_s5) }"#;
     assert_semantic_error(script_snmp1_flags, "TCP flags cannot be used with 'snmp1'");
 
     let script_snmp1_usm = r#"
         host xp_c6 { ip 10.22.6.1 }
         host xp_s6 { ip 10.22.6.2 }
         flow xp_f6(a6, b6) { a6 -> b6 snmp1 user "alice" }
-        compile { xp_f6(xp_c6, xp_s6) }"#;
+        capture { xp_f6(xp_c6, xp_s6) }"#;
     assert_semantic_error(
         script_snmp1_usm,
         "SNMPv3 USM fields cannot be used with 'snmp1'",
@@ -833,7 +833,7 @@ fn test_adversarial_semantic_invalid_cross_protocol_modifiers() {
         host xp_c7 { ip 10.22.7.1 }
         host xp_s7 { ip 10.22.7.2 }
         flow xp_f7(a7, b7) { a7 -> b7 snmp1 getbulk }
-        compile { xp_f7(xp_c7, xp_s7) }"#;
+        capture { xp_f7(xp_c7, xp_s7) }"#;
     assert_semantic_error(
         script_snmp1_getbulk,
         "'getbulk', 'inform', and 'report' are not supported in 'snmp1'",
@@ -843,7 +843,7 @@ fn test_adversarial_semantic_invalid_cross_protocol_modifiers() {
         host xp_c7r { ip 10.22.7.3 }
         host xp_s7r { ip 10.22.7.4 }
         flow xp_f7r(a7r, b7r) { a7r -> b7r snmp1 report }
-        compile { xp_f7r(xp_c7r, xp_s7r) }"#;
+        capture { xp_f7r(xp_c7r, xp_s7r) }"#;
     assert_semantic_error(
         script_snmp1_report,
         "'getbulk', 'inform', and 'report' are not supported in 'snmp1'",
@@ -853,7 +853,7 @@ fn test_adversarial_semantic_invalid_cross_protocol_modifiers() {
         host xp_c8 { ip 10.22.8.1 }
         host xp_s8 { ip 10.22.8.2 }
         flow xp_f8(a8, b8) { a8 -> b8 snmp2 enterprise "1.3.6.1.4.1" }
-        compile { xp_f8(xp_c8, xp_s8) }"#;
+        capture { xp_f8(xp_c8, xp_s8) }"#;
     assert_semantic_error(
         script_snmp2_trap,
         "SNMPv1 trap fields cannot be used with 'snmp2'",
@@ -863,7 +863,7 @@ fn test_adversarial_semantic_invalid_cross_protocol_modifiers() {
         host xp_c9 { ip 10.22.9.1 }
         host xp_s9 { ip 10.22.9.2 }
         flow xp_f9(a9, b9) { a9 -> b9 snmp3 community "public" }
-        compile { xp_f9(xp_c9, xp_s9) }"#;
+        capture { xp_f9(xp_c9, xp_s9) }"#;
     assert_semantic_error(script_snmp3_comm, "'community' cannot be used with 'snmp3'");
 }
 
@@ -872,19 +872,19 @@ fn test_adversarial_semantic_invalid_cross_protocol_modifiers() {
 fn test_strict_lowercase_error_labels_and_deferred_width_bounds() {
     let dup_cases = [
         (
-            "host a { mac 00:11:22:33:44:01 }\nhost b { mac 00:11:22:33:44:02 }\ncompile { a -> b cdp nativevlan 10 nativevlan 20 }",
+            "host a { mac 00:11:22:33:44:01 }\nhost b { mac 00:11:22:33:44:02 }\ncapture { a -> b cdp nativevlan 10 nativevlan 20 }",
             "Duplicate statement modifier 'nativevlan'",
         ),
         (
-            "host a { ip 10.0.0.1 }\nhost b { ip 10.0.0.2 }\ncompile { a -> b diameter originhost \"h1\" originhost \"h2\" }",
+            "host a { ip 10.0.0.1 }\nhost b { ip 10.0.0.2 }\ncapture { a -> b diameter originhost \"h1\" originhost \"h2\" }",
             "Duplicate statement modifier 'originhost'",
         ),
         (
-            "host a { ip 10.0.0.1 }\nhost b { ip 10.0.0.2 }\ncompile { a -> b ngap amfueid 1 amfueid 2 }",
+            "host a { ip 10.0.0.1 }\nhost b { ip 10.0.0.2 }\ncapture { a -> b ngap amfueid 1 amfueid 2 }",
             "Duplicate statement modifier 'amfueid'",
         ),
         (
-            "host a { ip 10.0.0.1 }\nhost b { ip 10.0.0.2 }\ncompile { a -> b bmp peertype 0 peertype 1 }",
+            "host a { ip 10.0.0.1 }\nhost b { ip 10.0.0.2 }\ncapture { a -> b bmp peertype 0 peertype 1 }",
             "Duplicate statement modifier 'peertype'",
         ),
     ];
@@ -900,7 +900,7 @@ fn test_strict_lowercase_error_labels_and_deferred_width_bounds() {
     let ok_wide = "\
 host a { ip 10.0.0.1 }
 host b { ip 10.0.0.2 }
-compile {
+capture {
     a -> b stun bindingrequest txid 70000
     a -> b turn allocate txid 70000
     a -> b mgcp crcx txid 70000
@@ -1031,7 +1031,7 @@ compile {
     ];
     for (stmt, expected) in out_of_range_cases {
         let full =
-            format!("host a {{ ip 10.0.0.1 }}\nhost b {{ ip 10.0.0.2 }}\ncompile {{ {stmt} }}");
+            format!("host a {{ ip 10.0.0.1 }}\nhost b {{ ip 10.0.0.2 }}\ncapture {{ {stmt} }}");
         let msg = parse_err_string(&full);
         assert!(
             msg.contains(expected),
@@ -1040,13 +1040,13 @@ compile {
         assert!(!msg.contains('_'), "unexpected underscore in error `{msg}`");
     }
 
-    let bad_srv6 = "host a { ip 10.0.0.1 }\nhost b { ip 10.0.0.2 }\ncompile { a -> b srv6 }";
+    let bad_srv6 = "host a { ip 10.0.0.1 }\nhost b { ip 10.0.0.2 }\ncapture { a -> b srv6 }";
     assert!(parse_err_string(bad_srv6).contains("requires IPv6 endpoints"));
 
     let l2_mac_ok = "\
 host sw1 { mac 00:11:22:33:44:01 }
 host sw2 { mac 00:11:22:33:44:02 }
-compile {
+capture {
     sw1 -> sw2 profinet
     sw1 -> sw2 ethercat
 }
@@ -1054,8 +1054,8 @@ compile {
     assert_eq!(compile_frames(l2_mac_ok).len(), 2);
 
     for bad_ot_udp in [
-        "host sw1 { mac 00:11:22:33:44:01 }\nhost sw2 { mac 00:11:22:33:44:02 }\ncompile { sw1 -> sw2 profinet transport udp }",
-        "host sw1 { mac 00:11:22:33:44:01 }\nhost sw2 { mac 00:11:22:33:44:02 }\ncompile { sw1 -> sw2 ethercat transport udp }",
+        "host sw1 { mac 00:11:22:33:44:01 }\nhost sw2 { mac 00:11:22:33:44:02 }\ncapture { sw1 -> sw2 profinet transport udp }",
+        "host sw1 { mac 00:11:22:33:44:01 }\nhost sw2 { mac 00:11:22:33:44:02 }\ncapture { sw1 -> sw2 ethercat transport udp }",
     ] {
         assert!(parse_err_string(bad_ot_udp).contains("requires an 'ip <address>'"));
     }
@@ -1068,45 +1068,45 @@ fn test_waves2_4_negative_semantic_validation() {
     let base_mac = "host a { mac 00:11:22:33:44:01 }\nhost b { mac 00:11:22:33:44:02 }\n";
 
     assert_rejected_with(
-        &format!("{base_mac}compile {{ a -> b hsr pathid 16 }}"),
+        &format!("{base_mac}capture {{ a -> b hsr pathid 16 }}"),
         "15",
     );
-    assert_rejected_with(&format!("{base_mac}compile {{ a -> b hsr netid 8 }}"), "7");
+    assert_rejected_with(&format!("{base_mac}capture {{ a -> b hsr netid 8 }}"), "7");
     assert_rejected_with(
-        &format!("{base_mac}compile {{ a -> b sercosiii phase 5 }}"),
+        &format!("{base_mac}capture {{ a -> b sercosiii phase 5 }}"),
         "4",
     );
     assert_rejected_with(
-        &format!("{base_mac}compile {{ a -> b fcoe did 0x1000000 }}"),
+        &format!("{base_mac}capture {{ a -> b fcoe did 0x1000000 }}"),
         "did",
     );
     assert_rejected_with(
-        &format!("{base_mac}compile {{ a -> b fip vlanid 4096 }}"),
+        &format!("{base_mac}capture {{ a -> b fip vlanid 4096 }}"),
         "4095",
     );
     assert_rejected_with(
-        &format!("{base_ip}compile {{ a -> b rtps guidprefix \"01020304\" }}"),
+        &format!("{base_ip}capture {{ a -> b rtps guidprefix \"01020304\" }}"),
         "12 bytes",
     );
     assert_rejected_with(
-        &format!("{base_ip}compile {{ a -> b asterix cat 256 }}"),
+        &format!("{base_ip}capture {{ a -> b asterix cat 256 }}"),
         "255",
     );
     assert_rejected_with(
-        &format!("{base_ip}compile {{ a -> b dlms invokeid 300 }}"),
+        &format!("{base_ip}capture {{ a -> b dlms invokeid 300 }}"),
         "255",
     );
-    assert_rejected_with(&format!("{base_mac}compile {{ a -> b rgoose }}"), "require");
+    assert_rejected_with(&format!("{base_mac}capture {{ a -> b rgoose }}"), "require");
     assert_rejected_with(
-        &format!("{base_ip}compile {{ a -> b m3ua transport tcp }}"),
+        &format!("{base_ip}capture {{ a -> b m3ua transport tcp }}"),
         "transport",
     );
     assert_rejected_with(
-        &format!("{base_ip}compile {{ a -> b srt syn }}"),
+        &format!("{base_ip}capture {{ a -> b srt syn }}"),
         "TCP flags",
     );
     assert_rejected_with(
-        &format!("{base_ip}compile {{ a -> b collectd hostname \"a\" hostname \"b\" }}"),
+        &format!("{base_ip}capture {{ a -> b collectd hostname \"a\" hostname \"b\" }}"),
         "Duplicate",
     );
 }
@@ -1145,7 +1145,7 @@ flow snmpv3_security_alert(gateway, nms) {
     gateway -> nms vlan 99 dscp 48 snmp3 trap user "noc_secops" engineid "80001f888010401050" engineboots 12 enginetime 86400 auth sha256 "NocAuthPass2026!" priv aes "NocPrivPass2026!" reqid 4001 oid 1.3.6.1.6.3.1.1.5.4 varbind 1.3.6.1.2.1.1.5.0 string "app-gw-01.corp" varbind 1.3.6.1.2.1.2.2.1.8.1 int 1 wait 5ms
 }
 
-compile {
+capture {
     enterprise_web_transaction(branch_client_v4, app_gateway_v4)
     enterprise_web_transaction(branch_client_v6, app_gateway_v6)
     snmpv3_security_alert(app_gateway_v4, nms_receiver)
@@ -1177,7 +1177,7 @@ flow industrial_conduit_audit(hmi, plc) {
     hmi -> plc vlan 110 opcua msgtype "hel" chunktype "f" endpointurl "opc.tcp://192.168.110.50:4840" wait 2ms
 }
 
-compile {
+capture {
     industrial_conduit_audit(scada_hmi, substation_plc)
 }"#;
 
@@ -1225,7 +1225,7 @@ fn test_diamond_flow_dag_memoized_linear_validation_and_frame_cap() {
             "flow f{lvl}(a, b) {{ f{prev}(a, b)\n f{prev}(b, a) }}\n"
         ));
     }
-    dag_src.push_str("compile { f30(h1, h2) }\n");
+    dag_src.push_str("capture { f30(h1, h2) }\n");
 
     let t0 = std::time::Instant::now();
     let prog = parse_program(&dag_src).expect("30-level diamond DAG must parse");
@@ -1248,7 +1248,7 @@ fn test_diamond_flow_dag_memoized_linear_validation_and_frame_cap() {
             "flow f{lvl}(a, b) {{ f{prev}(a, b)\n f{prev}(b, a) }}\n"
         ));
     }
-    over_cap_src.push_str("compile { f17(h1, h2) }\n");
+    over_cap_src.push_str("capture { f17(h1, h2) }\n");
     assert!(
         matches!(
             parse_program(&over_cap_src),
@@ -1264,7 +1264,7 @@ fn test_diamond_flow_dag_memoized_linear_validation_and_frame_cap() {
 fn test_unrecognized_statement_tokens_fail_closed_without_phantom_tcp_syn() {
     for bad_stmt in ["c -> s \"hello\"", "c -> s vlan 100 bogus", "c -> s 12345"] {
         let src = format!(
-            "host c {{ ip 10.0.0.1 }}\nhost s {{ ip 10.0.0.2 }}\ncompile {{ {bad_stmt} }}\n"
+            "host c {{ ip 10.0.0.1 }}\nhost s {{ ip 10.0.0.2 }}\ncapture {{ {bad_stmt} }}\n"
         );
         assert!(
             parse_program(&src).is_err(),

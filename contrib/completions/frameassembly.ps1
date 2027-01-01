@@ -5,6 +5,7 @@ Register-ArgumentCompleter -Native -CommandName frameassembly -ScriptBlock {
     param($wordToComplete, $commandAst, $cursorPosition)
 
     $subcommands = @(
+        @{ Name = 'new';     Description = 'Create a new starter .frasm file from the default template' }
         @{ Name = 'show';    Description = 'Inspect a .frasm file or .pcap/.pcapng capture as a packet ladder' }
         @{ Name = 'reverse'; Description = 'Reverse a .pcap or .pcapng capture into .frasm code' }
         @{ Name = 'update';  Description = 'Update frameassembly to the newest release' }
@@ -172,6 +173,12 @@ Register-ArgumentCompleter -Native -CommandName frameassembly -ScriptBlock {
     }
 
     switch ($sub) {
+        'new' {
+            Complete-Items $globalFlags $wordToComplete
+            if ($posCount -eq 1 -and -not $wordToComplete.StartsWith('-')) {
+                Complete-FilteredPaths $wordToComplete @('.frasm')
+            }
+        }
         'show' {
             Complete-Items $globalFlags $wordToComplete
             if ($posCount -eq 1 -and -not $wordToComplete.StartsWith('-')) {

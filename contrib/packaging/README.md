@@ -6,7 +6,7 @@ Maintainer reference for distributing **FrameAssembly** (`frameassembly` v4.0.0,
 
 | Target | Files & Destination | Notes |
 | :--- | :--- | :--- |
-| **Crates.io** | `Cargo.toml` (`crates.io/crates/frameassembly`) | Primary CLI/library install (`cargo install frameassembly`, `cargo publish --locked`); excludes `docs/`, `datasets/`, `skills/`, `llms*.txt`, and IDE subcrates. |
+| **Crates.io** | `Cargo.toml` (`crates.io/crates/frameassembly`) | Primary CLI/library install (`cargo install frameassembly`, `cargo publish --locked`); excludes `datasets/`, `skills/`, `llms*.txt`, and IDE subcrates. |
 | **Debian / Ubuntu (`.deb`)** | `contrib/packaging/apt/build-deb.sh` | Generates `DEBIAN/control`, `postinst`/`postrm`, and bundles `contrib/mime/text-vnd.frameassembly.xml`, `contrib/magic/frameassembly.magic`, and Bash/Zsh/Fish completions. |
 | **Homebrew** | `contrib/packaging/homebrew/Formula/frameassembly.rb` | Multi-arch macOS/Linux formula synced to `SteveWinschel/homebrew-tap-FrameAssembly`. |
 | **Scoop** | `contrib/packaging/scoop/frameassembly.json` | Windows `64bit`/`arm64` manifest (`"checkver": { "github": "https://github.com/SteveWinschel/FrameAssembly" }`) synced to `bucket/` in `SteveWinschel/homebrew-tap-FrameAssembly`. |

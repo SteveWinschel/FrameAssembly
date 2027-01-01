@@ -3,7 +3,7 @@ message: "If you use FrameAssembly in your testing, documentation, or research, 
 type: software
 title: "FrameAssembly"
 version: "4.0.0"
-date-released: "2026-12-31"
+date-released: "2027-01-01"
 license: MIT
 authors:
   - family-names: "Winschel"

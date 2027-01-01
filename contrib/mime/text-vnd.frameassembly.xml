@@ -9,33 +9,33 @@
     <generic-icon name="text-x-script"/>
     <glob pattern="*.frasm" weight="60"/>
     <magic priority="60">
-      <!-- Match top-level host ... ip|mac ... compile tokens (strict lowercase, space/tab) from src/lexer/mod.rs -->
+      <!-- Match top-level host ... ip|mac ... capture tokens (strict lowercase, space/tab) from src/lexer/mod.rs -->
       <match type="string" value="host " offset="0:1024">
         <match type="string" value="ip " offset="0:1536">
-          <match type="string" value="compile" offset="0:8192"/>
+          <match type="string" value="capture" offset="0:8192"/>
         </match>
       </match>
       <match type="string" value="host&#x09;" offset="0:1024">
         <match type="string" value="ip " offset="0:1536">
-          <match type="string" value="compile" offset="0:8192"/>
+          <match type="string" value="capture" offset="0:8192"/>
         </match>
       </match>
       <match type="string" value="host " offset="0:1024">
         <match type="string" value="mac " offset="0:1536">
-          <match type="string" value="compile" offset="0:8192"/>
+          <match type="string" value="capture" offset="0:8192"/>
         </match>
       </match>
       <match type="string" value="host&#x09;" offset="0:1024">
         <match type="string" value="mac " offset="0:1536">
-          <match type="string" value="compile" offset="0:8192"/>
+          <match type="string" value="capture" offset="0:8192"/>
         </match>
       </match>
-      <!-- Match top-level flow ... compile tokens (strict lowercase, space/tab) from src/lexer/mod.rs -->
+      <!-- Match top-level flow ... capture tokens (strict lowercase, space/tab) from src/lexer/mod.rs -->
       <match type="string" value="flow " offset="0:2048">
-        <match type="string" value="compile" offset="0:8192"/>
+        <match type="string" value="capture" offset="0:8192"/>
       </match>
       <match type="string" value="flow&#x09;" offset="0:2048">
-        <match type="string" value="compile" offset="0:8192"/>
+        <match type="string" value="capture" offset="0:8192"/>
       </match>
     </magic>
   </mime-type>

@@ -162,7 +162,7 @@ _frameassembly() {
             *)
                 _frameassembly_complete_files "$cur" "frasm"
                 if [ "$has_output_flag" -eq 0 ]; then
-                    _frameassembly_add_words "$cur" show reverse update -h --help -V --version -o --output
+                    _frameassembly_add_words "$cur" new show reverse update -h --help -V --version -o --output
                 else
                     _frameassembly_add_words "$cur" -h --help -V --version
                 fi
@@ -172,6 +172,19 @@ _frameassembly() {
     fi
 
     case "$subcmd" in
+        new)
+            case "$cur" in
+                -?*)
+                    compopt +o filenames 2>/dev/null || true
+                    _frameassembly_add_words "$cur" -h --help -V --version
+                    ;;
+                *)
+                    if [ "$pos_count" -eq 1 ]; then
+                        _frameassembly_complete_files "$cur" "frasm"
+                    fi
+                    ;;
+            esac
+            ;;
         show)
             case "$cur" in
                 -?*)

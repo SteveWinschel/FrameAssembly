@@ -1,8 +1,9 @@
 (* ========================================================================= *)
 (* FrameAssembly v4.0.0 Formal Grammar Specification (ISO/IEC 14977 EBNF)    *)
-(* Strict-lowercase [a-z0-9]+ built-in keywords, config { ... }, host,       *)
-(* optional typed flow templates, repeat/iterate/sweep blocks, .. ranges,    *)
-(* CIDR literals, random values, and all 1,175 native L2-L7 protocols.       *)
+(* Strict-lowercase [a-z0-9]+ built-in keywords, scoped config { ... },      *)
+(* host pools, optional typed flows (15 types), copies/iterations blocks,    *)
+(* direct a..b ranges, standalone wait (ns/us/ms/s/m/h/d), CIDR literals,    *)
+(* random values, and all 1,175 native L2-L7 protocols.                      *)
 (*                                                                           *)
 (* Lexical whitespace & comments (skipped anywhere between tokens):          *)
 (*   whitespace = [ \t\r\n\f\u{FEFF}]+ (tolerates UTF-8 BOM U+FEFF)      *)
@@ -11,54 +12,53 @@
 (* ========================================================================= *)
 
 (* ------------------------------------------------------------------------- *)
-(* 1. Program Structure (config, host, optional flow, compile)               *)
-(*    Entry programs contain exactly one compile { ... } block; library      *)
-(*    files loaded via import "<path.frasm>" may omit compile { ... }.       *)
+(* 1. Program Structure (config, host, optional flow, capture)               *)
+(*    Entry programs contain exactly one capture { ... } block; linked       *)
+(*    modules in config { modules { ... } } must omit capture { ... }.       *)
 (* ------------------------------------------------------------------------- *)
 
 program                     = { top_level_decl } ;
-top_level_decl              = config_block | host_declaration | flow_declaration | compile_block ;
+top_level_decl              = config_block | host_declaration | flow_declaration | capture_block ;
 
-config_block                = "config" , "{" , { config_directive } , "}" ;
-config_directive            = ( "use" , stdlib_module )
-                            | ( "import" , string_literal )
-                            | ( "randomseed" , unsigned_int )
-                            | ( "randomip" , cidr_literal )
-                            | ( "randomwait" , duration_literal )
-                            | ( "randompayloadlength" , unsigned_int )
-                            | ( "defaultwait" , [ protocol_keyword ] , ( duration_literal | ( "random" , random_granularity ) ) )
-                            | ( ( "defaultttl" | "defaultsrcport" | "defaultwindow" | "defaultipid" ) , [ protocol_keyword ] , ( unsigned_int | ( "random" , random_granularity ) ) )
-                            | ( "capturestart" , unsigned_int )
-                            | ( "maxmtu" , unsigned_int )
-                            | ( "typing" , "static" )
-                            | "implicitsweep" ;
-stdlib_module               = "tcp" | "sctp" | "arp" | "ndp" | "icmp" | "tls" | "dns" | "dhcp" | "ssh" | "quic" | "std" ;
-random_granularity          = "perhost" | "perconnection" | "perpacket" ;
+config_block                = "config" , "{" , { config_entry } , "}" ;
+config_entry                = ( "mtu" , unsigned_int )
+                            | ( "capturestart" , ( unsigned_int | string_literal ) )
+                            | ( "typing" , ( "implicit" | "explicit" ) )
+                            | ( "modules" , "{" , { string_literal | ident_or_kw } , "}" )
+                            | ( "random" , "{" , { random_entry } , "}" )
+                            | ( "defaults" , "{" , { default_entry } , "}" ) ;
+random_entry                = ( "seed" , unsigned_int )
+                            | ( "ip" , cidr_literal )
+                            | ( "wait" , duration_literal , [ ".." , duration_literal ] )
+                            | ( "payload" , unsigned_int , [ ".." , unsigned_int ] ) ;
+default_entry               = ( "wait" , ( duration_literal | ( "random" , random_granularity ) ) )
+                            | ( ( "ttl" | "srcport" | "win" | "window" | "ipid" ) , ( unsigned_int | ( "random" , random_granularity ) ) ) ;
+random_granularity          = "host" | "session" | "packet" ;
 
 host_declaration            = "host" , ident_or_kw , "{" , host_property , { host_property } , "}" ;
-host_property               = ( "ip" , ip_address )
-                            | ( "ipv4" , ( ipv4_address | "random" ) )
-                            | ( "ipv6" , ( ipv6_address | "random" ) )
+host_property               = ( "ip" , ( ip_address | ( "random" , [ cidr_literal ] ) ) )
+                            | ( "ipv4" , ( ipv4_address | ( "random" , [ cidr_literal ] ) ) )
+                            | ( "ipv6" , ( ipv6_address | ( "random" , [ cidr_literal ] ) ) )
                             | ( "mac" , ( mac_address | "random" | ident_or_kw ) ) ;
 
 flow_declaration            = "flow" , ident_or_kw , "(" , [ param_list ] , ")" , "{" , { flow_statement } , "}" ;
 param_list                  = flow_param , { "," , flow_param } ;
 flow_param                  = [ param_type ] , ident_or_kw ;
-param_type                  = "host" | "ip" | "ipv4" | "ipv6" | "cidr" | "netmask" | "mac"
-                            | "port" | "vlan" | "time" | "int" | "text" | "hex" | "oid" ;
-flow_statement              = flow_repeat_block | flow_iterate_block | sweep_block | flow_invocation | frame_statement ;
-flow_repeat_block           = "repeat" , unsigned_int , "{" , { flow_statement } , "}" ;
-flow_iterate_block          = "iterate" , unsigned_int , "{" , { flow_statement } , "}" ;
-sweep_block                 = "sweep" , "{" , ( flow_invocation | frame_statement ) , "}" ;
+param_type                  = "host" | "protocol" | "ip" | "ipv4" | "ipv6" | "cidr" | "netmask" | "mac"
+                            | "port" | "vlan" | "duration" | "int" | "string" | "hex" | "oid" ;
+flow_statement              = flow_copies_block | flow_iterations_block | wait_statement | flow_invocation | frame_statement ;
+flow_copies_block           = "copies" , unsigned_int , "{" , { flow_statement } , "}" ;
+flow_iterations_block       = "iterations" , unsigned_int , "{" , { flow_statement } , "}" ;
+wait_statement              = "wait" , ( duration_literal | "random" ) ;
 
 frame_statement             = endpoint , direction , endpoint , { frame_field } ;
 endpoint                    = ident_or_kw ;
 direction                   = "->" | "<-" ;
 
-compile_block               = "compile" , "{" , { run_statement } , "}" ;
-run_statement               = compile_repeat_block | compile_iterate_block | sweep_block | flow_invocation | frame_statement ;
-compile_repeat_block        = "repeat" , unsigned_int , "{" , { run_statement } , "}" ;
-compile_iterate_block       = "iterate" , unsigned_int , "{" , { run_statement } , "}" ;
+capture_block               = "capture" , "{" , { run_statement } , "}" ;
+run_statement               = capture_copies_block | capture_iterations_block | wait_statement | flow_invocation | frame_statement ;
+capture_copies_block        = "copies" , unsigned_int , "{" , { run_statement } , "}" ;
+capture_iterations_block    = "iterations" , unsigned_int , "{" , { run_statement } , "}" ;
 
 flow_invocation             = ident_or_kw , "(" , [ arg_list ] , ")" ;
 arg_list                    = flow_arg , { "," , flow_arg } ;
@@ -167,7 +167,7 @@ l3_modifier                 = ( "ttl" , field_uint )
 
 l4_modifier                 = ( "srcport" , field_uint )
                             | ( "dstport" , field_uint )
-                            | ( "transport" , ( "tcp" | "udp" | "sctp" | "dccp" | "udplite" ) )
+                            | ( "transport" , ( "tcp" | "udp" | "sctp" | "dccp" | "udplite" | ident_or_kw ) )
                             | "badchecksum"
                             | "nochecksum"
                             | tcp_flag
@@ -1266,14 +1266,11 @@ asterix_field               = ( "cat" , unsigned_int ) | ( "sac" , unsigned_int 
 (* ------------------------------------------------------------------------- *)
 
 ident_or_kw                 = identifier | protocol_keyword | time_unit
-                            | "config" | "use" | "std" | "import"
-                            | "random" | "randomseed" | "randomip" | "randomwait" | "randompayloadlength"
-                            | "defaultwait" | "defaultttl" | "defaultsrcport" | "defaultwindow" | "defaultipid"
-                            | "perhost" | "perconnection" | "perpacket"
-                            | "capturestart" | "maxmtu" | "typing" | "static" | "implicitsweep"
-                            | "host" | "flow" | "repeat" | "iterate" | "sweep" | "compile"
-                            | "ip" | "ipv4" | "ipv6" | "cidr" | "netmask" | "mac"
-                            | "port" | "vlan" | "time" | "int" | "text" | "hex" | "oid" ;
+                            | "capture" | "copies" | "iterations" | "config" | "modules" | "defaults"
+                            | "mtu" | "capturestart" | "typing" | "implicit" | "explicit"
+                            | "random" | "seed" | "packet" | "session"
+                            | "host" | "flow" | "protocol" | "ip" | "ipv4" | "ipv6" | "cidr" | "netmask" | "mac"
+                            | "port" | "vlan" | "duration" | "int" | "string" | "hex" | "oid" ;
 identifier                  = ( letter | "_" ) , { letter | digit | "_" } , { "-" , ( letter | digit | "_" ) , { letter | digit | "_" } } ;
 str_or_ident                = string_literal | ident_or_kw ;
 any_str                     = str_or_ident | signed_int | cidr_literal | ip_address | mac_address | oid_literal ;
@@ -1293,7 +1290,7 @@ hex_int                     = ( "0x" | "0X" ) , hex_digit , { hex_digit } ;
 hex_bytes                   = hex_string_literal | unsigned_int ;
 
 duration_literal            = unsigned_int , time_unit ;
-time_unit                   = "ns" | "us" | "ms" | "s" | "m" ;
+time_unit                   = "ns" | "us" | "ms" | "s" | "m" | "h" | "d" ;
 
 string_literal              = '"' , { string_char | escape_sequence } , '"' ;
 string_char                 = ? any UTF-8 character except U+0022 double quote, U+005C backslash, U+000A LF, or U+000D CR ? ;

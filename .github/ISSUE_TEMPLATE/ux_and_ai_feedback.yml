@@ -13,7 +13,7 @@ body:
     attributes:
       label: Where Did You Hit Friction?
       options:
-        - CLI (`frameassembly <in.frasm>`, `show`, `reverse`, Tab completions, `install.sh`, `install.ps1`)
+        - CLI (`frameassembly <in.frasm>`, `new`, `show`, `reverse`, Tab completions, `install.sh`, `install.ps1`)
         - Compiler Diagnostic or Self-Healing Hint
         - VS Code / Cursor / Windsurf Extension (`frameassembly-vscode`)
         - Browser Playground (`frameassembly-lang.dev`)

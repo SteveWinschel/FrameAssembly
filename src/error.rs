@@ -123,12 +123,12 @@ fn lex_error_summary(src: &str, span: (usize, usize)) -> String {
 /// or FPGA FASM bitstream configuration) rather than a FrameAssembly `.frasm` network packet specification.
 ///
 /// Returns `Some("an x86 Flat Assembler")` or `Some("an FPGA FASM")` if foreign signatures
-/// are identified and the input lacks canonical FrameAssembly `flow` and `compile` structure.
+/// are identified and the input lacks canonical FrameAssembly `flow` and `capture` structure.
 pub fn detect_foreign_fasm(src: &str) -> Option<&'static str> {
-    // If the file already contains clear FrameAssembly host/flow and compile constructs, it is not foreign.
-    let has_compile = src.lines().any(|line| {
+    // If the file already contains clear FrameAssembly host/flow and capture constructs, it is not foreign.
+    let has_capture = src.lines().any(|line| {
         let lower = line.trim().to_ascii_lowercase();
-        lower == "compile" || lower.starts_with("compile ") || lower.starts_with("compile{")
+        lower == "capture" || lower.starts_with("capture ") || lower.starts_with("capture{")
     });
     let has_config = src.lines().any(|line| {
         let lower = line.trim().to_ascii_lowercase();
@@ -142,7 +142,7 @@ pub fn detect_foreign_fasm(src: &str) -> Option<&'static str> {
         let lower = line.trim().to_ascii_lowercase();
         lower.starts_with("host ") || lower.starts_with("host{")
     });
-    if has_compile && (has_flow || has_host || has_config) {
+    if has_capture && (has_flow || has_host || has_config) {
         return None;
     }
 
@@ -194,7 +194,7 @@ pub fn detect_foreign_fasm(src: &str) -> Option<&'static str> {
     }
 
     if has_x86_directive
-        || (has_semicolon_comment && !has_flow && !has_compile && !has_host && !has_config)
+        || (has_semicolon_comment && !has_flow && !has_capture && !has_host && !has_config)
     {
         return Some("an x86 Flat Assembler");
     }
@@ -202,14 +202,14 @@ pub fn detect_foreign_fasm(src: &str) -> Option<&'static str> {
     if has_fpga_tile
         && (has_hash_comment || has_dot_tile_feature)
         && !has_flow
-        && !has_compile
+        && !has_capture
         && !has_host
         && !has_config
     {
         return Some("an FPGA FASM");
     }
 
-    // Standalone library files omit `compile { ... }` and declare `config`, `host`, or `flow`.
+    // Standalone library files omit `capture { ... }` and declare `config`, `host`, or `flow`.
     if has_flow || has_host || has_config {
         return None;
     }
@@ -221,7 +221,7 @@ pub fn detect_foreign_fasm(src: &str) -> Option<&'static str> {
 fn lex_error_help(src: &str, span: (usize, usize)) -> String {
     if let Some(kind) = detect_foreign_fasm(src) {
         return alloc::format!(
-            "This file appears to be {} file, not a FrameAssembly network packet specification. FrameAssembly files declare host {{ ip ... }}, flow(...), and compile {{ ... }} blocks to compile network traffic into .pcap/.pcapng captures. See https://frameassembly-lang.dev/learn for syntax and examples.",
+            "This file appears to be {} file, not a FrameAssembly network packet specification. FrameAssembly files declare host {{ ip ... }}, flow(...), and capture {{ ... }} blocks to compile network traffic into .pcap/.pcapng captures. See https://frameassembly-lang.dev/learn for syntax and examples.",
             kind
         );
     }
@@ -296,32 +296,113 @@ fn lex_error_help(src: &str, span: (usize, usize)) -> String {
 fn parse_error_help(message: &str, src: &str, span: (usize, usize)) -> String {
     if let Some(kind) = detect_foreign_fasm(src) {
         return alloc::format!(
-            "This file appears to be {} file, not a FrameAssembly network packet specification. FrameAssembly files declare host {{ ip ... }}, flow(...), and compile {{ ... }} blocks to compile network traffic into .pcap/.pcapng captures. See https://frameassembly-lang.dev/learn for syntax and examples.",
+            "This file appears to be {} file, not a FrameAssembly network packet specification. FrameAssembly files declare host {{ ip ... }}, flow(...), and capture {{ ... }} blocks to compile network traffic into .pcap/.pcapng captures. See https://frameassembly-lang.dev/learn for syntax and examples.",
             kind
         );
     }
 
     let raw = slice_at_span(src, span);
-    if raw.eq_ignore_ascii_case("loop") {
+    if raw.eq_ignore_ascii_case("compile") {
         return alloc::format!(
-            "Unknown keyword '{}' (use 'iterate' to re-run lines, or 'repeat' for exact byte copies): replace '{}' with 'iterate'.",
+            "The top-level block is now 'capture {{ ... }}': replace '{}' with 'capture'.",
+            raw
+        );
+    }
+    if raw.eq_ignore_ascii_case("repeat") {
+        return alloc::format!(
+            "Use 'copies' for exact byte copies or 'iterations' to re-run lines with live state: replace '{}' with 'copies'.",
+            raw
+        );
+    }
+    if raw.eq_ignore_ascii_case("iterate") || raw.eq_ignore_ascii_case("loop") {
+        return alloc::format!(
+            "Unknown keyword '{}' (use 'iterations' to re-run lines, or 'copies' for exact byte copies): replace '{}' with 'iterations'.",
             raw,
             raw
         );
     }
-    if raw.eq_ignore_ascii_case("swoop") {
-        return alloc::format!("Unknown keyword '{}': replace '{}' with 'sweep'.", raw, raw);
+    if raw.eq_ignore_ascii_case("sweep")
+        || raw.eq_ignore_ascii_case("swoop")
+        || raw.eq_ignore_ascii_case("implicitsweep")
+    {
+        return "Ranges 'a..b' work directly on frame statements and flow calls without a 'sweep { ... }' block or 'implicitsweep' directive.".to_string();
+    }
+    if raw.eq_ignore_ascii_case("maxmtu") {
+        return alloc::format!(
+            "The MTU directive inside config {{ ... }} is now 'mtu': replace '{}' with 'mtu'.",
+            raw
+        );
+    }
+    if raw.eq_ignore_ascii_case("randomseed") {
+        return "Move PRNG settings into 'config { random { seed <u64> } }'.".to_string();
+    }
+    if raw.eq_ignore_ascii_case("randomip") {
+        return "Move random IP pools into 'config { random { ip <cidr> } }'.".to_string();
+    }
+    if raw.eq_ignore_ascii_case("randomwait") {
+        return "Move random wait bounds into 'config { random { wait <min>..<max> } }'."
+            .to_string();
+    }
+    if raw.eq_ignore_ascii_case("randompayloadlength")
+        || raw.eq_ignore_ascii_case("randompayloadlenght")
+    {
+        return "Move random payload bounds into 'config { random { payload <min>..<max> } }'."
+            .to_string();
+    }
+    if matches!(
+        raw.to_ascii_lowercase().as_str(),
+        "defaultwait" | "defaultttl" | "defaultsrcport" | "defaultwindow" | "defaultipid"
+    ) {
+        return "Move capture-wide defaults into 'config { defaults { wait ... ttl ... srcport ... win ... ipid ... } }' (no per-protocol overrides).".to_string();
+    }
+    if raw.eq_ignore_ascii_case("perhost") {
+        return alloc::format!(
+            "Use 'host' inside defaults {{ ... }}: replace '{}' with 'host'.",
+            raw
+        );
+    }
+    if raw.eq_ignore_ascii_case("perconnection") {
+        return alloc::format!(
+            "Use 'session' inside defaults {{ ... }}: replace '{}' with 'session'.",
+            raw
+        );
+    }
+    if raw.eq_ignore_ascii_case("perpacket") {
+        return alloc::format!(
+            "Use 'packet' inside defaults {{ ... }}: replace '{}' with 'packet'.",
+            raw
+        );
+    }
+    if raw.eq_ignore_ascii_case("static") {
+        return alloc::format!(
+            "Strict parameter typing is now 'typing explicit': replace '{}' with 'explicit'.",
+            raw
+        );
+    }
+    if raw.eq_ignore_ascii_case("text") && message.contains("flow") {
+        return alloc::format!(
+            "Flow text parameter type is now 'string': replace '{}' with 'string'.",
+            raw
+        );
+    }
+    if raw.eq_ignore_ascii_case("time") && message.contains("flow") {
+        return alloc::format!(
+            "Flow duration parameter type is now 'duration': replace '{}' with 'duration'.",
+            raw
+        );
+    }
+    if matches!(raw.to_ascii_lowercase().as_str(), "use" | "std" | "import") {
+        return "All 16 built-in standard-library flows load automatically without 'use'/'std'; import local .frasm files with 'config { modules { ... } }'.".to_string();
+    }
+    if raw.eq_ignore_ascii_case("ping4") || raw.eq_ignore_ascii_case("ping6") {
+        return alloc::format!(
+            "IPv4 and IPv6 ping are unified as dual-stack 'ping': replace '{}' with 'ping'.",
+            raw
+        );
     }
     if raw == "..=" {
         return "Range bounds are already inclusive with '..': replace '..=' with '..'."
             .to_string();
-    }
-    if raw.eq_ignore_ascii_case("randompayloadlenght") {
-        return alloc::format!(
-            "Unknown keyword '{}': replace '{}' with 'randompayloadlength'.",
-            raw,
-            raw
-        );
     }
     if message.contains("non-zero host bits")
         && let Some(pos) = message.find("replace '")
@@ -331,11 +412,8 @@ fn parse_error_help(message: &str, src: &str, span: (usize, usize)) -> String {
             message[pos..].trim_end_matches('.')
         );
     }
-    if message.contains("perhost")
-        && message.contains("perconnection")
-        && message.contains("perpacket")
-    {
-        return "Random default directives require a granularity keyword: append 'perhost', 'perconnection', or 'perpacket' (for example: defaultwindow random perconnection).".to_string();
+    if message.contains("'host'") && message.contains("'session'") && message.contains("'packet'") {
+        return "Random default directives require a granularity keyword: append 'host', 'session', or 'packet' (for example: win random session).".to_string();
     }
     let snippet = raw.to_ascii_lowercase();
     if (!matches!(snippet.as_str(), "vlan_id" | "inner_vlan_id") || message.contains("'fip'"))
@@ -396,9 +474,9 @@ fn parse_error_help(message: &str, src: &str, span: (usize, usize)) -> String {
     } else if message.contains("missing a protocol keyword") {
         "Add one of FrameAssembly's 1,175 protocol keywords after the endpoints — for example: 'c -> s tcp syn', 'c -> s udp payload \"hello\"', or 'c -> s http get uri \"/\"'.".to_string()
     } else if message.contains("time unit") || message.contains("wait duration") {
-        "Attach a lowercase time unit directly to the integer: 'ns', 'us', 'ms', 's', or 'm' (for example: wait 5ms).".to_string()
+        "Attach a lowercase time unit directly to the integer: 'ns', 'us', 'ms', 's', 'm', 'h', or 'd' (for example: wait 5ms).".to_string()
     } else if message.contains("Declare a host block first") {
-        "Declare endpoints at the top of the file (e.g. 'host client { ip 10.0.0.1 }') and reference the host or parameter name in flows and compile.".to_string()
+        "Declare endpoints at the top of the file (e.g. 'host client { ip 10.0.0.1 }') and reference the host or parameter name in flows and capture.".to_string()
     } else if matches!(snippet.as_str(), "hoplimit" | "hop_limit" | "hlim") {
         alloc::format!(
             "Use 'ttl <value>' for both IPv4 Time-to-Live and IPv6 Hop Limit: replace '{}' with 'ttl'.",
@@ -428,10 +506,10 @@ fn parse_error_help(message: &str, src: &str, span: (usize, usize)) -> String {
         "Add 'ip <address>', 'ipv4 <address|random>', 'ipv6 <address|random>', and/or 'mac <address|random|other_host>' inside the host block.".to_string()
     } else if message.contains("missing its endpoint parameter list") {
         "Add endpoint parameter names in parentheses after the flow name — for example: flow my_flow(c, s) { c -> s tcp syn }.".to_string()
-    } else if message.contains("missing 'compile") || message.contains("duplicate 'compile'") {
-        "Entry .frasm files must contain exactly one compile { ... } block (standalone library files omit compile { ... }).".to_string()
+    } else if message.contains("missing 'capture") || message.contains("duplicate 'capture'") {
+        "Entry .frasm files must contain exactly one capture { ... } block (standalone library files omit capture { ... }).".to_string()
     } else if message.contains("outside a flow block") {
-        "Move packet statements ('a -> b ...') inside a flow name(a, b) { ... } block (then call name(host1, host2) inside compile { ... }) or place inline packet statements directly inside compile { ... }.".to_string()
+        "Move packet statements ('a -> b ...') inside a flow name(a, b) { ... } block (then call name(host1, host2) inside capture { ... }) or place inline packet statements directly inside capture { ... }.".to_string()
     } else {
         "Ensure the syntax matches the expected grammar. See https://frameassembly-lang.dev/learn and https://frameassembly-lang.dev/use-cases for .frasm guides and examples.".to_string()
     }
@@ -453,19 +531,19 @@ fn semantic_error_help(message: &str) -> String {
     {
         "Match the protocol to the host IP version: 'arp' and 'igmp' run over IPv4, while 'ndp' and 'mld' are their IPv6 counterparts.".to_string()
     } else if message.contains("Undefined host") {
-        "Declare the host at the top of the file with 'host <name> { ip <address> }' before passing it into a flow call in compile.".to_string()
+        "Declare the host at the top of the file with 'host <name> { ip <address> }' before passing it into a flow call in capture.".to_string()
     } else if message.contains("Undefined flow") {
-        "Declare the flow with 'flow <name>(a, b) { ... }' before calling it inside compile."
+        "Declare the flow with 'flow <name>(a, b) { ... }' before calling it inside capture."
             .to_string()
     } else if message.contains("pass '") && message.contains("as a flow parameter") {
-        "Add the host parameter to the flow signature (for example: flow my_flow(c, s) { ... }) and pass the declared host name inside compile { my_flow(host1, host2) }.".to_string()
+        "Add the host parameter to the flow signature (for example: flow my_flow(c, s) { ... }) and pass the declared host name inside capture { my_flow(host1, host2) }.".to_string()
     } else if message.contains("Undefined endpoint")
         || message.contains("Unknown caller")
         || message.contains("Unknown callee")
     {
-        "Make sure the endpoint name on the packet line matches one of the parameter names listed in 'flow name(param1, param2)'.".to_string()
+        "Make sure the endpoint name on the packet line matches one of the parameter names listed in 'flow name(param1, param2)' or a declared host.".to_string()
     } else if message.contains("expects") && message.contains("arguments") {
-        "Pass the exact number of host names in 'compile { flow_name(host1, host2) }' to match the parameters in 'flow flow_name(a, b)'.".to_string()
+        "Pass the exact number of arguments in 'capture { flow_name(...) }' to match the parameters in 'flow flow_name(...)'.".to_string()
     } else {
         "Check the highlighted field value or endpoint name against protocol limits.".to_string()
     }
@@ -733,7 +811,7 @@ mod tests {
     /// Verifies that valid FrameAssembly programs are not misclassified as foreign `.fasm` files.
     #[test]
     fn test_valid_frameassembly_is_not_foreign() {
-        let sample = "host client { ip 10.0.0.1 }\nflow ping(c, s) { c -> s icmp }\ncompile { ping(client, client) }\n";
+        let sample = "host client { ip 10.0.0.1 }\nflow myping(c, s) { c -> s icmp }\ncapture { myping(client, client) }\n";
         assert_eq!(detect_foreign_fasm(sample), None);
     }
 
@@ -744,7 +822,7 @@ mod tests {
         let help = lex_error_help(sample, (0, 1));
         assert!(help.contains("x86 Flat Assembler"));
         assert!(help.contains(
-            "FrameAssembly files declare host { ip ... }, flow(...), and compile { ... } blocks"
+            "FrameAssembly files declare host { ip ... }, flow(...), and capture { ... } blocks"
         ));
         assert!(help.contains("https://frameassembly-lang.dev/learn"));
 
@@ -762,39 +840,63 @@ mod tests {
         assert!(help.contains("https://frameassembly-lang.dev/learn"));
     }
 
-    /// Verifies Quick Fix replacement hints for `loop`, `swoop`, `..=`, `randompayloadlenght`,
-    /// CIDR host bits, missing granularity, uppercase, and snake_case keyword typos.
+    /// Verifies Quick Fix replacement hints for v4.0.0 migrations, `..=`, CIDR host bits,
+    /// missing granularity, uppercase, and snake_case keyword typos.
     #[test]
     fn test_keyword_typo_parse_error_help() {
-        let loop_src = "host a { ip 10.0.0.1 }\ncompile { loop 2 {} }\n";
-        let loop_help = parse_error_help("unexpected 'loop'", loop_src, (33, 4));
-        assert_eq!(
-            loop_help,
-            "Unknown keyword 'loop' (use 'iterate' to re-run lines, or 'repeat' for exact byte copies): replace 'loop' with 'iterate'."
+        let compile_src = "host a { ip 10.0.0.1 }\ncompile {}\n";
+        assert!(
+            parse_error_help("unexpected 'compile'", compile_src, (23, 7))
+                .contains("replace 'compile' with 'capture'")
         );
 
-        let swoop_src = "compile { swoop { a -> b icmp } }\n";
-        assert_eq!(
-            parse_error_help("unexpected 'swoop'", swoop_src, (10, 5)),
-            "Unknown keyword 'swoop': replace 'swoop' with 'sweep'."
+        let repeat_src = "capture { repeat 2 {} }\n";
+        assert!(
+            parse_error_help("unexpected 'repeat'", repeat_src, (10, 6))
+                .contains("replace 'repeat' with 'copies'")
         );
 
-        let rpl_src = "config { randompayloadlenght 32 }\ncompile {}\n";
+        let loop_src = "host a { ip 10.0.0.1 }\ncapture { loop 2 {} }\n";
         assert_eq!(
-            parse_error_help("unexpected 'randompayloadlenght'", rpl_src, (9, 19)),
-            "Unknown keyword 'randompayloadlenght': replace 'randompayloadlenght' with 'randompayloadlength'."
+            parse_error_help("unexpected 'loop'", loop_src, (33, 4)),
+            "Unknown keyword 'loop' (use 'iterations' to re-run lines, or 'copies' for exact byte copies): replace 'loop' with 'iterations'."
+        );
+
+        let swoop_src = "capture { swoop { a -> b icmp } }\n";
+        assert!(parse_error_help("unexpected 'swoop'", swoop_src, (10, 5)).contains("a..b"));
+
+        let rpl_src = "config { randompayloadlenght 32 }\ncapture {}\n";
+        assert!(
+            parse_error_help("unexpected 'randompayloadlenght'", rpl_src, (9, 19))
+                .contains("random { payload")
+        );
+
+        assert!(
+            parse_error_help("unexpected 'maxmtu'", "config { maxmtu 1500 }", (9, 6))
+                .contains("replace 'maxmtu' with 'mtu'")
+        );
+        assert!(
+            parse_error_help("unexpected 'perconnection'", "perconnection", (0, 13))
+                .contains("replace 'perconnection' with 'session'")
+        );
+        assert!(
+            parse_error_help("unexpected 'ping4'", "ping4", (0, 5))
+                .contains("replace 'ping4' with 'ping'")
+        );
+        assert!(
+            parse_error_help("unexpected 'use'", "use tcp", (0, 3)).contains("modules { ... }")
         );
 
         let cidr_msg = "non-zero host bits in CIDR: replace '10.20.0.5/24' with '10.20.0.0/24'";
         assert!(
-            parse_error_help(cidr_msg, "config { randomip 10.20.0.5/24 }", (18, 12))
+            parse_error_help(cidr_msg, "config { random { ip 10.20.0.5/24 } }", (21, 12))
                 .contains("replace '10.20.0.5/24' with '10.20.0.0/24'")
         );
 
-        let gran_msg = "expected granularity 'perhost', 'perconnection', or 'perpacket'";
+        let gran_msg = "expected granularity 'host', 'session', or 'packet'";
         assert!(
-            parse_error_help(gran_msg, "config { defaultwait random }", (21, 6))
-                .contains("perconnection")
+            parse_error_help(gran_msg, "config { defaults { wait random } }", (25, 6))
+                .contains("session")
         );
 
         assert_eq!(
@@ -802,14 +904,14 @@ mod tests {
             "Range bounds are already inclusive with '..': replace '..=' with '..'."
         );
 
-        let upper_src = "HOST a { ip 10.0.0.1 }\ncompile {}\n";
+        let upper_src = "HOST a { ip 10.0.0.1 }\ncapture {}\n";
         let upper_help = parse_error_help("unexpected 'HOST'", upper_src, (0, 4));
         assert_eq!(
             upper_help,
             "Unknown keyword 'HOST': replace 'HOST' with 'host'."
         );
 
-        let snake_src = "host a { ip 10.0.0.1 }\ncompile { a -> a icmp echo_request }\n";
+        let snake_src = "host a { ip 10.0.0.1 }\ncapture { a -> a icmp echo_request }\n";
         let snake_help = parse_error_help("unexpected 'echo_request'", snake_src, (45, 12));
         assert_eq!(
             snake_help,

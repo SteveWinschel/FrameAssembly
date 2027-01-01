@@ -76,7 +76,7 @@ mod tests {
         let l2_cfm = r#"
 host a { mac 00:11:22:33:44:01 }
 host b { mac 00:11:22:33:44:02 }
-compile {
+capture {
     a -> b cfm
     a -> b cfm ccm mdlevel 3 mepid 42 maid "NETOPS" seqnum 9
     a -> b cfm lbm seqnum 7
@@ -94,7 +94,7 @@ compile {
 host h1 { ip 10.10.1.1 }
 host eigrpmc { ip 224.0.0.10 }
 host babelmc { ip 224.0.0.111 }
-compile {
+capture {
     h1 -> eigrpmc eigrp
     h1 -> babelmc babel
 }
@@ -104,7 +104,7 @@ compile {
         let v4_src = r#"
 host h1 { ip 10.10.1.1 }
 host h2 { ip 10.10.1.2 }
-compile {
+capture {
     h1 -> h2 eigrp
     h1 -> h2 eigrp hello asnum 65001 k1 2 holdtime 30
     h1 -> h2 eigrp update seq 10
@@ -166,7 +166,7 @@ compile {
 host h1 { ip 2001:db8:10::1 }
 host eigrpmc { ip ff02::a }
 host babelmc { ip ff02::1:6 }
-compile {
+capture {
     h1 -> eigrpmc eigrp update seq 4 asnum 200
     h1 -> babelmc babel update prefix 2001:db8:42:: plen 48 seqno 2
 }
@@ -176,7 +176,7 @@ compile {
         let v6_src = r#"
 host h1 { ip 2001:db8:10::1 }
 host h2 { ip 2001:db8:10::2 }
-compile {
+capture {
     h1 -> h2 eigrp update seq 4 asnum 200
     h1 -> h2 pcep pcreq
     h1 -> h2 nhrp registrationreq nbma 2001:db8:20::1 protoaddr 2001:db8:30::1

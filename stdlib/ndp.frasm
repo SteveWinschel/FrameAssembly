@@ -1,5 +1,4 @@
-// FrameAssembly Standard Library — NDP (`config { use ndp }`)
-// Also included when loading the full standard library via `config { use std }`.
+// FrameAssembly Standard Library — NDP (automatic prelude, no import needed)
 //
 // RFC 4861 IPv6 Neighbor Discovery Protocol solicitation/advertisement exchange.
 // Both host arguments must be IPv6 hosts (IPv4 hosts fail statically at compile time).
@@ -7,10 +6,9 @@
 // Solicited-Node Multicast address (`ff02::1:ffXX:XXXX` / `33:33:ff:XX:XX:XX`).
 //
 // Example:
-//   config { use ndp }
 //   host client6 { ipv6 2001:db8::10 mac 00:50:56:60:00:10 }
 //   host router6 { ipv6 2001:db8::1  mac 00:50:56:60:00:01 }
-//   compile {
+//   capture {
 //       ndpresolve(client6, router6)
 //   }
 

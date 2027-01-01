@@ -18,7 +18,7 @@ use std::net::{Ipv4Addr, Ipv6Addr};
 #[test]
 fn test_resolve_endpoint_success() {
     let prog = crate::parser::parse_program(
-        "host node_a { ip 192.168.1.10 mac 00:11:22:33:44:55 }\ncompile { node_a -> node_a icmp }",
+        "host node_a { ip 192.168.1.10 mac 00:11:22:33:44:55 }\ncapture { node_a -> node_a icmp }",
     )
     .expect("valid host DSL");
     let mut env = HashMap::new();
@@ -169,7 +169,7 @@ flow test_flow(c, s) {
     c -> s udp dstport 8080 srcport 5000 payload "FrameAssembly Test"
 }
 
-compile {
+capture {
     test_flow(client, server)
 }
 "#;
@@ -198,7 +198,7 @@ compile {
 
 /// Tests broadcast IPv4 MAC mapping, SCTP L4 transport exclusion, and emitted frame limit guard.
 #[test]
-fn test_v33_broadcast_mac_sctp_transport_and_repeat_cap() {
+fn test_v33_broadcast_mac_sctp_transport_and_copies_cap() {
     let bcast_ip = Some(IpAddr::V4(Ipv4Addr::new(255, 255, 255, 255)));
     assert_eq!(derive_mac(None, None, bcast_ip, false), [0xFF; 6]);
     assert!(!is_tcp_protocol(
@@ -210,13 +210,13 @@ fn test_v33_broadcast_mac_sctp_transport_and_repeat_cap() {
     let ok_dsl = r#"
         host c { ip 10.0.0.1 }
         host s { ip 10.0.0.2 }
-        compile {
-            c -> s udp comment "repeat probe"
+        capture {
+            c -> s udp comment "copies probe"
         }
     "#;
     let mut program = crate::parser::parse_program(ok_dsl).expect("base program should parse");
     let frame_item = program.compile_block.pop().expect("one frame");
-    program.compile_block.push(RunStatement::Repeat {
+    program.compile_block.push(RunStatement::Copies {
         count: (MAX_EMITTED_FRAMES as u64) + 1,
         body: vec![match frame_item {
             RunStatement::Frame(stmt) => RunStatement::Frame(stmt),
@@ -236,7 +236,7 @@ fn test_v33_tcp_state_reply_ports_ttl_and_metadata() {
     let dsl = r#"
         host c { ip 10.0.0.1 }
         host s { ip 10.0.0.2 }
-        compile {
+        capture {
             c -> s tcp syn
             c -> s tcp psh ack payload "hello!"
             c -> s tcp psh ack seq 1001 payload "hello!"
@@ -257,40 +257,43 @@ fn test_v33_tcp_state_reply_ports_ttl_and_metadata() {
     // Frame 3 after rexmit preserves high-water mark (1001 + 6 = 1007)
     let data2_seq = u32::from_be_bytes(frames[3].data[38..42].try_into().unwrap());
     assert_eq!(data2_seq, 1007);
-    // Frame 5 fresh SYN after FIN rotates client port 12345 -> 12346 and resets ISN to 1000
+    // Frame 5 fresh SYN after FIN rotates client port 49152 -> 49153 and resets ISN to 1000
     let reopen_src_port = u16::from_be_bytes(frames[5].data[34..36].try_into().unwrap());
     let reopen_seq = u32::from_be_bytes(frames[5].data[38..42].try_into().unwrap());
-    assert_eq!((reopen_src_port, reopen_seq), (12346, 1000));
+    assert_eq!((reopen_src_port, reopen_seq), (49153, 1000));
     assert_eq!(frames[5].comment.as_deref(), Some("reopen"));
     // Frame 7 s -> c RADIUS reply keeps srcport 1812 without clobbering dstport
     let radius_src_port = u16::from_be_bytes(frames[7].data[34..36].try_into().unwrap());
     let radius_dst_port = u16::from_be_bytes(frames[7].data[36..38].try_into().unwrap());
-    assert_eq!((radius_src_port, radius_dst_port), (1812, 12345));
+    assert_eq!((radius_src_port, radius_dst_port), (1812, 49152));
     // Frame 8 OSPF omitted TTL defaults to 1
     assert_eq!(frames[8].data[22], 1);
     // Frame 9 HTTP over SCTP emits IP protocol 132
     assert_eq!(frames[9].data[23], 132);
 }
 
-/// Tests `randomseed` determinism, distinct `random` hosts, `mac` alias sharing, and 5-tier defaults.
+/// Tests `random { seed }` determinism, distinct `random` hosts, `mac` alias sharing, and flat `defaults {}`.
 #[test]
-fn test_v4_randomseed_hosts_and_defaults() {
+fn test_v4_random_seed_hosts_and_defaults() {
     let dsl = r#"
         config {
-            randomseed 42
-            randomip 10.20.0.0/24
             capturestart 1735689600
-            defaultwait 5ms
-            defaultttl 48
-            defaultttl ospf 2
-            defaultwindow random perconnection
-            defaultipid random perpacket
-            randomwait 20ms
-            randompayloadlength 32
+            random {
+                seed 42
+                ip 10.20.0.0/24
+                wait 20ms
+                payload 32
+            }
+            defaults {
+                wait 5ms
+                ttl 48
+                win random session
+                ipid random packet
+            }
         }
         host a { ipv4 random mac random }
         host b { ipv4 random mac a }
-        compile {
+        capture {
             a -> b tcp syn
             a -> b ospf hello
             a -> b udp payload random wait random
@@ -305,56 +308,56 @@ fn test_v4_randomseed_hosts_and_defaults() {
     // `host b` shares `host a`'s single random MAC, and both IPs are distinct in `10.20.0.1..=254`.
     assert_eq!(&frames1[0].data[0..6], &frames1[0].data[6..12]);
     assert_ne!(&frames1[0].data[26..30], &frames1[0].data[30..34]);
-    assert_eq!(frames1[0].data[22], 48); // general defaultttl
-    assert_eq!(frames1[1].data[22], 2); // per-proto defaultttl ospf
+    assert_eq!(frames1[0].data[22], 48); // flat defaults { ttl 48 }
+    assert_eq!(frames1[1].data[22], 1); // RFC built-in OSPF TTL 1 beats defaults {}
     assert_eq!(frames1[2].data.len(), 14 + 20 + 8 + 32);
 }
 
-/// Tests `repeat` exact byte+wait replay vs `iterate` state progression and `maxmtu` checks.
+/// Tests `copies` exact byte+wait replay vs `iterations` state progression and `mtu` checks.
 #[test]
-fn test_v4_repeat_exact_replay_iterate_and_maxmtu() {
+fn test_v4_copies_exact_replay_iterations_and_mtu() {
     let dsl = r#"
         config {
-            randomseed 7
-            maxmtu 68
+            mtu 68
+            random { seed 7 }
         }
         host c { ip 10.0.0.1 }
         host s { ip 10.0.0.2 }
-        compile {
-            repeat 3 {
+        capture {
+            copies 3 {
                 c -> s udp payload random wait 3ms
             }
-            iterate 2 {
+            iterations 2 {
                 c -> s tcp syn
             }
         }
     "#;
-    let prog = crate::parser::parse_program(dsl).expect("repeat/iterate DSL");
+    let prog = crate::parser::parse_program(dsl).expect("copies/iterations DSL");
     let err = compile_program_with_metadata(&prog).expect_err("64-byte payload + IP/UDP > 68 MTU");
-    assert!(err.contains("maxmtu"));
-    assert!(err.contains("68"));
+    assert!(err.contains("mtu"), "unexpected error: {err}");
+    assert!(err.contains("68"), "unexpected error: {err}");
 
     let ok_dsl = r#"
-        config { randomseed 7 }
+        config { random { seed 7 } }
         host c { ip 10.0.0.1 }
         host s { ip 10.0.0.2 }
-        compile {
-            repeat 3 {
+        capture {
+            copies 3 {
                 c -> s udp payload random wait 3ms
             }
-            iterate 2 {
+            iterations 2 {
                 c -> s tcp syn
             }
         }
     "#;
-    let ok_prog = crate::parser::parse_program(ok_dsl).expect("ok repeat/iterate DSL");
+    let ok_prog = crate::parser::parse_program(ok_dsl).expect("ok copies/iterations DSL");
     let (frames, _) = compile_program_with_metadata(&ok_prog).expect("should compile");
     assert_eq!(frames.len(), 5);
     assert_eq!(frames[0].data, frames[1].data);
     assert_eq!(frames[1].data, frames[2].data);
     assert_eq!(frames[1].timestamp_ns - frames[0].timestamp_ns, 3_000_000);
     assert_eq!(frames[2].timestamp_ns - frames[1].timestamp_ns, 3_000_000);
-    // `iterate 2` advances TCP SEQ (1000 -> 1001).
+    // `iterations 2` advances TCP SEQ (1000 -> 1001).
     let seq0 = u32::from_be_bytes(frames[3].data[38..42].try_into().unwrap());
     let seq1 = u32::from_be_bytes(frames[4].data[38..42].try_into().unwrap());
     assert_eq!((seq0, seq1), (1000, 1001));

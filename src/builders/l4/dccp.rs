@@ -297,7 +297,7 @@ mod tests {
         let src = "\
 host a { ip 10.0.0.1 }
 host b { ip 10.0.0.2 }
-compile {
+capture {
     a -> b dccp
     a -> b dccp response servicecode 4242 acknum 500 seq 5000000000 ccval 3 cscov 1
     a -> b dccp reset acknum 77 resetcode 3
@@ -351,11 +351,11 @@ compile {
 
         // Validation negative checks
         for bad in [
-            "host a { ip 10.0.0.1 }\nhost b { ip 10.0.0.2 }\ncompile { a -> b dccp ccval 16 }",
-            "host a { ip 10.0.0.1 }\nhost b { ip 10.0.0.2 }\ncompile { a -> b dccp cscov 16 }",
-            "host a { ip 10.0.0.1 }\nhost b { ip 10.0.0.2 }\ncompile { a -> b dccp nochecksum }",
-            "host a { ip 10.0.0.1 }\nhost b { ip 10.0.0.2 }\ncompile { a -> b dns transport dccp nochecksum }",
-            "host a { ip 10.0.0.1 }\nhost b { ip 10.0.0.2 }\ncompile { a -> b dns transport dccp acknum 5 }",
+            "host a { ip 10.0.0.1 }\nhost b { ip 10.0.0.2 }\ncapture { a -> b dccp ccval 16 }",
+            "host a { ip 10.0.0.1 }\nhost b { ip 10.0.0.2 }\ncapture { a -> b dccp cscov 16 }",
+            "host a { ip 10.0.0.1 }\nhost b { ip 10.0.0.2 }\ncapture { a -> b dccp nochecksum }",
+            "host a { ip 10.0.0.1 }\nhost b { ip 10.0.0.2 }\ncapture { a -> b dns transport dccp nochecksum }",
+            "host a { ip 10.0.0.1 }\nhost b { ip 10.0.0.2 }\ncapture { a -> b dns transport dccp acknum 5 }",
         ] {
             assert!(
                 parse_program(bad).is_err(),

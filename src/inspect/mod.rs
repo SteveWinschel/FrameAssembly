@@ -179,7 +179,7 @@ pub fn format_show_row_with_linktype(
     let proto = ast_proto_label.unwrap_or(&detected_proto);
     let clean_summary = sanitize_display_text(&summary, 240);
     format!(
-        "{:<5}  {:<10.3}  {:<39}  {:<10}  {:<5}  {}",
+        "{:<5}  {:<12.3}  {:<45}  {:<10}  {:<5}  {}",
         idx + 1,
         time_ms,
         endpoints,
@@ -196,10 +196,10 @@ pub fn format_show_row_with_linktype(
 pub fn write_packet_ladder_header(writer: &mut impl std::io::Write) -> std::io::Result<()> {
     writeln!(
         writer,
-        "{:<5}  {:<10}  {:<39}  {:<10}  {:<5}  Summary",
+        "{:<5}  {:<12}  {:<45}  {:<10}  {:<5}  Summary",
         "#", "Time (ms)", "Source -> Destination", "Protocol", "Bytes"
     )?;
-    writeln!(writer, "{}", "-".repeat(110))
+    writeln!(writer, "{}", "-".repeat(118))
 }
 
 /// Streams a `.pcap` or `.pcapng` capture file directly to `writer` row-by-row with zero total
@@ -253,10 +253,10 @@ pub fn format_packet_ladder(frames: &[(Vec<u8>, u64)], ast_protocols: &[Protocol
     let mut table = String::new();
     let _ = writeln!(
         table,
-        "{:<5}  {:<10}  {:<39}  {:<10}  {:<5}  Summary",
+        "{:<5}  {:<12}  {:<45}  {:<10}  {:<5}  Summary",
         "#", "Time (ms)", "Source -> Destination", "Protocol", "Bytes"
     );
-    let _ = writeln!(table, "{}", "-".repeat(110));
+    let _ = writeln!(table, "{}", "-".repeat(118));
     let base_ts = frames
         .first()
         .map(|(_, timestamp_ns)| *timestamp_ns)
@@ -277,10 +277,10 @@ pub fn format_packet_ladder_with_linktypes(
     let mut table = String::new();
     let _ = writeln!(
         table,
-        "{:<5}  {:<10}  {:<39}  {:<10}  {:<5}  Summary",
+        "{:<5}  {:<12}  {:<45}  {:<10}  {:<5}  Summary",
         "#", "Time (ms)", "Source -> Destination", "Protocol", "Bytes"
     );
-    let _ = writeln!(table, "{}", "-".repeat(110));
+    let _ = writeln!(table, "{}", "-".repeat(118));
     let base_ts = frames
         .first()
         .map(|(_, timestamp_ns, _)| *timestamp_ns)

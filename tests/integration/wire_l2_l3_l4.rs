@@ -43,7 +43,7 @@ fn test_adversarial_concurrent_multi_port_interleaved_streams() {
         flow stream_a_ack(c, s) { c <- s tcp ack srcport 80 dstport 40001 }
         flow stream_b_ack(c, s) { c <- s tcp ack srcport 443 dstport 40002 }
 
-        compile {
+        capture {
             stream_a_syn(client, server)
             stream_b_syn(client, server)
             stream_a_synack(client, server)
@@ -154,7 +154,7 @@ fn test_adversarial_arrow_direction_reversals_ports_and_sequence() {
             c -> s tcp ack
         }
 
-        compile {
+        capture {
             full_conversation(client, server)
         }
     "#;
@@ -278,7 +278,7 @@ fn test_adversarial_loopback_isolation_v4_and_v6() {
             node <- node tcp syn ack
         }
 
-        compile {
+        capture {
             loop4_conn1(loop_v4)
             loop4_conn2(loop_v4)
             loop6_conn1(loop_v6)
@@ -382,7 +382,7 @@ fn test_adversarial_l7_tcp_auto_emit_psh_ack_and_seq_advance() {
             c -> s http get uri "/api/v1/data"
         }
 
-        compile {
+        capture {
             http_exchange(client, server)
         }
     "#;
@@ -424,7 +424,7 @@ fn test_adversarial_explicit_port_override_updates_remembered_state() {
             c <- s tcp ack
         }
 
-        compile {
+        capture {
             dynamic_ports(client, server)
         }
     "#;
@@ -452,7 +452,7 @@ fn test_adversarial_extended_five_turn_conversation_sequence_integrity() {
             client -> server tcp psh ack payload "Msg3_Final_Client_15B"
         }
 
-        compile {
+        capture {
             chat(c, s)
         }
     "#;
@@ -498,7 +498,7 @@ fn test_adversarial_delayed_pcap_not_created_on_semantic_error() {
         host sem_c4 { ip 10.23.0.1 }
         host sem_s6 { ip 2001:db8::99 }
         flow sem_f(sc4, ss6) { sc4 -> ss6 tcp syn }
-        compile { sem_f(sem_c4, sem_s6) }"#;
+        capture { sem_f(sem_c4, sem_s6) }"#;
     let sem_err_path = TempPath::new("adv_sem", "pcap");
     assert!(parse_program(sem_err_script).is_err());
     assert!(!sem_err_path.as_path().exists());
@@ -515,7 +515,7 @@ fn test_adversarial_delayed_pcap_preserves_preexisting_file_on_error() {
     let dup_script = r#"
         host sentinel_h { ip 10.24.0.1 }
         host sentinel_h { ip 10.24.0.2 }
-        compile {}"#;
+        capture {}"#;
     assert!(parse_program(dup_script).is_err());
     assert_eq!(
         fs::read(&sentinel_path).expect("Read existing file content"),
@@ -533,7 +533,7 @@ fn test_adversarial_delayed_pcap_created_on_success() {
         host ok_cli { ip 10.25.0.1 }
         host ok_srv { ip 10.25.0.2 }
         flow ok_flow(oc, os) { oc -> os udp payload "ValidPayload" }
-        compile { ok_flow(ok_cli, ok_srv) }"#;
+        capture { ok_flow(ok_cli, ok_srv) }"#;
 
     let program = parse_program(valid_frasm).expect("Parse valid script");
     generate_pcap(&program, ok_path.as_str()).expect("PCAP generation should succeed");
@@ -556,7 +556,7 @@ fn test_tier1_l2_arp() {
         flow arp_resolution(requester, responder) {
             requester -> responder arp
             requester <- responder arp reply
-        } compile { arp_resolution(arp_host_a, arp_host_b) }"#;
+        } capture { arp_resolution(arp_host_a, arp_host_b) }"#;
     run_e2e_test(arp_script, |packets| {
         assert_eq!(
             (
@@ -577,7 +577,7 @@ fn test_tier1_l2_vlan() {
         host vlan_node_2 { ip 10.10.1.2 }
         flow vlan_tagged_flow(access_sw, trunk_sw) {
             access_sw -> trunk_sw vlan 100 udp payload "vlan100"
-        } compile { vlan_tagged_flow(vlan_node_1, vlan_node_2) }"#;
+        } capture { vlan_tagged_flow(vlan_node_1, vlan_node_2) }"#;
     run_e2e_test(vlan_script, |packets| {
         assert_eq!((packets.len(), packets[0].ethertype()), (1, Some(0x8100)));
     });
@@ -591,7 +591,7 @@ fn test_tier1_l2_qinq() {
         host metro_pe_2 { ip 10.10.2.2 }
         flow qinq_tunnel_flow(pe_ingress, pe_egress) {
             pe_ingress -> pe_egress qinq 200 innervlan 10 udp payload "qinq"
-        } compile { qinq_tunnel_flow(metro_pe_1, metro_pe_2) }"#;
+        } capture { qinq_tunnel_flow(metro_pe_1, metro_pe_2) }"#;
     run_e2e_test(qinq_script, |packets| {
         assert_eq!((packets.len(), packets[0].ethertype()), (1, Some(0x88A8)));
     });
@@ -605,7 +605,7 @@ fn test_tier1_l2_lldp() {
         host spine_sw_2 { ip 10.10.3.2 }
         flow lldp_announce(leaf_node, spine_node) {
             leaf_node -> spine_node lldp sysname "switch-leaf1"
-        } compile { lldp_announce(leaf_sw_1, spine_sw_2) }"#;
+        } capture { lldp_announce(leaf_sw_1, spine_sw_2) }"#;
     run_e2e_test(lldp_script, |packets| {
         assert_eq!((packets.len(), packets[0].ethertype()), (1, Some(0x88CC)));
     });
@@ -619,7 +619,7 @@ fn test_tier1_l2_stp() {
         host desig_bridge { ip 10.10.4.2 }
         flow stp_bpdu_flow(root_br, desig_br) {
             root_br -> desig_br stp
-        } compile { stp_bpdu_flow(root_bridge, desig_bridge) }"#;
+        } capture { stp_bpdu_flow(root_bridge, desig_bridge) }"#;
     run_e2e_test(stp_script, |packets| {
         assert_eq!(
             (packets.len(), packets[0].dst_mac()),
@@ -636,7 +636,7 @@ fn test_tier1_l2_lacp() {
         host lag_partner { ip 10.10.5.2 }
         flow lacp_pdu_flow(actor_port, partner_port) {
             actor_port -> partner_port lacp
-        } compile { lacp_pdu_flow(lag_actor, lag_partner) }"#;
+        } capture { lacp_pdu_flow(lag_actor, lag_partner) }"#;
     run_e2e_test(lacp_script, |packets| {
         assert_eq!(
             (packets.len(), packets[0].dst_mac()),
@@ -653,7 +653,7 @@ fn test_tier1_l2_eapol() {
         host auth_switch { ip 10.10.6.2 }
         flow eapol_start_flow(supp, auth_sw) {
             supp -> auth_sw eapol type start
-        } compile { eapol_start_flow(supplicant_pc, auth_switch) }"#;
+        } capture { eapol_start_flow(supplicant_pc, auth_switch) }"#;
     run_e2e_test(eapol_script, |packets| {
         assert_eq!((packets.len(), packets[0].ethertype()), (1, Some(0x888E)));
     });
@@ -667,7 +667,7 @@ fn test_tier1_l2_mpls() {
         host lsr_egress { ip 10.10.7.2 }
         flow mpls_lsp_flow(ler_in, ler_out) {
             ler_in -> ler_out mpls 10001 exp 3 bos 1 mplsttl 64 udp payload "mpls"
-        } compile { mpls_lsp_flow(lsr_ingress, lsr_egress) }"#;
+        } capture { mpls_lsp_flow(lsr_ingress, lsr_egress) }"#;
     run_e2e_test(mpls_script, |packets| {
         assert_eq!((packets.len(), packets[0].ethertype()), (1, Some(0x8847)));
     });
@@ -682,7 +682,7 @@ fn test_tier1_l3_icmp() {
         flow icmp_echo_pair(pinger, responder) {
             pinger -> responder icmp echorequest
             pinger <- responder icmp echoreply
-        } compile { icmp_echo_pair(ping_src_v4, ping_dst_v4) }"#;
+        } capture { icmp_echo_pair(ping_src_v4, ping_dst_v4) }"#;
     run_e2e_test(icmp_script, |packets| {
         assert_eq!(
             (packets.len(), packets[0].ethertype(), packets[0].raw[23]),
@@ -700,7 +700,7 @@ fn test_tier1_l3_ndp() {
         flow ndp_resolve_flow(solicit_node, target_node) {
             solicit_node -> target_node ndp neighborsolicit target 2001:db8:10::2
             solicit_node <- target_node ndp neighboradvert target 2001:db8:10::2
-        } compile { ndp_resolve_flow(ndp_host_a, ndp_host_b) }"#;
+        } capture { ndp_resolve_flow(ndp_host_a, ndp_host_b) }"#;
     run_e2e_test(ndp_script, |packets| {
         assert_eq!(
             (packets.len(), packets[0].ethertype(), packets[0].raw[20]),
@@ -717,7 +717,7 @@ fn test_tier1_l3_igmp() {
         host igmp_all_hosts { ip 224.0.0.1 }
         flow igmp_join_flow(host_member, mcast_grp) {
             host_member -> mcast_grp igmp report group 239.1.1.1
-        } compile { igmp_join_flow(igmp_member, igmp_all_hosts) }"#;
+        } capture { igmp_join_flow(igmp_member, igmp_all_hosts) }"#;
     run_e2e_test(igmp_script, |packets| {
         assert_eq!(
             (packets.len(), packets[0].ethertype(), packets[0].raw[23]),
@@ -734,7 +734,7 @@ fn test_tier1_l3_mld() {
         host mld_all_nodes { ip ff02::1 }
         flow mld_report_flow(listener_v6, mcast_v6) {
             listener_v6 -> mcast_v6 mld report multicastaddr ff02::1:2
-        } compile { mld_report_flow(mld_listener, mld_all_nodes) }"#;
+        } capture { mld_report_flow(mld_listener, mld_all_nodes) }"#;
     run_e2e_test(mld_script, |packets| {
         assert_eq!((packets.len(), packets[0].ethertype()), (1, Some(0x86DD)));
     });
@@ -748,7 +748,7 @@ fn test_tier1_l3_gre() {
         host gre_tun_b { ip 10.20.1.2 }
         flow gre_tunnel_flow(tun_src, tun_dst) {
             tun_src -> tun_dst gre grekey 1234 payload "inner_ip"
-        } compile { gre_tunnel_flow(gre_tun_a, gre_tun_b) }"#;
+        } capture { gre_tunnel_flow(gre_tun_a, gre_tun_b) }"#;
     run_e2e_test(gre_script, |packets| {
         assert_eq!(
             (packets.len(), packets[0].ethertype(), packets[0].raw[23]),
@@ -765,7 +765,7 @@ fn test_tier1_l3_vxlan() {
         host vxlan_vtep_2 { ip 192.168.10.2 }
         flow vxlan_overlay_flow(vtep_a, vtep_b) {
             vtep_a -> vtep_b vxlan vni 5000 payload "inner_eth"
-        } compile { vxlan_overlay_flow(vxlan_vtep_1, vxlan_vtep_2) }"#;
+        } capture { vxlan_overlay_flow(vxlan_vtep_1, vxlan_vtep_2) }"#;
     run_e2e_test(vxlan_script, |packets| {
         assert_eq!(
             (
@@ -785,7 +785,7 @@ fn test_tier1_l3_geneve() {
         host geneve_nve_2 { ip 192.168.20.2 }
         flow geneve_overlay_flow(nve_a, nve_b) {
             nve_a -> nve_b geneve vni 10000 payload "inner_payload"
-        } compile { geneve_overlay_flow(geneve_nve_1, geneve_nve_2) }"#;
+        } capture { geneve_overlay_flow(geneve_nve_1, geneve_nve_2) }"#;
     run_e2e_test(geneve_script, |packets| {
         assert_eq!(
             (
@@ -805,7 +805,7 @@ fn test_tier1_l3_ipsec_esp() {
         host esp_vpn_gw2 { ip 198.51.100.2 }
         flow ipsec_esp_flow(vpn_left, vpn_right) {
             vpn_left -> vpn_right esp spi 0x1000 seq 1 payload "ciphertext"
-        } compile { ipsec_esp_flow(esp_vpn_gw1, esp_vpn_gw2) }"#;
+        } capture { ipsec_esp_flow(esp_vpn_gw1, esp_vpn_gw2) }"#;
     run_e2e_test(esp_script, |packets| {
         assert_eq!(
             (packets.len(), packets[0].ethertype(), packets[0].raw[23]),
@@ -822,7 +822,7 @@ fn test_tier1_l3_ipsec_ah() {
         host ah_sec_gw2 { ip 198.51.100.12 }
         flow ipsec_ah_flow(ah_left, ah_right) {
             ah_left -> ah_right ah spi 0x2000 seq 1 payload "ah_payload"
-        } compile { ipsec_ah_flow(ah_sec_gw1, ah_sec_gw2) }"#;
+        } capture { ipsec_ah_flow(ah_sec_gw1, ah_sec_gw2) }"#;
     run_e2e_test(ah_script, |packets| {
         assert_eq!(
             (packets.len(), packets[0].ethertype(), packets[0].raw[23]),
@@ -839,7 +839,7 @@ fn test_tier1_l3_ikev2() {
         host ike_responder { ip 198.51.100.22 }
         flow ikev2_init_flow(init_gw, resp_gw) {
             init_gw -> resp_gw ikev2 exchange sainit msgid 0
-        } compile { ikev2_init_flow(ike_initiator, ike_responder) }"#;
+        } capture { ikev2_init_flow(ike_initiator, ike_responder) }"#;
     run_e2e_test(ike_script, |packets| {
         assert_eq!(
             (
@@ -859,7 +859,7 @@ fn test_tier1_l3_wireguard() {
         host wg_peer_beta { ip 10.30.0.2 }
         flow wg_handshake_flow(peer_a, peer_b) {
             peer_a -> peer_b wireguard type initiation sender 0x11223344
-        } compile { wg_handshake_flow(wg_peer_alpha, wg_peer_beta) }"#;
+        } capture { wg_handshake_flow(wg_peer_alpha, wg_peer_beta) }"#;
     run_e2e_test(wg_script, |packets| {
         assert_eq!(
             (
@@ -879,7 +879,7 @@ fn test_tier1_l3_ospf() {
         host ospf_rtr_2 { ip 10.40.0.2 }
         flow ospf_hello_flow(dr_rtr, bdr_rtr) {
             dr_rtr -> bdr_rtr ospf hello routerid 10.40.0.1 areaid 0
-        } compile { ospf_hello_flow(ospf_rtr_1, ospf_rtr_2) }"#;
+        } capture { ospf_hello_flow(ospf_rtr_1, ospf_rtr_2) }"#;
     run_e2e_test(ospf_script, |packets| {
         assert_eq!(
             (packets.len(), packets[0].ethertype(), packets[0].raw[23]),
@@ -897,7 +897,7 @@ fn test_tier1_l3_bgp() {
         flow bgp_open_flow(as65001, as65002) {
             as65001 -> as65002 bgp open asn 65001 holdtime 180 bgpid 192.0.2.1
             as65001 <- as65002 bgp keepalive
-        } compile { bgp_open_flow(bgp_ebgp_1, bgp_ebgp_2) }"#;
+        } capture { bgp_open_flow(bgp_ebgp_1, bgp_ebgp_2) }"#;
     run_e2e_test(bgp_script, |packets| {
         assert_eq!(
             (
@@ -917,7 +917,7 @@ fn test_tier1_l3_rip() {
         host rip_mcast { ip 224.0.0.9 }
         flow rip_update_flow(rip_rtr, rip_grp) {
             rip_rtr -> rip_grp rip response prefix 10.0.0.0 metric 1
-        } compile { rip_update_flow(rip_sender, rip_mcast) }"#;
+        } capture { rip_update_flow(rip_sender, rip_mcast) }"#;
     run_e2e_test(rip_script, |packets| {
         assert_eq!(
             (
@@ -937,7 +937,7 @@ fn test_tier1_l3_vrrp() {
         host vrrp_mcast { ip 224.0.0.18 }
         flow vrrp_advert_flow(master_rtr, vrrp_group) {
             master_rtr -> vrrp_group vrrp vrid 1 priority 100 vip 192.168.14.1
-        } compile { vrrp_advert_flow(vrrp_master, vrrp_mcast) }"#;
+        } capture { vrrp_advert_flow(vrrp_master, vrrp_mcast) }"#;
     run_e2e_test(vrrp_script, |packets| {
         assert_eq!(
             (packets.len(), packets[0].ethertype(), packets[0].raw[23]),
@@ -954,7 +954,7 @@ fn test_tier1_l3_hsrp() {
         host hsrp_all_rtrs { ip 224.0.0.2 }
         flow hsrp_hello_flow(active_gw, all_routers) {
             active_gw -> all_routers hsrp group 1 priority 110 state 16 vip 192.168.15.1
-        } compile { hsrp_hello_flow(hsrp_active, hsrp_all_rtrs) }"#;
+        } capture { hsrp_hello_flow(hsrp_active, hsrp_all_rtrs) }"#;
     run_e2e_test(hsrp_script, |packets| {
         assert_eq!(
             (
@@ -974,7 +974,7 @@ fn test_tier1_l3_pim() {
         host pim_routers { ip 224.0.0.13 }
         flow pim_neighbor_flow(dr_node, pim_mcast) {
             dr_node -> pim_mcast pim hello
-        } compile { pim_neighbor_flow(pim_dr, pim_routers) }"#;
+        } capture { pim_neighbor_flow(pim_dr, pim_routers) }"#;
     run_e2e_test(pim_script, |packets| {
         assert_eq!(
             (packets.len(), packets[0].ethertype(), packets[0].raw[23]),
@@ -991,7 +991,7 @@ fn test_tier1_l3_bfd() {
         host bfd_peer_2 { ip 10.50.0.2 }
         flow bfd_control_flow(bfd_a, bfd_b) {
             bfd_a -> bfd_b bfd state 3 mydisc 100 yourdisc 200
-        } compile { bfd_control_flow(bfd_peer_1, bfd_peer_2) }"#;
+        } capture { bfd_control_flow(bfd_peer_1, bfd_peer_2) }"#;
     run_e2e_test(bfd_script, |packets| {
         assert_eq!(
             (
@@ -1011,7 +1011,7 @@ fn test_tier1_l3_openflow() {
         host ovs_datapath { ip 10.60.0.2 }
         flow openflow_hello_flow(ctrl, sw_dp) {
             ctrl -> sw_dp openflow type hello xid 1
-        } compile { openflow_hello_flow(sdn_controller, ovs_datapath) }"#;
+        } capture { openflow_hello_flow(sdn_controller, ovs_datapath) }"#;
     run_e2e_test(of_script, |packets| {
         assert_eq!(
             (
@@ -1033,7 +1033,7 @@ fn test_tier1_l4_tcp() {
             cli_ep -> srv_ep tcp syn srcport 49152 dstport 80
             cli_ep <- srv_ep tcp syn ack
             cli_ep -> srv_ep tcp ack
-        } compile { tcp_3whs_flow(tcp_cli, tcp_srv) }"#;
+        } capture { tcp_3whs_flow(tcp_cli, tcp_srv) }"#;
     run_e2e_test(tcp_script, |packets| {
         assert_eq!(
             (packets.len(), packets[0].ethertype(), packets[0].raw[23]),
@@ -1050,7 +1050,7 @@ fn test_tier1_l4_udp() {
         host udp_receiver { ip 10.71.0.2 }
         flow udp_datagram_flow(u_src, u_dst) {
             u_src -> u_dst udp srcport 5000 dstport 9000 payload "hello_udp"
-        } compile { udp_datagram_flow(udp_sender, udp_receiver) }"#;
+        } capture { udp_datagram_flow(udp_sender, udp_receiver) }"#;
     run_e2e_test(udp_script, |packets| {
         assert_eq!(
             (packets.len(), packets[0].ethertype(), packets[0].raw[23]),
@@ -1067,7 +1067,7 @@ fn test_tier1_l4_sctp() {
         host sctp_ep_b { ip 10.72.0.2 }
         flow sctp_init_flow(ep_1, ep_2) {
             ep_1 -> ep_2 sctp chunk init vtag 0 srcport 2905 dstport 2905
-        } compile { sctp_init_flow(sctp_ep_a, sctp_ep_b) }"#;
+        } capture { sctp_init_flow(sctp_ep_a, sctp_ep_b) }"#;
     run_e2e_test(sctp_script, |packets| {
         assert_eq!(
             (packets.len(), packets[0].ethertype(), packets[0].raw[23]),
@@ -1086,7 +1086,7 @@ fn test_tier1_dual_transport_tcp() {
             dt_c -> dt_s dns transport tcp query txid 0x4321 qname "zone.transfer.org" qtype axfr
             dt_c -> dt_s sip transport tcp register from "sip:bob@pbx"
             dt_c -> dt_s syslog transport tcp msg "Audit log over TCP"
-        } compile { dual_transport_flow(dual_cli, dual_srv) }"#;
+        } capture { dual_transport_flow(dual_cli, dual_srv) }"#;
     run_e2e_test(dual_tcp_script, |packets| {
         assert_eq!(
             (packets.len(), packets[0].raw[23], packets[2].raw[23]),
@@ -1104,7 +1104,7 @@ fn test_tier2_l2_vlan_pcp_dei_boundaries() {
         flow vlan_bounds_flow(v_src, v_dst) {
             v_src -> v_dst vlan 1 pcp 0 dei 0 udp payload "vlan_min"
             v_src -> v_dst vlan 4094 pcp 7 dei 1 udp payload "vlan_max"
-        } compile { vlan_bounds_flow(vb_h1, vb_h2) }"#;
+        } capture { vlan_bounds_flow(vb_h1, vb_h2) }"#;
     run_e2e_test(vlan_bounds_script, |packets| {
         assert_eq!(
             (
@@ -1127,7 +1127,7 @@ fn test_tier2_l3_ttl_boundaries() {
             t_src -> t_dst ttl 0 udp payload "ttl0"
             t_src -> t_dst ttl 1 udp payload "ttl1"
             t_src -> t_dst ttl 255 udp payload "ttl255"
-        } compile { ttl_bounds_flow(ttl_h1, ttl_h2) }"#;
+        } capture { ttl_bounds_flow(ttl_h1, ttl_h2) }"#;
     run_e2e_test(ttl_bounds_script, |packets| {
         assert_eq!(
             (packets.len(), packets[0].raw[22], packets[2].raw[22]),
@@ -1145,7 +1145,7 @@ fn test_tier2_l3_dscp_and_ecn_boundaries() {
         flow qos_bounds_flow(q_src, q_dst) {
             q_src -> q_dst dscp 0 ecn 0 udp payload "dscp_min"
             q_src -> q_dst dscp 63 ecn 3 udp payload "dscp_max"
-        } compile { qos_bounds_flow(qos_h1, qos_h2) }"#;
+        } capture { qos_bounds_flow(qos_h1, qos_h2) }"#;
     run_e2e_test(qos_bounds_script, |packets| {
         assert_eq!(
             (packets.len(), packets[0].raw[15], packets[1].raw[15]),
@@ -1163,7 +1163,7 @@ fn test_tier2_l3_flowlabel_boundaries() {
         flow flowlabel_bounds(fl_src, fl_dst) {
             fl_src -> fl_dst flowlabel 0 udp payload "flowlabel_0"
             fl_src -> fl_dst flowlabel 1048575 udp payload "flowlabel_max"
-        } compile { flowlabel_bounds(fl_v6_a, fl_v6_b) }"#;
+        } capture { flowlabel_bounds(fl_v6_a, fl_v6_b) }"#;
     run_e2e_test(fl_bounds_script, |packets| {
         assert_eq!((packets.len(), packets[0].ethertype()), (2, Some(0x86DD)));
     });
@@ -1178,7 +1178,7 @@ fn test_tier2_payload_escape_sequences_and_hex() {
         flow escape_and_hex_flow(e_src, e_dst) {
             e_src -> e_dst udp payload "line1\r\nline2\t\"quoted\""
             e_src -> e_dst udp hexpayload "deadbeefcafebabe01020304"
-        } compile { escape_and_hex_flow(esc_h1, esc_h2) }"#;
+        } capture { escape_and_hex_flow(esc_h1, esc_h2) }"#;
     run_e2e_test(esc_script, |packets| {
         assert_eq!(
             (packets.len(), &packets[1].raw[42..46]),
@@ -1195,7 +1195,7 @@ fn test_tier2_contextual_keywords_as_identifiers() {
         host tcp { ip 10.80.6.2 }
         flow query(ms, s) {
             ms -> s udp payload "contextual_idents"
-        } compile { query(dns, tcp) }"#;
+        } capture { query(dns, tcp) }"#;
     run_e2e_test(ctx_ident_script, |packets| {
         assert_eq!((packets.len(), packets[0].ethertype()), (1, Some(0x0800)));
     });
@@ -1211,7 +1211,7 @@ fn test_tier2_two_stage_tcp_port_inheritance() {
             p_c -> p_s tcp syn srcport 54321 dstport 8080
             p_c <- p_s tcp syn ack
             p_c -> p_s tcp ack
-        } compile { port_inherit_flow(pi_cli, pi_srv) }"#;
+        } capture { port_inherit_flow(pi_cli, pi_srv) }"#;
     run_e2e_test(port_inh_script, |packets| {
         assert_eq!(
             (
@@ -1232,7 +1232,7 @@ fn test_tier2_loopback_4tuple_tcp_tracking() {
             lo_a -> lo_b tcp syn srcport 10001 dstport 10002
             lo_a <- lo_b tcp syn ack
             lo_a -> lo_b tcp ack
-        } compile { loopback_tcp_flow(loop_v4, loop_v4) }"#;
+        } capture { loopback_tcp_flow(loop_v4, loop_v4) }"#;
     run_e2e_test(loop_script, |packets| {
         assert_eq!(
             (
@@ -1252,7 +1252,7 @@ fn test_tier2_concurrent_multi_port_connections() {
         host mp_srv { ip 10.80.8.2 }
         flow conn_a(ca, sa) { ca -> sa tcp syn srcport 40001 dstport 80 }
         flow conn_b(cb, sb) { cb -> sb tcp syn srcport 40002 dstport 443 }
-        compile {
+        capture {
             conn_a(mp_cli, mp_srv)
             conn_b(mp_cli, mp_srv)
         }"#;
@@ -1277,7 +1277,7 @@ fn test_tier2_tcp_l7_strict_one_statement_one_frame() {
         flow strict_http_frames(hc, hs) {
             hc -> hs http get uri "/"
             hc <- hs http status 200
-        } compile { strict_http_frames(http_c, http_s) }"#;
+        } capture { strict_http_frames(http_c, http_s) }"#;
     run_e2e_test(one_to_one_script, |packets| {
         assert_eq!(packets.len(), 2);
     });
@@ -1294,7 +1294,7 @@ fn test_tier3_dual_stack_polymorphic_flow() {
         flow dual_ping_flow(ep_c, ep_s) {
             ep_c -> ep_s icmp echorequest
             ep_c <- ep_s icmp echoreply
-        } compile {
+        } capture {
             dual_ping_flow(client_v4, server_v4)
             dual_ping_flow(client_v6, server_v6)
         }"#;
@@ -1319,7 +1319,7 @@ fn test_tier3_vlan_stacked_with_transports() {
         flow stacked_vlan_l4(sc, ss) {
             sc -> ss vlan 100 tcp syn srcport 12345 dstport 80
             sc -> ss qinq 200 innervlan 10 udp srcport 53 dstport 53 payload "dns"
-        } compile { stacked_vlan_l4(st_cli, st_srv) }"#;
+        } capture { stacked_vlan_l4(st_cli, st_srv) }"#;
     run_e2e_test(stacked_script, |packets| {
         assert_eq!(
             (
@@ -1343,7 +1343,7 @@ fn test_tier3_multicast_mac_auto_derivation() {
         flow mcast_derive_flow(src4, dst4, src6, dst6) {
             src4 -> dst4 udp payload "mcast_v4"
             src6 -> dst6 udp payload "mcast_v6"
-        } compile { mcast_derive_flow(uni_v4, grp_v4, uni_v6, grp_v6) }"#;
+        } capture { mcast_derive_flow(uni_v4, grp_v4, uni_v6, grp_v6) }"#;
     run_e2e_test(mcast_auto_script, |packets| {
         assert_eq!(
             (packets.len(), packets[0].dst_mac(), packets[1].dst_mac()),
@@ -1364,7 +1364,7 @@ fn test_tier3_multicast_mac_explicit_override() {
         host ovr_mcast { ip 224.0.0.1 mac 00:AA:BB:CC:DD:EE }
         flow mcast_override_flow(os, om) {
             os -> om udp payload "override_mac"
-        } compile { mcast_override_flow(ovr_src, ovr_mcast) }"#;
+        } capture { mcast_override_flow(ovr_src, ovr_mcast) }"#;
     run_e2e_test(mcast_ovr_script, |packets| {
         assert_eq!(
             (packets.len(), packets[0].dst_mac()),
@@ -1381,7 +1381,7 @@ fn test_tier3_tcp_options_matrix() {
         host opt_srv { ip 10.90.2.2 }
         flow tcp_opts_flow(oc, os) {
             oc -> os tcp syn srcport 12345 dstport 80 mss 1460 wscale 7 sackperm tsval 100 tsecr 0
-        } compile { tcp_opts_flow(opt_cli, opt_srv) }"#;
+        } capture { tcp_opts_flow(opt_cli, opt_srv) }"#;
     run_e2e_test(tcp_opt_script, |packets| {
         assert!(
             packets[0].raw.len() > 54,
@@ -1402,7 +1402,7 @@ fn test_tier3_timing_wait_units() {
             ts -> td udp payload "p3" wait 5ms
             ts -> td udp payload "p4" wait 1s
             ts -> td udp payload "p5" wait 1m
-        } compile { wait_units_flow(tm_h1, tm_h2) }"#;
+        } capture { wait_units_flow(tm_h1, tm_h2) }"#;
     run_e2e_test(wait_script, |packets| assert_eq!(packets.len(), 5));
 }
 
@@ -1415,7 +1415,7 @@ fn test_tier3_repeated_flow_multi_protocol_stress() {
         flow ping_pong_loop(l_cli, l_srv) {
             l_cli -> l_srv udp payload "ping"
             l_cli <- l_srv udp payload "pong"
-        } compile { ping_pong_loop(lp_c, lp_s)
+        } capture { ping_pong_loop(lp_c, lp_s)
             ping_pong_loop(lp_c, lp_s)
             ping_pong_loop(lp_c, lp_s)
             ping_pong_loop(lp_c, lp_s)
@@ -1436,7 +1436,7 @@ fn test_generate_pcap_classic_and_pcapng_containers() {
         host def_a { ip 10.99.0.1 }
         host def_b { ip 10.99.0.2 }
         flow def_f(dx, dy) { dx -> dy udp payload "cli_test" }
-        compile { def_f(def_a, def_b) }"#;
+        capture { def_f(def_a, def_b) }"#;
     let prog = parse_program(script).expect("parsed classic");
     generate_pcap(&prog, default_out.as_str()).expect("generate classic pcap");
     let classic_bytes = fs::read(&default_out).expect("read classic pcap");
@@ -1547,11 +1547,11 @@ fn test_zero_subkeyword_defaults_across_protocols() {
         let is_ipv6_only = proto == "ndp" || proto == "mld";
         let dsl = if is_ipv6_only {
             format!(
-                "host z6_a {{ ip 2001:db8::1 mac 00:00:00:00:00:01 }}\nhost z6_b {{ ip 2001:db8::2 mac 00:00:00:00:00:02 }}\nflow zf6(a, b) {{ a -> b {proto} }}\ncompile {{ zf6(z6_a, z6_b) }}"
+                "host z6_a {{ ip 2001:db8::1 mac 00:00:00:00:00:01 }}\nhost z6_b {{ ip 2001:db8::2 mac 00:00:00:00:00:02 }}\nflow zf6(a, b) {{ a -> b {proto} }}\ncapture {{ zf6(z6_a, z6_b) }}"
             )
         } else {
             format!(
-                "host z4_a {{ ip 10.0.0.1 mac 00:00:00:00:00:01 }}\nhost z4_b {{ ip 10.0.0.2 mac 00:00:00:00:00:02 }}\nflow zf4(a, b) {{ a -> b {proto} }}\ncompile {{ zf4(z4_a, z4_b) }}"
+                "host z4_a {{ ip 10.0.0.1 mac 00:00:00:00:00:01 }}\nhost z4_b {{ ip 10.0.0.2 mac 00:00:00:00:00:02 }}\nflow zf4(a, b) {{ a -> b {proto} }}\ncapture {{ zf4(z4_a, z4_b) }}"
             )
         };
 
@@ -1579,7 +1579,7 @@ fn test_zero_subkeyword_defects_documented() {
 
     for (proto, reason) in protocols {
         let dsl = format!(
-            "host d_h1 {{ ip 10.1.0.1 mac 00:00:00:00:00:01 }}\nhost d_h2 {{ ip 10.1.0.2 mac 00:00:00:00:00:02 }}\nflow df(a, b) {{ a -> b {proto} }}\ncompile {{ df(d_h1, d_h2) }}"
+            "host d_h1 {{ ip 10.1.0.1 mac 00:00:00:00:00:01 }}\nhost d_h2 {{ ip 10.1.0.2 mac 00:00:00:00:00:02 }}\nflow df(a, b) {{ a -> b {proto} }}\ncapture {{ df(d_h1, d_h2) }}"
         );
         let packets = try_compile_raw_frames(&dsl)
             .unwrap_or_else(|e| panic!("Expected {proto} to succeed ({reason}): {e}"));
@@ -1666,7 +1666,7 @@ fn test_deterministic_mac_auto_derivation_invariants() {
             c4 -> s4 eapol
         }
 
-        compile {
+        capture {
             test_macs(caller_v4, callee_v4, caller_v6, callee_v6, mcast_v6_nodes, mcast_v6_solicited, mcast_v4_mdns, mcast_v4_ssdp)
         }
     "#;
@@ -1701,7 +1701,7 @@ fn test_sctp_transports_and_crc32c() {
             c -> s sctp srcport 5000 dstport 5000 vtag 0x11223344 chunk data stream 1 ssn 0 ppid 3 payload "SCTP_DATA_CHUNK"
             c -> s sctp srcport 5000 dstport 5000 vtag 0x11223344 chunk sack
             c -> s sctp srcport 5000 dstport 5000 vtag 0x11223344 chunk heartbeat payload "PING"
-        } compile { sctp_flow(sctp_client, sctp_server) }"#;
+        } capture { sctp_flow(sctp_client, sctp_server) }"#;
 
     let packets = compile_raw_frames(sctp_dsl);
     assert_eq!(packets.len(), 4);
@@ -1734,7 +1734,7 @@ fn test_wire_header_correctness_all_60_protocols() {
     ];
     for (proto, stmt) in cat1 {
         let dsl = format!(
-            "host h1 {{ ip 10.7.1.1 mac 00:00:00:00:00:01 }}\nhost h2 {{ ip 10.7.1.2 mac 00:00:00:00:00:02 }}\nflow f_c1_v4(h1, h2) {{ {stmt} }}\ncompile {{ f_c1_v4(h1, h2) }}"
+            "host h1 {{ ip 10.7.1.1 mac 00:00:00:00:00:01 }}\nhost h2 {{ ip 10.7.1.2 mac 00:00:00:00:00:02 }}\nflow f_c1_v4(h1, h2) {{ {stmt} }}\ncapture {{ f_c1_v4(h1, h2) }}"
         );
         let packets = compile_raw_frames(&dsl);
         let packet = &packets[0];
@@ -1800,7 +1800,7 @@ fn test_wire_header_correctness_all_60_protocols() {
     ];
     for (proto, stmt, expected_ip_proto, expected_port) in cat2 {
         let dsl = format!(
-            "host h1 {{ ip 10.7.2.1 mac 00:00:00:00:00:01 }}\nhost h2 {{ ip 10.7.2.2 mac 00:00:00:00:00:02 }}\nflow f_c2(h1, h2) {{ {stmt} }}\ncompile {{ f_c2(h1, h2) }}"
+            "host h1 {{ ip 10.7.2.1 mac 00:00:00:00:00:01 }}\nhost h2 {{ ip 10.7.2.2 mac 00:00:00:00:00:02 }}\nflow f_c2(h1, h2) {{ {stmt} }}\ncapture {{ f_c2(h1, h2) }}"
         );
         let packets = compile_raw_frames(&dsl);
         let packet = &packets[0];
@@ -1818,7 +1818,7 @@ fn test_wire_header_correctness_all_60_protocols() {
         [("NDP", "h1 -> h2 ndp", 58u8), ("MLD", "h1 -> h2 mld", 58u8)]
     {
         let dsl = format!(
-            "host h1 {{ ip 2001:db8::10 mac 00:00:00:00:00:01 }}\nhost h2 {{ ip 2001:db8::20 mac 00:00:00:00:00:02 }}\nflow f_v6_only(h1, h2) {{ {stmt} }}\ncompile {{ f_v6_only(h1, h2) }}"
+            "host h1 {{ ip 2001:db8::10 mac 00:00:00:00:00:01 }}\nhost h2 {{ ip 2001:db8::20 mac 00:00:00:00:00:02 }}\nflow f_v6_only(h1, h2) {{ {stmt} }}\ncapture {{ f_v6_only(h1, h2) }}"
         );
         let packets = compile_raw_frames(&dsl);
         assert_eq!(
@@ -1833,7 +1833,7 @@ fn test_wire_header_correctness_all_60_protocols() {
         ("SCTP", "h1 -> h2 sctp", 132u8),
     ] {
         let dsl = format!(
-            "host h1 {{ ip 10.7.3.1 mac 00:00:00:00:00:01 }}\nhost h2 {{ ip 10.7.3.2 mac 00:00:00:00:00:02 }}\nflow f_c3(h1, h2) {{ {stmt} }}\ncompile {{ f_c3(h1, h2) }}"
+            "host h1 {{ ip 10.7.3.1 mac 00:00:00:00:00:01 }}\nhost h2 {{ ip 10.7.3.2 mac 00:00:00:00:00:02 }}\nflow f_c3(h1, h2) {{ {stmt} }}\ncapture {{ f_c3(h1, h2) }}"
         );
         let packets = compile_raw_frames(&dsl);
         assert_eq!(
@@ -1899,7 +1899,7 @@ fn test_wire_header_correctness_all_60_protocols() {
     ];
     for (proto, stmt, expected_ip_proto, expected_port) in l7_table {
         let dsl = format!(
-            "host h1 {{ ip 10.7.5.1 mac 00:00:00:00:00:01 }}\nhost h2 {{ ip 10.7.5.2 mac 00:00:00:00:00:02 }}\nflow f_l7(h1, h2) {{ {stmt} }}\ncompile {{ f_l7(h1, h2) }}"
+            "host h1 {{ ip 10.7.5.1 mac 00:00:00:00:00:01 }}\nhost h2 {{ ip 10.7.5.2 mac 00:00:00:00:00:02 }}\nflow f_l7(h1, h2) {{ {stmt} }}\ncapture {{ f_l7(h1, h2) }}"
         );
         let packets = compile_raw_frames(&dsl);
         let packet = &packets[0];
@@ -2038,7 +2038,7 @@ fn test_extended_deterministic_mac_derivations() {
             c6 -> g6 udp payload "global_mcast"
             c -> a4 udp payload "all_hosts"
             c -> v4 udp payload "vrrp"
-        } compile { test_extended_macs(em_client, em_server, v6_c, v6_all_routers, v6_site_dhcp, v6_global, v4_all_hosts, v4_vrrp) }"#;
+        } capture { test_extended_macs(em_client, em_server, v6_c, v6_all_routers, v6_site_dhcp, v6_global, v4_all_hosts, v4_vrrp) }"#;
     let packets = compile_raw_frames(ext_mac_dsl);
     assert_eq!(packets.len(), 6);
     assert_eq!(&packets[0][0..6], &[0x00, 0x00, 0x00, 0x00, 0x00, 0x01]);
@@ -2067,7 +2067,7 @@ fn test_sctp_all_chunk_types_and_little_endian_crc32c() {
             c -> s sctp srcport 5000 dstport 5000 vtag 0x12345678 chunk shutdown
             c -> s sctp srcport 5000 dstport 5000 vtag 0x12345678 chunk cookieecho payload "cookie"
             c -> s sctp srcport 5000 dstport 5000 vtag 0x12345678 chunk cookieack
-        } compile { sctp_chunks(cm_client, cm_server) }"#;
+        } capture { sctp_chunks(cm_client, cm_server) }"#;
     let packets = compile_raw_frames(chunk_matrix_dsl);
     assert_eq!(packets.len(), 10);
 
@@ -2105,7 +2105,7 @@ fn test_default_hop_limit_and_ttl_255_for_ndp_vrrp_and_ipv6_arp() {
         flow l3_ttl255_v4(a, b) {
             a -> b vrrp vrid 10 priority 150 vip 192.168.100.1 wait 1ms
         }
-        compile {
+        capture {
             l3_hop255_v6(rtr_v6_a, rtr_v6_b)
             l3_ttl255_v4(rtr_v4_a, rtr_v4_b)
         }
@@ -2130,7 +2130,7 @@ fn test_gre_checksum_and_sequence_number_wire_encoding() {
             a -> b gre checksum greseq 99 payload "inner1" wait 1ms
             b -> a gre checksum key 0xAABBCCDD seq 77 payload "inner2" wait 1ms
         }
-        compile { gre_tunnel(tun_left, tun_right) }
+        capture { gre_tunnel(tun_left, tun_right) }
     "#,
     );
     assert_eq!(gre_frames.len(), 2);
@@ -2174,7 +2174,7 @@ fn test_vrrp_v3_and_v2_checksums_and_multicast_headers() {
         flow vrrp6_flow(a, b) {
             a -> b vrrp version 3 vrid 5 priority 120 vip fe80::55:1 wait 1ms
         }
-        compile {
+        capture {
             vrrp4_flow(gw4_pri, gw4_bak)
             vrrp6_flow(gw6_pri, gw6_bak)
         }
@@ -2215,7 +2215,7 @@ fn test_geneve_and_wireguard_minimum_wire_envelopes() {
             a -> b geneve vni 5000 wait 1ms
             a -> b wireguard data receiver 7 counter 42 wait 1ms
         }
-        compile { overlay_flow(nve_a, nve_b) }
+        capture { overlay_flow(nve_a, nve_b) }
     "#,
     );
     assert_eq!(tun_frames.len(), 2);
@@ -2247,7 +2247,7 @@ fn test_stp_rstp_36_byte_bpdu_and_bridge_id_parsing() {
         flow rstp_flow(a, b) {
             a -> b stp rstp rootid "4096/00:11:22:33:44:55" bridgeid "32768/00:aa:bb:cc:dd:ee" portid 0x8002 cost 2000 wait 1ms
         }
-        compile { rstp_flow(sw_root, sw_edge) }
+        capture { rstp_flow(sw_root, sw_edge) }
     "#,
     );
     let packet = &rstp_frames[0];
@@ -2277,7 +2277,7 @@ fn test_eapol_success_and_failure_4_byte_eap_body() {
             s -> c eapol eapcode 3 eapid 7 wait 1ms
             s -> c eapol eapcode 4 eapid 8 wait 1ms
         }
-        compile { dot1x_result(auth_sw, supp_pc) }
+        capture { dot1x_result(auth_sw, supp_pc) }
     "#,
     );
     for (idx, (code, id)) in [(3u8, 7u8), (4u8, 8u8)].into_iter().enumerate() {
@@ -2314,7 +2314,7 @@ fn test_l3_routing_multicast_ipsec_and_openflow_wired_fields() {
             a -> b pim joinprune group 239.5.5.5 source 10.5.5.1 rp 10.5.5.254 wait 1ms
             a -> b pim register group 239.6.6.6 source 10.6.6.1 rp 10.6.6.254 wait 1ms
         }
-        compile { l3_matrix(r_left, r_right) }
+        capture { l3_matrix(r_left, r_right) }
     "#,
     );
     assert_eq!(l3_frames.len(), 17);
@@ -2383,7 +2383,7 @@ fn test_v31_qinq_two_tags_post_wait_raw_escapes_and_roundtrip() {
         r#"
         host sw1 { ip 10.77.0.1 mac 00:1c:73:77:00:01 }
         host sw2 { ip 10.77.0.2 mac 00:1c:73:77:00:02 }
-        compile {
+        capture {
             sw1 -> sw2 qinq 100 wait 25ms
             sw1 -> sw2 qinq 200 innervlan 50 pcp 5 dei 1 udp payload "\xff\x80\x00\xfe"
             sw1 -> sw2 vlan 0 icmp echorequest id 1 seq 1 wait 5ms
@@ -2438,7 +2438,7 @@ fn test_v31_pim_register_ospfv3_fletcher16_and_bgp_4byte_asn() {
         host r2 { ip 10.88.0.2 mac 00:1c:73:88:00:02 }
         host r6a { ip 2001:db8:88::1 mac 00:1c:73:88:06:01 }
         host r6b { ip 2001:db8:88::2 mac 00:1c:73:88:06:02 }
-        compile {
+        capture {
             r1 -> r2 pim register group 239.6.6.6 source 10.6.6.1 rp 10.6.6.254
             r1 -> r2 ospf lsack routerid 1.1.1.1 areaid 0.0.0.0
             r6a -> r6b ospf hello routerid 1.1.1.1 areaid 0.0.0.0
@@ -2485,7 +2485,7 @@ fn test_fcs_comment_routeralert_badipchecksum_and_tcp_sctp_options() {
         host s4 { ip 10.90.0.2 mac 00:11:22:33:44:02 }
         host c6 { ip 2001:db8:90::1 mac 00:11:22:33:44:11 }
         host s6 { ip 2001:db8:90::2 mac 00:11:22:33:44:12 }
-        compile {
+        capture {
             c4 -> s4 udp payload "goodfcs" fcs comment "valid crc step"
             c4 -> s4 udp payload "corrupt" badfcs routeralert badipchecksum
             c6 -> s6 udp payload "v6alert" routeralert
@@ -2561,14 +2561,14 @@ fn test_fcs_comment_routeralert_badipchecksum_and_tcp_sctp_options() {
     let too_many_opts = r#"
         host a { ip 10.0.0.1 }
         host b { ip 10.0.0.2 }
-        compile {
+        capture {
             a -> b tcp syn sackblock 1 2 sackblock 3 4 tcpmd5 "00112233445566778899aabbccddeeff" tfo "0102030405060708"
         }
     "#;
     let prog_over = parse_program(too_many_opts).expect("parse overlong tcp opts");
     assert!(compile_program(&prog_over).is_err());
 
-    let bad_v6_ip_csum = "host a { ip 2001:db8::1 }\nhost b { ip 2001:db8::2 }\ncompile { a -> b badipchecksum udp }";
+    let bad_v6_ip_csum = "host a { ip 2001:db8::1 }\nhost b { ip 2001:db8::2 }\ncapture { a -> b badipchecksum udp }";
     assert!(parse_err_string(bad_v6_ip_csum).contains("badipchecksum"));
 }
 
@@ -2578,7 +2578,7 @@ fn test_wave1_l2_cfm_and_l3_net_protocols_wire_ladder_and_roundtrip() {
     let cfm_src = r#"
         host sw1 { mac 00:1c:73:10:00:01 }
         host sw2 { mac 00:1c:73:10:00:02 }
-        compile {
+        capture {
             sw1 -> sw2 cfm
             sw1 -> sw2 cfm ccm mdlevel 4 mepid 77 maid "CORE_OAM" seqnum 12
             sw1 -> sw2 cfm lbm seqnum 5
@@ -2606,7 +2606,7 @@ fn test_wave1_l2_cfm_and_l3_net_protocols_wire_ladder_and_roundtrip() {
     let l3_v4_src = r#"
         host r1 { ip 10.40.0.1 mac 00:11:22:33:44:01 }
         host r2 { ip 10.40.0.2 mac 00:11:22:33:44:02 }
-        compile {
+        capture {
             r1 -> r2 eigrp
             r1 -> r2 eigrp update asnum 65100 seq 25 k1 3 holdtime 45
             r1 -> r2 eigrp ack acknum 25
@@ -2698,7 +2698,7 @@ fn test_wave1_l2_cfm_and_l3_net_protocols_wire_ladder_and_roundtrip() {
     let l3_v6_src = r#"
         host r1 { ip 2001:db8:40::1 mac 00:11:22:33:44:01 }
         host r2 { ip 2001:db8:40::2 mac 00:11:22:33:44:02 }
-        compile {
+        capture {
             r1 -> r2 eigrp update seq 3 asnum 200
             r1 -> r2 pcep pcreq
             r1 -> r2 nhrp registrationreq nbma 2001:db8:20::1 protoaddr 2001:db8:30::1
@@ -2721,7 +2721,7 @@ fn test_wave1_l4_dccp_and_udplite_wire_ladder_validation_and_roundtrip() {
     let dccp_src = r#"
         host h1 { ip 10.44.0.1 mac 00:11:22:33:44:01 }
         host h2 { ip 10.44.0.2 mac 00:11:22:33:44:02 }
-        compile {
+        capture {
             h1 -> h2 dccp
             h1 <- h2 dccp response servicecode 0x11223344 acknum 42 seq 5000000000 ccval 4 cscov 2
             h1 -> h2 dccp data seq 1099511627776 payload "dccp-data"
@@ -2755,7 +2755,7 @@ fn test_wave1_l4_dccp_and_udplite_wire_ladder_validation_and_roundtrip() {
 
     let dns_query_wire = {
         let dns_frames = compile_frames(
-            "host a { ip 10.44.1.1 }\nhost b { ip 10.44.1.2 }\ncompile { a -> b dns }\n",
+            "host a { ip 10.44.1.1 }\nhost b { ip 10.44.1.2 }\ncapture { a -> b dns }\n",
         );
         let (_, _, payload) = ipv4_udp_parts(&dns_frames[0].0);
         let mut hex = String::with_capacity(payload.len() * 2);
@@ -2769,7 +2769,7 @@ fn test_wave1_l4_dccp_and_udplite_wire_ladder_validation_and_roundtrip() {
     let udplite_src = format!(
         "host h1 {{ ip 10.44.1.1 mac 00:11:22:33:44:01 }}\n\
          host h2 {{ ip 10.44.1.2 mac 00:11:22:33:44:02 }}\n\
-         compile {{\n\
+         capture {{\n\
              h1 -> h2 udplite\n\
              h1 -> h2 udplite coverage 8 payload \"partial8\"\n\
              h1 -> h2 udplite coverage 12 srcport 41000 dstport 53 hexpayload \"{dns_query_wire}\"\n\
@@ -2792,23 +2792,23 @@ fn test_wave1_l4_dccp_and_udplite_wire_ladder_validation_and_roundtrip() {
     assert!(rev_ul.contains("coverage 12") && !rev_ul.contains("dns"));
 
     assert_rejected_with(
-        "host a { ip 10.0.0.1 }\nhost b { ip 10.0.0.2 }\ncompile { a -> b udplite coverage 4 }",
+        "host a { ip 10.0.0.1 }\nhost b { ip 10.0.0.2 }\ncapture { a -> b udplite coverage 4 }",
         "coverage 4",
     );
     assert_rejected_with(
-        "host a { ip 10.0.0.1 }\nhost b { ip 10.0.0.2 }\ncompile { a -> b udplite nochecksum }",
+        "host a { ip 10.0.0.1 }\nhost b { ip 10.0.0.2 }\ncapture { a -> b udplite nochecksum }",
         "nochecksum",
     );
     assert_rejected_with(
-        "host a { ip 10.0.0.1 }\nhost b { ip 10.0.0.2 }\ncompile { a -> b dns transport udplite nochecksum }",
+        "host a { ip 10.0.0.1 }\nhost b { ip 10.0.0.2 }\ncapture { a -> b dns transport udplite nochecksum }",
         "nochecksum",
     );
     assert_rejected_with(
-        "host a { ip 10.0.0.1 }\nhost b { ip 10.0.0.2 }\ncompile { a -> b dccp ccval 16 }",
+        "host a { ip 10.0.0.1 }\nhost b { ip 10.0.0.2 }\ncapture { a -> b dccp ccval 16 }",
         "ccval 16",
     );
     assert_rejected_with(
-        "host a { ip 10.0.0.1 }\nhost b { ip 10.0.0.2 }\ncompile { a -> b dccp seq 281474976710656 }",
+        "host a { ip 10.0.0.1 }\nhost b { ip 10.0.0.2 }\ncapture { a -> b dccp seq 281474976710656 }",
         "48-bit limit",
     );
 }
@@ -2819,7 +2819,7 @@ fn test_wave1_upgrades_tcp_ao_mptcp_sbfd_and_twamp_stamp() {
     let upgrades_src = r#"
         host c { ip 10.90.0.1 mac 00:11:22:33:44:01 }
         host s { ip 10.90.0.2 mac 00:11:22:33:44:02 }
-        compile {
+        capture {
             c -> s tcp syn mptcp "" tcpao ""
             c -> s tcp syn tcpao "0203aabbcc" mptcp "10810102030405060708"
             c -> s bfd sbfd flags 8
@@ -2881,11 +2881,11 @@ fn test_wave1_upgrades_tcp_ao_mptcp_sbfd_and_twamp_stamp() {
     assert!(reversed.contains("twamp reflector stamp ssid 42 tlvtype 1 tlvvalue \"0a0b\""));
 
     assert_rejected_with(
-        "host a { ip 10.0.0.1 }\nhost b { ip 10.0.0.2 }\ncompile { a -> b udp tcpao \"0102\" }",
+        "host a { ip 10.0.0.1 }\nhost b { ip 10.0.0.2 }\ncapture { a -> b udp tcpao \"0102\" }",
         "tcpao",
     );
     assert_rejected_with(
-        "host a { ip 10.0.0.1 }\nhost b { ip 10.0.0.2 }\ncompile { a -> b udp mptcp \"0102\" }",
+        "host a { ip 10.0.0.1 }\nhost b { ip 10.0.0.2 }\ncapture { a -> b udp mptcp \"0102\" }",
         "mptcp",
     );
 }
@@ -2896,7 +2896,7 @@ fn test_wave1_guarded_disk_pcap_and_pcapng_file_roundtrip() {
     let src = r#"
         host a { ip 10.91.0.1 mac 00:11:22:33:44:01 }
         host b { ip 10.91.0.2 mac 00:11:22:33:44:02 }
-        compile {
+        capture {
             a -> b tcp syn mptcp "" tcpao "" wait 5ms
             a -> b bfd sbfd flags 8 wait 5ms
             a -> b twamp stamp ssid 42 tlvtype 1 tlvflags 0 tlvvalue "01020304" wait 5ms
@@ -2934,7 +2934,7 @@ fn test_wave2_3_all_15_l2_protocols_mac_only_wire_and_inspect() {
     let src = r#"
         host sw1 { mac 00:11:22:33:44:01 }
         host sw2 { mac 00:11:22:33:44:02 }
-        compile {
+        capture {
             sw1 -> sw2 hsr pathid 1 seqnum 42 netid 3 wait 1ms
             sw1 -> sw2 prp duplicatediscard seqnum 9 macaddress 00:11:22:33:44:55 wait 1ms
             sw1 -> sw2 mrp linkdown prio 0x9000 portrole 1 ringstate 0 seqid 7 wait 1ms
@@ -3058,7 +3058,7 @@ fn test_wave3_l3_lspping_and_teredo_wire_and_dual_stack() {
     let src = r#"
         host a { ip 10.1.0.1 mac 00:11:22:33:44:01 }
         host b { ip 10.1.0.2 mac 00:11:22:33:44:02 }
-        compile {
+        capture {
             a -> b lspping request replymode 2 fec 10.20.30.0 wait 2ms
             a <- b lspping reply returncode 3 seqnum 9 fec 2001:db8:20::1 wait 2ms
             a -> b teredo auth origin clientport 40000 clientip 198.51.100.5 inneripv6 2001:db8::99
@@ -3086,7 +3086,7 @@ fn test_waves2_4_guarded_disk_pcap_and_pcapng_roundtrip() {
     let src = r#"
         host a { ip 10.92.0.1 mac 00:11:22:33:44:01 }
         host b { ip 10.92.0.2 mac 00:11:22:33:44:02 }
-        compile {
+        capture {
             a -> b hsr pathid 2 seqnum 100 wait 1ms
             a -> b lspping request fec 10.1.2.0 wait 1ms
             a -> b xnap xnsetupreq gnbid 77 wait 1ms
@@ -3115,7 +3115,7 @@ fn test_rfc1982_tcp_seq_and_sctp_tsn_u32_wraparound() {
     let src = r#"
         host c { ip 10.88.0.1 mac 00:11:22:33:44:01 }
         host s { ip 10.88.0.2 mac 00:11:22:33:44:02 }
-        compile {
+        capture {
             c -> s tcp psh ack srcport 50100 dstport 8080 seq 4294967280 acknum 1 payload "0123456789abcdef0123" wait 1ms
             c -> s tcp psh ack srcport 50100 dstport 8080 acknum 1 payload "next" wait 1ms
             c -> s sctp data srcport 38412 dstport 38412 vtag 0x11223344 tsn 4294967294 payload "a" wait 1ms
@@ -3164,7 +3164,7 @@ fn test_lldp_management_addr_and_bgp_withdraw_community_roundtrip() {
     let src = r#"
         host sw1 { ip 10.254.0.1 mac 00:1c:73:aa:bb:01 }
         host sw2 { ip 10.254.0.2 mac 00:1c:73:aa:bb:02 }
-        compile {
+        capture {
             sw1 -> sw2 lldp chassisid "leaf-01" portid "Ethernet1" ttl 120 addr 10.254.0.100 wait 1ms
             sw1 -> sw2 lldp chassisid "leaf-v6" portid "Ethernet2" ttl 120 addr 2001:db8::254 wait 1ms
             sw1 -> sw2 bgp update asn 65001 nexthop 10.254.0.1 withdraw "10.99.0.0/16" nlri "10.100.0.0/16" community "65001:100" community "65001:200"

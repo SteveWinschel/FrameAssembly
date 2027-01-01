@@ -1,21 +1,21 @@
-// FrameAssembly Standard Library — ICMP (`config { use icmp }`)
-// Also included when loading the full standard library via `config { use std }`.
+// FrameAssembly Standard Library — ICMP (automatic prelude, no import needed)
 //
-// RFC 792 ICMPv4 and RFC 4443 ICMPv6 Echo Request / Echo Reply pairs.
-// Use `ping4` for IPv4 endpoints and `ping6` for IPv6 endpoints; mismatched
-// address families fail statically at compile time.
+// RFC 792 ICMPv4 and RFC 4443 ICMPv6 dual-stack Echo Request / Echo Reply pair.
+// Both host arguments must share the same IP family (IPv4+IPv4 or IPv6+IPv6);
+// mismatched address families fail statically at compile time.
 //
 // Example:
-//   config { use icmp }
-//   host c { ipv4 192.0.2.10 mac 00:50:56:10:00:10 }
-//   host s { ipv4 198.51.100.10 mac 00:50:56:10:00:20 }
-//   compile {
+//   host c4 { ipv4 192.0.2.10    mac 00:50:56:10:00:10 }
+//   host s4 { ipv4 198.51.100.10 mac 00:50:56:10:00:20 }
+//   host c6 { ipv6 2001:db8::10  mac 00:50:56:60:00:10 }
+//   host s6 { ipv6 2001:db8::20  mac 00:50:56:60:00:20 }
+//   capture {
 //       ping(c4, s4)
+//       ping(c6, s6)
 //   }
 
-// Sends an ICMPv4 Echo Request from `c` to `s` and Echo Reply from `s` to `c`.
+// Sends a dual-stack ICMPv4/ICMPv6 Echo Request from `c` to `s` and Echo Reply back.
 flow ping(c, s) {
     c -> s icmp echorequest
     s -> c icmp echoreply
 }
-

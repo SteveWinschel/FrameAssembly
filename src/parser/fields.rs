@@ -404,6 +404,10 @@ pub(crate) enum ParsedField<'a> {
     WaitRandom((usize, usize)),
     /// `payload random` binding flag.
     PayloadRandom((usize, usize)),
+    /// Dynamic `protocol` parameter supplying the statement protocol keyword.
+    ProtocolParam(&'a str, (usize, usize)),
+    /// Dynamic `transport <param>` parameter supplying the transport protocol.
+    TransportParam(&'a str, (usize, usize)),
     /// Symbolic modifier slot binding (`param`, `random`, or inclusive `a..b` range).
     Binding(FieldBinding<'a>),
     /// TCP SACK block range (`sackblock <left> <right>`).
@@ -434,7 +438,7 @@ pub(crate) enum ParsedField<'a> {
     UdpliteCoverage(u16, (usize, usize)),
 }
 
-/// Parses a `wait <u64><unit>` modifier with checked nanosecond scaling.
+/// Parses a `wait <u64><unit>` modifier with checked nanosecond scaling (`ns`..`d`).
 pub(crate) fn parse_wait<'i, 'a>(input: &mut Stream<'i, 'a>) -> PResult<ParsedField<'a>> {
     let (_, wait_kw_span) = tag(Token::Wait).parse_next(input)?;
     let num_saved = *input;
@@ -445,6 +449,8 @@ pub(crate) fn parse_wait<'i, 'a>(input: &mut Stream<'i, 'a>) -> PResult<ParsedFi
         tag(Token::Ms).map(|(_, s)| (1_000_000_u64, s)),
         tag(Token::S).map(|(_, s)| (1_000_000_000_u64, s)),
         tag(Token::M).map(|(_, s)| (60_000_000_000_u64, s)),
+        tag(Token::H).map(|(_, s)| (3_600_000_000_000_u64, s)),
+        tag(Token::D).map(|(_, s)| (86_400_000_000_000_u64, s)),
     )))
     .parse_next(input)?;
 

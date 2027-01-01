@@ -47,7 +47,7 @@ body:
       placeholder: |
         host router1 { ip 192.0.2.1 }
         host collector { ip 192.0.2.2 }
-        compile {
+        capture {
             router1 -> collector bgpls nlri 1
         }
 

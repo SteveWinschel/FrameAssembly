@@ -1,8 +1,9 @@
 // ============================================================================
 // FrameAssembly v4.0.0 Lark Grammar (Outlines / vLLM / Guidance / XGrammar / llguidance)
-// Strict-lowercase [a-z0-9]+ built-in keywords, config { ... }, host,
-// optional typed flow templates, repeat/iterate/sweep blocks, .. ranges,
-// CIDR literals, random values, and all 1,175 native L2-L7 protocols.
+// Strict-lowercase [a-z0-9]+ built-in keywords, scoped config { ... },
+// host pools, optional typed flows (15 types), copies/iterations blocks,
+// direct a..b ranges, standalone wait (ns/us/ms/s/m/h/d), CIDR literals,
+// random values, and all 1,175 native L2-L7 protocols.
 // ============================================================================
 
 start: top_level_decl*
@@ -10,59 +11,58 @@ start: top_level_decl*
 top_level_decl: config_block
               | host_decl
               | flow_decl
-              | compile_block
+              | capture_block
 
-// 0. Optional Config Block (entry files have one compile block; imported libraries may omit it)
-config_block: "config" "{" config_directive* "}"
-config_directive: "use" stdlib_module
-                | "import" string_lit
-                | "randomseed" UINT_LIT
-                | "randomip" cidr_lit
-                | "randomwait" duration_lit
-                | "randompayloadlength" UINT_LIT
-                | "defaultwait" protocol_kw? (duration_lit | "random" random_granularity)
-                | ("defaultttl" | "defaultsrcport" | "defaultwindow" | "defaultipid") protocol_kw? (UINT_LIT | "random" random_granularity)
-                | "capturestart" UINT_LIT
-                | "maxmtu" UINT_LIT
-                | "typing" "static"
-                | "implicitsweep"
-stdlib_module: "tcp" | "sctp" | "arp" | "ndp" | "icmp" | "tls" | "dns" | "dhcp" | "ssh" | "quic" | "std"
-random_granularity: "perhost" | "perconnection" | "perpacket"
+// 0. Optional Scoped Config Block (entry files have one capture block; linked modules must omit it)
+config_block: "config" "{" config_entry* "}"
+config_entry: "mtu" UINT_LIT
+            | "capturestart" (UINT_LIT | string_lit)
+            | "typing" ("implicit" | "explicit")
+            | "modules" "{" (string_lit | ident_or_kw)* "}"
+            | "random" "{" random_entry* "}"
+            | "defaults" "{" default_entry* "}"
+random_entry: "seed" UINT_LIT
+            | "ip" cidr_lit
+            | "wait" duration_lit (DOTDOT duration_lit)?
+            | "payload" UINT_LIT (DOTDOT UINT_LIT)?
+default_entry: "wait" (duration_lit | "random" random_granularity)
+             | ("ttl" | "srcport" | "win" | "window" | "ipid") (UINT_LIT | "random" random_granularity)
+random_granularity: "host" | "session" | "packet"
 
-// 1. Host Declarations (strictly 1 IP per host: ip, ipv4, or ipv6; mac accepts literal, random, or host ref)
+// 1. Host Declarations (strictly 1 IP per host: ip, ipv4, or ipv6; optional CIDR on random; mac literal, random, or host ref)
 host_decl: "host" ident_or_kw "{" host_prop+ "}"
-host_prop: "ip" ip_addr
-         | "ipv4" (IPV4_ADDR | "random")
-         | "ipv6" (IPV6_ADDR | "random")
+host_prop: "ip" (ip_addr | "random" cidr_lit?)
+         | "ipv4" (IPV4_ADDR | "random" cidr_lit?)
+         | "ipv6" (IPV6_ADDR | "random" cidr_lit?)
          | "mac" (MAC_ADDR | "random" | ident_or_kw)
 
 // 2. Optional Flow Declarations & Statements
-//    Optional parameter types across 14 domain types; typing static enforces explicit types per file.
+//    0-arg flows allowed; optional parameter types across 15 domain types; typing explicit enforces types per file.
 flow_decl: "flow" ident_or_kw "(" param_list? ")" "{" flow_stmt* "}"
 param_list: flow_param ("," flow_param)*
 flow_param: param_type? ident_or_kw
-param_type: "host" | "ip" | "ipv4" | "ipv6" | "cidr" | "netmask" | "mac"
-          | "port" | "vlan" | "time" | "int" | "text" | "hex" | "oid"
-flow_stmt: flow_repeat
-         | flow_iterate
-         | sweep_block
+param_type: "host" | "protocol" | "ip" | "ipv4" | "ipv6" | "cidr" | "netmask" | "mac"
+          | "port" | "vlan" | "duration" | "int" | "string" | "hex" | "oid"
+flow_stmt: flow_copies
+         | flow_iterations
+         | wait_stmt
          | flow_call
          | frame_stmt
-flow_repeat: "repeat" UINT_LIT "{" flow_stmt* "}"
-flow_iterate: "iterate" UINT_LIT "{" flow_stmt* "}"
-sweep_block: "sweep" "{" (flow_call | frame_stmt) "}"
+flow_copies: "copies" UINT_LIT "{" flow_stmt* "}"
+flow_iterations: "iterations" UINT_LIT "{" flow_stmt* "}"
+wait_stmt: "wait" (duration_lit | "random")
 frame_stmt: ident_or_kw direction ident_or_kw frame_field*
 direction: "->" | "<-"
 
-// 3. Compile Block & Inline Frame Statements
-compile_block: "compile" "{" run_stmt* "}"
-run_stmt: run_repeat
-        | run_iterate
-        | sweep_block
+// 3. Capture Block & Inline Frame Statements
+capture_block: "capture" "{" run_stmt* "}"
+run_stmt: run_copies
+        | run_iterations
+        | wait_stmt
         | flow_call
         | frame_stmt
-run_repeat: "repeat" UINT_LIT "{" run_stmt* "}"
-run_iterate: "iterate" UINT_LIT "{" run_stmt* "}"
+run_copies: "copies" UINT_LIT "{" run_stmt* "}"
+run_iterations: "iterations" UINT_LIT "{" run_stmt* "}"
 flow_call: ident_or_kw "(" arg_list? ")"
 arg_list: flow_arg ("," flow_arg)*
 flow_arg: range_expr | "random" | cidr_lit | duration_lit | ip_addr | MAC_ADDR | oid_lit | int_lit | string_lit | ident_or_kw
@@ -157,7 +157,7 @@ l3_mod: "ttl" field_uint
 
 l4_mod: "srcport" field_uint
       | "dstport" field_uint
-      | "transport" ("tcp" | "udp" | "sctp" | "dccp" | "udplite")
+      | "transport" ("tcp" | "udp" | "sctp" | "dccp" | "udplite" | ident_or_kw)
       | "badchecksum"
       | "nochecksum"
       | tcp_flag
@@ -1165,7 +1165,7 @@ ident_or_kw: IDENT | "a11" | "a21" | "a21ack" | "a2s" | "aaf" | "aare" | "aarp" 
                     | "coarequest" | "code" | "codec" | "codeid" | "codelen" | "codepage" | "codepoint" | "coffset"
                     | "collectd" | "collection" | "colourcode" | "cols" | "comflag" | "comid" | "comm" | "command"
                     | "commandcomplete" | "commandid" | "commandstr" | "comment" | "commit" | "commonaddr" | "commonnh" | "community"
-                    | "compat" | "compbytes" | "compcode" | "compdata" | "compid" | "compile" | "complete" | "complexack"
+                    | "compat" | "compbytes" | "compcode" | "compdata" | "compid" | "complete" | "complexack"
                     | "compmsg" | "compound" | "compress" | "compressed" | "compression" | "compstatus" | "comptype" | "compvalue"
                     | "comsat" | "con" | "concat" | "conclude" | "confid" | "config" | "configack" | "confignack"
                     | "configseq" | "configsig" | "confirm" | "confirmed" | "confrev" | "conless" | "conn" | "connack"
@@ -1549,7 +1549,7 @@ ident_or_kw: IDENT | "a11" | "a21" | "a21ack" | "a2s" | "aaf" | "aare" | "aarp" 
                     | "rejectcode" | "rejected" | "rejectreason" | "rejectresult" | "rekey" | "rel" | "relayed" | "relayip"
                     | "relaystate" | "relcomp" | "release" | "releasecomplete" | "reliability" | "reliable" | "reloadframing" | "remact"
                     | "remid" | "remoteaddr" | "remotedlc" | "remotedlcpid" | "remotehost" | "remoteidx" | "remotereset" | "removebulk"
-                    | "rep" | "repeat" | "repeatcount" | "repetitions" | "replication" | "reply" | "replyaddr" | "replybuf"
+                    | "rep" | "repeatcount" | "repetitions" | "replication" | "reply" | "replyaddr" | "replybuf"
                     | "replycomid" | "replyip" | "replymode" | "replypkt" | "replyreq" | "replyseq" | "replystatus" | "replytimeout"
                     | "replyto" | "replytype" | "repmsg" | "repo" | "report" | "reportnode" | "reportsvc" | "reporttype"
                     | "repperiod" | "req" | "reqack" | "reqaddr" | "reqblocktype" | "reqcode" | "reqder" | "reqflag"
@@ -1756,10 +1756,9 @@ ident_or_kw: IDENT | "a11" | "a21" | "a21ack" | "a2s" | "aaf" | "aare" | "aarp" 
                     | "zbeezdp" | "zbipbeacon" | "zclcmd" | "zcldata" | "zclfc" | "zclseq" | "zdpdata" | "zdpseq"
                     | "zebra" | "zenoh" | "zep" | "zeroes" | "zerortt" | "zid" | "zincbody" | "ziop"
                     | "zip" | "zipkin" | "zmtp" | "zone" | "zookeeper" | "zpl" | "zrtp" | "zvt"
-                    | "capturestart" | "cidr" | "defaultipid" | "defaultsrcport" | "defaultttl" | "defaultwait" | "defaultwindow"
-                    | "hex" | "implicitsweep" | "import" | "ipv4" | "ipv6" | "iterate" | "maxmtu"
-                    | "perconnection" | "perhost" | "perpacket" | "random" | "randomip" | "randompayloadlength" | "randomseed"
-                    | "randomwait" | "static" | "std" | "sweep" | "typing" | "use"
+                    | "capture" | "capturestart" | "cidr" | "copies" | "d" | "defaults"
+                    | "explicit" | "h" | "hex" | "implicit" | "ipv4" | "ipv6" | "iterations"
+                    | "modules" | "packet" | "random" | "typing"
 
 ext_proto_field: "ipcp" UINT_LIT | "idei" (UINT_LIT | str_or_ident)? | "uca" (UINT_LIT | str_or_ident)? | "res1" (UINT_LIT | str_or_ident)? | "res2" UINT_LIT | "isid" UINT_LIT | "bvid" UINT_LIT | "bsrcmac" MAC_ADDR | "bdstmac" MAC_ADDR | "innersrcmac" MAC_ADDR | "innerdstmac" MAC_ADDR | "innerethertype" UINT_LIT | "cvlan" UINT_LIT
                 | "epcp" UINT_LIT | "edei" (UINT_LIT | str_or_ident)? | "ingressecidbase" UINT_LIT | "reserved" UINT_LIT | "grp" UINT_LIT | "ecidbase" UINT_LIT | "ingressecidext" UINT_LIT | "ecidext" UINT_LIT | "innerethertype" UINT_LIT | "innersrcip" ip_addr | "innerdstip" ip_addr | "innersport" UINT_LIT | "innerdport" UINT_LIT
@@ -2734,7 +2733,7 @@ ext_proto_field: "ipcp" UINT_LIT | "idei" (UINT_LIT | str_or_ident)? | "uca" (UI
 
 tls_keyshare_group: "x25519" | "x25519mlkem768" | "secp256r1mlkem768" | "secp384r1mlkem1024" | "mlkem768" | "mlkem1024"
 duration_lit: DURATION_LIT | UINT_LIT time_unit
-time_unit: "ns" | "us" | "ms" | "s" | "m"
+time_unit: "ns" | "us" | "ms" | "s" | "m" | "h" | "d"
 str_or_ident: string_lit | ident_or_kw
 any_str: str_or_ident | int_lit | cidr_lit | ip_addr | MAC_ADDR | oid_lit
 string_lit: STRING_LIT | HEX_STRING_LIT
@@ -2754,7 +2753,7 @@ real_lit: int_lit | OID_LIT | NEG_FLOAT_LIT | string_lit
 DOTDOT: ".."
 SLASH: "/"
 MAC_ADDR.6: /[0-9a-fA-F]{2}(?::[0-9a-fA-F]{2}){5}|[0-9a-fA-F]{2}(?:-[0-9a-fA-F]{2}){5}|[0-9a-fA-F]{4}(?:\.[0-9a-fA-F]{4}){2}/
-DURATION_LIT.5: /(?:0[xX][0-9a-fA-F]+|[0-9]+)(?:ns|us|ms|s|m)/
+DURATION_LIT.5: /(?:0[xX][0-9a-fA-F]+|[0-9]+)(?:ns|us|ms|s|m|h|d)/
 IPV4_ADDR.5: /[0-9]+\.[0-9]+\.[0-9]+\.[0-9]+/
 UINT_LIT.4: /0[xX][0-9a-fA-F]+|[0-9]+/
 NEG_INT_LIT.4: /-(?:[0-9]+|0[xX][0-9a-fA-F]+)/

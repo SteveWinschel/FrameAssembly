@@ -46,7 +46,7 @@ fn test_tier1_l7_snmp() {
             ag -> mgr snmp1 trap community "public" oid "1.3.6.1.6.3.1.1.5.1"
             ag -> mgr snmp2 get community "public" oid "1.3.6.1.2.1.1.1.0"
             ag -> mgr snmp3 trap user "usr-md5-des" engineid "8000000001" engineboots 1 enginetime 100 auth md5 "pass123456" priv des "priv123456" oid "1.3.6.1.6.3.1.1.5.1"
-        } compile { snmp_multi_version(snmp_agent, snmp_nms) }"#;
+        } capture { snmp_multi_version(snmp_agent, snmp_nms) }"#;
     run_e2e_test(snmp_script, |packets| {
         assert_eq!(
             (packets.len(), packets[0].ethertype(), packets[0].raw[23]),
@@ -64,7 +64,7 @@ fn test_tier1_l7_dns() {
         flow dns_query_reply(stub, rec) {
             stub -> rec dns query txid 0x1234 qname "example.com" qtype a
             stub <- rec dns response txid 0x1234 qname "example.com" qtype a rdata "93.184.216.34"
-        } compile { dns_query_reply(dns_stub, dns_recursor) }"#;
+        } capture { dns_query_reply(dns_stub, dns_recursor) }"#;
     run_e2e_test(dns_script, |packets| {
         assert_eq!(
             (
@@ -84,7 +84,7 @@ fn test_tier1_l7_mdns() {
         host mdns_grp { ip 224.0.0.251 }
         flow mdns_discover(mh, mg) {
             mh -> mg mdns query qname "printer.local" qtype a
-        } compile { mdns_discover(mdns_host, mdns_grp) }"#;
+        } capture { mdns_discover(mdns_host, mdns_grp) }"#;
     run_e2e_test(mdns_script, |packets| {
         assert_eq!(
             (
@@ -104,7 +104,7 @@ fn test_tier1_l7_dhcp() {
         host dhcp_bcast { ip 255.255.255.255 }
         flow dhcp_dora_init(dh_c, dh_s) {
             dh_c -> dh_s dhcp discover xid 0x12345678
-        } compile { dhcp_dora_init(dhcp_unconf, dhcp_bcast) }"#;
+        } capture { dhcp_dora_init(dhcp_unconf, dhcp_bcast) }"#;
     run_e2e_test(dhcp_script, |packets| {
         assert_eq!(
             (
@@ -124,7 +124,7 @@ fn test_tier1_l7_ntp() {
         host ntp_stratum1 { ip 10.100.5.2 }
         flow ntp_poll_flow(nc, ns) {
             nc -> ns ntp mode 3 stratum 0
-        } compile { ntp_poll_flow(ntp_client, ntp_stratum1) }"#;
+        } capture { ntp_poll_flow(ntp_client, ntp_stratum1) }"#;
     run_e2e_test(ntp_script, |packets| {
         assert_eq!(
             (
@@ -144,7 +144,7 @@ fn test_tier1_l7_ptp() {
         host ptp_ordinary_clk { ip 10.100.6.2 }
         flow ptp_sync_flow(gm, oc) {
             gm -> oc ptp msgtype sync domain 0
-        } compile { ptp_sync_flow(ptp_grandmaster, ptp_ordinary_clk) }"#;
+        } capture { ptp_sync_flow(ptp_grandmaster, ptp_ordinary_clk) }"#;
     run_e2e_test(ptp_script, |packets| {
         assert_eq!(
             (
@@ -164,7 +164,7 @@ fn test_tier1_l7_radius() {
         host radius_aaa { ip 10.100.7.2 }
         flow radius_auth_flow(nas_ep, aaa_ep) {
             nas_ep -> aaa_ep radius code accessrequest id 1 user "alice"
-        } compile { radius_auth_flow(radius_nas, radius_aaa) }"#;
+        } capture { radius_auth_flow(radius_nas, radius_aaa) }"#;
     run_e2e_test(radius_script, |packets| {
         assert_eq!(
             (
@@ -184,7 +184,7 @@ fn test_tier1_l7_tacacs() {
         host tac_daemon { ip 10.100.8.2 }
         flow tacacs_authen_flow(tr, td) {
             tr -> td tacacs type authen user "admin"
-        } compile { tacacs_authen_flow(tac_router, tac_daemon) }"#;
+        } capture { tacacs_authen_flow(tac_router, tac_daemon) }"#;
     run_e2e_test(tacacs_script, |packets| {
         assert_eq!(
             (
@@ -204,7 +204,7 @@ fn test_tier1_l7_syslog() {
         host syslog_siem { ip 10.100.9.2 }
         flow syslog_emit_flow(orig, siem_srv) {
             orig -> siem_srv syslog facility 1 severity 6 app "authd" msg "Login successful"
-        } compile { syslog_emit_flow(syslog_origin, syslog_siem) }"#;
+        } capture { syslog_emit_flow(syslog_origin, syslog_siem) }"#;
     run_e2e_test(syslog_script, |packets| {
         assert_eq!(
             (
@@ -225,7 +225,7 @@ fn test_tier1_l7_netflow_and_ipfix() {
         flow telemetry_export(exp_rtr, col_srv) {
             exp_rtr -> col_srv netflow srcip 192.168.1.100 dstip 8.8.8.8 packets 50 octets 25000
             exp_rtr -> col_srv ipfix srcip 192.168.1.100 dstip 1.1.1.1 packets 10 octets 5000
-        } compile { telemetry_export(flow_exporter, flow_collector) }"#;
+        } capture { telemetry_export(flow_exporter, flow_collector) }"#;
     run_e2e_test(flow_tel_script, |packets| {
         assert_eq!(
             (
@@ -246,7 +246,7 @@ fn test_tier1_l7_sflow() {
         host sflow_col { ip 10.100.11.2 }
         flow sflow_sample_flow(sf_ag, sf_cl) {
             sf_ag -> sf_cl sflow agentip 10.100.11.1 seq 1
-        } compile { sflow_sample_flow(sflow_sw, sflow_col) }"#;
+        } capture { sflow_sample_flow(sflow_sw, sflow_col) }"#;
     run_e2e_test(sflow_script, |packets| {
         assert_eq!(
             (
@@ -266,7 +266,7 @@ fn test_tier1_l7_tftp() {
         host tftp_boot_srv { ip 10.100.12.2 }
         flow tftp_rrq_flow(pxe, boot_s) {
             pxe -> boot_s tftp rrq filename "boot.bin" mode "octet"
-        } compile { tftp_rrq_flow(pxe_client, tftp_boot_srv) }"#;
+        } capture { tftp_rrq_flow(pxe_client, tftp_boot_srv) }"#;
     run_e2e_test(tftp_script, |packets| {
         assert_eq!(
             (
@@ -287,7 +287,7 @@ fn test_tier1_l7_ftp() {
         flow ftp_login_flow(fc, fd) {
             fc -> fd ftp cmd "USER" arg "anonymous"
             fc <- fd ftp code 331 reply "Password required"
-        } compile { ftp_login_flow(ftp_cli, ftp_daemon) }"#;
+        } capture { ftp_login_flow(ftp_cli, ftp_daemon) }"#;
     run_e2e_test(ftp_script, |packets| {
         assert_eq!(
             (
@@ -308,7 +308,7 @@ fn test_tier1_l7_ssh() {
         flow ssh_banner_exchange(su, sb) {
             su -> sb ssh banner "SSH-2.0-OpenSSH_9.0"
             su <- sb ssh banner "SSH-2.0-OpenSSH_8.9"
-        } compile { ssh_banner_exchange(ssh_user, ssh_bastion) }"#;
+        } capture { ssh_banner_exchange(ssh_user, ssh_bastion) }"#;
     run_e2e_test(ssh_script, |packets| {
         assert_eq!(
             (
@@ -328,7 +328,7 @@ fn test_tier1_l7_telnet() {
         host tn_host { ip 10.100.15.2 }
         flow telnet_iac_flow(tt, th) {
             tt -> th telnet do 1
-        } compile { telnet_iac_flow(tn_term, tn_host) }"#;
+        } capture { telnet_iac_flow(tn_term, tn_host) }"#;
     run_e2e_test(telnet_script, |packets| {
         assert_eq!(
             (
@@ -349,7 +349,7 @@ fn test_tier1_l7_http() {
         flow http_rest_call(wb, wo) {
             wb -> wo http get uri "/api/v1/status" hosthdr "example.local"
             wb <- wo http status 200 reason "OK" body "{\"status\":\"healthy\"}"
-        } compile { http_rest_call(web_browser, web_origin) }"#;
+        } capture { http_rest_call(web_browser, web_origin) }"#;
     run_e2e_test(http_script, |packets| {
         assert_eq!(
             (
@@ -370,7 +370,7 @@ fn test_tier1_l7_http2_and_grpc() {
         flow h2_grpc_flow(mc1, mc2) {
             mc1 -> mc2 http2 settings
             mc1 -> mc2 grpc service "OrderService" method "GetOrder"
-        } compile { h2_grpc_flow(mesh_caller, mesh_callee) }"#;
+        } capture { h2_grpc_flow(mesh_caller, mesh_callee) }"#;
     run_e2e_test(h2_grpc_script, |packets| {
         assert_eq!(
             (
@@ -391,7 +391,7 @@ fn test_tier1_l7_websocket() {
         host ws_backend { ip 10.100.18.2 }
         flow websocket_text_flow(wb_c, wb_s) {
             wb_c -> wb_s websocket opcode text payload "ping"
-        } compile { websocket_text_flow(ws_browser, ws_backend) }"#;
+        } capture { websocket_text_flow(ws_browser, ws_backend) }"#;
     run_e2e_test(ws_script, |packets| {
         assert_eq!(
             (packets.len(), packets[0].ethertype(), packets[0].raw[23]),
@@ -409,7 +409,7 @@ fn test_tier1_l7_tls() {
         flow tls_handshake_pair(tc, te) {
             tc -> te tls clienthello sni "secure.example.com"
             tc <- te tls serverhello
-        } compile { tls_handshake_pair(tls_cli, tls_edge) }"#;
+        } capture { tls_handshake_pair(tls_cli, tls_edge) }"#;
     run_e2e_test(tls_script, |packets| {
         assert_eq!(
             (
@@ -429,7 +429,7 @@ fn test_tier1_l7_quic() {
         host quic_peer_s { ip 10.100.20.2 }
         flow quic_init_flow(qc, qs) {
             qc -> qs quic initial dcid 0x01020304 scid 0x05060708
-        } compile { quic_init_flow(quic_peer_c, quic_peer_s) }"#;
+        } capture { quic_init_flow(quic_peer_c, quic_peer_s) }"#;
     run_e2e_test(quic_script, |packets| {
         assert_eq!(
             (
@@ -450,7 +450,7 @@ fn test_tier1_l7_stun() {
         host stun_turn_srv { ip 34.200.1.1 }
         flow stun_bind_flow(wp, st_s) {
             wp -> st_s stun bindingrequest txid 0x11223344
-        } compile { stun_bind_flow(webrtc_peer, stun_turn_srv) }"#;
+        } capture { stun_bind_flow(webrtc_peer, stun_turn_srv) }"#;
     run_e2e_test(stun_script, |packets| {
         assert_eq!(
             (
@@ -470,7 +470,7 @@ fn test_tier1_l7_sip() {
         host sip_uas { ip 10.100.22.2 }
         flow sip_invite_flow(uac, uas) {
             uac -> uas sip invite from "sip:alice@pbx" to "sip:bob@pbx" callid "call123"
-        } compile { sip_invite_flow(sip_uac, sip_uas) }"#;
+        } capture { sip_invite_flow(sip_uac, sip_uas) }"#;
     run_e2e_test(sip_script, |packets| {
         assert_eq!(
             (
@@ -490,7 +490,7 @@ fn test_tier1_l7_rtp() {
         host rtp_ep_2 { ip 10.100.23.2 }
         flow rtp_media_flow(re1, re2) {
             re1 -> re2 rtp pt 0 seq 100 ssrc 0x12345678
-        } compile { rtp_media_flow(rtp_ep_1, rtp_ep_2) }"#;
+        } capture { rtp_media_flow(rtp_ep_1, rtp_ep_2) }"#;
     run_e2e_test(rtp_script, |packets| {
         assert_eq!(
             (
@@ -510,7 +510,7 @@ fn test_tier1_l7_rtsp() {
         host ip_camera { ip 10.100.24.2 }
         flow rtsp_options_flow(viewer, cam) {
             viewer -> cam rtsp options uri "rtsp://cam/live" cseq 1
-        } compile { rtsp_options_flow(nvr_viewer, ip_camera) }"#;
+        } capture { rtsp_options_flow(nvr_viewer, ip_camera) }"#;
     run_e2e_test(rtsp_script, |packets| {
         assert_eq!(
             (
@@ -531,7 +531,7 @@ fn test_tier1_l7_smtp() {
         flow smtp_ehlo_flow(mta_a, mta_b) {
             mta_a -> mta_b smtp ehlo "mail.source.org"
             mta_a <- mta_b smtp code 250 reply "250-mail.dest.org"
-        } compile { smtp_ehlo_flow(smtp_mta_in, smtp_mta_out) }"#;
+        } capture { smtp_ehlo_flow(smtp_mta_in, smtp_mta_out) }"#;
     run_e2e_test(smtp_script, |packets| {
         assert_eq!(
             (
@@ -552,7 +552,7 @@ fn test_tier1_l7_imap_and_pop3() {
         flow mail_retrieve_flow(mua, mbox) {
             mua -> mbox imap tag "A01" cmd "LOGIN" arg "user pass"
             mua -> mbox pop3 cmd "USER" arg "bob"
-        } compile { mail_retrieve_flow(mua_client, mbox_srv) }"#;
+        } capture { mail_retrieve_flow(mua_client, mbox_srv) }"#;
     run_e2e_test(mail_script, |packets| {
         assert_eq!(
             (
@@ -574,7 +574,7 @@ fn test_tier1_l7_kerberos_and_ldap() {
         flow krb_ldap_flow(wks, dc_srv) {
             wks -> dc_srv kerberos asreq realm "CORP.LOCAL"
             wks -> dc_srv ldap bindreq msgid 1 basedn "dc=corp,dc=local"
-        } compile { krb_ldap_flow(ad_workstation, ad_domain_ctrl) }"#;
+        } capture { krb_ldap_flow(ad_workstation, ad_domain_ctrl) }"#;
     run_e2e_test(auth_dir_script, |packets| {
         assert_eq!(
             (
@@ -596,7 +596,7 @@ fn test_tier1_l7_smb_and_nfs() {
         flow smb_nfs_flow(mnt_c, filer_s) {
             mnt_c -> filer_s smb command negotiate
             mnt_c -> filer_s nfs proc lookup path "/exports/data"
-        } compile { smb_nfs_flow(storage_mnt, storage_filer) }"#;
+        } capture { smb_nfs_flow(storage_mnt, storage_filer) }"#;
     run_e2e_test(storage_script, |packets| {
         assert_eq!(
             (
@@ -618,7 +618,7 @@ fn test_tier1_l7_redis_and_memcached() {
         flow redis_mc_flow(cw, cc) {
             cw -> cc redis cmd "PING"
             cw -> cc memcached get key "session:123"
-        } compile { redis_mc_flow(cache_worker, cache_cluster) }"#;
+        } capture { redis_mc_flow(cache_worker, cache_cluster) }"#;
     run_e2e_test(cache_script, |packets| {
         assert_eq!(
             (
@@ -640,7 +640,7 @@ fn test_tier1_l7_mysql_and_postgres() {
         flow sql_queries_flow(orm, rdbms) {
             orm -> rdbms mysql query sql "SELECT 1"
             orm -> rdbms postgres query sql "SELECT version()"
-        } compile { sql_queries_flow(orm_backend, sql_primary) }"#;
+        } capture { sql_queries_flow(orm_backend, sql_primary) }"#;
     run_e2e_test(sql_script, |packets| {
         assert_eq!(
             (
@@ -662,7 +662,7 @@ fn test_tier1_l7_mqtt_and_coap() {
         flow mqtt_coap_flow(edge_n, gw_n) {
             edge_n -> gw_n mqtt connect clientid "sensor-01"
             edge_n -> gw_n coap con get uripath "/telemetry"
-        } compile { mqtt_coap_flow(iot_edge_node, iot_gateway) }"#;
+        } capture { mqtt_coap_flow(iot_edge_node, iot_gateway) }"#;
     run_e2e_test(iot_script, |packets| {
         assert_eq!(
             (
@@ -685,7 +685,7 @@ fn test_tier1_l7_amqp_ssdp_whois() {
             req_h -> rsp_h amqp protocolheader
             req_h -> rsp_h ssdp msearch st "upnp:rootdevice"
             req_h -> rsp_h whois query domain "example.com"
-        } compile { amqp_ssdp_whois_flow(app_requester, app_responder) }"#;
+        } capture { amqp_ssdp_whois_flow(app_requester, app_responder) }"#;
     run_e2e_test(misc_app_script, |packets| {
         assert_eq!(
             (
@@ -707,7 +707,7 @@ fn test_tier1_l7_industrial_modbus_and_bacnet() {
         flow modbus_bacnet_flow(scada_m, plc_s) {
             scada_m -> plc_s modbus func readholdingregisters addr 100 count 5
             scada_m -> plc_s bacnet whois
-        } compile { modbus_bacnet_flow(bms_scada, hvac_plc) }"#;
+        } capture { modbus_bacnet_flow(bms_scada, hvac_plc) }"#;
     run_e2e_test(ot_mb_script, |packets| {
         assert_eq!(
             (
@@ -731,7 +731,7 @@ fn test_tier1_l7_industrial_dnp3_s7_enip_opcua() {
             hist_c -> rtu_s s7comm func readvar
             hist_c -> rtu_s ethernetip cmd listidentity
             hist_c -> rtu_s opcua msgtype hel
-        } compile { ics_quad_flow(ics_hist, ics_rtu) }"#;
+        } capture { ics_quad_flow(ics_hist, ics_rtu) }"#;
     run_e2e_test(ot_ics_script, |packets| {
         assert_eq!(
             (
@@ -758,7 +758,7 @@ fn test_tier4_bgp_peering_session() {
             peer_1 <- peer_2 bgp open asn 65001 holdtime 90 bgpid 2.2.2.2
             peer_1 -> peer_2 bgp keepalive
             peer_1 <- peer_2 bgp keepalive
-        } compile { bgp_session(core_r1, core_r2) }"#;
+        } capture { bgp_session(core_r1, core_r2) }"#;
     run_e2e_test(bgp6_script, |packets| {
         assert_eq!((packets.len(), packets[0].ethertype()), (7, Some(0x86DD)));
     });
@@ -775,7 +775,7 @@ fn test_tier4_rest_api_over_tls() {
             app_c <- gw_s tls serverhello
             app_c -> gw_s http get uri "/v2/users" hosthdr "api.service.local"
             app_c <- gw_s http status 200 reason "OK" body "[]"
-        } compile { https_flow(mobile_app, api_gateway) }"#;
+        } capture { https_flow(mobile_app, api_gateway) }"#;
     run_e2e_test(https_script, |packets| {
         assert_eq!((packets.len(), packets[0].ethertype()), (4, Some(0x0800)));
     });
@@ -792,7 +792,7 @@ fn test_tier4_recursive_dns_resolution() {
             res_node <- ns_node dns response txid 0x1001 qname "service.corp.internal" qtype cname rdata "edge-lb.corp.internal"
             res_node -> ns_node dns query txid 0x1002 qname "edge-lb.corp.internal" qtype a
             res_node <- ns_node dns response txid 0x1002 qname "edge-lb.corp.internal" qtype a rdata "10.50.0.1"
-        } compile { dns_lookup(corp_resolver, auth_nameserver) }"#;
+        } capture { dns_lookup(corp_resolver, auth_nameserver) }"#;
     run_e2e_test(rec_dns_script, |packets| {
         assert_eq!(
             (packets.len(), packets[0].ethertype(), packets[0].raw[23]),
@@ -813,7 +813,7 @@ fn test_tier4_iot_mqtt_over_tls() {
             dev_ep -> brk_ep mqtt connect clientid "device-temperature-sensor"
             dev_ep <- brk_ep mqtt connack returncode 0
             dev_ep -> brk_ep mqtt publish topic "sensors/temp" payload "22.5C"
-        } compile { mqtt_flow(temp_sensor, mqtt_broker) }"#;
+        } capture { mqtt_flow(temp_sensor, mqtt_broker) }"#;
     run_e2e_test(mqtts_script, |packets| {
         assert_eq!((packets.len(), packets[0].ethertype()), (5, Some(0x0800)));
     });
@@ -831,7 +831,7 @@ fn test_tier4_voip_sip_and_rtp_call_session() {
             ph_a -> ph_b sip ack callid "c1"
             ph_a -> ph_b rtp pt 0 seq 1 ssrc 0x11111111
             ph_a <- ph_b rtp pt 0 seq 1 ssrc 0x22222222
-        } compile { voip_call(desk_phone1, desk_phone2) }"#;
+        } capture { voip_call(desk_phone1, desk_phone2) }"#;
     run_e2e_test(voip_script, |packets| {
         assert_eq!(
             (packets.len(), packets[0].raw[23], packets[3].raw[23]),
@@ -849,7 +849,7 @@ fn test_tier4_enterprise_nms_telemetry() {
         flow nms_alert(sw_node, siem_node) {
             sw_node -> siem_node snmp3 trap user "sec-admin" engineid "8000000001" engineboots 5 enginetime 500 auth sha "authpwd12345" priv aes "privpwd12345" oid "1.3.6.1.6.3.1.1.5.3"
             sw_node -> siem_node syslog facility 1 severity 2 app "linkmon" msg "Interface GigabitEthernet0/1 changed state to down"
-        } compile { nms_alert(dist_switch, soc_siem) }"#;
+        } capture { nms_alert(dist_switch, soc_siem) }"#;
     run_e2e_test(nms_script, |packets| {
         assert_eq!(
             (
@@ -871,7 +871,7 @@ fn test_tier4_industrial_scada_substation() {
         flow substation_flow(hmi_ctrl, rtu_dev) {
             hmi_ctrl -> rtu_dev modbus func readholdingregisters addr 2000 count 4
             hmi_ctrl -> rtu_dev dnp3 func directoperate group 12 variation 1
-        } compile { substation_flow(sub_hmi, breaker_rtu) }"#;
+        } capture { substation_flow(sub_hmi, breaker_rtu) }"#;
     run_e2e_test(scada_script, |packets| {
         assert_eq!(
             (
@@ -896,7 +896,7 @@ fn test_snmpv2_trap_varbind_ordering() {
         host v2_nms { ip 10.31.0.2 }
         flow v2_trap_order(ag, mgr) {
             ag -> mgr snmp2 trap community "public" oid "1.3.6.1.6.3.1.1.5.3" sysuptime 4200 varbind 1.3.6.1.2.1.2.2.1.1.1 int -15 varbind 1.3.6.1.2.1.2.2.1.2.1 string "eth0"
-        } compile { v2_trap_order(v2_agent, v2_nms) }"#;
+        } capture { v2_trap_order(v2_agent, v2_nms) }"#;
 
     let v2_prog = parse_program(v2_trap_script).expect("Parsing v2 trap failed");
     let v2_stmt = &v2_prog.flows[0].statements[0];
@@ -945,7 +945,7 @@ fn test_snmpv2_get_varbind_handling() {
         host get_ag { ip 10.32.0.2 }
         flow v2_get_flow(gc, ga) {
             gc -> ga snmp2 get community "public" oid "1.3.6.1.2.1.1.1.0"
-        } compile { v2_get_flow(get_cli, get_ag) }"#;
+        } capture { v2_get_flow(get_cli, get_ag) }"#;
 
     let get_prog = parse_program(get_script).expect("Parsing v2 get failed");
     let payload =
@@ -969,7 +969,7 @@ fn test_snmpv3_des_cbc_cryptography_and_padding() {
         host des_nms { ip 10.33.0.2 }
         flow v3_des_flow(da, dn) {
             da -> dn snmp3 trap user "usr-md5-des" engineid "8000000001" engineboots 5 enginetime 1234 auth md5 "authpassword1" priv des "privpassword1" oid "1.3.6.1.6.3.1.1.5.1" sysuptime 500
-        } compile { v3_des_flow(des_agent, des_nms) }"#;
+        } capture { v3_des_flow(des_agent, des_nms) }"#;
 
     let des_prog = parse_program(des_script).expect("Parsing v3 des failed");
     let payload =
@@ -1016,7 +1016,7 @@ fn test_snmpv3_aes128_cfb_cryptography() {
         host aes_nms { ip 10.34.0.2 }
         flow v3_aes_flow(aa, an) {
             aa -> an snmp3 trap user "usr-sha-aes" engineid "8000000001" engineboots 10 enginetime 5678 auth sha "authpassword1" priv aes "privpassword1" oid "1.3.6.1.6.3.1.1.5.3" sysuptime 200
-        } compile { v3_aes_flow(aes_agent, aes_nms) }"#;
+        } capture { v3_aes_flow(aes_agent, aes_nms) }"#;
 
     let aes_prog = parse_program(aes_script).expect("Parsing v3 aes failed");
     let payload =
@@ -1059,7 +1059,7 @@ fn test_snmp1_generic_trap_auto_mapping_and_enterprise_fallback() {
         flow v1_trap_map(va, vm) {
             va -> vm snmp1 trap community "public" oid "1.3.6.1.6.3.1.1.5.3" sysuptime 100
             va -> vm snmp1 trap community "public" oid "1.3.6.1.4.1.9999.1" sysuptime 200
-        } compile { v1_trap_map(v1_ag, v1_mgr) }"#;
+        } capture { v1_trap_map(v1_ag, v1_mgr) }"#;
 
     let v1_prog = parse_program(v1_trap_script).expect("Parsing v1 trap mapping failed");
     let sender_ip = IpAddr::V4("10.35.0.1".parse().unwrap());
@@ -1091,7 +1091,7 @@ fn test_smi_varbind_types_and_signed_integers() {
         host smi_nms { ip 10.36.0.2 }
         flow smi_types_flow(sa, sn) {
             sa -> sn snmp2 trap community "public" varbind 1.3.6.1.2.1.1.1.0 int -42 varbind 1.3.6.1.2.1.1.2.0 oidval 1.3.6.1.4.1.9.1.1 varbind 1.3.6.1.2.1.2.2.1.10.1 counter32 4294967000 varbind 1.3.6.1.2.1.2.2.1.5.1 gauge32 1000000 varbind 1.3.6.1.2.1.31.1.1.1.6.1 counter64 18446744073709551600
-        } compile { smi_types_flow(smi_ag, smi_nms) }"#;
+        } capture { smi_types_flow(smi_ag, smi_nms) }"#;
 
     let smi_prog = parse_program(smi_script).expect("Parsing SMI types failed");
     let payload =
@@ -1145,7 +1145,7 @@ fn test_default_dst_ports() {
             pc -> ps snmp2 getbulk community "public" nonrepeaters 0 maxrepetitions 10
             pc -> ps snmp2 getnext community "public" oid "1.3.6.1.2.1.1.1.0"
             pc -> ps snmp2 get dstport 1161 community "public" oid "1.3.6.1.2.1.1.1.0"
-        } compile { port_check_flow(p_cli, p_srv) }"#;
+        } capture { port_check_flow(p_cli, p_srv) }"#;
 
     let ports_prog = parse_program(ports_script).expect("Parsing ports script failed");
     let stmts = &ports_prog.flows[0].statements;
@@ -1184,14 +1184,14 @@ fn test_signed_vs_unsigned_parser_diagnostics() {
         host si_ag { ip 10.38.1.1 }
         host si_nm { ip 10.38.1.2 }
         flow si_f1(a, n) { a -> n snmp2 trap community "public" varbind 1.3.6.1.2.1.1.1.0 int -42 }
-        compile { si_f1(si_ag, si_nm) }"#;
+        capture { si_f1(si_ag, si_nm) }"#;
     assert!(parse_program(valid_int_script).is_ok());
 
     let invalid_srcport_script = r#"
         host sp_ag { ip 10.38.2.1 }
         host sp_nm { ip 10.38.2.2 }
         flow sp_f2(a, n) { a -> n snmp2 trap srcport -1 }
-        compile { sp_f2(sp_ag, sp_nm) }"#;
+        capture { sp_f2(sp_ag, sp_nm) }"#;
     assert!(matches!(
         parse_program(invalid_srcport_script),
         Err(CompilerError::ParseError { .. })
@@ -1201,7 +1201,7 @@ fn test_signed_vs_unsigned_parser_diagnostics() {
         host c32_ag { ip 10.38.3.1 }
         host c32_nm { ip 10.38.3.2 }
         flow c32_f3(a, n) { a -> n snmp2 trap varbind 1.3.6.1.2.1.1.1.0 counter32 -5 }
-        compile { c32_f3(c32_ag, c32_nm) }"#;
+        capture { c32_f3(c32_ag, c32_nm) }"#;
     assert!(matches!(
         parse_program(invalid_counter32_script),
         Err(CompilerError::ParseError { .. })
@@ -1219,7 +1219,7 @@ fn test_snmp1_non_trap_pdus_get_getnext_set_response() {
             vc -> vs snmp1 getnext community "public" oid "1.3.6.1.2.1.1.1.0"
             vc -> vs snmp1 set community "private" varbind 1.3.6.1.2.1.1.5.0 string "test-host"
             vc <- vs snmp1 response community "public" varbind 1.3.6.1.2.1.1.1.0 string "Linux"
-        } compile { v1_non_trap(v1p_cli, v1p_srv) }"#;
+        } capture { v1_non_trap(v1p_cli, v1p_srv) }"#;
 
     let v1p_prog = parse_program(v1_pdus_script).expect("Parsing SNMP1 non-trap PDUs failed");
     let stmts = &v1p_prog.flows[0].statements;
@@ -1262,7 +1262,7 @@ fn test_snmp1_reject_getbulk_and_inform() {
         host rj_c1 { ip 10.40.0.1 }
         host rj_s1 { ip 10.40.0.2 }
         flow rj_f1(c, s) { c -> s snmp1 getbulk community "public" nonrepeaters 0 maxrepetitions 10 }
-        compile { rj_f1(rj_c1, rj_s1) }"#;
+        capture { rj_f1(rj_c1, rj_s1) }"#;
     let bulk_rejected = match parse_program(script_bulk) {
         Ok(prog) => build_snmp1_payload(&prog.flows[0].statements[0], src_ip).is_err(),
         Err(_) => true,
@@ -1274,7 +1274,7 @@ fn test_snmp1_reject_getbulk_and_inform() {
         host rj_c2 { ip 10.40.1.1 }
         host rj_s2 { ip 10.40.1.2 }
         flow rj_f2(c, s) { c -> s snmp1 inform community "public" oid "1.3.6.1.6.3.1.1.5.1" }
-        compile { rj_f2(rj_c2, rj_s2) }"#;
+        capture { rj_f2(rj_c2, rj_s2) }"#;
     let inform_rejected = match parse_program(script_inform) {
         Ok(prog) => build_snmp1_payload(&prog.flows[0].statements[0], src_ip).is_err(),
         Err(_) => true,
@@ -1290,7 +1290,7 @@ fn test_snmp1_nullval_support() {
         host nv_c { ip 10.41.0.1 }
         host nv_s { ip 10.41.0.2 }
         flow nv_flow(nc, ns) { nc -> ns snmp1 get community "public" varbind 1.3.6.1.2.1.1.1.0 null }
-        compile { nv_flow(nv_c, nv_s) }"#;
+        capture { nv_flow(nv_c, nv_s) }"#;
 
     let prog = parse_program(null_script).expect("NULL in SNMP1 varbind should parse cleanly");
     let stmt = &prog.flows[0].statements[0];
@@ -1308,7 +1308,7 @@ fn test_rfc3584_snmp1_ipv6_agent_addr_default() {
         host nms_v6_def { ip 2001:db8:42::2 }
         flow v6_def_flow(av6, nv6) {
             av6 -> nv6 snmp1 trap community "public" oid "1.3.6.1.6.3.1.1.5.1" sysuptime 100
-        } compile { v6_def_flow(agent_v6_def, nms_v6_def) }"#;
+        } capture { v6_def_flow(agent_v6_def, nms_v6_def) }"#;
 
     let program = parse_program(v6_def_script).expect("IPv6 HOST parsing failed");
     let v6_addr = IpAddr::V6("2001:db8:42::1".parse().unwrap());
@@ -1330,7 +1330,7 @@ fn test_rfc3584_snmp1_ipv6_agentip_override() {
         host nms_v6_ovr { ip 2001:db8:43::2 }
         flow v6_ovr_flow(avo, nvo) {
             avo -> nvo snmp1 trap agentip 192.0.2.1 community "public" oid "1.3.6.1.6.3.1.1.5.1" sysuptime 100
-        } compile { v6_ovr_flow(agent_v6_ovr, nms_v6_ovr) }"#;
+        } capture { v6_ovr_flow(agent_v6_ovr, nms_v6_ovr) }"#;
 
     let program = parse_program(v6_ovr_script).expect("IPv6 AGENTIP parsing failed");
     let v6_addr = IpAddr::V6("2001:db8:43::1".parse().unwrap());
@@ -1351,7 +1351,7 @@ fn test_rfc4001_ipv6_varbind_ipval() {
         host ipv_nm { ip 10.44.0.2 }
         flow ipval_mix_flow(ia, inm) {
             ia -> inm snmp2 trap community "public" varbind 1.3.6.1.2.1.4.34.1.3.1.4.192.0.2.1 ipval 192.0.2.1 varbind 1.3.6.1.2.1.4.34.1.3.2.16.32.1.13.184.0.0.0.0.0.0.0.0.0.0.0.1 ipval 2001:db8::1
-        } compile { ipval_mix_flow(ipv_ag, ipv_nm) }"#;
+        } capture { ipval_mix_flow(ipv_ag, ipv_nm) }"#;
 
     let program = parse_program(ipval_script).expect("IPv6 IPVAL parsing failed");
     let stmt = &program.flows[0].statements[0];
@@ -1374,14 +1374,14 @@ fn test_snmpv3_usm_password_and_empty_key_safety() {
         host usm_nm { ip 10.45.0.2 }
         flow usm_empty_pwd(ua, un) {
             ua -> un snmp3 trap user "admin" auth md5 ""
-        } compile { usm_empty_pwd(usm_ag, usm_nm) }"#;
+        } capture { usm_empty_pwd(usm_ag, usm_nm) }"#;
 
     assert!(
         parse_program(empty_pwd_script).is_err(),
         "USM empty password script must fail static semantic validation"
     );
     let mut valid_prog = parse_program(
-        "host usm_ag { ip 10.45.0.1 }\nhost usm_nm { ip 10.45.0.2 }\nflow f(ua, un) { ua -> un snmp3 trap user \"admin\" auth md5 \"validpass123\" }\ncompile { f(usm_ag, usm_nm) }\n",
+        "host usm_ag { ip 10.45.0.1 }\nhost usm_nm { ip 10.45.0.2 }\nflow f(ua, un) { ua -> un snmp3 trap user \"admin\" auth md5 \"validpass123\" }\ncapture { f(usm_ag, usm_nm) }\n",
     )
     .expect("valid USM script must parse");
     valid_prog.flows[0].statements[0].auth = Some((SnmpAuthType::Md5, ""));
@@ -1409,7 +1409,7 @@ fn test_snmp_protocol_invariants() {
         ("set", 0xa3u8),
     ] {
         let snmp1_dsl = format!(
-            "host s1_mgr {{ ip 10.2.0.1 }}\nhost s1_ag {{ ip 10.2.0.2 }}\nflow snmp_test(m, a) {{ m -> a snmp1 {pdu_name} oid \"1.3.6.1.2.1.1.1.0\" }}\ncompile {{ snmp_test(s1_mgr, s1_ag) }}"
+            "host s1_mgr {{ ip 10.2.0.1 }}\nhost s1_ag {{ ip 10.2.0.2 }}\nflow snmp_test(m, a) {{ m -> a snmp1 {pdu_name} oid \"1.3.6.1.2.1.1.1.0\" }}\ncapture {{ snmp_test(s1_mgr, s1_ag) }}"
         );
         let packets = compile_raw_frames(&snmp1_dsl);
         assert!(packets[0][42..].contains(&expected_tag));
@@ -1419,7 +1419,7 @@ fn test_snmp_protocol_invariants() {
         host nv_mgr { ip 10.3.0.1 }
         host nv_agent { ip 10.3.0.2 }
         flow snmp_null(m, a) { m -> a snmp1 get varbind "1.3.6.1.2.1.1.1.0" nullval }
-        compile { snmp_null(nv_mgr, nv_agent) }"#;
+        capture { snmp_null(nv_mgr, nv_agent) }"#;
     let null_packets = compile_raw_frames(nullval_dsl);
     assert!(null_packets[0][42..].windows(2).any(|w| w == [0x05, 0x00]));
 
@@ -1427,7 +1427,7 @@ fn test_snmp_protocol_invariants() {
         host srv_v6 { ip 2001:db8::1 }
         host nms_v6 { ip 2001:db8::2 }
         flow trap_v6(s, n) { s -> n snmp1 trap }
-        compile { trap_v6(srv_v6, nms_v6) }"#;
+        capture { trap_v6(srv_v6, nms_v6) }"#;
     let ipv6_packets = compile_raw_frames(rfc3584_dsl);
     assert!(
         ipv6_packets[0][62..]
@@ -1439,7 +1439,7 @@ fn test_snmp_protocol_invariants() {
         host v6_mgr { ip 10.4.0.1 }
         host v6_ag { ip 10.4.0.2 }
         flow ipval_v6(m, a) { m -> a snmp2 get varbind "1.3.6.1.2.1.1.1.0" ipval 2001:db8::1234 }
-        compile { ipval_v6(v6_mgr, v6_ag) }"#;
+        capture { ipval_v6(v6_mgr, v6_ag) }"#;
     let ipval_packets = compile_raw_frames(rfc4001_dsl);
     assert!(ipval_packets[0][42..].windows(2).any(|w| w == [0x04, 0x10]));
 }
@@ -1449,7 +1449,7 @@ fn test_snmp_protocol_invariants() {
 fn test_snmp_rejects_invalid_single_arc_and_bad_root_oids() {
     for bad_oid in ["1", "3.1", "1.45"] {
         let frasm = format!(
-            "host mgr {{ ip 10.93.0.1 mac 00:11:22:00:93:01 }}\nhost agt {{ ip 10.93.0.2 mac 00:11:22:00:93:02 }}\nflow bad_snmp(a, b) {{ a -> b snmp2 get oid {bad_oid} wait 1ms }}\ncompile {{ bad_snmp(mgr, agt) }}"
+            "host mgr {{ ip 10.93.0.1 mac 00:11:22:00:93:01 }}\nhost agt {{ ip 10.93.0.2 mac 00:11:22:00:93:02 }}\nflow bad_snmp(a, b) {{ a -> b snmp2 get oid {bad_oid} wait 1ms }}\ncapture {{ bad_snmp(mgr, agt) }}"
         );
         let rejected = parse_program(&frasm).map_or(true, |prog| compile_program(&prog).is_err());
         assert!(rejected, "OID {bad_oid} must be rejected without panicking");
@@ -1477,7 +1477,7 @@ fn test_dhcpv6_solicit_advertise_ports_and_duid_ll() {
             c -> s dhcp discover xid 0x44556677 chaddr 00:aa:bb:cc:dd:01 wait 1ms
             c <- s dhcp offer xid 0x44556677 yiaddr 10.10.1.50 wait 1ms
         }
-        compile {
+        capture {
             dhcp6_exchange(v6_cli, v6_srv)
             dhcp4_exchange(v4_cli, v4_srv)
         }
@@ -1526,7 +1526,7 @@ fn test_mdns_multicast_ipv4_and_ipv6_dest_and_mac() {
             a -> b mdns query qname "_http._tcp.local" wait 1ms
             a <- b mdns response qname "_http._tcp.local" rdata "192.168.50.10" wait 1ms
         }
-        compile {
+        capture {
             mdns_cast(apple_v4, peer_v4)
             mdns_cast(apple_v6, peer_v6)
         }
@@ -1573,7 +1573,7 @@ fn test_ptp_event_vs_general_sequential_port_routing_and_payload_len() {
             m -> s ptp delayresp domain 1 seqid 11 wait 1ms
             m -> s ptp announce domain 1 seqid 12 payload "ptp_ext" wait 1ms
         }
-        compile { ptp_sync_cycle(gm_clock, slave_clock) }
+        capture { ptp_sync_cycle(gm_clock, slave_clock) }
     "#,
     );
     assert_eq!(ptp_frames.len(), 5);
@@ -1615,7 +1615,7 @@ fn test_radius_auth_vs_accounting_sequential_ports_and_ipv6_avps() {
         flow radius_v6_flow(c, s) {
             c -> s radius accessrequest id 20 user "bob" nasip 2001:db8::1 framedip 2001:db8::2 wait 1ms
         }
-        compile {
+        capture {
             radius_v4_flow(nas_v4, aaa_v4)
             radius_v6_flow(nas_v6, aaa_v6)
         }
@@ -1677,7 +1677,7 @@ fn test_quic_long_and_short_headers_token_and_2byte_varint_len() {
             s -> c quic retry version 1 dcid 0x55667788 scid 0x11223344 token "srv_tok" wait 1ms
             c -> s quic short dcid 0x11223344 pktnum 8 payload "1rtt" wait 1ms
         }
-        compile { quic_all(q_cli, q_srv) }
+        capture { quic_all(q_cli, q_srv) }
     "#,
     );
     assert_eq!(quic_frames.len(), 5);
@@ -1706,7 +1706,7 @@ fn test_ipfix_and_sflow_datagram_lengths_and_headers() {
             e -> c ipfix domainid 100 packets 5 octets 500 payload "extra_ie" wait 1ms
             e -> c sflow agentip 10.20.30.40 subagentid 3 seq 12 uptime 9000 samples 1 wait 1ms
         }
-        compile { telemetry_flow(exporter, collector) }
+        capture { telemetry_flow(exporter, collector) }
     "#,
     );
     let (_, dport_ipfix, ipfix) = ipv4_udp_parts(&tel_frames[0]);
@@ -1765,7 +1765,7 @@ fn test_ldap_kerberos_nfs_and_s7comm_wire_structures() {
             s -> c s7comm rosctr "ack" pduref 5 wait 1ms
             s -> c s7comm rosctr "ackdata" pduref 6 wait 1ms
         }
-        compile { enterprise_flow(app_cli, app_srv) }
+        capture { enterprise_flow(app_cli, app_srv) }
     "#,
     );
     assert_eq!(ent_frames.len(), 15);
@@ -1846,7 +1846,7 @@ fn test_l7_web_voip_remote_and_security_wired_fields() {
             c -> s whois query domain "example.org" wait 1ms
             s -> c whois response domain "example.org" registrar "ICANN-Reg" wait 1ms
         }
-        compile { web_sec_flow(web_c, web_s) }
+        capture { web_sec_flow(web_c, web_s) }
     "#,
     );
     assert_eq!(web_frames.len(), 20);
@@ -1993,7 +1993,7 @@ fn test_l7_messaging_industrial_and_database_wired_fields() {
             c -> s smb status 0xC0000022 share "\\\\filesrv\\public" wait 1ms
             c -> s smb status 0 filename "report.pdf" wait 1ms
         }
-        compile { ot_db_flow(ot_cli, ot_srv) }
+        capture { ot_db_flow(ot_cli, ot_srv) }
     "#,
     );
     assert_eq!(ot_frames.len(), 33);
@@ -2051,7 +2051,7 @@ fn test_l7_messaging_industrial_and_database_wired_fields() {
     assert_eq!(&mc_bin[16..24], &987_654_321u64.to_be_bytes());
 
     let mc_opcode_frames = compile_raw_frames(
-        "host mc_c { ip 10.96.1.1 }\nhost mc_s { ip 10.96.1.2 }\nflow mc_f(a, b) { a -> b memcached opcode 2 key \"k_op\" }\ncompile { mc_f(mc_c, mc_s) }",
+        "host mc_c { ip 10.96.1.1 }\nhost mc_s { ip 10.96.1.2 }\nflow mc_f(a, b) { a -> b memcached opcode 2 key \"k_op\" }\ncapture { mc_f(mc_c, mc_s) }",
     );
     assert_eq!(&ipv4_tcp_parts(&mc_opcode_frames[0]).2[0..2], &[0x80, 0x02]);
 
@@ -2141,7 +2141,7 @@ fn test_v31_ikev2_tacacs_snmp_report_http2_and_strict_diagnostics() {
         r#"
         host c { ip 10.91.0.1 mac 00:1c:73:91:00:01 }
         host s { ip 10.91.0.2 mac 00:1c:73:91:00:02 }
-        compile {
+        capture {
             c -> s ikev2 exchange auth nextheader 47 msgid 1
             c -> s tacacs authen seq 3 sessionid 0x1234
             c -> s snmp2 report reqid 77 varbind 1.3.6.1.6.3.15.1.1.4.0 counter32 1
@@ -2174,11 +2174,11 @@ fn test_v31_ikev2_tacacs_snmp_report_http2_and_strict_diagnostics() {
     );
 
     let syn_err =
-        parse_program("host a { ip 10.0.0.1 }\ncompile { a -> a ttl 99999999999999999999 icmp }\n")
+        parse_program("host a { ip 10.0.0.1 }\ncapture { a -> a ttl 99999999999999999999 icmp }\n")
             .unwrap_err();
     assert!(syn_err.to_string().starts_with("syntax error:"));
     let nop_err = parse_program(
-        "host c { ip 10.0.0.1 }\nhost s { ip 10.0.0.2 }\ncompile { c -> s udp nop }\n",
+        "host c { ip 10.0.0.1 }\nhost s { ip 10.0.0.2 }\ncapture { c -> s udp nop }\n",
     )
     .unwrap_err();
     let nop_msg = nop_err.to_string();
@@ -2190,38 +2190,38 @@ fn test_v31_ikev2_tacacs_snmp_report_http2_and_strict_diagnostics() {
             && nop_msg.contains("unexpected modifier 'nop' for protocol 'udp'")
     );
     let global_flow_frames = compile_raw_frames(
-        "host c { ip 10.0.0.1 }\nhost s { ip 10.0.0.2 }\nflow f(a) { a -> s udp }\ncompile { f(c) }",
+        "host c { ip 10.0.0.1 }\nhost s { ip 10.0.0.2 }\nflow f(a) { a -> s udp }\ncapture { f(c) }",
     );
     assert_eq!(global_flow_frames.len(), 1);
     assert_eq!(&global_flow_frames[0][30..34], &[10, 0, 0, 2]);
     let syn_id_err = parse_program(
-        "host c { ip 10.0.0.1 }\nhost s { ip 10.0.0.2 }\ncompile { c -> s icmp id 70000 }\n",
+        "host c { ip 10.0.0.1 }\nhost s { ip 10.0.0.2 }\ncapture { c -> s icmp id 70000 }\n",
     )
     .unwrap_err();
     assert!(syn_id_err.to_string().contains("out of range (0..=65535)"));
     for (bad, needle) in [
         (
-            "host c { ip 10.0.0.1 }\nhost s { ip 10.0.0.2 }\nflow f(a) { a -> missing_host udp }\ncompile { f(c) }",
+            "host c { ip 10.0.0.1 }\nhost s { ip 10.0.0.2 }\nflow f(a) { a -> missing_host udp }\ncapture { f(c) }",
             "Unknown callee endpoint 'missing_host' in flow 'f'",
         ),
         (
-            "host c { ip 10.0.0.1 }\nhost s { ip 10.0.0.2 }\ncompile { c -> s ssh transport udp }",
+            "host c { ip 10.0.0.1 }\nhost s { ip 10.0.0.2 }\ncapture { c -> s ssh transport udp }",
             "'transport' is only supported",
         ),
         (
-            "host c { ip 10.0.0.1 }\nhost s { ip 10.0.0.2 }\ncompile { c -> s dns qname \"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa.com\" }",
+            "host c { ip 10.0.0.1 }\nhost s { ip 10.0.0.2 }\ncapture { c -> s dns qname \"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa.com\" }",
             "63 octets",
         ),
         (
-            "host c { ip 10.0.0.1 }\nhost s { ip 10.0.0.2 }\ncompile { c -> s snmp3 get engineid \"xyz\" }",
+            "host c { ip 10.0.0.1 }\nhost s { ip 10.0.0.2 }\ncapture { c -> s snmp3 get engineid \"xyz\" }",
             "even-length hexadecimal",
         ),
         (
-            "host c { ip 10.0.0.1 }\nhost s { ip 10.0.0.2 }\ncompile { c -> s icmp code 300 }",
+            "host c { ip 10.0.0.1 }\nhost s { ip 10.0.0.2 }\ncapture { c -> s icmp code 300 }",
             "out of range",
         ),
         (
-            "host c { ip 10.0.0.1 }\nhost s { ip 10.0.0.2 }\ncompile { c -> s icmp type 300 }",
+            "host c { ip 10.0.0.1 }\nhost s { ip 10.0.0.2 }\ncapture { c -> s icmp type 300 }",
             "out of range",
         ),
     ] {
@@ -2240,7 +2240,7 @@ fn test_udp_client_port_isolation_and_reverse_roundtrip() {
     let src = r#"
         host c { ip 10.97.0.1 mac 00:50:56:97:00:01 }
         host s { ip 10.97.0.2 mac 00:50:56:97:00:02 }
-        compile {
+        capture {
             c -> s dhcp discover xid 0x11223344
             c <- s dhcp offer xid 0x11223344 yiaddr 10.97.0.1
             c -> s ntp
@@ -2274,14 +2274,14 @@ fn test_udp_client_port_isolation_and_reverse_roundtrip() {
             ipv4_udp_parts(&orig_frames[2].0).0,
             ipv4_udp_parts(&orig_frames[2].0).1
         ),
-        (12345, 123)
+        (49152, 123)
     );
     assert_eq!(
         (
             ipv4_udp_parts(&orig_frames[3].0).0,
             ipv4_udp_parts(&orig_frames[3].0).1
         ),
-        (12345, 5353)
+        (49152, 5353)
     );
     assert_eq!(
         (
@@ -2295,7 +2295,7 @@ fn test_udp_client_port_isolation_and_reverse_roundtrip() {
             ipv4_udp_parts(&orig_frames[5].0).0,
             ipv4_udp_parts(&orig_frames[5].0).1
         ),
-        (12345, 53)
+        (49152, 53)
     );
     assert_eq!(
         (
@@ -2323,7 +2323,7 @@ fn test_udp_client_port_isolation_and_reverse_roundtrip() {
         r#"
         host c6 { ip 2001:db8:97::1 mac 00:50:56:97:06:01 }
         host s6 { ip 2001:db8:97::2 mac 00:50:56:97:06:02 }
-        compile {
+        capture {
             c6 -> s6 dhcp solicit xid 0x223344
             c6 <- s6 dhcp advertise xid 0x223344
             c6 -> s6 ntp
@@ -2350,7 +2350,7 @@ fn test_udp_client_port_isolation_and_reverse_roundtrip() {
             ipv6_udp_parts(&v6_frames[2]).0,
             ipv6_udp_parts(&v6_frames[2]).1
         ),
-        (12345, 123)
+        (49152, 123)
     );
 
     assert_pcap_and_pcapng_roundtrip("udp_client_port_isolation", src, false, true);
@@ -2364,7 +2364,7 @@ fn test_key_new_l2_l3_l7_wire_encoding_and_dissection() {
     let l2_wire_src = r#"
         host p1 { ip 10.95.0.1 mac 00:11:22:33:44:01 }
         host p2 { ip 10.95.0.2 mac 00:11:22:33:44:02 }
-        compile {
+        capture {
             p1 -> p2 profinet
             p1 -> p2 profinet transport udp service "connect"
             p1 -> p2 ethercat
@@ -2409,7 +2409,7 @@ fn test_key_new_l2_l3_l7_wire_encoding_and_dissection() {
         host mcast4 { ip 0.0.0.0 }
         host v6a { ip 2001:db8:96::1 mac 00:11:22:33:44:11 }
         host v6b { ip 2001:db8:96::2 mac 00:11:22:33:44:12 }
-        compile {
+        capture {
             r1 -> r2 ipip v4
             r1 -> r2 ipip v6
             r1 -> r2 l2tp v3
@@ -2453,7 +2453,7 @@ fn test_key_new_l2_l3_l7_wire_encoding_and_dissection() {
         host any4 { ip 0.0.0.0 }
         host a6 { ip 2001:db8:97::1 mac 00:11:22:33:44:11 }
         host any6 { ip :: }
-        compile {
+        capture {
             a4 -> b4 ngap ngsetuprequest
             a4 -> b4 s1ap s1setuprequest
             a4 -> b4 diameter transport sctp cer
@@ -2590,7 +2590,7 @@ fn test_wave1_l7_zabbix_dtls_icap_ocsp_portmap_bittorrent() {
     let l7_v4_src = r#"
         host c { ip 10.70.0.1 mac 00:11:22:33:44:01 }
         host s { ip 10.70.0.2 mac 00:11:22:33:44:02 }
-        compile {
+        capture {
             c -> s zabbix request key "system.uname"
             c <- s zabbix response value "Linux"
             c -> s zabbix activechecks hostname "edge-fw-01"
@@ -2693,7 +2693,7 @@ fn test_wave1_l7_zabbix_dtls_icap_ocsp_portmap_bittorrent() {
     let l7_v6_src = r#"
         host c { ip 2001:db8:70::1 mac 00:11:22:33:44:01 }
         host s { ip 2001:db8:70::2 mac 00:11:22:33:44:02 }
-        compile {
+        capture {
             c -> s zabbix senderdata hostname "v6-node" key "net.if.in" value "42"
             c -> s dtls clienthello sni "v6.dtls.local"
             c -> s icap options service "v6scan"
@@ -2711,7 +2711,7 @@ fn test_universal_transport_dccp_and_udplite_across_l7_protocols() {
     let universal_src = r#"
         host c { ip 10.80.0.1 mac 00:11:22:33:44:01 }
         host s { ip 10.80.0.2 mac 00:11:22:33:44:02 }
-        compile {
+        capture {
             c -> s dns query transport dccp txid 0x1010 qname "dccp.example" qtype "a"
             c -> s dns query transport dccp seq 42 txid 0x1011 qname "dccpseq.example" qtype "aaaa"
             c -> s dns query transport udplite txid 0x2020 qname "ulite.example" qtype "a"
@@ -2771,7 +2771,7 @@ fn test_universal_transport_dccp_and_udplite_across_l7_protocols() {
     let universal_v6_src = r#"
         host c { ip 2001:db8:80::1 mac 00:11:22:33:44:01 }
         host s { ip 2001:db8:80::2 mac 00:11:22:33:44:02 }
-        compile {
+        capture {
             c -> s dns query transport dccp qname "v6.dccp.example"
             c -> s dtls clienthello transport udplite sni "v6.ul.local"
             c -> s ngap initialuemessage transport dccp amfueid 5 ranueid 6
@@ -2795,7 +2795,7 @@ fn test_wave2_4_l7_ports_wire_precedence_and_native_sctp() {
     let src = r#"
         host c { ip 10.2.0.1 mac 00:11:22:33:44:01 }
         host s { ip 10.2.0.2 mac 00:11:22:33:44:02 }
-        compile {
+        capture {
             c -> s ams write response indexgroup 0x4020 indexoffset 12 invokeid 9 wait 1ms
             c -> s rtps heartbeat guidprefix "0102030405060708090a0b0c" seqnum 5 wait 1ms
             c -> s dlms getrequest obis "1.0.1.8.0.255" wait 1ms
@@ -2883,7 +2883,7 @@ fn test_wave2_4_l7_ports_wire_precedence_and_native_sctp() {
     }
 
     let (cql_frames, _, _) = compile_with_ladders(
-        "host c { ip 10.0.0.1 }\nhost s { ip 10.0.0.2 }\ncompile { c -> s cql query }",
+        "host c { ip 10.0.0.1 }\nhost s { ip 10.0.0.2 }\ncapture { c -> s cql query }",
     );
     assert_eq!(ipv4_transport_parts(&cql_frames[0].0).3[4], 0x07);
 
@@ -2896,7 +2896,7 @@ fn test_waves2_4_upgrades_and_transport_overrides() {
     let src = r#"
         host c { ip 10.3.0.1 mac 00:11:22:33:44:01 }
         host s { ip 10.3.0.2 mac 00:11:22:33:44:02 }
-        compile {
+        capture {
             c -> s socks version 4 connect addr "198.51.100.7" targetport 8080 user "ops" wait 1ms
             c -> s socks version 4 connect addr "api.internal" targetport 443 user "ops" wait 1ms
             c -> s radius coarequest id 9 user "alice" nasip 10.1.1.1 wait 1ms
@@ -2952,7 +2952,7 @@ fn test_sanitization_l7_modifiers_and_c1222_acse_wire_roundtrip() {
     let src = r#"
         host cli { ip 10.44.0.10 mac 00:11:22:33:44:10 }
         host srv { ip 10.44.0.20 mac 00:11:22:33:44:20 }
-        compile {
+        capture {
             cli -> srv c1222 read tableid 1 wait 1ms
             cli <- srv dns response txid 0x4242 flags 0x8580 qname "ns1.corp.example" qtype "a" rdata "10.44.0.53" wait 1ms
             cli -> srv mdns response flags 0x8400 qname "printer.local" qtype "a" rdata "10.44.0.60" wait 1ms

@@ -1,6 +1,6 @@
 {
   "title": "FrameAssembly AI Dataset",
-  "subtitle": "55K verified .frasm, ChatML, PCAPNG, DPO, edit, hex, RLVR & eval rows",
+  "subtitle": "60K verified .frasm, ChatML, PCAPNG, DPO, edit, hex, RLVR & eval rows",
   "id": "stevewinschel/frameassembly-ai-dataset",
   "licenses": [
     {

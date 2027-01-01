@@ -1,7 +1,231 @@
 {
-  "schema_version": "1.0",
+  "schema_version": "1.1",
   "frameassembly_version": "4.0.0",
-  "release_date": "2026-12-31",
+  "release_date": "2027-01-01",
+  "prelude_flow_count": 16,
+  "prelude_flows": [
+    {
+      "name": "arpresolve",
+      "module": "arp",
+      "signature": "arpresolve(c, s)",
+      "params": [{"name": "c", "type": "ipv4"}, {"name": "s", "type": "ipv4"}],
+      "emitted_packets": 2,
+      "summary": "RFC 826 IPv4 ARP request and reply exchange between two IPv4 hosts."
+    },
+    {
+      "name": "dhcpdora",
+      "module": "dhcp",
+      "signature": "dhcpdora(c, s, ipv4 offeredip, netmask mask)",
+      "params": [{"name": "c", "type": "ipv4"}, {"name": "s", "type": "ipv4"}, {"name": "offeredip", "type": "ipv4"}, {"name": "mask", "type": "netmask"}],
+      "emitted_packets": 4,
+      "summary": "RFC 2131 DHCPv4 Discover/Offer/Request/Ack lease exchange with pre-lease broadcast."
+    },
+    {
+      "name": "dhcpsarr",
+      "module": "dhcp",
+      "signature": "dhcpsarr(c, s, ipv6 offeredip)",
+      "params": [{"name": "c", "type": "ipv6"}, {"name": "s", "type": "ipv6"}, {"name": "offeredip", "type": "ipv6"}],
+      "emitted_packets": 4,
+      "summary": "RFC 8415 DHCPv6 Solicit/Advertise/Request/Reply exchange to ff02::1:2."
+    },
+    {
+      "name": "dnslookup4",
+      "module": "dns",
+      "signature": "dnslookup4(c, s, string name, ipv4 answer)",
+      "params": [{"name": "c", "type": "host"}, {"name": "s", "type": "host"}, {"name": "name", "type": "string"}, {"name": "answer", "type": "ipv4"}],
+      "emitted_packets": 2,
+      "summary": "RFC 1035 DNS A query and response pair with correlated txid 0x1234."
+    },
+    {
+      "name": "dnslookup6",
+      "module": "dns",
+      "signature": "dnslookup6(c, s, string name, ipv6 answer)",
+      "params": [{"name": "c", "type": "host"}, {"name": "s", "type": "host"}, {"name": "name", "type": "string"}, {"name": "answer", "type": "ipv6"}],
+      "emitted_packets": 2,
+      "summary": "RFC 3596 DNS AAAA query and response pair with correlated txid 0x1234."
+    },
+    {
+      "name": "ndpresolve",
+      "module": "ndp",
+      "signature": "ndpresolve(c, s)",
+      "params": [{"name": "c", "type": "ipv6"}, {"name": "s", "type": "ipv6"}],
+      "emitted_packets": 2,
+      "summary": "RFC 4861 IPv6 Neighbor Solicitation (solicited-node multicast) and Advertisement."
+    },
+    {
+      "name": "ping",
+      "module": "icmp",
+      "signature": "ping(c, s)",
+      "params": [{"name": "c", "type": "host"}, {"name": "s", "type": "host"}],
+      "emitted_packets": 2,
+      "summary": "Dual-stack RFC 792 ICMPv4 / RFC 4443 ICMPv6 Echo Request and Echo Reply pair."
+    },
+    {
+      "name": "quichandshake",
+      "module": "quic",
+      "signature": "quichandshake(c, s, port sport, port dport, string sni)",
+      "params": [{"name": "c", "type": "host"}, {"name": "s", "type": "host"}, {"name": "sport", "type": "port"}, {"name": "dport", "type": "port"}, {"name": "sni", "type": "string"}],
+      "emitted_packets": 2,
+      "summary": "RFC 9000 QUIC v1 Initial ClientHello (with SNI) and ServerHello with swapped CIDs."
+    },
+    {
+      "name": "sctpclose",
+      "module": "sctp",
+      "signature": "sctpclose(a, b, port sport, port dport)",
+      "params": [{"name": "a", "type": "host"}, {"name": "b", "type": "host"}, {"name": "sport", "type": "port"}, {"name": "dport", "type": "port"}],
+      "emitted_packets": 3,
+      "summary": "RFC 9260 3-step graceful SCTP shutdown (SHUTDOWN, SHUTDOWN-ACK, SHUTDOWN-COMPLETE)."
+    },
+    {
+      "name": "sctphandshake",
+      "module": "sctp",
+      "signature": "sctphandshake(c, s, port sport, port dport)",
+      "params": [{"name": "c", "type": "host"}, {"name": "s", "type": "host"}, {"name": "sport", "type": "port"}, {"name": "dport", "type": "port"}],
+      "emitted_packets": 4,
+      "summary": "RFC 9260 4-way SCTP setup (INIT, INIT-ACK, COOKIE-ECHO, COOKIE-ACK) with vtag 0x12345678."
+    },
+    {
+      "name": "sshhandshake",
+      "module": "ssh",
+      "signature": "sshhandshake(c, s, port sport, port dport)",
+      "params": [{"name": "c", "type": "host"}, {"name": "s", "type": "host"}, {"name": "sport", "type": "port"}, {"name": "dport", "type": "port"}],
+      "emitted_packets": 6,
+      "summary": "RFC 4253 SSH-2.0 banners, KEXINIT, and NEWKEYS exchange in both directions."
+    },
+    {
+      "name": "tcpclose",
+      "module": "tcp",
+      "signature": "tcpclose(a, b, port sport, port dport)",
+      "params": [{"name": "a", "type": "host"}, {"name": "b", "type": "host"}, {"name": "sport", "type": "port"}, {"name": "dport", "type": "port"}],
+      "emitted_packets": 3,
+      "summary": "RFC 9293 graceful TCP teardown (FIN-ACK, FIN-ACK, ACK) with explicit directions."
+    },
+    {
+      "name": "tcphandshake",
+      "module": "tcp",
+      "signature": "tcphandshake(c, s, port sport, port dport)",
+      "params": [{"name": "c", "type": "host"}, {"name": "s", "type": "host"}, {"name": "sport", "type": "port"}, {"name": "dport", "type": "port"}],
+      "emitted_packets": 3,
+      "summary": "RFC 9293 3-way TCP handshake (SYN, SYN-ACK, ACK) on explicit (sport, dport)."
+    },
+    {
+      "name": "tcpreset",
+      "module": "tcp",
+      "signature": "tcpreset(a, b, port sport, port dport)",
+      "params": [{"name": "a", "type": "host"}, {"name": "b", "type": "host"}, {"name": "sport", "type": "port"}, {"name": "dport", "type": "port"}],
+      "emitted_packets": 1,
+      "summary": "RFC 9293 abrupt TCP teardown sending a single RST-ACK from a:sport to b:dport."
+    },
+    {
+      "name": "tcpsend",
+      "module": "tcp",
+      "signature": "tcpsend(a, b, port sport, port dport, string data)",
+      "params": [{"name": "a", "type": "host"}, {"name": "b", "type": "host"}, {"name": "sport", "type": "port"}, {"name": "dport", "type": "port"}, {"name": "data", "type": "string"}],
+      "emitted_packets": 2,
+      "summary": "RFC 9293 TCP PSH-ACK segment carrying string data followed by peer ACK."
+    },
+    {
+      "name": "tlshandshake",
+      "module": "tls",
+      "signature": "tlshandshake(c, s, port sport, port dport, string sni)",
+      "params": [{"name": "c", "type": "host"}, {"name": "s", "type": "host"}, {"name": "sport", "type": "port"}, {"name": "dport", "type": "port"}, {"name": "sni", "type": "string"}],
+      "emitted_packets": 4,
+      "summary": "RFC 8446 TLS 1.3 ClientHello (with SNI), ServerHello, and two encrypted appdata records."
+    }
+  ],
+  "datatype_count": 15,
+  "datatypes": [
+    {
+      "name": "host",
+      "allows_random": false,
+      "allows_range": false,
+      "summary": "Declared host identifier with IP, MAC, and L4 connection state."
+    },
+    {
+      "name": "protocol",
+      "allows_random": false,
+      "allows_range": false,
+      "summary": "Any of the 1,175 built-in protocol keywords for frame or transport slots."
+    },
+    {
+      "name": "ip",
+      "allows_random": true,
+      "allows_range": true,
+      "summary": "IPv4 or IPv6 literal, host reference (extracts IP), or same-family range."
+    },
+    {
+      "name": "ipv4",
+      "allows_random": true,
+      "allows_range": true,
+      "summary": "IPv4 literal, IPv4 host reference, random pool host, or IPv4 range."
+    },
+    {
+      "name": "ipv6",
+      "allows_random": true,
+      "allows_range": true,
+      "summary": "IPv6 literal, IPv6 host reference, random pool host, or IPv6 range."
+    },
+    {
+      "name": "cidr",
+      "allows_random": false,
+      "allows_range": false,
+      "summary": "Unquoted <ip>/<len> prefix with zero host bits."
+    },
+    {
+      "name": "netmask",
+      "allows_random": false,
+      "allows_range": false,
+      "summary": "Contiguous dotted IPv4 subnet mask such as 255.255.255.0."
+    },
+    {
+      "name": "mac",
+      "allows_random": true,
+      "allows_range": false,
+      "summary": "Colon, hyphen, or Cisco dot-quad Ethernet MAC address (random uses 02:xx:...)."
+    },
+    {
+      "name": "port",
+      "allows_random": true,
+      "allows_range": true,
+      "summary": "TCP/UDP/SCTP port number in 0..=65535 (random uses 49152..=65535 src / 1..=65535 dst)."
+    },
+    {
+      "name": "vlan",
+      "allows_random": true,
+      "allows_range": true,
+      "summary": "IEEE 802.1Q VLAN ID in 0..=4095 (random uses 1..=4094)."
+    },
+    {
+      "name": "duration",
+      "allows_random": true,
+      "allows_range": false,
+      "summary": "Inter-frame wait duration <u64><ns|us|ms|s|m|h|d> (renamed from time)."
+    },
+    {
+      "name": "int",
+      "allows_random": true,
+      "allows_range": true,
+      "summary": "Full-width decimal or 0x hexadecimal integer value or range."
+    },
+    {
+      "name": "string",
+      "allows_random": true,
+      "allows_range": false,
+      "summary": "Double-quoted text string literal (renamed from text)."
+    },
+    {
+      "name": "hex",
+      "allows_random": true,
+      "allows_range": false,
+      "summary": "Bare double-quoted hex bytes, hex \"...\", or 0x literal."
+    },
+    {
+      "name": "oid",
+      "allows_random": false,
+      "allows_range": false,
+      "summary": "Dotted SNMP object identifier such as 1.3.6.1.2.1.1.1.0."
+    }
+  ],
   "protocol_count": 1175,
   "protocols": [
     {
@@ -53,7 +277,7 @@
       "ipv6_only": false,
       "mctp_linux_sll2": false,
       "supported_transports": [],
-      "defaults": "IP proto `17`, `srcport` `12345`, `dstport` `80`, empty payload, valid RFC 768 UDP checksum (override via `srcport`, `dstport`, `payload`/`hexpayload`, `nochecksum`, or `badchecksum`).",
+      "defaults": "IP proto `17`, `srcport` `49152`, `dstport` `80`, empty payload, valid RFC 768 UDP checksum (override via `srcport`, `dstport`, `payload`/`hexpayload`, `nochecksum`, or `badchecksum`).",
       "modifiers": []
     },
     {

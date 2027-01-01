@@ -1,11 +1,12 @@
 //! Command-line entry point for the FrameAssembly network packet compiler.
 //!
-//! Compiling `.frasm` code to `.pcap` / `.pcapng` is the default root command, paired with three
-//! action subcommands (`show`, `reverse`, `update`) and built-in `clap` `-h`/`--help` and
+//! Compiling `.frasm` code to `.pcap` / `.pcapng` is the default root command, paired with four
+//! action subcommands (`new`, `show`, `reverse`, `update`) and built-in `clap` `-h`/`--help` and
 //! `-V`/`--version` flags:
-//! - `frameassembly <INPUT.frasm> [OUTPUT.pcap] [-o|--output <FILE>]`
-//! - `frameassembly show <INPUT>`
-//! - `frameassembly reverse [-c|--confidential] [--key <FILE>|--save-key <FILE>] <INPUT.pcap> [OUTPUT.frasm] [-o|--output <FILE>]`
+//! - `frameassembly <INPUT[.frasm]> [OUTPUT[.pcap]] [-o|--output <FILE>]`
+//! - `frameassembly new <FILE[.frasm]>`
+//! - `frameassembly show <INPUT[.frasm|.pcap|.pcapng]>`
+//! - `frameassembly reverse [-c|--confidential] [--key <FILE>|--save-key <FILE>] <INPUT[.pcap|.pcapng]> [OUTPUT[.frasm]] [-o|--output <FILE>]`
 //! - `frameassembly update`
 
 mod updater;
@@ -37,6 +38,26 @@ use std::path::{Path, PathBuf};
 
 /// Maximum keyfile byte size accepted by `reverse -c --key` (`4 KiB`).
 const MAX_KEYFILE_BYTES: u64 = 4096;
+
+/// Starter `.frasm` template written by `frameassembly new <FILE>`.
+const NEW_FILE_TEMPLATE: &str = "\
+// Documentation: https://frameassembly-lang.dev/learn
+
+config {
+    mtu 1500
+
+    defaults {
+        wait 10ms
+        ttl 64
+        srcport 49152
+        win 64240
+        ipid 0
+    }
+}
+
+capture {
+}
+";
 
 /// Flag instructing Windows `BCryptGenRandom` to use the system-preferred CSPRNG.
 #[cfg(windows)]
@@ -95,6 +116,155 @@ fn is_frasm_extension(path: &Path) -> bool {
     path.extension()
         .and_then(|ext| ext.to_str())
         .is_some_and(|ext| ext.eq_ignore_ascii_case("frasm"))
+}
+
+/// Returns `true` when `path` refers to the OS null sink device (`/dev/null` or Windows `NUL`).
+fn is_null_device(path: &Path) -> bool {
+    path == Path::new("/dev/null")
+        || path
+            .file_name()
+            .and_then(|name| name.to_str())
+            .is_some_and(|name| cfg!(windows) && name.eq_ignore_ascii_case("NUL"))
+}
+
+/// Returns `true` when `path`'s final extension matches any entry in `exts` (case-insensitive),
+/// preserving dotted stems such as `tls1.3` or `node_10.0.0.1`.
+fn has_known_ext(path: &Path, exts: &[&str]) -> bool {
+    path.extension()
+        .and_then(|ext| ext.to_str())
+        .is_some_and(|ext| {
+            exts.iter()
+                .any(|candidate| ext.eq_ignore_ascii_case(candidate))
+        })
+}
+
+/// Appends `.<ext>` to `path` without replacing any existing dot-separated stem suffix.
+fn append_extension(path: &Path, ext: &str) -> PathBuf {
+    let mut path_os = path.as_os_str().to_os_string();
+    path_os.push(".");
+    path_os.push(ext);
+    PathBuf::from(path_os)
+}
+
+/// Resolves `frameassembly new <FILE>`, appending `.frasm` unless already `.frasm` and rejecting
+/// `.pcap` / `.pcapng` capture extensions.
+fn resolve_new_path(path: &Path) -> Result<PathBuf> {
+    if is_capture_extension(path) {
+        return Err(miette::miette!(
+            "Refusing to create a .frasm template at capture path '{}'; specify a '.frasm' path instead",
+            sanitize_terminal_text(&path.display().to_string())
+        ));
+    }
+    if is_frasm_extension(path) {
+        Ok(path.to_path_buf())
+    } else {
+        Ok(append_extension(path, "frasm"))
+    }
+}
+
+/// Resolves a root compile `<INPUT>` path, appending `.frasm` only when no exact non-directory
+/// file exists and the path does not already carry a `.frasm`, `.pcap`, or `.pcapng` extension.
+fn resolve_compile_input(path: &Path) -> PathBuf {
+    if is_capture_extension(path) || (path.exists() && !path.is_dir()) {
+        return path.to_path_buf();
+    }
+    if !has_known_ext(path, &["frasm", "pcap", "pcapng"]) {
+        let candidate = append_extension(path, "frasm");
+        if candidate.exists() && !candidate.is_dir() {
+            return candidate;
+        }
+    }
+    path.to_path_buf()
+}
+
+/// Resolves a root compile `<OUTPUT>` path, appending `.pcap` unless already `.pcap`/`.pcapng`/`.frasm`
+/// or the OS null sink device.
+fn resolve_compile_output(path: &Path) -> PathBuf {
+    if is_null_device(path) || has_known_ext(path, &["frasm", "pcap", "pcapng"]) {
+        path.to_path_buf()
+    } else {
+        append_extension(path, "pcap")
+    }
+}
+
+/// Resolves a `reverse <INPUT>` path, probing `<INPUT>.pcap` and `<INPUT>.pcapng` when no exact
+/// file exists and failing closed if both exist.
+fn resolve_reverse_input(path: &Path) -> Result<PathBuf> {
+    if is_capture_extension(path) || (path.exists() && !path.is_dir()) {
+        return Ok(path.to_path_buf());
+    }
+    if !has_known_ext(path, &["pcap", "pcapng"]) {
+        let matches: Vec<PathBuf> = ["pcap", "pcapng"]
+            .into_iter()
+            .map(|ext| append_extension(path, ext))
+            .filter(|candidate| candidate.exists() && !candidate.is_dir())
+            .collect();
+        match matches.len() {
+            0 => return Ok(path.to_path_buf()),
+            1 => {
+                if let Some(only) = matches.into_iter().next() {
+                    return Ok(only);
+                }
+            }
+            _ => {
+                let listed = matches
+                    .iter()
+                    .map(|p| sanitize_terminal_text(&p.display().to_string()))
+                    .collect::<Vec<_>>()
+                    .join(", ");
+                return Err(miette::miette!(
+                    "Ambiguous capture input '{}': multiple matching files exist ({listed}). Specify the full filename with its extension.",
+                    sanitize_terminal_text(&path.display().to_string())
+                ));
+            }
+        }
+    }
+    Ok(path.to_path_buf())
+}
+
+/// Resolves a `reverse <OUTPUT>` path, appending `.frasm` unless already `.frasm`/`.pcap`/`.pcapng`
+/// or the OS null sink device.
+fn resolve_reverse_output(path: &Path) -> PathBuf {
+    if is_null_device(path) || has_known_ext(path, &["frasm", "pcap", "pcapng"]) {
+        path.to_path_buf()
+    } else {
+        append_extension(path, "frasm")
+    }
+}
+
+/// Resolves a `show <INPUT>` path, probing `.frasm`, `.pcap`, and `.pcapng` when no exact file
+/// exists and failing closed listing all candidates when 2 or more match.
+fn resolve_show_input(path: &Path) -> Result<PathBuf> {
+    if path.exists() && !path.is_dir() {
+        return Ok(path.to_path_buf());
+    }
+    if !has_known_ext(path, &["frasm", "pcap", "pcapng"]) {
+        let matches: Vec<PathBuf> = ["frasm", "pcap", "pcapng"]
+            .into_iter()
+            .map(|ext| append_extension(path, ext))
+            .filter(|candidate| candidate.exists() && !candidate.is_dir())
+            .collect();
+        match matches.len() {
+            0 => return Ok(path.to_path_buf()),
+            1 => {
+                if let Some(only) = matches.into_iter().next() {
+                    return Ok(only);
+                }
+            }
+            _ => {
+                let listed = matches
+                    .iter()
+                    .map(|p| sanitize_terminal_text(&p.display().to_string()))
+                    .collect::<Vec<_>>()
+                    .join(", ");
+                return Err(miette::miette!(
+                    "Ambiguous input '{}': multiple matching files exist ({listed}). Specify the full filename with its extension.",
+                    sanitize_terminal_text(&path.display().to_string())
+                ));
+            }
+        }
+    }
+    Ok(path.to_path_buf())
 }
 
 /// Strips control characters (preserving `\n` and `\t`) before terminal output.
@@ -476,7 +646,7 @@ fn build_cli() -> Command {
         .disable_help_subcommand(true)
         .about("Compile .frasm network traffic code to .pcap/.pcapng and reverse captures back to .frasm")
         .after_help(
-            "Examples:\n  frameassembly demo.frasm\n  frameassembly show demo.frasm\n  frameassembly reverse capture.pcap\n\nLearn & docs: https://frameassembly-lang.dev/learn\nFeedback & protocol requests: https://github.com/SteveWinschel/FrameAssembly/issues",
+            "Examples:\n  frameassembly new demo\n  frameassembly demo\n  frameassembly show demo.frasm\n  frameassembly reverse capture.pcap\n\nDocumentation: https://frameassembly-lang.dev/learn\nFeedback & protocol requests: https://github.com/SteveWinschel/FrameAssembly/issues",
         )
         .styles(CLI_STYLES)
         .subcommand_negates_reqs(true)
@@ -508,6 +678,19 @@ fn build_cli() -> Command {
                 .conflicts_with("output")
                 .value_hint(ValueHint::FilePath)
                 .value_parser(PathBufValueParser::new()),
+        )
+        .subcommand(
+            Command::new("new")
+                .about("Create a new starter .frasm file from the default template")
+                .arg(
+                    Arg::new("file")
+                        .value_name("FILE")
+                        .help("Path to the new .frasm file (appends .frasm if omitted)")
+                        .required(true)
+                        .index(1)
+                        .value_hint(ValueHint::FilePath)
+                        .value_parser(PathBufValueParser::new()),
+                ),
         )
         .subcommand(
             Command::new("show")
@@ -631,15 +814,50 @@ fn resolve_key_mode(
     }
 }
 
+/// Writes the default starter `.frasm` template to `target_path` without overwriting existing files.
+fn create_new_frasm_file(raw_path: &Path) -> Result<PathBuf> {
+    let target_path = resolve_new_path(raw_path)?;
+    let mut file = OpenOptions::new()
+        .write(true)
+        .create_new(true)
+        .open(&target_path)
+        .map_err(|err| {
+            let safe_path = sanitize_terminal_text(&target_path.display().to_string());
+            if err.kind() == io::ErrorKind::AlreadyExists {
+                miette::miette!("Refusing to overwrite existing file '{safe_path}'")
+            } else {
+                miette::miette!("Failed to create '{safe_path}': {err}")
+            }
+        })?;
+    file.write_all(NEW_FILE_TEMPLATE.as_bytes())
+        .into_diagnostic()?;
+    file.flush().into_diagnostic()?;
+    Ok(target_path)
+}
+
+/// Runs the `frameassembly new` subcommand.
+fn run_new(subcommand_matches: &mut clap::ArgMatches) -> Result<()> {
+    let raw_path = subcommand_matches
+        .remove_one::<PathBuf>("file")
+        .ok_or_else(|| miette::miette!("Missing destination .frasm file path"))?;
+    let created_path = create_new_frasm_file(&raw_path)?;
+    write_stdout_text(&format!(
+        "Created {}\n",
+        sanitize_terminal_text(&created_path.display().to_string())
+    ))
+}
+
 /// Runs the `frameassembly reverse` subcommand using unlimited 2-pass streaming.
 fn run_reverse(subcommand_matches: &mut clap::ArgMatches) -> Result<()> {
-    let input_path = subcommand_matches
+    let raw_input_path = subcommand_matches
         .remove_one::<PathBuf>("input")
         .ok_or_else(|| miette::miette!("Missing input .pcap / .pcapng file"))?;
+    let input_path = resolve_reverse_input(&raw_input_path)?;
     let flag_output = subcommand_matches.remove_one::<PathBuf>("output_flag");
     let positional_output = subcommand_matches.remove_one::<PathBuf>("output");
     let out_file = flag_output
         .or(positional_output)
+        .map(|p| resolve_reverse_output(&p))
         .unwrap_or_else(|| derive_default_output_path(&input_path, "frasm"));
     let confidential_mode = subcommand_matches.get_flag("confidential");
     let key_path = subcommand_matches.remove_one::<PathBuf>("key");
@@ -716,9 +934,10 @@ fn run_reverse(subcommand_matches: &mut clap::ArgMatches) -> Result<()> {
 
 /// Runs the `frameassembly show` subcommand using unlimited streaming with clean `BrokenPipe` exit.
 fn run_show(subcommand_matches: &mut clap::ArgMatches) -> Result<()> {
-    let file_path = subcommand_matches
+    let raw_file_path = subcommand_matches
         .remove_one::<PathBuf>("input")
         .ok_or_else(|| miette::miette!("Missing input .frasm or capture file"))?;
+    let file_path = resolve_show_input(&raw_file_path)?;
     let magic = peek_file_magic(&file_path)?;
     if is_capture_extension(&file_path) || is_capture_magic(&magic) {
         let stdout = io::stdout();
@@ -770,7 +989,7 @@ fn run_show(subcommand_matches: &mut clap::ArgMatches) -> Result<()> {
         }
         if stats.packet_count == 0 && !sink.broken_pipe {
             eprintln!(
-                "Warning: 0 packets emitted — check that 'compile {{ ... }}' invokes a flow or packet statement."
+                "Warning: 0 packets emitted — check that 'capture {{ ... }}' invokes a flow or packet statement."
             );
         }
         Ok(())
@@ -779,13 +998,15 @@ fn run_show(subcommand_matches: &mut clap::ArgMatches) -> Result<()> {
 
 /// Runs the default root compile command (`frameassembly <INPUT.frasm> [OUTPUT.pcap] [-o <FILE>]`).
 fn run_compile(matches: &mut clap::ArgMatches) -> Result<()> {
-    let file_path = matches
+    let raw_file_path = matches
         .remove_one::<PathBuf>("input")
         .ok_or_else(|| miette::miette!("Missing input .frasm file"))?;
+    let file_path = resolve_compile_input(&raw_file_path);
     let flag_output = matches.remove_one::<PathBuf>("output_flag");
     let positional_output = matches.remove_one::<PathBuf>("output");
     let output_pcap = flag_output
         .or(positional_output)
+        .map(|p| resolve_compile_output(&p))
         .unwrap_or_else(|| derive_default_output_path(&file_path, "pcap"));
 
     if is_capture_extension(&file_path) {
@@ -859,6 +1080,7 @@ fn run_cli(raw_args: Vec<OsString>) -> Result<()> {
     let mut matches = build_cli().get_matches_from(raw_args);
     match matches.remove_subcommand() {
         Some((name, mut sub_matches)) => match name.as_str() {
+            "new" => run_new(&mut sub_matches),
             "show" => run_show(&mut sub_matches),
             "reverse" => run_reverse(&mut sub_matches),
             "update" => updater::run_update(),
@@ -916,7 +1138,7 @@ mod tests {
         );
     }
 
-    /// Verifies root compile, the 3 action subcommands (`show`, `reverse`, `update`), built-in
+    /// Verifies root compile, the 4 action subcommands (`new`, `show`, `reverse`, `update`), built-in
     /// `-h`/`--help` and `-V`/`--version`, disabled `help`/`version` subcommands,
     /// `conflicts_with("output")`, and `--key`/`--save-key` constraints.
     #[test]
@@ -928,9 +1150,11 @@ mod tests {
         for expected in [
             "<INPUT.frasm>",
             "[OUTPUT.pcap]",
+            "new",
             "show",
             "reverse",
             "update",
+            "Documentation: https://frameassembly-lang.dev/learn",
             "-o",
             "--output",
             "-h",
@@ -943,6 +1167,7 @@ mod tests {
                 "missing '{expected}' in:\n{help_text}"
             );
         }
+        assert!(!help_text.contains("Learn & docs:"));
         assert!(!help_text.contains("stdin") && !help_text.contains("stdout"));
 
         for flag_args in [
@@ -1088,5 +1313,87 @@ mod tests {
         assert!(!prompt_yes_no_category(2, "Redact?", &mut no_in, &mut out).unwrap());
         let mut empty_in = io::Cursor::new(b"");
         assert!(!prompt_yes_no_category(0, "Skip?", &mut empty_in, &mut out).unwrap());
+    }
+
+    /// Verifies `frameassembly new` template emission, no-overwrite safety, dotted stems,
+    /// `/dev/null` bypass, and fail-closed implicit extension disambiguation.
+    #[test]
+    fn test_new_template_and_implicit_extensions() {
+        let dir = std::env::temp_dir().join(format!(
+            "frasm_test_ext_{}_{}",
+            std::process::id(),
+            std::time::SystemTime::now()
+                .duration_since(std::time::UNIX_EPOCH)
+                .unwrap()
+                .as_nanos()
+        ));
+        struct RemoveDirOnDrop(PathBuf);
+        impl Drop for RemoveDirOnDrop {
+            fn drop(&mut self) {
+                let _ = fs::remove_dir_all(&self.0);
+            }
+        }
+        fs::create_dir_all(&dir).unwrap();
+        let _guard = RemoveDirOnDrop(dir.clone());
+
+        let created = create_new_frasm_file(&dir.join("tls1.3")).unwrap();
+        assert_eq!(created, dir.join("tls1.3.frasm"));
+        let contents = fs::read_to_string(&created).unwrap();
+        assert_eq!(contents, NEW_FILE_TEMPLATE);
+        assert!(create_new_frasm_file(&dir.join("tls1.3")).is_err());
+        assert!(resolve_new_path(&dir.join("bad.pcap")).is_err());
+        assert!(resolve_new_path(&dir.join("bad.pcapng")).is_err());
+
+        assert_eq!(
+            resolve_compile_input(&dir.join("tls1.3")),
+            dir.join("tls1.3.frasm")
+        );
+        assert_eq!(
+            resolve_compile_output(&dir.join("tls1.3")),
+            dir.join("tls1.3.pcap")
+        );
+        assert_eq!(
+            resolve_reverse_output(&dir.join("node_10.0.0.1")),
+            dir.join("node_10.0.0.1.frasm")
+        );
+        #[cfg(unix)]
+        {
+            assert_eq!(
+                resolve_compile_output(Path::new("/dev/null")),
+                PathBuf::from("/dev/null")
+            );
+            assert_eq!(
+                resolve_reverse_output(Path::new("/dev/null")),
+                PathBuf::from("/dev/null")
+            );
+        }
+
+        // Single-match resolution succeeds for `show` and `reverse`.
+        assert_eq!(
+            resolve_show_input(&dir.join("tls1.3")).unwrap(),
+            dir.join("tls1.3.frasm")
+        );
+        let cap_v1 = dir.join("trace.pcap");
+        let cap_v2 = dir.join("trace.pcapng");
+        fs::write(&cap_v1, b"").unwrap();
+        assert_eq!(resolve_reverse_input(&dir.join("trace")).unwrap(), cap_v1);
+        assert_eq!(resolve_show_input(&dir.join("trace")).unwrap(), cap_v1);
+
+        // Two or more matches fail closed listing all candidates.
+        fs::write(&cap_v2, b"").unwrap();
+        let rev_err = resolve_reverse_input(&dir.join("trace"))
+            .expect_err("ambiguous reverse input must fail closed")
+            .to_string();
+        assert!(rev_err.contains("trace.pcap") && rev_err.contains("trace.pcapng"));
+
+        fs::write(dir.join("trace.frasm"), b"").unwrap();
+        let show_err = resolve_show_input(&dir.join("trace"))
+            .expect_err("ambiguous show input must fail closed")
+            .to_string();
+        assert!(
+            show_err.contains("trace.frasm")
+                && show_err.contains("trace.pcap")
+                && show_err.contains("trace.pcapng")
+        );
     }
 }

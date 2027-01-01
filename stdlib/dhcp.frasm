@@ -1,5 +1,4 @@
-// FrameAssembly Standard Library — DHCP (`config { use dhcp }`)
-// Also included when loading the full standard library via `config { use std }`.
+// FrameAssembly Standard Library — DHCP (automatic prelude, no import needed)
 //
 // RFC 2131 DHCPv4 DORA (Discover, Offer, Request, Ack) using pre-lease broadcast
 // addresses (`0.0.0.0 -> 255.255.255.255` / `ff:ff:ff:ff:ff:ff`) on client frames,
@@ -7,12 +6,11 @@
 // All_DHCP_Relay_Agents_and_Servers multicast group (`ff02::1:2` / `33:33:00:01:00:02`).
 //
 // Example:
-//   config { use dhcp }
-//   host c4    { ipv4 192.0.2.10 mac 00:50:56:10:00:10 }
-//   host dhcp4 { ipv4 192.0.2.1  mac 00:50:56:10:00:01 }
+//   host c4    { ipv4 192.0.2.10  mac 00:50:56:10:00:10 }
+//   host dhcp4 { ipv4 192.0.2.1   mac 00:50:56:10:00:01 }
 //   host c6    { ipv6 2001:db8::10 mac 00:50:56:60:00:10 }
 //   host dhcp6 { ipv6 2001:db8::1  mac 00:50:56:60:00:01 }
-//   compile {
+//   capture {
 //       dhcpdora(c4, dhcp4, 192.0.2.50, 255.255.255.0)
 //       dhcpsarr(c6, dhcp6, 2001:db8::50)
 //   }

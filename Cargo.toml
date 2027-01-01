@@ -41,7 +41,6 @@ exclude = [
     "tests/",
     ".github/",
     ".agents/",
-    "docs/",
     "datasets/",
     "context7.json",
     "CITATION.cff",

@@ -535,6 +535,14 @@ impl<'a> FrameBuilder<'a> {
                 self.touch_mod("PAYLOAD", *span);
                 self.payload_random = true;
             }
+            ParsedField::ProtocolParam(name, span) => {
+                self.stmt_end_offset = self.stmt_end_offset.max(span.0.saturating_add(span.1));
+                self.protocol_param = Some(name);
+            }
+            ParsedField::TransportParam(name, span) => {
+                self.touch_mod("TRANSPORT", *span);
+                self.transport_param = Some(name);
+            }
             ParsedField::Binding(binding) => {
                 self.stmt_end_offset = self
                     .stmt_end_offset

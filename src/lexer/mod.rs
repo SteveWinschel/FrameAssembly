@@ -12,7 +12,7 @@ pub(crate) mod keywords;
 /// Represents all lexical tokens recognized by the FrameAssembly DSL.
 ///
 /// The lexer ignores whitespace, UTF-8 BOM, and single-line `//` comments. All non-structural
-/// built-in keywords collapse into [`Token::Kw`] so the enum stays compact (`33` variants) and
+/// built-in keywords collapse into [`Token::Kw`] so the enum stays compact (`36` variants) and
 /// zero-copy (`Copy`).
 ///
 /// # Examples
@@ -31,10 +31,12 @@ pub enum Token<'a> {
     Host,
     /// `flow`
     Flow,
-    /// `compile`
-    Compile,
-    /// `repeat`
-    Repeat,
+    /// `capture`
+    Capture,
+    /// `copies`
+    Copies,
+    /// `iterations`
+    Iterations,
     /// `ip`
     Ip,
     /// `mac`
@@ -61,6 +63,10 @@ pub enum Token<'a> {
     S,
     /// Minute duration suffix (`m`).
     M,
+    /// Hour duration suffix (`h`).
+    H,
+    /// Day duration suffix (`d`).
+    D,
     /// `->`
     #[token("->")]
     RightArrow,
@@ -134,8 +140,9 @@ impl<'a> Token<'a> {
             Self::Kw(kw) => Some(kw),
             Self::Host => Some("host"),
             Self::Flow => Some("flow"),
-            Self::Compile => Some("compile"),
-            Self::Repeat => Some("repeat"),
+            Self::Capture => Some("capture"),
+            Self::Copies => Some("copies"),
+            Self::Iterations => Some("iterations"),
             Self::Ip => Some("ip"),
             Self::Mac => Some("mac"),
             Self::Wait => Some("wait"),
@@ -149,6 +156,8 @@ impl<'a> Token<'a> {
             Self::Ms => Some("ms"),
             Self::S => Some("s"),
             Self::M => Some("m"),
+            Self::H => Some("h"),
+            Self::D => Some("d"),
             _ => None,
         }
     }

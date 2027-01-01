@@ -1,6 +1,6 @@
 # FrameAssembly Shell Tab Completions (`v4.0.0`)
 
-Tab completion scripts for the lean file-based `frameassembly` `v4.0.0` CLI (`show`, `reverse`, `update`, `-o`/`--output`, `-c`/`--confidential` plus `--save-key`/`--key` on `reverse -c`, `-h`/`--help`, `-V`/`--version`, and `.frasm`/`.pcap`/`.pcapng` file paths) across **Bash**, **Zsh**, **Fish**, and **PowerShell**. `install.sh` and `.deb` packages install Unix completions automatically, GitHub Release archives bundle `completions/`, and `frameassembly update` refreshes completions already installed on disk.
+Tab completion scripts for the lean file-based `frameassembly` `v4.0.0` CLI (`new`, `show`, `reverse`, `update`, `-o`/`--output`, `-c`/`--confidential` plus `--save-key`/`--key` on `reverse -c`, `-h`/`--help`, `-V`/`--version`, implicit `.frasm`/`.pcap`/`.pcapng` paths) across **Bash**, **Zsh**, **Fish**, and **PowerShell**. `install.sh` and `.deb` packages install Unix completions automatically, GitHub Release archives bundle `completions/`, and `frameassembly update` refreshes completions already installed on disk.
 
 ## Manual Installation
 

@@ -105,7 +105,7 @@ impl LineRedactor {
         )
     }
 
-    /// Scans a single packet statement line inside `compile { ... }` and updates `inventory` and `snmc_low24`.
+    /// Scans a single packet statement line inside `capture { ... }` and updates `inventory` and `snmc_low24`.
     pub(crate) fn scan_statement_line(
         line: &str,
         inventory: &mut ConfidentialInventory,
@@ -142,7 +142,7 @@ impl LineRedactor {
         Ok(apply_text_edits(line, &mut edits))
     }
 
-    /// Redacts a single statement line inside `compile { ... }` using the configured key and category toggles.
+    /// Redacts a single statement line inside `capture { ... }` using the configured key and category toggles.
     pub(crate) fn redact_statement_line(&mut self, line: &str) -> Result<String, CompilerError> {
         let mut unused_inventory = ConfidentialInventory::default();
         let mut edits = Vec::new();
@@ -420,7 +420,7 @@ mod tests {
         // Solicited-Node Multicast rewrites bottom 24 bits to match anonymized IPv6 target.
         let snmc_src = "host h1 { ip 2001:db8::1 mac 02:00:00:00:00:01 }\n\
                         host h2 { ip 2001:db8::abcd mac 02:00:00:00:00:02 }\n\
-                        compile {\n\
+                        capture {\n\
                             h1 -> h2 ndp neighborsolicit target 2001:db8::abcd dstmac 33:33:ff:00:ab:cd\n\
                         }\n";
         let snmc_opts = ConfidentialOptions {
@@ -451,7 +451,7 @@ mod tests {
         let source = r#"
 host host1 { ip 10.20.30.10 mac 00:11:22:33:44:55 }
 host host2 { ip 10.20.30.20 mac 00:11:22:33:44:66 }
-compile {
+capture {
     host1 -> host2 dhcp offer yiaddr 10.20.30.50 subnetmask 255.255.255.0 router 10.20.30.1
     host1 -> host2 bgp update prefix "10.20.30.0/24" nexthop 10.20.30.254
     host1 -> host2 dns response qname "host.corp.local" qtype "a" rdata "10.20.30.99"
@@ -488,7 +488,7 @@ compile {
         let source = r#"
 host host1 { mac 00:50:56:aa:bb:cc }
 host host2 { mac 01:80:c2:00:00:0e }
-compile {
+capture {
     host1 -> host2 lldp chassisid "core-sw-01" portid "Gi1/0/1" sysname "dc1-leaf-01" sysdesc "IOS XE prod" dstmac 01:80:c2:00:00:0e
     host1 -> host2 cdp deviceid "sw-secret" portid "Eth0/0" swversion "17.9" platform "C9300"
     host1 -> host2 pppoe padi servicename "corp-fiber" acname "bng-01" hostuniq "deadbeef" accookie "01020304"
@@ -522,7 +522,7 @@ compile {
         let source = r#"
 host host1 { ip 10.1.0.1 mac 02:00:00:00:00:01 }
 host host2 { ip 10.1.0.2 mac 02:00:00:00:00:02 }
-compile {
+capture {
     host1 -> host2 dns response qname "api.internal.corp.local" qtype "mx" rdata "10 mail.internal.corp.local"
     host1 -> host2 tls clienthello sni "vault.corp.local"
     host1 -> host2 http get uri "/users/alice/profile?token=supersecret&page=2" hosthdr "portal.corp.local"
@@ -575,7 +575,7 @@ compile {
         let source = r#"
 host host1 { ip 10.90.0.1 mac 00:1a:2b:3c:4d:5e }
 host host2 { ip 10.90.0.2 mac 00:1a:2b:3c:4d:5f }
-compile {
+capture {
     host1 -> host2 snmp2 get community "corp-secret" oid 1.3.6.1 varbind 1.3.6.1 string "router-secret-note"
     host1 -> host2 snmp3 get user "netadmin" engineid "80001f8880abcdef12" contextname "prod" auth sha256 "MyAuthPass99!" priv aes "MyPrivPass99!"
     host1 -> host2 http post uri "/login" header "Authorization" "Bearer secret-jwt" header "Content-Type" "application/json" header "Cookie" "sid=xyz" body "password=hunter2" comment "captured on core-01"
@@ -631,7 +631,7 @@ compile {
         let source = r#"
 host host1 { ip 10.77.0.1 mac 00:11:22:33:44:55 }
 host host2 { ip 10.77.0.2 mac 00:11:22:33:44:66 }
-compile {
+capture {
     host1 -> host2 rrcp authkey 0x1234
     host1 -> host2 rldp authkey 0xabcd
     host1 -> host2 ts2 privkey 987654321

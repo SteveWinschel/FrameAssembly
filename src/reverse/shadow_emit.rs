@@ -2,7 +2,7 @@
 //!
 //! This module implements Stage 5 of the FrameAssembly reverse decompilation pipeline
 //! ([`emit_frasm_program`]). It emits discovered `host<N>` declarations followed by a single
-//! `compile { ... }` block containing chronological inline directional frame statements. While
+//! `capture { ... }` block containing chronological inline directional frame statements. While
 //! emitting statements, it maintains a shadow copy of the forward compiler's shared
 //! [`EndpointPairPorts`] table and canonical 4-tuple [`TcpStreamState`] machine from
 //! [`crate::backend::state`] so redundant default fields (`srcport`, `dstport`, `seq`, `acknum`,
@@ -135,7 +135,7 @@ pub fn stream_reverse_capture_file(
     if !topology.hosts.is_empty() {
         out.write_str("\n")?;
     }
-    out.write_str("compile {\n")?;
+    out.write_str("capture {\n")?;
 
     let mut endpoint_ports: HashMap<PortPairKey, EndpointPairPorts> = HashMap::new();
     let mut tcp_connections: HashMap<Canonical4Tuple, TcpStreamState> = HashMap::new();
@@ -512,7 +512,7 @@ where
     if !redacted_hosts.is_empty() {
         out.write_str("\n")?;
     }
-    out.write_str("compile {\n")?;
+    out.write_str("capture {\n")?;
 
     endpoint_ports.clear();
     tcp_connections.clear();
@@ -934,7 +934,7 @@ pub(crate) fn emit_frasm_program(
 ) -> ReverseOutput {
     if topology.hosts.is_empty() || packets.is_empty() {
         return ReverseOutput {
-            frasm: String::from("compile {\n}\n"),
+            frasm: String::from("capture {\n}\n"),
             packet_count: packets.len(),
             host_count: topology.hosts.len(),
             warnings: Vec::new(),
@@ -946,7 +946,7 @@ pub(crate) fn emit_frasm_program(
         let _ = writeln!(frasm, "{}", format_host_line(host));
     }
     frasm.push('\n');
-    frasm.push_str("compile {\n");
+    frasm.push_str("capture {\n");
 
     let mut endpoint_ports: HashMap<PortPairKey, EndpointPairPorts> = HashMap::new();
     let mut tcp_connections: HashMap<Canonical4Tuple, TcpStreamState> = HashMap::new();

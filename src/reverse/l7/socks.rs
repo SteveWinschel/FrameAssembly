@@ -268,7 +268,7 @@ mod tests {
         let src = r#"
 host c { ip 10.0.0.1 }
 host s { ip 10.0.0.2 }
-compile {
+capture {
     c -> s socks version 4 user "alice"
     c <- s socks version 4 reply status 91 addr 198.51.100.2 targetport 8080
     c -> s socks version 4 bind addr "example.com" targetport 443 user "bob"

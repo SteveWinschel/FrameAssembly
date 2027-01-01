@@ -528,7 +528,7 @@ pub(super) enum BlockKind {
     TopLevel,
     /// Inside `host <ident> { ... }`.
     Host,
-    /// Inside `flow <ident>(...) { ... }` or `compile { ... }` (including nested `repeat`/`iterate`/`sweep` blocks).
+    /// Inside `flow <ident>(...) { ... }` or `capture { ... }` (including nested `copies`/`iterations` blocks).
     Statements,
 }
 
@@ -679,7 +679,7 @@ pub(super) fn collect_confidential_edits_in_block(
                 index += 1;
                 continue;
             }
-            Token::Flow | Token::Compile if block_kind == BlockKind::TopLevel => {
+            Token::Flow | Token::Capture if block_kind == BlockKind::TopLevel => {
                 pending_block = BlockKind::Statements;
                 index += 1;
                 continue;

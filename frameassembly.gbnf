@@ -1,58 +1,58 @@
 # ============================================================================
 # FrameAssembly v4.0.0 GBNF Constrained Decoding Grammar (llama.cpp / XGrammar)
-# Strict-lowercase [a-z0-9]+ built-in keywords, config { ... }, host,
-# optional typed flow templates, repeat/iterate/sweep blocks, .. ranges,
-# CIDR literals, random values, and all 1,175 native L2-L7 protocols.
+# Strict-lowercase [a-z0-9]+ built-in keywords, scoped config { ... },
+# host pools, optional typed flows (15 types), copies/iterations blocks,
+# direct a..b ranges, standalone wait (ns/us/ms/s/m/h/d), CIDR literals,
+# random values, and all 1,175 native L2-L7 protocols.
 # Usage: llama-server -m model.gguf --grammar-file frameassembly.gbnf
 # ============================================================================
 
-root ::= ws (config-block | host-decl | flow-decl | compile-block)* ws ("//" [^\r\n]*)?
+root ::= ws (config-block | host-decl | flow-decl | capture-block)* ws ("//" [^\r\n]*)?
 
 # Whitespace (including \f and UTF-8 BOM \uFEFF) and newline-terminated single-line comments
 ws ::= ([ \t\n\r\x0c\ufeff] | "//" [^\r\n]* [\r\n])*
 ws1 ::= ([ \t\n\r\x0c\ufeff] | "//" [^\r\n]* [\r\n])+
 
-# Top-level structure (entry files have one compile block; imported libraries may omit compile)
-config-block ::= "config" ws "{" ws config-directive* "}" ws
-config-directive ::= ("use" ws1 stdlib-module
-                   | "import" ws1 string-lit
-                   | "randomseed" ws1 uint-lit
-                   | "randomip" ws1 cidr-lit
-                   | "randomwait" ws1 duration-lit
-                   | "randompayloadlength" ws1 uint-lit
-                   | "defaultwait" (ws1 protocol-kw)? ws1 (duration-lit | "random" ws1 random-granularity)
-                   | ("defaultttl" | "defaultsrcport" | "defaultwindow" | "defaultipid") (ws1 protocol-kw)? ws1 (uint-lit | "random" ws1 random-granularity)
-                   | "capturestart" ws1 uint-lit
-                   | "maxmtu" ws1 uint-lit
-                   | "typing" ws1 "static"
-                   | "implicitsweep") ws
-stdlib-module ::= "tcp" | "sctp" | "arp" | "ndp" | "icmp" | "tls" | "dns" | "dhcp" | "ssh" | "quic" | "std"
-random-granularity ::= "perhost" | "perconnection" | "perpacket"
+# Top-level structure (entry files have one capture block; linked modules must omit capture)
+config-block ::= "config" ws "{" ws config-entry* "}" ws
+config-entry ::= ("mtu" ws1 uint-lit
+                | "capturestart" ws1 (uint-lit | string-lit)
+                | "typing" ws1 ("implicit" | "explicit")
+                | "modules" ws "{" ws ((string-lit | ident) ws)* "}"
+                | "random" ws "{" ws random-entry* "}"
+                | "defaults" ws "{" ws default-entry* "}") ws
+random-entry ::= ("seed" ws1 uint-lit
+                | "ip" ws1 cidr-lit
+                | "wait" ws1 duration-lit (ws ".." ws duration-lit)?
+                | "payload" ws1 uint-lit (ws ".." ws uint-lit)?) ws
+default-entry ::= ("wait" ws1 (duration-lit | "random" ws1 random-granularity)
+                 | ("ttl" | "srcport" | "win" | "window" | "ipid") ws1 (uint-lit | "random" ws1 random-granularity)) ws
+random-granularity ::= "host" | "session" | "packet"
 
 host-decl ::= "host" ws1 ident ws "{" ws host-prop+ "}" ws
-host-prop ::= ("ip" ws1 ip-addr
-            | "ipv4" ws1 (ipv4-addr | "random")
-            | "ipv6" ws1 (ipv6-addr | "random")
+host-prop ::= ("ip" ws1 (ip-addr | "random" (ws1 cidr-lit)?)
+            | "ipv4" ws1 (ipv4-addr | "random" (ws1 cidr-lit)?)
+            | "ipv6" ws1 (ipv6-addr | "random" (ws1 cidr-lit)?)
             | "mac" ws1 (mac-addr | "random" | ident)) ws
 
 flow-decl ::= "flow" ws1 ident ws "(" ws param-list? ")" ws "{" ws flow-stmt-list? "}" ws
 param-list ::= flow-param ws ("," ws flow-param ws)*
 flow-param ::= (param-type ws1)? ident
-param-type ::= "host" | "ip" | "ipv4" | "ipv6" | "cidr" | "netmask" | "mac" | "port" | "vlan" | "time" | "int" | "text" | "hex" | "oid"
+param-type ::= "host" | "protocol" | "ip" | "ipv4" | "ipv6" | "cidr" | "netmask" | "mac" | "port" | "vlan" | "duration" | "int" | "string" | "hex" | "oid"
 flow-stmt-list ::= flow-stmt (ws1 flow-stmt)* ws
-flow-stmt ::= flow-repeat | flow-iterate | sweep-block | flow-call | frame-stmt
-flow-repeat ::= "repeat" ws1 uint-lit ws "{" ws flow-stmt-list? "}"
-flow-iterate ::= "iterate" ws1 uint-lit ws "{" ws flow-stmt-list? "}"
-sweep-block ::= "sweep" ws "{" ws (flow-call | frame-stmt) ws "}"
+flow-stmt ::= flow-copies | flow-iterations | wait-stmt | flow-call | frame-stmt
+flow-copies ::= "copies" ws1 uint-lit ws "{" ws flow-stmt-list? "}"
+flow-iterations ::= "iterations" ws1 uint-lit ws "{" ws flow-stmt-list? "}"
+wait-stmt ::= "wait" ws1 (duration-lit | "random")
 
 frame-stmt ::= ident ws direction ws ident (ws1 frame-field)*
 direction ::= "->" | "<-"
 
-compile-block ::= "compile" ws "{" ws run-stmt-list? "}" ws
+capture-block ::= "capture" ws "{" ws run-stmt-list? "}" ws
 run-stmt-list ::= run-stmt (ws1 run-stmt)* ws
-run-stmt ::= run-repeat | run-iterate | sweep-block | flow-call | frame-stmt
-run-repeat ::= "repeat" ws1 uint-lit ws "{" ws run-stmt-list? "}"
-run-iterate ::= "iterate" ws1 uint-lit ws "{" ws run-stmt-list? "}"
+run-stmt ::= run-copies | run-iterations | wait-stmt | flow-call | frame-stmt
+run-copies ::= "copies" ws1 uint-lit ws "{" ws run-stmt-list? "}"
+run-iterations ::= "iterations" ws1 uint-lit ws "{" ws run-stmt-list? "}"
 flow-call ::= ident ws "(" ws arg-list? ")"
 arg-list ::= flow-arg ws ("," ws flow-arg ws)*
 flow-arg ::= range-expr | "random" | cidr-lit | duration-lit | ip-addr | mac-addr | oid-lit | int-lit | string-lit | ident
@@ -74,7 +74,7 @@ l7-ot-proto ::= "modbus" | "bacnet" | "dnp3" | "s7comm" | "ethernetip" | "opcua"
 universal-mod ::= "wait" ws1 (duration-lit | "random") | "payload" ws1 (string-lit | "random") | "hexpayload" ws1 hex-string-lit | "comment" ws1 string-lit
 l2-mod ::= "srcmac" ws1 field-mac | "dstmac" ws1 field-mac | "ethertype" ws1 field-uint | "vlan" (ws1 field-uint)? | "pcp" ws1 field-uint | "dei" ws1 field-uint | "qinq" (ws1 field-uint)? | "innervlan" ws1 field-uint | "mpls" (ws1 field-uint)? | "label" ws1 field-uint | ("exp" | "tc") ws1 field-uint | "bos" ws1 field-uint | "mplsttl" ws1 field-uint | "fcs" | "badfcs"
 l3-mod ::= "ttl" ws1 field-uint | "dscp" ws1 field-uint | "ecn" ws1 field-uint | "flowlabel" ws1 field-uint | "ipid" ws1 field-uint | "df" | "mf" | "fragoffset" ws1 field-uint | "routeralert" | "badipchecksum" | "nextheader" ws1 field-uint
-l4-mod ::= "srcport" ws1 field-uint | "dstport" ws1 field-uint | "transport" ws1 ("tcp" | "udp" | "sctp" | "dccp" | "udplite") | "badchecksum" | "nochecksum" | tcp-flag | "seq" ws1 field-uint | "acknum" ws1 field-uint | ("win" | "window") ws1 field-uint | "urgent" ws1 field-uint | "mss" ws1 field-uint | "wscale" ws1 field-uint | "sackperm" | "sackblock" ws1 field-uint ws1 field-uint | "tsval" ws1 field-uint | "tsecr" ws1 field-uint | "tcpmd5" ws1 hex-string-lit | "tfo" ws1 hex-string-lit | "tcpao" ws1 hex-string-lit | "mptcp" ws1 hex-string-lit | "vtag" ws1 field-uint | "stream" ws1 field-uint | "ssn" ws1 field-uint | "ppid" ws1 field-uint | "tsn" ws1 field-uint | "coverage" ws1 field-uint | "ccval" ws1 field-uint | "cscov" ws1 field-uint
+l4-mod ::= "srcport" ws1 field-uint | "dstport" ws1 field-uint | "transport" ws1 ("tcp" | "udp" | "sctp" | "dccp" | "udplite" | ident) | "badchecksum" | "nochecksum" | tcp-flag | "seq" ws1 field-uint | "acknum" ws1 field-uint | ("win" | "window") ws1 field-uint | "urgent" ws1 field-uint | "mss" ws1 field-uint | "wscale" ws1 field-uint | "sackperm" | "sackblock" ws1 field-uint ws1 field-uint | "tsval" ws1 field-uint | "tsecr" ws1 field-uint | "tcpmd5" ws1 hex-string-lit | "tfo" ws1 hex-string-lit | "tcpao" ws1 hex-string-lit | "mptcp" ws1 hex-string-lit | "vtag" ws1 field-uint | "stream" ws1 field-uint | "ssn" ws1 field-uint | "ppid" ws1 field-uint | "tsn" ws1 field-uint | "coverage" ws1 field-uint | "ccval" ws1 field-uint | "cscov" ws1 field-uint
 tcp-flag ::= "syn" | "ack" | "fin" | "rst" | "psh" | "urg" | "ece" | "cwr"
 
 # Layer 2 core protocol-specific fields (34 core protocols; vlan/qinq/mpls in l2-mod; extended in ext-l2-proto-field; 221 L2 total)
@@ -329,7 +329,7 @@ uint-lit ::= [0-9]+ | "0" [xX] [0-9a-fA-F]+
 int-lit ::= "-"? ([0-9]+ | "0" [xX] [0-9a-fA-F]+)
 real-lit ::= int-lit | "-"? [0-9]+ "." [0-9]+ | "." [0-9]+ | string-lit
 hex-bytes ::= hex-string-lit | uint-lit
-duration-lit ::= uint-lit ws ("ns" | "us" | "ms" | "s" | "m")
+duration-lit ::= uint-lit ws ("ns" | "us" | "ms" | "s" | "m" | "h" | "d")
 string-lit ::= "\"" ([^"\\\r\n] | "\\" (["\\0nrt'] | "x" [0-9a-fA-F]{2} | "u" [0-9a-fA-F]{4} | "u{" [0-9a-fA-F]{1,6} "}"))* "\""
 hex-string-lit ::= "\"" [0-9a-fA-F: \t]* "\""
 mac-addr ::= ([0-9a-fA-F]{2} ":" [0-9a-fA-F]{2} ":" [0-9a-fA-F]{2} ":" [0-9a-fA-F]{2} ":" [0-9a-fA-F]{2} ":" [0-9a-fA-F]{2}) | ([0-9a-fA-F]{2} "-" [0-9a-fA-F]{2} "-" [0-9a-fA-F]{2} "-" [0-9a-fA-F]{2} "-" [0-9a-fA-F]{2} "-" [0-9a-fA-F]{2}) | ([0-9a-fA-F]{4} "." [0-9a-fA-F]{4} "." [0-9a-fA-F]{4})

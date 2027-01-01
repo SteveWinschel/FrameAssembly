@@ -1,7 +1,7 @@
 //! High-signal repository regression contracts: fail-closed documented `.frasm` block compilation,
-//! `llms*.txt` and `docs/protocols/*.md` parity against `frameassembly::ast::registry`, Docs7 /
-//! Context7 / `CITATION.cff` / `datasets/` validation, lexer/parser/TextMate keyword sync,
-//! 4-manifest version lockstep, and VS Code/MIME/NUL/`.gitignore` sanity.
+//! `llms*.txt` parity against `frameassembly::ast::registry`, Context7 / `CITATION.cff` /
+//! `datasets/` validation, lexer/parser/TextMate keyword sync, 4-manifest version lockstep,
+//! and VS Code/MIME/NUL/`.gitignore` sanity.
 
 use std::collections::{BTreeMap, HashMap, HashSet};
 use std::fs;
@@ -151,8 +151,8 @@ fn normalize_bracket_placeholders(raw: &str) -> String {
     out
 }
 
-/// Compiles every standalone fenced ````frameassembly`/`frasm` block across tracked docs, `docs/`,
-/// `skills/`, `datasets/`, `contrib/datasets/`, and `src/`.
+/// Compiles every standalone fenced ````frameassembly`/`frasm` block across tracked docs,
+/// `datasets/`, `contrib/datasets/`, and `src/`.
 #[test]
 fn test_documented_frasm_blocks_compile() {
     let in_git_repo = is_in_git_repo();
@@ -174,7 +174,6 @@ fn test_documented_frasm_blocks_compile() {
             targets.push(excluded_path);
         }
     }
-    collect_files_with_ext(Path::new("docs"), "md", &mut targets);
     collect_files_with_ext(Path::new("src"), "rs", &mut targets);
 
     let mut total_compiled = 0usize;
@@ -383,39 +382,6 @@ fn check_protocol_registry_parity(
     defaults_count
 }
 
-/// Checks whether a Markdown file starts with valid YAML frontmatter containing non-empty `title`
-/// and `description` entries before the closing `---` delimiter.
-fn verify_yaml_frontmatter(path: &Path) -> Result<(), String> {
-    let raw = fs::read_to_string(path)
-        .map_err(|err| format!("Failed to read {}: {err}", path.display()))?;
-    let normalized = raw.replace("\r\n", "\n");
-    let Some(after_open) = normalized.strip_prefix("---\n") else {
-        return Err(format!(
-            "{}: missing opening YAML frontmatter '---'",
-            path.display()
-        ));
-    };
-    let Some((frontmatter, _)) = after_open.split_once("\n---") else {
-        return Err(format!(
-            "{}: missing closing YAML frontmatter '---'",
-            path.display()
-        ));
-    };
-    for required_key in ["title:", "description:"] {
-        let value = frontmatter
-            .lines()
-            .find_map(|line| line.trim().strip_prefix(required_key))
-            .map(|val| val.trim().trim_matches('"').trim_matches('\'').trim());
-        if value.is_none_or(str::is_empty) {
-            return Err(format!(
-                "{}: YAML frontmatter missing non-empty '{required_key}'",
-                path.display()
-            ));
-        }
-    }
-    Ok(())
-}
-
 /// Verifies `Protocol::Mdns` uses UDP `5353` and all 1,175 `ALL_PROTOCOLS` entries agree on
 /// `TransportClass` versus `default_tcp`.
 #[test]
@@ -543,19 +509,15 @@ fn test_llms_protocol_and_modifier_registry_parity() {
     );
 }
 
-/// Verifies `context7.json`, `docs/docs.json`, `CITATION.cff`, SVG assets, Docs7 page
-/// frontmatter, 1:1 `ALL_PROTOCOLS` parity across `docs/protocols/*.md`, and `contrib/datasets/`
+/// Verifies `context7.json`, `CITATION.cff`, root `Cargo.toml` exclusions, and `contrib/datasets/`
 /// + `datasets/` contracts.
 #[test]
 fn test_docs7_context7_citation_and_datasets_contracts() {
     if !is_in_git_repo()
         && [
             "context7.json",
-            "docs/docs.json",
-            "docs/containers-and-grammars.md",
             "CITATION.cff",
             "datasets/CITATION.cff",
-            "docs/protocols",
             "contrib/datasets/Cargo.toml",
             "contrib/datasets/export_parquet.py",
             "contrib/datasets/verify_dataset.py",
@@ -567,7 +529,6 @@ fn test_docs7_context7_citation_and_datasets_contracts() {
         return;
     }
     let context7_raw = fs::read_to_string("context7.json").expect("Missing context7.json");
-    let docs_json_raw = fs::read_to_string("docs/docs.json").expect("Missing docs/docs.json");
     let citation_raw = fs::read_to_string("CITATION.cff").expect("Missing CITATION.cff");
 
     let python_output = Command::new("python3")
@@ -575,45 +536,30 @@ fn test_docs7_context7_citation_and_datasets_contracts() {
         .arg(concat!(
             "import json, sys\n",
             "ctx = json.load(open(sys.argv[1], encoding='utf-8'))\n",
-            "doc = json.load(open(sys.argv[2], encoding='utf-8'))\n",
             "assert ctx.get('$schema') == 'https://context7.com/schema/context7.json', 'bad context7 $schema'\n",
-            "assert 'docs' in ctx.get('folders', []), 'context7.json must index docs/'\n",
+            "assert 'folders' not in ctx, 'context7.json must omit folders'\n",
+            "assert ctx.get('includeExtensions') == ['.frasm'], f\"context7.json includeExtensions mismatch: {ctx.get('includeExtensions')}\"\n",
             "excluded_folders = ctx.get('excludeFolders', [])\n",
             "for folder in ['datasets', 'contrib', 'node_modules', 'dist', 'wasm-dist', 'pkg', 'wasm']:\n",
             "    assert folder in excluded_folders, f'context7.json must exclude folder {folder}'\n",
             "excluded_files = ctx.get('excludeFiles', [])\n",
-            "for excluded_file in ['llms.txt', 'llms-small.txt', 'llms-full.txt', 'CITATION.cff']:\n",
+            "for ef in excluded_files:\n",
+            "    assert '/' not in ef and '\\\\' not in ef, f'context7.json excludeFiles must use bare filenames, got {ef}'\n",
+            "for excluded_file in ['llms.txt', 'llms-small.txt', 'CITATION.cff', 'CHANGELOG.md', 'Cargo.toml', 'Cargo.lock', 'LICENSE']:\n",
             "    assert excluded_file in excluded_files, f'context7.json must exclude file {excluded_file}'\n",
-            "assert doc.get('$schema') == 'https://context7.com/schema/docs7.json', 'bad docs7 $schema'\n",
-            "assert doc.get('favicon') == '/favicon.svg', 'docs.json favicon mismatch'\n",
-            "logo = doc.get('logo', {})\n",
-            "assert logo.get('light') == '/logo.svg' and logo.get('dark') == '/logo.svg', 'docs.json logo mismatch'\n",
-            "pages = []\n",
-            "for group in doc['navigation']['groups']:\n",
-            "    pages.extend(group['pages'])\n",
-            "assert len(pages) > 0, 'docs.json navigation must contain pages'\n",
-            "for slug in pages:\n",
-            "    print(slug)\n",
         ))
-        .args(["context7.json", "docs/docs.json"])
+        .args(["context7.json"])
         .output()
-        .expect("invoke python3 to validate context7.json and docs/docs.json");
+        .expect("invoke python3 to validate context7.json");
     assert!(
         python_output.status.success(),
-        "context7.json / docs/docs.json validation failed:\n{}",
+        "context7.json validation failed:\n{}",
         String::from_utf8_lossy(&python_output.stderr)
     );
+    assert!(context7_raw.contains("https://context7.com/schema/context7.json"));
     assert!(
-        context7_raw.contains("https://context7.com/schema/context7.json")
-            && docs_json_raw.contains("https://context7.com/schema/docs7.json")
-    );
-    assert!(
-        Path::new("docs/favicon.svg").is_file(),
-        "Missing docs/favicon.svg"
-    );
-    assert!(
-        Path::new("docs/logo.svg").is_file(),
-        "Missing docs/logo.svg"
+        !Path::new("docs").exists(),
+        "docs/ directory was removed in v4.0.0 and must not exist"
     );
 
     let root_cargo_toml = fs::read_to_string("Cargo.toml")
@@ -627,6 +573,10 @@ fn test_docs7_context7_citation_and_datasets_contracts() {
     assert!(
         exclude_block.contains("\"llms-small.txt\""),
         "Cargo.toml [package] exclude must contain \"llms-small.txt\""
+    );
+    assert!(
+        !exclude_block.contains("\"docs/\""),
+        "Cargo.toml [package] exclude should no longer list deleted \"docs/\""
     );
     if is_in_git_repo() {
         assert!(
@@ -682,9 +632,7 @@ fn test_docs7_context7_citation_and_datasets_contracts() {
         "CITATION.cff and datasets/CITATION.cff must have matching date-released lines"
     );
 
-    let containers_doc = fs::read_to_string("docs/containers-and-grammars.md")
-        .expect("Missing docs/containers-and-grammars.md");
-    let expected_dataset_configs: HashSet<&str> = [
+    let expected_dataset_configs: [&str; 7] = [
         "text_to_frasm",
         "pcap_decompile_and_redact",
         "compiler_dpo_repair",
@@ -692,101 +640,15 @@ fn test_docs7_context7_citation_and_datasets_contracts() {
         "wire_hex_to_frasm_and_summary",
         "rlvr_verifiable_tasks",
         "eval_benchmark",
-    ]
-    .into_iter()
-    .collect();
-    for &cfg_name in &expected_dataset_configs {
+    ];
+    for cfg_name in expected_dataset_configs {
         let expected_dir = PathBuf::from(format!("datasets/data/{cfg_name}"));
         assert!(
             expected_dir.is_dir(),
             "Expected real dataset config directory {}",
             expected_dir.display()
         );
-        assert!(
-            containers_doc.contains(&format!("datasets/data/{cfg_name}")),
-            "docs/containers-and-grammars.md must mention datasets/data/{cfg_name}"
-        );
     }
-    let mut scan_doc = containers_doc.as_str();
-    while let Some((_, after_prefix)) = scan_doc.split_once("datasets/data/") {
-        let cfg_name: String = after_prefix
-            .chars()
-            .take_while(|ch| ch.is_ascii_alphanumeric() || *ch == '_' || *ch == '-')
-            .collect();
-        assert!(
-            !cfg_name.is_empty()
-                && expected_dataset_configs.contains(cfg_name.as_str())
-                && Path::new(&format!("datasets/data/{cfg_name}")).is_dir(),
-            "docs/containers-and-grammars.md mentions non-existent dataset directory 'datasets/data/{cfg_name}'"
-        );
-        scan_doc = &after_prefix[cfg_name.len()..];
-    }
-
-    let slugs_stdout = String::from_utf8(python_output.stdout).expect("UTF-8 page slugs");
-    let mut frontmatter_errors = Vec::new();
-    for slug in slugs_stdout
-        .lines()
-        .map(str::trim)
-        .filter(|line| !line.is_empty())
-    {
-        let page_path = PathBuf::from(format!("docs/{slug}.md"));
-        if !page_path.is_file() {
-            frontmatter_errors.push(format!("Missing Docs7 page {}", page_path.display()));
-            continue;
-        }
-        if let Err(err) = verify_yaml_frontmatter(&page_path) {
-            frontmatter_errors.push(err);
-        }
-    }
-    assert!(
-        frontmatter_errors.is_empty(),
-        "Docs7 page existence / frontmatter errors:\n{}",
-        frontmatter_errors.join("\n")
-    );
-
-    let mut protocol_files = Vec::new();
-    collect_files_with_ext(Path::new("docs/protocols"), "md", &mut protocol_files);
-    protocol_files.sort();
-    assert!(
-        !protocol_files.is_empty(),
-        "Expected protocol markdown files under docs/protocols/"
-    );
-
-    let meta_by_keyword: HashMap<&'static str, &'static ProtocolMeta> = ALL_PROTOCOLS
-        .iter()
-        .map(|meta| (meta.keyword, meta))
-        .collect();
-    let mut seen_protocols = HashSet::new();
-    let mut violations = Vec::new();
-    let mut total_defaults_count = 0usize;
-    for protocol_path in &protocol_files {
-        let content = fs::read_to_string(protocol_path)
-            .unwrap_or_else(|err| panic!("Failed to read {}: {err}", protocol_path.display()));
-        total_defaults_count += check_protocol_registry_parity(
-            &content,
-            &protocol_path.display().to_string(),
-            &meta_by_keyword,
-            &mut seen_protocols,
-            &mut violations,
-        );
-    }
-    for meta in ALL_PROTOCOLS {
-        if !seen_protocols.contains(meta.keyword) {
-            violations.push(format!(
-                "docs/protocols/*.md missing protocol '{}'",
-                meta.keyword
-            ));
-        }
-    }
-    assert!(
-        violations.is_empty(),
-        "docs/protocols/*.md / registry.rs parity violations:\n{}",
-        violations.join("\n")
-    );
-    assert_eq!(
-        total_defaults_count, 1175,
-        "docs/protocols/*.md must contain 1,175 non-empty '- Defaults:' lines"
-    );
 
     let dataset_cargo = fs::read_to_string("contrib/datasets/Cargo.toml")
         .expect("Missing contrib/datasets/Cargo.toml");
@@ -1130,7 +992,6 @@ fn test_vscode_mime_nul_and_gitignore_sanity() {
         "llms-small.txt",
         "llms-full.txt",
         "context7.json",
-        "docs/docs.json",
         "CITATION.cff",
     ] {
         let excluded_path = PathBuf::from(excluded_doc);
@@ -1138,7 +999,6 @@ fn test_vscode_mime_nul_and_gitignore_sanity() {
             doc_targets.push(excluded_path);
         }
     }
-    collect_files_with_ext(Path::new("docs"), "md", &mut doc_targets);
     for doc in &doc_targets {
         let bytes = fs::read(doc).unwrap_or_else(|err| panic!("Missing {}: {err}", doc.display()));
         assert!(!bytes.contains(&0), "NUL byte in {}", doc.display());
@@ -1231,7 +1091,7 @@ fn test_registry_sensitive_modifier_confidential_coverage_contract() {
             let snippet = format!(
                 "host h1 {{ ip 10.0.0.1 mac 02:00:00:00:00:01 }}\n\
                  host h2 {{ ip 10.0.0.2 mac 02:00:00:00:00:02 }}\n\
-                 compile {{ h1 -> h2 {} {modifier} {sample_val} }}\n",
+                 capture {{ h1 -> h2 {} {modifier} {sample_val} }}\n",
                 meta.keyword
             );
             let Ok(inv) = scan_confidential_inventory(&snippet) else {

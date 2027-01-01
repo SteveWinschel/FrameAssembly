@@ -1,5 +1,4 @@
-// FrameAssembly Standard Library — TLS (`config { use tls }`)
-// Also included when loading the full standard library via `config { use std }`.
+// FrameAssembly Standard Library — TLS (automatic prelude, no import needed)
 //
 // RFC 8446 TLS 1.3 handshake (`ClientHello` with SNI, `ServerHello`) followed by
 // bidirectional encrypted `Application Data` records. Run `tcphandshake` before
@@ -7,20 +6,16 @@
 // expect a complete TCP stream on the same `(sport, dport)` 4-tuple.
 //
 // Example:
-//   config {
-//       use tcp
-//       use tls
-//   }
 //   host client { ipv4 192.0.2.10    mac 00:50:56:10:00:10 }
 //   host server { ipv4 198.51.100.44 mac 00:50:56:10:00:44 }
-//   compile {
+//   capture {
 //       tcphandshake(client, server, 52443, 443)
 //       tlshandshake(client, server, 52443, 443, "portal.example.com")
 //       tcpclose(client, server, 52443, 443)
 //   }
 
 // Emits TLS 1.3 `ClientHello` (with `sni`), `ServerHello`, and two encrypted `appdata` records.
-flow tlshandshake(c, s, port sport, port dport, text sni) {
+flow tlshandshake(c, s, port sport, port dport, string sni) {
     c -> s tls clienthello srcport sport dstport dport sni sni
     s -> c tls serverhello srcport dport dstport sport
     s -> c tls appdata srcport dport dstport sport

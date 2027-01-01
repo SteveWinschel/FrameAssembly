@@ -429,7 +429,7 @@ pub(crate) fn statement_parses_raw_hosts(
     };
     let arrow = direction_arrow(dir);
     let src =
-        format!("{hosts}\ncompile {{\n    {caller_name} {arrow} {callee_name} {stmt_body}\n}}\n");
+        format!("{hosts}\ncapture {{\n    {caller_name} {arrow} {callee_name} {stmt_body}\n}}\n");
     crate::parser::parse_program(&src).is_ok()
 }
 
@@ -512,7 +512,7 @@ pub(crate) fn compile_single_statement(
     };
     let arrow = direction_arrow(dir);
     let src = format!(
-        "{hosts}\ncompile {{\n    {} {arrow} {} {stmt_body}\n}}\n",
+        "{hosts}\ncapture {{\n    {} {arrow} {} {stmt_body}\n}}\n",
         caller.name, callee.name
     );
     let program = crate::parser::parse_program(&src).ok()?;

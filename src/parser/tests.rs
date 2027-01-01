@@ -35,7 +35,7 @@ fn test_hex_payload_parsing() {
         flow f(c, s) {
             c -> s udp hexpayload "deadbeef 0102"
         }
-        compile { f(client, server) }
+        capture { f(client, server) }
     "#;
     let prog = parse_program(input).unwrap();
     let stmt = &prog.flows[0].statements[0];
@@ -60,7 +60,7 @@ fn test_contextual_keywords_and_hyphenated_identifiers() {
         flow pkttype(nop, shutdownack) {
             nop->shutdownack udp payload "query"
         }
-        compile {
+        capture {
             pkttype(dns, fw-dmz-01)
             fw-dmz-01->read icmp echorequest
         }
@@ -80,7 +80,7 @@ fn test_semantic_error_duplicate_host() {
     let input = r#"
         host client { ip 10.0.0.1 }
         host client { ip 10.0.0.2 }
-        compile {}
+        capture {}
     "#;
     let err = parse_program(input).unwrap_err();
     match err {
@@ -100,7 +100,7 @@ fn test_semantic_error_out_of_range_ttl() {
         flow f(c, s) {
             c -> s udp ttl 300
         }
-        compile { f(client, server) }
+        capture { f(client, server) }
     "#;
     let err = parse_program(input).unwrap_err();
     match err {
@@ -120,7 +120,7 @@ fn test_semantic_error_mixed_ipv4_ipv6() {
         flow f(c, s) {
             c -> s udp payload "hello"
         }
-        compile { f(client, server) }
+        capture { f(client, server) }
     "#;
     let err = parse_program(input).unwrap_err();
     match err {
@@ -140,7 +140,7 @@ fn test_semantic_error_invalid_cross_protocol() {
         flow f(c, s) {
             c -> s udp syn
         }
-        compile { f(client, server) }
+        capture { f(client, server) }
     "#;
     let err = parse_program(input).unwrap_err();
     match err {
@@ -184,7 +184,7 @@ fn test_no_cross_protocol_shadowing() {
             c -> s dnp3 directoperate src 1 dst 2 group 12 variation 1
             c -> s ethernetip registersession sessionhandle 1 status 0
         }
-        compile { f(client, server) }
+        capture { f(client, server) }
     "#;
     let prog = parse_program(input).unwrap();
     assert_eq!(prog.flows[0].statements.len(), 25);
@@ -214,7 +214,7 @@ fn test_v2_whois_hellotime_and_promoted_subkeywords() {
             x -> y sflow agentip 10.0.0.1 samples 1
             x -> y tcp syn sackperm
         }
-        compile { f(a, b) }
+        capture { f(a, b) }
     "#;
     let prog = parse_program(input).unwrap();
     let stmts = &prog.flows[0].statements;
@@ -246,7 +246,7 @@ fn test_v2_whois_hellotime_and_promoted_subkeywords() {
     let bad_hsrp = r#"
         host a { ip 10.0.0.1 }
         host b { ip 10.0.0.2 }
-        compile {
+        capture {
             a -> b hellotime 300 hsrp
         }
     "#;
@@ -268,24 +268,24 @@ fn test_keyword_typo_diagnostics() {
 
     let cases = [
         (
-            "HOST a { ip 10.0.0.1 }\ncompile {}",
+            "HOST a { ip 10.0.0.1 }\ncapture {}",
             "Unknown keyword 'HOST': replace 'HOST' with 'host'.",
         ),
         (
-            "host a { ip 10.0.0.1 }\ncompile { a -> a icmp echo_request }",
+            "host a { ip 10.0.0.1 }\ncapture { a -> a icmp echo_request }",
             "Unknown keyword 'echo_request': replace 'echo_request' with 'echorequest'.",
         ),
         (
-            "host a { ip 10.0.0.1 }\ncompile { a -> a tls client-hello }",
+            "host a { ip 10.0.0.1 }\ncapture { a -> a tls client-hello }",
             "Unknown keyword 'client-hello': replace 'client-hello' with 'clienthello'.",
         ),
         (
-            "host a { ip 10.0.0.1 }\ncompile { a -> a tcp syn wait 5MS }",
+            "host a { ip 10.0.0.1 }\ncapture { a -> a tcp syn wait 5MS }",
             "Unknown keyword 'MS': replace 'MS' with 'ms'.",
         ),
         (
-            "host a { ip 10.0.0.1 }\nflow f(x, y) { x -> y icmp }\ncompile { loop 2 { f(a, a) } }",
-            "Unknown keyword 'loop' (use 'iterate' to re-run lines, or 'repeat' for exact byte copies): replace 'loop' with 'iterate'.",
+            "host a { ip 10.0.0.1 }\nflow f(x, y) { x -> y icmp }\ncapture { loop 2 { f(a, a) } }",
+            "Unknown keyword 'loop' (use 'iterations' to re-run lines, or 'copies' for exact byte copies): replace 'loop' with 'iterations'.",
         ),
     ];
 
@@ -299,7 +299,7 @@ fn test_keyword_typo_diagnostics() {
 /// Tests CRLF line endings and GRE sequence number (`seq`) field population.
 #[test]
 fn test_crlf_and_gre_seq_parsing() {
-    let input = "host r1 { ip 10.0.0.1 }\r\nhost r2 { ip 10.0.0.2 }\r\nflow f(a, b) {\r\n    a -> b gre key 100 seq 5 checksum\r\n}\r\ncompile { f(r1, r2) }\r\n";
+    let input = "host r1 { ip 10.0.0.1 }\r\nhost r2 { ip 10.0.0.2 }\r\nflow f(a, b) {\r\n    a -> b gre key 100 seq 5 checksum\r\n}\r\ncapture { f(r1, r2) }\r\n";
     let prog = parse_program(input).unwrap();
     let stmt = &prog.flows[0].statements[0];
     match &stmt.protocol_spec {
@@ -327,7 +327,7 @@ fn test_user_identifier_case_insensitivity_and_wire_equivalence() {
             s -> c http status 200 reason "OK" body "{\"Status\":\"Healthy\"}" wait 1s
             c -> s dns query txid 0x1a2b qname "api.example.com" qtype "AAAA"
         }
-        compile {
+        capture {
             session(client, server)
             session(client, server)
         }
@@ -344,7 +344,7 @@ fn test_user_identifier_case_insensitivity_and_wire_equivalence() {
             s -> c http status 200 reason "OK" body "{\"Status\":\"Healthy\"}" wait 1s
             C -> S dns query txid 0x1a2b qname "api.example.com" qtype "AaAa"
         }
-        compile {
+        capture {
             sEsSiOn(cLiEnT, SeRvEr)
             Session(CLIENT, server)
         }
@@ -366,7 +366,7 @@ fn test_case_insensitive_duplicate_symbol_errors() {
     let dup_host = r#"
         host Client { ip 10.0.0.1 }
         host cLiEnT { ip 10.0.0.2 }
-        compile {}
+        capture {}
     "#;
     match parse_program(dup_host).unwrap_err() {
         CompilerError::SemanticError { message, .. } => {
@@ -380,7 +380,7 @@ fn test_case_insensitive_duplicate_symbol_errors() {
         host b { ip 10.0.0.2 }
         flow WebTraffic(x, y) { x -> y tcp syn }
         flow webtraffic(x, y) { x -> y tcp ack }
-        compile { WebTraffic(a, b) }
+        capture { WebTraffic(a, b) }
     "#;
     match parse_program(dup_flow).unwrap_err() {
         CompilerError::SemanticError { message, .. } => {
@@ -391,8 +391,8 @@ fn test_case_insensitive_duplicate_symbol_errors() {
 
     let dup_param = r#"
         host a { ip 10.0.0.1 }
-        flow ping(Node, node) { Node -> node icmp echorequest }
-        compile { ping(a, a) }
+        flow myping(Node, node) { Node -> node icmp echorequest }
+        capture { myping(a, a) }
     "#;
     match parse_program(dup_param).unwrap_err() {
         CompilerError::SemanticError { message, .. } => {
@@ -415,7 +415,7 @@ fn test_multi_format_mac_wire_equivalence() {
             a -> b srcmac 00:1a:2b:3c:4d:5e dstmac aa:bb:cc:dd:ee:ff arp request sendermac 00:1a:2b:3c:4d:5e targetmac aa:bb:cc:dd:ee:ff targetip 10.0.0.2
             a -> b stp rootid "00:1a:2b:3c:4d:5e" bridgeid "aa:bb:cc:dd:ee:ff"
         }
-        compile { check(sw1, sw2) }
+        capture { check(sw1, sw2) }
     "#;
 
     let hyphen_frasm = r#"
@@ -425,7 +425,7 @@ fn test_multi_format_mac_wire_equivalence() {
             a -> b srcmac 00-1A-2B-3C-4D-5E dstmac AA-BB-CC-DD-EE-FF arp request sendermac 00-1A-2B-3C-4D-5E targetmac AA-BB-CC-DD-EE-FF targetip 10.0.0.2
             a -> b stp rootid "00-1A-2B-3C-4D-5E" bridgeid "AA-BB-CC-DD-EE-FF"
         }
-        compile { check(sw1, sw2) }
+        capture { check(sw1, sw2) }
     "#;
 
     let cisco_frasm = r#"
@@ -435,7 +435,7 @@ fn test_multi_format_mac_wire_equivalence() {
             a -> b srcmac 001a.2b3c.4d5e dstmac aabb.ccdd.eeff arp request sendermac 001a.2b3c.4d5e targetmac aabb.ccdd.eeff targetip 10.0.0.2
             a -> b stp rootid "001a.2b3c.4d5e" bridgeid "aabb.ccdd.eeff"
         }
-        compile { check(sw1, sw2) }
+        capture { check(sw1, sw2) }
     "#;
 
     let frames_colon =
@@ -456,59 +456,59 @@ fn test_plain_english_parser_structural_and_networking_hints() {
 
     let cases = [
         (
-            "host r1 { mac 00:11:22:33:44:55 } flow f(a, b) { a -> b icmp } compile { f(r1, r1) }",
+            "host r1 { mac 00:11:22:33:44:55 } flow f(a, b) { a -> b icmp } capture { f(r1, r1) }",
             "requires an 'ip <address>' field",
         ),
         (
-            "host r1 {} flow f(a, b) { a -> b icmp } compile { f(r1, r1) }",
+            "host r1 {} flow f(a, b) { a -> b icmp } capture { f(r1, r1) }",
             "must specify at least an 'ip'/'ipv4'/'ipv6' or 'mac' field",
         ),
         (
-            "host r1 { ip 10.0.0.1 } flow f { r1 -> r1 icmp } compile { f(r1) }",
+            "host r1 { ip 10.0.0.1 } flow f { r1 -> r1 icmp } capture { f(r1) }",
             "is missing its endpoint parameter list '(a, b)'",
         ),
         (
             "host r1 { ip 10.0.0.1 } flow f(a, b) { a -> b icmp }",
-            "missing 'compile { ... }' block",
+            "missing 'capture { ... }' block",
         ),
         (
-            "host r1 { ip 10.0.0.1 } r1 -> r1 icmp compile {}",
+            "host r1 { ip 10.0.0.1 } r1 -> r1 icmp capture {}",
             "is outside a flow block",
         ),
         (
-            "host r1 { ip 10.0.0.1 } flow f(a, b) { a -> b tcp sport 80 } compile { f(r1, r1) }",
+            "host r1 { ip 10.0.0.1 } flow f(a, b) { a -> b tcp sport 80 } capture { f(r1, r1) }",
             "srcport <port>",
         ),
         (
-            "host r1 { ip 10.0.0.1 } flow f(a, b) { a -> b tcp dport 443 } compile { f(r1, r1) }",
+            "host r1 { ip 10.0.0.1 } flow f(a, b) { a -> b tcp dport 443 } capture { f(r1, r1) }",
             "dstport <port>",
         ),
         (
-            "host r1 { ip 10.0.0.1 } flow f(a, b) { a -> b tcp ack 100 } compile { f(r1, r1) }",
+            "host r1 { ip 10.0.0.1 } flow f(a, b) { a -> b tcp ack 100 } capture { f(r1, r1) }",
             "acknum 100",
         ),
         (
-            "host r1 { ip 10.0.0.1 } flow f(a, b) { a -> b hoplimit 64 icmp } compile { f(r1, r1) }",
+            "host r1 { ip 10.0.0.1 } flow f(a, b) { a -> b hoplimit 64 icmp } capture { f(r1, r1) }",
             "Use 'ttl <value>'",
         ),
         (
-            "host r1 { ip 10.0.0.1 } flow f(a, b) { a -> b tos 46 icmp } compile { f(r1, r1) }",
+            "host r1 { ip 10.0.0.1 } flow f(a, b) { a -> b tos 46 icmp } capture { f(r1, r1) }",
             "dscp <0..63>",
         ),
         (
-            "host r1 { ip 10.0.0.1 } flow f(a, b) { a -> b vlan_id 100 icmp } compile { f(r1, r1) }",
+            "host r1 { ip 10.0.0.1 } flow f(a, b) { a -> b vlan_id 100 icmp } capture { f(r1, r1) }",
             "vlan 100",
         ),
         (
-            "host r1 { ip 10.0.0.1 } flow f(a, b) { a -> b qinq 100 200 icmp } compile { f(r1, r1) }",
+            "host r1 { ip 10.0.0.1 } flow f(a, b) { a -> b qinq 100 200 icmp } capture { f(r1, r1) }",
             "innervlan",
         ),
         (
-            "host r1 { ip 10.0.0.1 } flow f(a, b) { a -> b http get uri \"/\" host \"example.com\" } compile { f(r1, r1) }",
+            "host r1 { ip 10.0.0.1 } flow f(a, b) { a -> b http get uri \"/\" host \"example.com\" } capture { f(r1, r1) }",
             "hosthdr",
         ),
         (
-            "host r1 { ip 10.0.0.1 } flow f(a, b) { a -> b tcp srcprot 80 } compile { f(r1, r1) }",
+            "host r1 { ip 10.0.0.1 } flow f(a, b) { a -> b tcp srcprot 80 } capture { f(r1, r1) }",
             "Did you mean 'srcport'?",
         ),
     ];
@@ -536,7 +536,7 @@ fn test_mac_only_hosts_and_inline_compile_statements() {
     let input = r#"
         host sw1 { mac 00:11:22:33:44:01 }
         host sw2 { mac 00:11:22:33:44:02 }
-        compile {
+        capture {
             sw1 -> sw2 lldp chassisid "sw1" portid "Gi0/1" ttl 120
             sw1 -> sw2 vlan 100 payload "l2-frame"
         }
@@ -560,15 +560,15 @@ fn test_bom_missing_protocol_wait_overflow_and_bounds() {
 
     // 1. UTF-8 BOM compiles cleanly without shifting byte spans
     let bom_src =
-        "\u{feff}host a { ip 10.0.0.1 }\nhost b { ip 10.0.0.2 }\ncompile { a -> b icmp }\n";
+        "\u{feff}host a { ip 10.0.0.1 }\nhost b { ip 10.0.0.2 }\ncapture { a -> b icmp }\n";
     assert!(parse_program(bom_src).is_ok());
 
     // 2. Standalone vlan / qinq / mpls remain valid, while bare lines without protocol fail cleanly
     for ok_l2 in [
-        "host a { ip 10.0.0.1 }\nhost b { ip 10.0.0.2 }\ncompile { a -> b vlan 100 }",
-        "host a { ip 10.0.0.1 }\nhost b { ip 10.0.0.2 }\ncompile { a -> b qinq 100 innervlan 200 pcp 5 dei 1 }",
-        "host a { ip 10.0.0.1 }\nhost b { ip 10.0.0.2 }\ncompile { a -> b mpls 1000 }",
-        "host sw1 { mac 00:11:22:33:44:01 }\nhost sw2 { mac 00:11:22:33:44:02 }\ncompile { sw1 -> sw2 lldp ttl 300 }",
+        "host a { ip 10.0.0.1 }\nhost b { ip 10.0.0.2 }\ncapture { a -> b vlan 100 }",
+        "host a { ip 10.0.0.1 }\nhost b { ip 10.0.0.2 }\ncapture { a -> b qinq 100 innervlan 200 pcp 5 dei 1 }",
+        "host a { ip 10.0.0.1 }\nhost b { ip 10.0.0.2 }\ncapture { a -> b mpls 1000 }",
+        "host sw1 { mac 00:11:22:33:44:01 }\nhost sw2 { mac 00:11:22:33:44:02 }\ncapture { sw1 -> sw2 lldp ttl 300 }",
     ] {
         assert!(
             parse_program(ok_l2).is_ok(),
@@ -577,11 +577,11 @@ fn test_bom_missing_protocol_wait_overflow_and_bounds() {
     }
 
     for missing_proto in [
-        "host a { ip 10.0.0.1 }\nhost b { ip 10.0.0.2 }\ncompile { a -> b }",
-        "host a { ip 10.0.0.1 }\nhost b { ip 10.0.0.2 }\ncompile { a -> b payload \"hi\" }",
-        "host a { ip 10.0.0.1 }\nhost b { ip 10.0.0.2 }\ncompile { a -> b dstport 80 }",
-        "host a { ip 10.0.0.1 }\nhost b { ip 10.0.0.2 }\ncompile { a -> b syn }",
-        "host a { ip 10.0.0.1 }\nhost b { ip 10.0.0.2 }\ncompile { a -> b transport udp }",
+        "host a { ip 10.0.0.1 }\nhost b { ip 10.0.0.2 }\ncapture { a -> b }",
+        "host a { ip 10.0.0.1 }\nhost b { ip 10.0.0.2 }\ncapture { a -> b payload \"hi\" }",
+        "host a { ip 10.0.0.1 }\nhost b { ip 10.0.0.2 }\ncapture { a -> b dstport 80 }",
+        "host a { ip 10.0.0.1 }\nhost b { ip 10.0.0.2 }\ncapture { a -> b syn }",
+        "host a { ip 10.0.0.1 }\nhost b { ip 10.0.0.2 }\ncapture { a -> b transport udp }",
     ] {
         let err = parse_program(missing_proto).unwrap_err();
         assert!(
@@ -592,13 +592,13 @@ fn test_bom_missing_protocol_wait_overflow_and_bounds() {
 
     // 3. `wait` overflow and missing-unit hints (zero panic, no bogus `flow call '5'`)
     let overflow_err = parse_program(
-        "host a { ip 10.0.0.1 }\nhost b { ip 10.0.0.2 }\ncompile { a -> b icmp wait 400000000m }",
+        "host a { ip 10.0.0.1 }\nhost b { ip 10.0.0.2 }\ncapture { a -> b icmp wait 400000000m }",
     )
     .unwrap_err();
     assert!(overflow_err.to_string().contains("wait duration"));
 
     let missing_unit_err = parse_program(
-        "host a { ip 10.0.0.1 }\nhost b { ip 10.0.0.2 }\ncompile { a -> b tcp syn wait 5 }",
+        "host a { ip 10.0.0.1 }\nhost b { ip 10.0.0.2 }\ncapture { a -> b tcp syn wait 5 }",
     )
     .unwrap_err();
     assert!(missing_unit_err.to_string().contains("missing time unit"));
@@ -606,7 +606,7 @@ fn test_bom_missing_protocol_wait_overflow_and_bounds() {
 
     // 4. Beginner diagnostics (`port`, raw IP, L4+L7 combo, unquoted `/`, smart quotes, non-hijacked help)
     let port_err = parse_program(
-        "host a { ip 10.0.0.1 }\nhost b { ip 10.0.0.2 }\ncompile { a -> b tcp port 80 }",
+        "host a { ip 10.0.0.1 }\nhost b { ip 10.0.0.2 }\ncapture { a -> b tcp port 80 }",
     )
     .unwrap_err();
     assert!(port_err.to_string().contains("dstport"));
@@ -619,7 +619,7 @@ fn test_bom_missing_protocol_wait_overflow_and_bounds() {
     );
 
     let raw_ip_err =
-        parse_program("host a { ip 10.0.0.1 }\ncompile { 10.0.0.1 -> a icmp }").unwrap_err();
+        parse_program("host a { ip 10.0.0.1 }\ncapture { 10.0.0.1 -> a icmp }").unwrap_err();
     assert!(
         raw_ip_err
             .to_string()
@@ -627,19 +627,19 @@ fn test_bom_missing_protocol_wait_overflow_and_bounds() {
     );
 
     let multi_proto_err = parse_program(
-        "host a { ip 10.0.0.1 }\nhost b { ip 10.0.0.2 }\ncompile { a -> b tcp http get }",
+        "host a { ip 10.0.0.1 }\nhost b { ip 10.0.0.2 }\ncapture { a -> b tcp http get }",
     )
     .unwrap_err();
     assert!(multi_proto_err.to_string().contains("Multiple protocols"));
 
     let unquoted_uri = parse_program(
-        "host a { ip 10.0.0.1 }\nhost b { ip 10.0.0.2 }\ncompile { a -> b http get uri /index.html }",
+        "host a { ip 10.0.0.1 }\nhost b { ip 10.0.0.2 }\ncapture { a -> b http get uri /index.html }",
     )
     .unwrap_err();
     assert!(unquoted_uri.to_string().contains("double quotes"));
 
     let smart_quote = parse_program(
-        "host a { ip 10.0.0.1 }\nhost b { ip 10.0.0.2 }\ncompile { a -> b udp payload \u{201c}hi\u{201d} }",
+        "host a { ip 10.0.0.1 }\nhost b { ip 10.0.0.2 }\ncapture { a -> b udp payload \u{201c}hi\u{201d} }",
     )
     .unwrap_err();
     assert!(smart_quote.to_string().contains("smart quotes"));
@@ -647,43 +647,43 @@ fn test_bom_missing_protocol_wait_overflow_and_bounds() {
     // 5. Semantic range and IP-version checks
     let bad_semantic_cases = [
         (
-            "host a { ip 2001:db8::1 }\nhost b { ip 2001:db8::2 }\ncompile { a -> b igmp }",
+            "host a { ip 2001:db8::1 }\nhost b { ip 2001:db8::2 }\ncapture { a -> b igmp }",
             "requires IPv4 endpoints",
         ),
         (
-            "host a { ip 10.0.0.1 }\nhost b { ip 10.0.0.2 }\ncompile { a -> b ndp }",
+            "host a { ip 10.0.0.1 }\nhost b { ip 10.0.0.2 }\ncapture { a -> b ndp }",
             "requires IPv6 endpoints",
         ),
         (
-            "host a { ip 10.0.0.1 }\nhost b { ip 10.0.0.2 }\ncompile { a -> b mld }",
+            "host a { ip 10.0.0.1 }\nhost b { ip 10.0.0.2 }\ncapture { a -> b mld }",
             "requires IPv6 endpoints",
         ),
         (
-            "host a { ip 10.0.0.1 }\nhost b { ip 10.0.0.2 }\ncompile { a -> b qinq 5000 icmp }",
+            "host a { ip 10.0.0.1 }\nhost b { ip 10.0.0.2 }\ncapture { a -> b qinq 5000 icmp }",
             "QinQ VLAN ID 5000 out of range",
         ),
         (
-            "host a { ip 10.0.0.1 }\nhost b { ip 10.0.0.2 }\ncompile { a -> b qinq 100 innervlan 5000 icmp }",
+            "host a { ip 10.0.0.1 }\nhost b { ip 10.0.0.2 }\ncapture { a -> b qinq 100 innervlan 5000 icmp }",
             "QinQ innervlan ID 5000 out of range",
         ),
         (
-            "host a { ip 10.0.0.1 }\nhost b { ip 10.0.0.2 }\ncompile { a -> b vlan 100 pcp 8 icmp }",
+            "host a { ip 10.0.0.1 }\nhost b { ip 10.0.0.2 }\ncapture { a -> b vlan 100 pcp 8 icmp }",
             "PCP 8 out of range",
         ),
         (
-            "host a { ip 10.0.0.1 }\nhost b { ip 10.0.0.2 }\ncompile { a -> b vlan 100 dei 2 icmp }",
+            "host a { ip 10.0.0.1 }\nhost b { ip 10.0.0.2 }\ncapture { a -> b vlan 100 dei 2 icmp }",
             "DEI 2 out of range",
         ),
         (
-            "host a { ip 10.0.0.1 }\nhost b { ip 10.0.0.2 }\ncompile { a -> b mpls 2000000 icmp }",
+            "host a { ip 10.0.0.1 }\nhost b { ip 10.0.0.2 }\ncapture { a -> b mpls 2000000 icmp }",
             "MPLS label 2000000 out of range",
         ),
         (
-            "host a { ip 10.0.0.1 }\nhost b { ip 10.0.0.2 }\ncompile { a -> b syslog facility 24 msg \"x\" }",
+            "host a { ip 10.0.0.1 }\nhost b { ip 10.0.0.2 }\ncapture { a -> b syslog facility 24 msg \"x\" }",
             "Syslog facility 24 out of range",
         ),
         (
-            "host a { ip 10.0.0.1 }\nhost b { ip 10.0.0.2 }\ncompile { a -> b syslog severity 8 msg \"x\" }",
+            "host a { ip 10.0.0.1 }\nhost b { ip 10.0.0.2 }\ncapture { a -> b syslog severity 8 msg \"x\" }",
             "Syslog severity 8 out of range",
         ),
     ];
@@ -725,7 +725,7 @@ fn test_wave1_string_escapes_and_malformed_escape_errors() {
         r#"
         host c { ip 10.0.0.1 }
         host s { ip 10.0.0.2 }
-        compile {
+        capture {
             c -> s http post uri "/ok" body "{\"k\":\"v\n\"}" comment "step\t1\nok"
             c -> s udp payload "\xff\xfe\0"
         }
@@ -745,10 +745,10 @@ fn test_wave1_string_escapes_and_malformed_escape_errors() {
     );
 
     for bad_src in [
-        "host c { ip 10.0.0.1 }\nhost s { ip 10.0.0.2 }\ncompile { c -> s http get body \"bad\\z\" }",
-        "host c { ip 10.0.0.1 }\nhost s { ip 10.0.0.2 }\ncompile { c -> s syslog msg \"bad\\u{}\" }",
-        "host c { ip 10.0.0.1 }\nhost s { ip 10.0.0.2 }\ncompile { c -> s comment \"bad\\x4\" icmp }",
-        "host c { ip 10.0.0.1 }\nhost s { ip 10.0.0.2 }\ncompile { c -> s udp payload \"bad\\q\" }",
+        "host c { ip 10.0.0.1 }\nhost s { ip 10.0.0.2 }\ncapture { c -> s http get body \"bad\\z\" }",
+        "host c { ip 10.0.0.1 }\nhost s { ip 10.0.0.2 }\ncapture { c -> s syslog msg \"bad\\u{}\" }",
+        "host c { ip 10.0.0.1 }\nhost s { ip 10.0.0.2 }\ncapture { c -> s comment \"bad\\x4\" icmp }",
+        "host c { ip 10.0.0.1 }\nhost s { ip 10.0.0.2 }\ncapture { c -> s udp payload \"bad\\q\" }",
     ] {
         let err = parse_program(bad_src).unwrap_err();
         assert!(
@@ -772,16 +772,16 @@ fn test_wave1_repeat_flow_composition_global_hosts_and_host_dups() {
             dst -> gw icmp echoreply
         }
         flow session(a, b) {
-            repeat 2 {
+            copies 2 {
                 sub_ping(a, b)
             }
             a -> s udp
         }
-        compile {
-            repeat 0 {
+        capture {
+            copies 0 {
                 c -> s arp
             }
-            repeat 3 {
+            copies 3 {
                 session(c, s)
             }
         }
@@ -792,11 +792,11 @@ fn test_wave1_repeat_flow_composition_global_hosts_and_host_dups() {
     assert_eq!(prog.emitted_protocols().len(), 15);
     assert!(matches!(
         prog.flows[1].body[0],
-        FlowStatement::Repeat { count: 2, .. }
+        FlowStatement::Copies { count: 2, .. }
     ));
     assert!(matches!(
         prog.compile_block[0],
-        RunStatement::Repeat { count: 0, .. }
+        RunStatement::Copies { count: 0, .. }
     ));
 
     let cycle = r#"
@@ -804,7 +804,7 @@ fn test_wave1_repeat_flow_composition_global_hosts_and_host_dups() {
         host b { ip 10.0.0.2 }
         flow f1(x, y) { f2(x, y) }
         flow f2(x, y) { f1(x, y) }
-        compile { f1(a, b) }
+        capture { f1(a, b) }
     "#;
     let cyc_err = parse_program(cycle).unwrap_err();
     assert!(
@@ -816,7 +816,7 @@ fn test_wave1_repeat_flow_composition_global_hosts_and_host_dups() {
         host c { ip 10.0.0.1 }
         host bad { mac 00:11:22:33:44:55 }
         flow f(a) { a -> bad icmp }
-        compile { f(c) }
+        capture { f(c) }
     "#;
     let ip_err = parse_program(shadow_bad).unwrap_err();
     assert!(
@@ -825,8 +825,8 @@ fn test_wave1_repeat_flow_composition_global_hosts_and_host_dups() {
     );
 
     for dup_host in [
-        "host h { ip 10.0.0.1 ip 10.0.0.2 }\ncompile {}",
-        "host h { mac 00:11:22:33:44:01 mac 00:11:22:33:44:02 }\ncompile {}",
+        "host h { ip 10.0.0.1 ip 10.0.0.2 }\ncapture {}",
+        "host h { mac 00:11:22:33:44:01 mac 00:11:22:33:44:02 }\ncapture {}",
     ] {
         let err = parse_program(dup_host).unwrap_err();
         assert!(err.to_string().contains("duplicate"), "got: {err}");
@@ -838,9 +838,9 @@ fn test_wave1_repeat_flow_composition_global_hosts_and_host_dups() {
 #[test]
 fn test_wave1_fail_closed_modifiers_mpls_stack_and_quick_fixes() {
     for bad in [
-        "host a { ip 10.0.0.1 }\nhost b { ip 10.0.0.2 }\ncompile { a -> b udp community \"public\" }",
-        "host a { ip 10.0.0.1 }\nhost b { ip 10.0.0.2 }\ncompile { a -> b udp nop }",
-        "host a { ip 10.0.0.1 }\nhost b { ip 10.0.0.2 }\ncompile { a -> b arp method \"GET\" }",
+        "host a { ip 10.0.0.1 }\nhost b { ip 10.0.0.2 }\ncapture { a -> b udp community \"public\" }",
+        "host a { ip 10.0.0.1 }\nhost b { ip 10.0.0.2 }\ncapture { a -> b udp nop }",
+        "host a { ip 10.0.0.1 }\nhost b { ip 10.0.0.2 }\ncapture { a -> b arp method \"GET\" }",
     ] {
         let err = parse_program(bad).unwrap_err();
         assert!(
@@ -853,7 +853,7 @@ fn test_wave1_fail_closed_modifiers_mpls_stack_and_quick_fixes() {
         r#"
         host c { ip 10.0.0.1 }
         host s { ip 10.0.0.2 }
-        compile {
+        capture {
             c -> s mpls 100 exp 5 mplsttl 64 mpls 200 fcs routeralert badipchecksum badchecksum tcp syn sackblock 100 200 sackblock 300 400 tcpmd5 "00112233445566778899aabbccddeeff" tfo "0102030405060708"
             c -> s udp nochecksum
             c -> s sctp shutdowncomplete vtag 0x1234
@@ -883,43 +883,43 @@ fn test_wave1_fail_closed_modifiers_mpls_stack_and_quick_fixes() {
 
     for (bad_sem, needle) in [
         (
-            "host a { ip 10.0.0.1 }\nhost b { ip 10.0.0.2 }\ncompile { a -> b qinq 100 vlan 200 }",
+            "host a { ip 10.0.0.1 }\nhost b { ip 10.0.0.2 }\ncapture { a -> b qinq 100 vlan 200 }",
             "qinq",
         ),
         (
-            "host a { ip 10.0.0.1 }\nhost b { ip 10.0.0.2 }\ncompile { a -> b innervlan 200 icmp }",
+            "host a { ip 10.0.0.1 }\nhost b { ip 10.0.0.2 }\ncapture { a -> b innervlan 200 icmp }",
             "innervlan",
         ),
         (
-            "host a { ip 10.0.0.1 }\nhost b { ip 10.0.0.2 }\ncompile { a -> b pcp 5 icmp }",
+            "host a { ip 10.0.0.1 }\nhost b { ip 10.0.0.2 }\ncapture { a -> b pcp 5 icmp }",
             "pcp",
         ),
         (
-            "host a { ip 10.0.0.1 }\nhost b { ip 10.0.0.2 }\ncompile { a -> b dei 1 icmp }",
+            "host a { ip 10.0.0.1 }\nhost b { ip 10.0.0.2 }\ncapture { a -> b dei 1 icmp }",
             "dei",
         ),
         (
-            "host a { ip 10.0.0.1 }\nhost b { ip 10.0.0.2 }\ncompile { a -> b exp 3 icmp }",
+            "host a { ip 10.0.0.1 }\nhost b { ip 10.0.0.2 }\ncapture { a -> b exp 3 icmp }",
             "mpls",
         ),
         (
-            "host a { ip 2001:db8::1 }\nhost b { ip 2001:db8::2 }\ncompile { a -> b df icmp }",
+            "host a { ip 2001:db8::1 }\nhost b { ip 2001:db8::2 }\ncapture { a -> b df icmp }",
             "IPv4",
         ),
         (
-            "host a { ip 10.0.0.1 }\nhost b { ip 10.0.0.2 }\ncompile { a -> b flowlabel 1 icmp }",
+            "host a { ip 10.0.0.1 }\nhost b { ip 10.0.0.2 }\ncapture { a -> b flowlabel 1 icmp }",
             "IPv6",
         ),
         (
-            "host a { ip 10.0.0.1 }\nhost b { ip 10.0.0.2 }\ncompile { a -> b fragoffset 9000 icmp }",
+            "host a { ip 10.0.0.1 }\nhost b { ip 10.0.0.2 }\ncapture { a -> b fragoffset 9000 icmp }",
             "fragoffset 9000 out of range",
         ),
         (
-            "host a { ip 10.0.0.1 }\nhost b { ip 10.0.0.2 }\ncompile { a -> b tcp nochecksum }",
+            "host a { ip 10.0.0.1 }\nhost b { ip 10.0.0.2 }\ncapture { a -> b tcp nochecksum }",
             "nochecksum",
         ),
         (
-            "host a { ip 2001:db8::1 }\nhost b { ip 2001:db8::2 }\ncompile { a -> b badipchecksum udp }",
+            "host a { ip 2001:db8::1 }\nhost b { ip 2001:db8::2 }\ncapture { a -> b badipchecksum udp }",
             "badipchecksum",
         ),
     ] {
@@ -932,19 +932,19 @@ fn test_wave1_fail_closed_modifiers_mpls_stack_and_quick_fixes() {
 
     for (alias_src, expected_fix) in [
         (
-            "host a { ip 10.0.0.1 }\ncompile { a -> a tds }",
+            "host a { ip 10.0.0.1 }\ncapture { a -> a tds }",
             "replace 'tds' with 'mssql'",
         ),
         (
-            "host a { ip 10.0.0.1 }\ncompile { a -> a rfb }",
+            "host a { ip 10.0.0.1 }\ncapture { a -> a rfb }",
             "replace 'rfb' with 'vnc'",
         ),
         (
-            "host a { ip 10.0.0.1 }\ncompile { a -> a skinny }",
+            "host a { ip 10.0.0.1 }\ncapture { a -> a skinny }",
             "replace 'skinny' with 'sccp'",
         ),
         (
-            "host a { ip 10.0.0.1 }\ncompile { a -> a knx }",
+            "host a { ip 10.0.0.1 }\ncapture { a -> a knx }",
             "replace 'knx' with 'knxnetip'",
         ),
     ] {
@@ -953,7 +953,7 @@ fn test_wave1_fail_closed_modifiers_mpls_stack_and_quick_fixes() {
     }
 
     let ospf_area_err = parse_program(
-        "host a { ip 10.0.0.1 }\nhost b { ip 10.0.0.2 }\ncompile { a -> b ospf hello area 0.0.0.1 }",
+        "host a { ip 10.0.0.1 }\nhost b { ip 10.0.0.2 }\ncapture { a -> b ospf hello area 0.0.0.1 }",
     )
     .unwrap_err();
     let ospf_area_msg = ospf_area_err.to_string();
@@ -971,7 +971,7 @@ fn test_wave2_dns_edns0_multi_rdata_soa_srv() {
     let input = r#"
         host c { ip 10.0.0.1 }
         host s { ip 10.0.0.2 }
-        compile {
+        capture {
             c -> s dns response txid 42 qname "example.com" qtype "A" rdata "1.2.3.4" rdata "5.6.7.8" edns0 udpsize 4096 dobit
             c -> s mdns response qname "_sip._tcp.local" qtype "SRV" rdata "10 60 5060 sip.local" edns0 udpsize 1472
             c -> s dns response qname "example.com" qtype "SOA" rdata "ns1.example.com hostmaster.example.com 2024010101 3600 600 86400 300"
@@ -1001,13 +1001,13 @@ fn test_wave2_dns_edns0_multi_rdata_soa_srv() {
     assert_eq!(mdns.qtype, Some("SRV"));
 
     let bad_udpsize = parse_program(
-        "host a { ip 10.0.0.1 }\nhost b { ip 10.0.0.2 }\ncompile { a -> b dns udpsize 70000 }",
+        "host a { ip 10.0.0.1 }\nhost b { ip 10.0.0.2 }\ncapture { a -> b dns udpsize 70000 }",
     )
     .unwrap_err();
     assert!(matches!(bad_udpsize, CompilerError::ParseError { .. }));
 
     let bad_multi_ns = parse_program(
-        "host a { ip 10.0.0.1 }\nhost b { ip 10.0.0.2 }\ncompile { a -> b dns response qname \"example.com\" qtype \"NS\" rdata \"ns1.example.com\" rdata \"bad..ns\" }",
+        "host a { ip 10.0.0.1 }\nhost b { ip 10.0.0.2 }\ncapture { a -> b dns response qname \"example.com\" qtype \"NS\" rdata \"ns1.example.com\" rdata \"bad..ns\" }",
     )
     .unwrap_err();
     assert!(matches!(bad_multi_ns, CompilerError::SemanticError { .. }));
@@ -1019,7 +1019,7 @@ fn test_wave2_rip_command_smtp_data_stun_port_and_empty_payload() {
     let input = r#"
         host c { ip 10.0.0.1 }
         host s { ip 10.0.0.2 }
-        compile {
+        capture {
             c -> s rip command "request" prefix 10.0.0.0 metric 1
             s -> c rip command 2 prefix 10.2.0.0 metric 2
             c -> s smtp data body "Subject: Test\r\n\r\nHello\r\n.\r\n"
@@ -1096,13 +1096,13 @@ fn test_wave2_rip_command_smtp_data_stun_port_and_empty_payload() {
     ));
 
     let bad_rip = parse_program(
-        "host a { ip 10.0.0.1 }\nhost b { ip 10.0.0.2 }\ncompile { a -> b rip command \"invalid\" }",
+        "host a { ip 10.0.0.1 }\nhost b { ip 10.0.0.2 }\ncapture { a -> b rip command \"invalid\" }",
     )
     .unwrap_err();
     assert!(matches!(bad_rip, CompilerError::ParseError { .. }));
 
     let bad_stun_port = parse_program(
-        "host a { ip 10.0.0.1 }\nhost b { ip 10.0.0.2 }\ncompile { a -> b stun bindingresponse xormappedaddr 203.0.113.5 70000 }",
+        "host a { ip 10.0.0.1 }\nhost b { ip 10.0.0.2 }\ncapture { a -> b stun bindingresponse xormappedaddr 203.0.113.5 70000 }",
     )
     .unwrap_err();
     assert!(matches!(bad_stun_port, CompilerError::SemanticError { .. }));
@@ -1115,7 +1115,7 @@ fn test_wave2_signed_kerberos_ldap_ntp_bounds() {
         r#"
         host c { ip 10.0.0.1 }
         host s { ip 10.0.0.2 }
-        compile {
+        capture {
             c -> s kerberos asreq etype -17
             c -> s ldap bindreq msgid -1
             c -> s ntp vn 4 mode 3 precision -20
@@ -1178,8 +1178,8 @@ fn test_wave2_signed_kerberos_ldap_ntp_bounds() {
     ));
 
     for bad_ntp in [
-        "host a { ip 10.0.0.1 }\nhost b { ip 10.0.0.2 }\ncompile { a -> b ntp precision -129 }",
-        "host a { ip 10.0.0.1 }\nhost b { ip 10.0.0.2 }\ncompile { a -> b ntp precision 128 }",
+        "host a { ip 10.0.0.1 }\nhost b { ip 10.0.0.2 }\ncapture { a -> b ntp precision -129 }",
+        "host a { ip 10.0.0.1 }\nhost b { ip 10.0.0.2 }\ncapture { a -> b ntp precision 128 }",
     ] {
         let err = parse_program(bad_ntp).unwrap_err();
         assert!(
@@ -1196,7 +1196,7 @@ fn test_wave2_coap_token_quic_cid_and_s7comm_area_szl() {
         r#"
         host c { ip 10.0.0.1 }
         host s { ip 10.0.0.2 }
-        compile {
+        capture {
             c -> s coap con get token "my_tok12"
             c -> s coap non post token 0x1122334455667788
             c -> s quic initial dcid "" scid "0102030405060708090a0b0c0d0e0f1011121314"
@@ -1262,11 +1262,11 @@ fn test_wave2_coap_token_quic_cid_and_s7comm_area_szl() {
     ));
 
     for bad in [
-        "host a { ip 10.0.0.1 }\nhost b { ip 10.0.0.2 }\ncompile { a -> b coap token \"123456789\" }",
-        "host a { ip 10.0.0.1 }\nhost b { ip 10.0.0.2 }\ncompile { a -> b coap token 0x112233445566778899 }",
-        "host a { ip 10.0.0.1 }\nhost b { ip 10.0.0.2 }\ncompile { a -> b quic initial dcid \"00112233445566778899aabbccddeeff0011223344\" }",
-        "host a { ip 10.0.0.1 }\nhost b { ip 10.0.0.2 }\ncompile { a -> b quic initial scid \"abc\" }",
-        "host a { ip 10.0.0.1 }\nhost b { ip 10.0.0.2 }\ncompile { a -> b s7comm area \"BOGUS\" }",
+        "host a { ip 10.0.0.1 }\nhost b { ip 10.0.0.2 }\ncapture { a -> b coap token \"123456789\" }",
+        "host a { ip 10.0.0.1 }\nhost b { ip 10.0.0.2 }\ncapture { a -> b coap token 0x112233445566778899 }",
+        "host a { ip 10.0.0.1 }\nhost b { ip 10.0.0.2 }\ncapture { a -> b quic initial dcid \"00112233445566778899aabbccddeeff0011223344\" }",
+        "host a { ip 10.0.0.1 }\nhost b { ip 10.0.0.2 }\ncapture { a -> b quic initial scid \"abc\" }",
+        "host a { ip 10.0.0.1 }\nhost b { ip 10.0.0.2 }\ncapture { a -> b s7comm area \"BOGUS\" }",
     ] {
         let err = parse_program(bad).unwrap_err();
         assert!(
@@ -1276,7 +1276,7 @@ fn test_wave2_coap_token_quic_cid_and_s7comm_area_szl() {
     }
 
     let bad_s7_num = parse_program(
-        "host a { ip 10.0.0.1 }\nhost b { ip 10.0.0.2 }\ncompile { a -> b s7comm area 300 }",
+        "host a { ip 10.0.0.1 }\nhost b { ip 10.0.0.2 }\ncapture { a -> b s7comm area 300 }",
     )
     .unwrap_err();
     assert!(matches!(bad_s7_num, CompilerError::SemanticError { .. }));
@@ -1289,7 +1289,7 @@ fn test_wave2_ot_modbus_bacnet_opcua_ethernetip() {
         r#"
         host c { ip 10.0.0.1 }
         host s { ip 10.0.0.2 }
-        compile {
+        capture {
             c -> s modbus func 43 addr 1
             s -> c modbus func 0x83 errcode 2 isresponse
             s -> c bacnet complexack writeproperty real 72.5
@@ -1378,7 +1378,7 @@ fn test_wave2_ot_modbus_bacnet_opcua_ethernetip() {
     ));
 
     let bad_modbus_exc = parse_program(
-        "host a { ip 10.0.0.1 }\nhost b { ip 10.0.0.2 }\ncompile { a -> b modbus errcode 300 }",
+        "host a { ip 10.0.0.1 }\nhost b { ip 10.0.0.2 }\ncapture { a -> b modbus errcode 300 }",
     )
     .unwrap_err();
     assert!(matches!(
@@ -1387,7 +1387,7 @@ fn test_wave2_ot_modbus_bacnet_opcua_ethernetip() {
     ));
 
     let bad_bacnet_real = parse_program(
-        "host a { ip 10.0.0.1 }\nhost b { ip 10.0.0.2 }\ncompile { a -> b bacnet real \"nan\" }",
+        "host a { ip 10.0.0.1 }\nhost b { ip 10.0.0.2 }\ncapture { a -> b bacnet real \"nan\" }",
     )
     .unwrap_err();
     assert!(matches!(bad_bacnet_real, CompilerError::ParseError { .. }));
@@ -1396,7 +1396,7 @@ fn test_wave2_ot_modbus_bacnet_opcua_ethernetip() {
         r#"
         host c { ip 10.0.0.1 }
         host s { ip 10.0.0.2 }
-        compile {
+        capture {
             c -> s rip request nochecksum
             c -> s hsrp group 1 nochecksum
             c -> s bfd mydisc 1 nochecksum
@@ -1407,72 +1407,119 @@ fn test_wave2_ot_modbus_bacnet_opcua_ethernetip() {
     assert_eq!(udp_ctrl_nochecksum.compile_block.len(), 3);
 }
 
-/// Verifies v4.0.0 `config`, `host` (`ipv4`/`ipv6`/`random`/`mac` alias), typed flow params,
-/// `iterate`, `sweep`, `repeat` TCP warning, `maxmtu`, `capturestart`, and CIDR Quick Fixes.
+/// Verifies practitioner-first v4.0.0 `config`, `host`, 15 datatypes, direct ranges,
+/// nested-range blocking, standalone `wait` with `h`/`d`, `protocol_param`, and zero `copies` warnings.
 #[test]
 fn test_v4_config_hosts_typed_flows_and_blocks() {
     use miette::Diagnostic;
 
     let src = r#"
         config {
-            randomseed 42
-            randomip 10.20.0.0/16
-            randomip fd00:1::/64
-            randomwait 50ms
-            randompayloadlength 32
-            defaultwait 5ms
-            defaultttl ospf 2
-            defaultwindow random perconnection
-            capturestart 1735689600
-            maxmtu 1500
-            typing static
+            mtu 1500
+            capturestart "2027-01-01T00:00:00Z"
+            typing explicit
+            random {
+                seed 42
+                ip 10.20.0.0/16
+                ip fd00:1::/64
+                wait 5ms..50ms
+                payload 16..64
+            }
+            defaults {
+                wait 5ms
+                ttl 64
+                srcport 49152
+                win random session
+                ipid random packet
+            }
         }
-        host scanner { ipv4 random mac random }
+        host scanner { ip random mac random }
+        host poolhost { ipv4 random 10.99.0.0/24 mac random }
         host gw { ipv4 10.20.0.1 mac 00:11:22:33:44:55 }
         host behind { ipv4 198.51.100.2 mac gw }
-        flow probe(host c, host s, port first, port last) {
-            sweep {
-                c -> s tcp syn dstport first..last srcport random wait random
-            }
+        host v6a { ipv6 random fd00:9::/64 }
+        flow banner() {
+            scanner -> gw udp payload "hi"
         }
-        compile {
-            iterate 2 {
+        flow probe(host c, host s, port first, port last) {
+            c -> s tcp syn dstport first..last srcport random wait random
+        }
+        flow sendhex(host c, host s, hex data, duration gap, string note) {
+            c -> s udp payload note wait gap
+            wait 1h
+        }
+        flow dynproto(host c, host s, protocol p) {
+            c -> s p payload "hello"
+        }
+        flow iprange(host c, ipv4 target) {
+            c -> gw icmp dstip target
+        }
+        capture {
+            iterations 2 {
                 probe(scanner, gw, 20, 25)
             }
-            repeat 2 {
+            copies 2 {
                 scanner -> gw tcp syn
             }
+            banner()
+            sendhex(scanner, gw, "deadbeef", 2d, "ok")
+            dynproto(scanner, gw, udp)
+            iprange(scanner, 10.20.0.1..10.20.0.3)
+            scanner -> gw tcp syn dstport 80..82
+            wait 5s
             scanner -> gw udp payload random
             behind -> gw bgp update prefix 10.20.0.0/24
         }
     "#;
     let prog = parse_program(src).unwrap();
     assert!(!prog.is_library);
+    assert_eq!(prog.config.mtu, Some(1500));
+    assert_eq!(prog.config.capture_start_sec, Some(1_798_761_600));
+    assert_eq!(prog.config.typing_explicit, Some(true));
     assert_eq!(prog.config.random_seed, Some(42));
-    assert_eq!(prog.config.random_payload_length, Some(32));
-    assert_eq!(prog.config.max_mtu, Some(1500));
-    assert_eq!(prog.config.capture_start_sec, Some(1_735_689_600));
-    assert!(prog.config.typing_static);
-    assert_eq!(prog.hosts.len(), 3);
+    assert_eq!(prog.config.random_wait_ns, Some((5_000_000, 50_000_000)));
+    assert_eq!(prog.config.random_payload_bytes, Some((16, 64)));
+    assert_eq!(prog.config.default_ttl, Some(DefaultValueSpec::Fixed(64)));
+    assert_eq!(
+        prog.config.default_srcport,
+        Some(DefaultValueSpec::Fixed(49152))
+    );
+    assert_eq!(
+        prog.config.default_window,
+        Some(DefaultValueSpec::Random(RandomGranularity::Session))
+    );
+    assert_eq!(
+        prog.config.default_ipid,
+        Some(DefaultValueSpec::Random(RandomGranularity::Packet))
+    );
+    assert_eq!(prog.hosts.len(), 5);
     assert_eq!(prog.hosts[0].host_order_index, Some(0));
-    assert_eq!(prog.hosts[0].ip_spec, Some(HostIpSpec::RandomV4));
+    assert_eq!(prog.hosts[0].ip_spec, Some(HostIpSpec::RandomDefaultV4));
     assert_eq!(prog.hosts[0].mac_spec, Some(HostMacSpec::Random));
     assert!(matches!(
-        prog.hosts[2].mac_spec,
+        prog.hosts[1].ip_spec,
+        Some(HostIpSpec::RandomSubnet(_))
+    ));
+    assert!(matches!(
+        prog.hosts[3].mac_spec,
         Some(HostMacSpec::Alias("gw", _))
     ));
-    assert_eq!(prog.warnings.len(), 1);
-    assert_eq!(
-        prog.warnings[0].message,
-        "repeat now makes exact copies; use iterate to re-run lines"
+    assert!(
+        prog.warnings.is_empty(),
+        "copies must emit zero TCP/SCTP warnings"
     );
-    assert_eq!(
-        prog.warnings[0].help.as_deref(),
-        Some("replace 'repeat' with 'iterate'")
-    );
+    assert!(matches!(prog.compile_block[6], RunStatement::Frame(_)));
+    assert!(matches!(
+        prog.compile_block[7],
+        RunStatement::Wait {
+            duration_ns: Some(5_000_000_000),
+            random: false,
+            ..
+        }
+    ));
 
     // Non-zero CIDR host bits Quick Fix
-    let bad_cidr = parse_program("config { randomip 10.20.0.5/24 }\ncompile {}").unwrap_err();
+    let bad_cidr = parse_program("config { random { ip 10.20.0.5/24 } }\ncapture {}").unwrap_err();
     assert!(
         bad_cidr
             .help()
@@ -1481,44 +1528,61 @@ fn test_v4_config_hosts_typed_flows_and_blocks() {
             .contains("replace '10.20.0.5/24' with '10.20.0.0/24'")
     );
 
-    // Missing granularity on default* random
-    let bad_def = parse_program("config { defaultwindow random }\ncompile {}").unwrap_err();
-    assert!(
-        bad_def
-            .help()
-            .unwrap()
-            .to_string()
-            .contains("perconnection")
-    );
+    // Missing granularity on defaults random
+    let bad_def = parse_program("config { defaults { win random } }\ncapture {}").unwrap_err();
+    assert!(bad_def.help().unwrap().to_string().contains("session"));
 
-    // Standalone library file (0 compile blocks)
+    // Standalone library file (0 capture blocks)
     let lib = parse_module_file(
-        "config { typing static }\nflow helper(host a, host b) { a -> b icmp }",
+        "config { typing explicit modules { helpers } }\nflow helper(host a, host b) { a -> b icmp }",
         CompileLimits::UNLIMITED,
     )
     .unwrap();
     assert!(lib.is_library);
     assert_eq!(lib.flows.len(), 1);
+    assert_eq!(lib.config.modules[0].0, "helpers");
 
-    // Reserved stdlib flow name collision
-    assert!(
-        parse_program(
-            "host a { ipv4 10.0.0.1 }\nflow tcphandshake(c, s) { c -> s tcp syn }\ncompile {}"
-        )
-        .is_err()
-    );
+    // Reserved stdlib flow name collision (`ping` and `tcpreset`)
+    for reserved in ["ping", "tcphandshake", "tcpreset"] {
+        let src = format!(
+            "host a {{ ipv4 10.0.0.1 }}\nflow {reserved}(c, s) {{ c -> s tcp syn }}\ncapture {{}}"
+        );
+        assert!(
+            parse_program(&src).is_err(),
+            "expected collision for {reserved}"
+        );
+    }
 
-    // Forbidden `repeat random`, `iterate random`, `random..random`, and CIDR in host
+    // Forbidden patterns and v4.0.0 removals
     for bad in [
-        "host a { ipv4 10.0.0.1 }\ncompile { repeat random { a -> a icmp } }",
-        "host a { ipv4 10.0.0.1 }\ncompile { iterate random { a -> a icmp } }",
-        "host a { ipv4 10.0.0.1 }\ncompile { sweep { a -> a tcp dstport random..random } }",
-        "host a { ip 10.0.0.1/24 }\ncompile {}",
-        "config { capturestart 1735689600000 }\ncompile {}",
-        "config { maxmtu 67 }\ncompile {}",
-        "host ip { ipv4 10.0.0.1 }\ncompile {}",
-        "host a { ipv4 10.0.0.1 mac b }\nhost b { ipv4 10.0.0.2 mac a }\ncompile {}",
+        "host a { ipv4 10.0.0.1 }\ncapture { copies random { a -> a icmp } }",
+        "host a { ipv4 10.0.0.1 }\ncapture { iterations random { a -> a icmp } }",
+        "host a { ipv4 10.0.0.1 }\ncapture { a -> a tcp dstport random..random }",
+        "host a { ip 10.0.0.1/24 }\ncapture {}",
+        "host a { ipv4 random fd00::/64 }\ncapture {}",
+        "host a { ipv6 random 10.0.0.0/24 }\ncapture {}",
+        "config { capturestart 1735689600000 }\ncapture {}",
+        "config { capturestart \"2023-02-29T00:00:00Z\" }\ncapture {}",
+        "config { mtu 67 }\ncapture {}",
+        "config { random { wait 10ms..5ms } }\ncapture {}",
+        "config { random { payload 64..32 } }\ncapture {}",
+        "config { defaults { win 100 window 200 } }\ncapture {}",
+        "config { defaults { ttl tcp 64 } }\ncapture {}",
+        "host ip { ipv4 10.0.0.1 }\ncapture {}",
+        "host a { ipv4 10.0.0.1 mac b }\nhost b { ipv4 10.0.0.2 mac a }\ncapture {}",
+        "host a { ip 10.0.0.1 }\nflow f(port p) { a -> a tcp dstport 1..3 }\nflow g(port q) { f(q) }\ncapture { g(1..5) }",
+        "host a { ip 10.0.0.1 }\nflow inner(port p) { a -> a tcp dstport 1..3 }\ncapture { inner(1..2) }",
+        "host a { ip 10.0.0.1 }\nflow h(hex x) { a -> a udp }\ncapture { h(\"xyz\") }",
+        "host a { ip 10.0.0.1 }\nflow h(protocol p) { a -> a p syn }\ncapture { h(tcp) }",
+        "host a { ip 10.0.0.1 }\ncompile {}",
+        "host a { ip 10.0.0.1 }\ncapture { sweep { a -> a icmp } }",
     ] {
         assert!(parse_program(bad).is_err(), "expected error for: {bad}");
     }
+
+    // Trailing range + wait on same line attaches wait; newline starts standalone Wait
+    let trailing =
+        parse_program("host a { ip 10.0.0.1 }\ncapture { a -> a tcp syn dstport 80..82 wait 1ms }")
+            .unwrap();
+    assert_eq!(trailing.compile_block.len(), 1);
 }

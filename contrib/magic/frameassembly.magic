@@ -1,32 +1,32 @@
 # FrameAssembly network packet specification (.frasm) — text/vnd.frameassembly
 # https://github.com/SteveWinschel/FrameAssembly | https://frameassembly-lang.dev/docs
-# Matches strict-lowercase top-level host { ip|mac ... } or flow ... compile blocks.
+# Matches strict-lowercase top-level host { ip|mac ... } or flow ... capture blocks.
 
 0	search/2048	host\ 
 >0	search/1536	ip\ 
->>0	search/8192	compile	FrameAssembly network packet specification
+>>0	search/8192	capture	FrameAssembly network packet specification
 !:mime	text/vnd.frameassembly
 !:ext	frasm
 
 0	search/2048	host\t
 >0	search/1536	ip\ 
->>0	search/8192	compile	FrameAssembly network packet specification
+>>0	search/8192	capture	FrameAssembly network packet specification
 !:mime	text/vnd.frameassembly
 !:ext	frasm
 
 0	search/2048	host\ 
 >0	search/1536	mac\ 
->>0	search/8192	compile	FrameAssembly network packet specification
+>>0	search/8192	capture	FrameAssembly network packet specification
 !:mime	text/vnd.frameassembly
 !:ext	frasm
 
 0	search/2048	host\t
 >0	search/1536	mac\ 
->>0	search/8192	compile	FrameAssembly network packet specification
+>>0	search/8192	capture	FrameAssembly network packet specification
 !:mime	text/vnd.frameassembly
 !:ext	frasm
 
 0	search/2048	flow\ 
->0	search/8192	compile	FrameAssembly network packet specification
+>0	search/8192	capture	FrameAssembly network packet specification
 !:mime	text/vnd.frameassembly
 !:ext	frasm

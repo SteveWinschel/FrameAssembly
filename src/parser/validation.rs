@@ -46,32 +46,63 @@ fn host_ip_family(host: &HostDef<'_>) -> Option<bool> {
     }
     match host.ip_spec {
         Some(HostIpSpec::Literal(ip)) => Some(ip.is_ipv4()),
-        Some(HostIpSpec::RandomV4) => Some(true),
+        Some(HostIpSpec::RandomDefaultV4 | HostIpSpec::RandomV4) => Some(true),
         Some(HostIpSpec::RandomV6) => Some(false),
+        Some(HostIpSpec::RandomSubnet(cidr)) => Some(cidr.addr.is_ipv4()),
         None => None,
     }
 }
 
-/// Returns `true` when `stmt` emits a TCP or SCTP frame (directly or as L7 default transport).
-fn frame_uses_tcp_or_sctp(stmt: &FrameStatement<'_>) -> bool {
-    if matches!(stmt.protocol, Protocol::Tcp | Protocol::Sctp) {
-        return true;
+/// Returns `true` when `s` is a valid even-length hex string (ignoring ASCII whitespace and `:`).
+#[inline]
+fn is_valid_hex_string(s: &str) -> bool {
+    let mut digits = 0usize;
+    for byte in s.bytes() {
+        if byte.is_ascii_whitespace() || byte == b':' {
+            continue;
+        }
+        if !byte.is_ascii_hexdigit() {
+            return false;
+        }
+        digits += 1;
     }
-    if matches!(
-        stmt.l4.transport,
-        Some(TransportProto::Tcp | TransportProto::Sctp)
-    ) {
-        return true;
-    }
-    if stmt.l4.transport.is_none() {
-        let meta = stmt.protocol.meta();
-        return meta.default_tcp || meta.is_native_sctp();
-    }
-    false
+    digits.is_multiple_of(2)
 }
 
-/// Returns `true` when a [`FlowStatement`] slice emits TCP/SCTP directly or transitively via flows.
-fn flow_items_use_tcp_or_sctp(
+/// Returns `true` when a [`FlowStatement`] slice invokes any reserved standard-library flow.
+fn flow_items_call_reserved(items: &[FlowStatement<'_>]) -> bool {
+    items.iter().any(|item| match item {
+        FlowStatement::Invocation(inv) => super::config::is_reserved_stdlib_flow(inv.name),
+        FlowStatement::Copies { body, .. } | FlowStatement::Iterations { body, .. } => {
+            flow_items_call_reserved(body)
+        }
+        FlowStatement::Frame(_) | FlowStatement::Wait { .. } => false,
+    })
+}
+
+/// Returns `true` when a [`RunStatement`] slice invokes any reserved standard-library flow.
+fn run_items_call_reserved(items: &[RunStatement<'_>]) -> bool {
+    items.iter().any(|item| match item {
+        RunStatement::Invocation(inv) => super::config::is_reserved_stdlib_flow(inv.name),
+        RunStatement::Copies { body, .. } | RunStatement::Iterations { body, .. } => {
+            run_items_call_reserved(body)
+        }
+        RunStatement::Frame(_) | RunStatement::Wait { .. } => false,
+    })
+}
+
+/// Returns `true` when `program` invokes any flow in [`super::RESERVED_STDLIB_FLOWS`] (used to
+/// defer undefined-flow checks until the automatic lazy prelude is linked).
+pub(crate) fn program_calls_reserved_stdlib_flow(program: &Program<'_>) -> bool {
+    run_items_call_reserved(&program.compile_block)
+        || program
+            .flows
+            .iter()
+            .any(|flow| flow_items_call_reserved(&flow.body))
+}
+
+/// Returns `true` when a [`FlowStatement`] slice contains any direct or transitive `a..b` range.
+fn flow_items_have_inner_range(
     items: &[FlowStatement<'_>],
     flow_map: &HashMap<String, &FlowDef<'_>>,
     visiting: &mut HashSet<String>,
@@ -80,195 +111,65 @@ fn flow_items_use_tcp_or_sctp(
     for item in items {
         match item {
             FlowStatement::Frame(stmt) => {
-                if frame_uses_tcp_or_sctp(stmt) {
+                if stmt
+                    .bindings
+                    .iter()
+                    .any(|b| matches!(b.value, FieldBindingValue::Range { .. }))
+                {
                     return true;
                 }
             }
             FlowStatement::Invocation(inv) => {
+                if inv
+                    .args
+                    .iter()
+                    .any(|arg| matches!(arg, Argument::Range { .. }))
+                {
+                    return true;
+                }
                 let key = inv.name.to_ascii_lowercase();
-                if let Some(&cached) = memo.get(&key) {
-                    if cached {
-                        return true;
-                    }
-                    continue;
-                }
-                if !visiting.insert(key.clone()) {
-                    continue;
-                }
-                let result = flow_map.get(&key).is_some_and(|flow| {
-                    if flow.body.is_empty() && !flow.statements.is_empty() {
-                        flow.statements.iter().any(frame_uses_tcp_or_sctp)
-                    } else {
-                        flow_items_use_tcp_or_sctp(&flow.body, flow_map, visiting, memo)
-                    }
-                });
-                visiting.remove(&key);
-                memo.insert(key, result);
-                if result {
+                if flow_has_inner_range(&key, flow_map, visiting, memo) {
                     return true;
                 }
             }
-            FlowStatement::Repeat { body, .. } | FlowStatement::Iterate { body, .. } => {
-                if flow_items_use_tcp_or_sctp(body, flow_map, visiting, memo) {
+            FlowStatement::Copies { body, .. } | FlowStatement::Iterations { body, .. } => {
+                if flow_items_have_inner_range(body, flow_map, visiting, memo) {
                     return true;
                 }
             }
-            FlowStatement::Sweep { body, .. } => {
-                if flow_items_use_tcp_or_sctp(
-                    core::slice::from_ref(body.as_ref()),
-                    flow_map,
-                    visiting,
-                    memo,
-                ) {
-                    return true;
-                }
-            }
+            FlowStatement::Wait { .. } => {}
         }
     }
     false
 }
 
-/// Returns `true` when a [`RunStatement`] slice emits TCP/SCTP directly or transitively via flows.
-fn run_items_use_tcp_or_sctp(
-    items: &[RunStatement<'_>],
+/// Memoized check for whether `flow_key` expands any inner `a..b` range directly or transitively.
+fn flow_has_inner_range(
+    flow_key: &str,
     flow_map: &HashMap<String, &FlowDef<'_>>,
     visiting: &mut HashSet<String>,
     memo: &mut HashMap<String, bool>,
 ) -> bool {
-    for item in items {
-        match item {
-            RunStatement::Frame(stmt) => {
-                if frame_uses_tcp_or_sctp(stmt) {
-                    return true;
-                }
-            }
-            RunStatement::Invocation(inv) => {
-                let key = inv.name.to_ascii_lowercase();
-                let result = if let Some(&cached) = memo.get(&key) {
-                    cached
-                } else if !visiting.insert(key.clone()) {
-                    false
-                } else {
-                    let res = flow_map.get(&key).is_some_and(|flow| {
-                        if flow.body.is_empty() && !flow.statements.is_empty() {
-                            flow.statements.iter().any(frame_uses_tcp_or_sctp)
-                        } else {
-                            flow_items_use_tcp_or_sctp(&flow.body, flow_map, visiting, memo)
-                        }
-                    });
-                    visiting.remove(&key);
-                    memo.insert(key, res);
-                    res
-                };
-                if result {
-                    return true;
-                }
-            }
-            RunStatement::Repeat { body, .. } | RunStatement::Iterate { body, .. } => {
-                if run_items_use_tcp_or_sctp(body, flow_map, visiting, memo) {
-                    return true;
-                }
-            }
-            RunStatement::Sweep { body, .. } => {
-                if run_items_use_tcp_or_sctp(
-                    core::slice::from_ref(body.as_ref()),
-                    flow_map,
-                    visiting,
-                    memo,
-                ) {
-                    return true;
-                }
-            }
-        }
+    if let Some(&cached) = memo.get(flow_key) {
+        return cached;
     }
-    false
-}
-
-/// Emits a non-fatal warning pointing at the `repeat` keyword (`6` bytes when present).
-fn push_repeat_tcp_warning(warnings: &mut Vec<CompilerWarning>, src: &str, span: (usize, usize)) {
-    let kw_len = if src.get(span.0..span.0.saturating_add(6)) == Some("repeat") {
-        6
-    } else {
-        span.1
-    };
-    warnings.push(CompilerWarning {
-        file: None,
-        message: "repeat now makes exact copies; use iterate to re-run lines".to_string(),
-        span: (span.0, kw_len),
-        help: Some("replace 'repeat' with 'iterate'".to_string()),
+    if !visiting.insert(flow_key.to_string()) {
+        return false;
+    }
+    let result = flow_map.get(flow_key).is_some_and(|flow| {
+        if flow.body.is_empty() && !flow.statements.is_empty() {
+            flow.statements.iter().any(|stmt| {
+                stmt.bindings
+                    .iter()
+                    .any(|b| matches!(b.value, FieldBindingValue::Range { .. }))
+            })
+        } else {
+            flow_items_have_inner_range(&flow.body, flow_map, visiting, memo)
+        }
     });
-}
-
-/// Collects warnings for `repeat N { ... }` (`N > 1`) blocks wrapping TCP/SCTP in `flow` bodies.
-fn collect_flow_repeat_warnings(
-    items: &[FlowStatement<'_>],
-    flow_map: &HashMap<String, &FlowDef<'_>>,
-    memo: &mut HashMap<String, bool>,
-    src: &str,
-    warnings: &mut Vec<CompilerWarning>,
-) {
-    for item in items {
-        match item {
-            FlowStatement::Repeat { count, body, span } => {
-                if *count > 1 {
-                    let mut visiting = HashSet::new();
-                    if flow_items_use_tcp_or_sctp(body, flow_map, &mut visiting, memo) {
-                        push_repeat_tcp_warning(warnings, src, *span);
-                    }
-                }
-                collect_flow_repeat_warnings(body, flow_map, memo, src, warnings);
-            }
-            FlowStatement::Iterate { body, .. } => {
-                collect_flow_repeat_warnings(body, flow_map, memo, src, warnings);
-            }
-            FlowStatement::Sweep { body, .. } => {
-                collect_flow_repeat_warnings(
-                    core::slice::from_ref(body.as_ref()),
-                    flow_map,
-                    memo,
-                    src,
-                    warnings,
-                );
-            }
-            FlowStatement::Frame(_) | FlowStatement::Invocation(_) => {}
-        }
-    }
-}
-
-/// Collects warnings for `repeat N { ... }` (`N > 1`) blocks wrapping TCP/SCTP in `compile`.
-fn collect_run_repeat_warnings(
-    items: &[RunStatement<'_>],
-    flow_map: &HashMap<String, &FlowDef<'_>>,
-    memo: &mut HashMap<String, bool>,
-    src: &str,
-    warnings: &mut Vec<CompilerWarning>,
-) {
-    for item in items {
-        match item {
-            RunStatement::Repeat { count, body, span } => {
-                if *count > 1 {
-                    let mut visiting = HashSet::new();
-                    if run_items_use_tcp_or_sctp(body, flow_map, &mut visiting, memo) {
-                        push_repeat_tcp_warning(warnings, src, *span);
-                    }
-                }
-                collect_run_repeat_warnings(body, flow_map, memo, src, warnings);
-            }
-            RunStatement::Iterate { body, .. } => {
-                collect_run_repeat_warnings(body, flow_map, memo, src, warnings);
-            }
-            RunStatement::Sweep { body, .. } => {
-                collect_run_repeat_warnings(
-                    core::slice::from_ref(body.as_ref()),
-                    flow_map,
-                    memo,
-                    src,
-                    warnings,
-                );
-            }
-            RunStatement::Frame(_) | RunStatement::Invocation(_) => {}
-        }
-    }
+    visiting.remove(flow_key);
+    memo.insert(flow_key.to_string(), result);
+    result
 }
 
 /// Computes the inclusive step count for a literal range `(start, end)` (`None` if non-literal
@@ -282,25 +183,25 @@ fn literal_range_len(
             let diff = a.abs_diff(*b);
             let count = diff
                 .checked_add(1)
-                .ok_or("Sweep range exceeds u64 frame count limit")?;
+                .ok_or("Range exceeds u64 frame count limit")?;
             u64::try_from(count)
                 .map(Some)
-                .map_err(|_| "Sweep range exceeds u64 frame count limit")
+                .map_err(|_| "Range exceeds u64 frame count limit")
         }
         (Argument::Ip(IpAddr::V4(a)), Argument::Ip(IpAddr::V4(b))) => {
             let diff = u64::from(u32::from(*a).abs_diff(u32::from(*b)));
             diff.checked_add(1)
                 .map(Some)
-                .ok_or("Sweep IPv4 range exceeds u64 frame count limit")
+                .ok_or("IPv4 range exceeds u64 frame count limit")
         }
         (Argument::Ip(IpAddr::V6(a)), Argument::Ip(IpAddr::V6(b))) => {
             let diff = u128::from(*a).abs_diff(u128::from(*b));
             let count = diff
                 .checked_add(1)
-                .ok_or("Sweep IPv6 range exceeds u64 frame count limit")?;
+                .ok_or("IPv6 range exceeds u64 frame count limit")?;
             u64::try_from(count)
                 .map(Some)
-                .map_err(|_| "Sweep IPv6 range exceeds u64 frame count limit")
+                .map_err(|_| "IPv6 range exceeds u64 frame count limit")
         }
         (Argument::Variable(_), _) | (_, Argument::Variable(_)) => Ok(None),
         _ => Err("Invalid range bounds: expected matching integer or IP family endpoints"),
@@ -367,16 +268,23 @@ fn validate_mac_aliases(
     Ok(())
 }
 
-/// Validates a single `FrameStatement`'s dynamic bindings (range bounds, count, and sweep scoping).
-fn validate_frame_bindings(
-    stmt: &FrameStatement<'_>,
-    in_sweep: bool,
-    implicit_sweep: bool,
-    src: &str,
-) -> Result<(), CompilerError> {
+/// Validates a single `FrameStatement`'s dynamic bindings (range bounds, count, and protocol param rules).
+fn validate_frame_bindings(stmt: &FrameStatement<'_>, src: &str) -> Result<(), CompilerError> {
     let mut range_count = 0usize;
     let mut seen_slots: HashSet<&'static str> = HashSet::new();
     for binding in &stmt.bindings {
+        if stmt.protocol_param.is_some()
+            && !super::config::is_universal_protocol_param_slot(binding.slot)
+        {
+            return sem_err(
+                src,
+                binding.span,
+                alloc::format!(
+                    "Modifier '{}' is not allowed with a dynamic 'protocol' parameter",
+                    binding.slot
+                ),
+            );
+        }
         if !matches!(binding.slot, "wait" | "payload") && !seen_slots.insert(binding.slot) {
             return sem_err(
                 src,
@@ -418,19 +326,12 @@ fn validate_frame_bindings(
                     ),
                 );
             }
-            if !in_sweep && !implicit_sweep {
-                return sem_err(
-                    src,
-                    binding.span,
-                    "Range 'a..b' requires a 'sweep { ... }' block or 'implicitsweep' in config { ... }",
-                );
-            }
             range_count += 1;
             if range_count > 1 {
                 return sem_err(
                     src,
                     binding.span,
-                    "A single 'sweep { ... }' statement permits at most one 'a..b' range",
+                    "A single statement permits at most one 'a..b' range",
                 );
             }
             if let Err(msg) = literal_range_len(start, end) {
@@ -441,33 +342,123 @@ fn validate_frame_bindings(
     Ok(())
 }
 
-/// Validates a `TemplateInvocation`'s range count and sweep scoping.
+/// Validates a `TemplateInvocation`'s direct range count, bounds, and non-nested inner-range rule.
 fn validate_invocation_ranges(
     inv: &TemplateInvocation<'_>,
-    in_sweep: bool,
-    implicit_sweep: bool,
+    flow_map: &HashMap<String, &FlowDef<'_>>,
+    range_memo: &mut HashMap<String, bool>,
     src: &str,
 ) -> Result<(), CompilerError> {
     let mut range_count = 0usize;
+    let mut first_range_span = None;
     for arg in &inv.args {
         if let Argument::Range { start, end, span } = arg {
-            if !in_sweep && !implicit_sweep {
-                return sem_err(
-                    src,
-                    *span,
-                    "Range 'a..b' requires a 'sweep { ... }' block or 'implicitsweep' in config { ... }",
-                );
-            }
             range_count += 1;
+            first_range_span.get_or_insert(*span);
             if range_count > 1 {
                 return sem_err(
                     src,
                     *span,
-                    "A single 'sweep { ... }' statement permits at most one 'a..b' range",
+                    "A single flow call permits at most one 'a..b' range",
                 );
             }
             if let Err(msg) = literal_range_len(start, end) {
                 return sem_err(src, *span, msg);
+            }
+        }
+    }
+    if let Some(span) = first_range_span {
+        let callee_key = inv.name.to_ascii_lowercase();
+        let mut visiting = HashSet::new();
+        if flow_has_inner_range(&callee_key, flow_map, &mut visiting, range_memo) {
+            return sem_err(
+                src,
+                span,
+                alloc::format!(
+                    "Cannot pass range 'a..b' to flow '{}' because it already expands an inner range",
+                    inv.name
+                ),
+            );
+        }
+    }
+    Ok(())
+}
+
+/// Validates that `stmt.protocol_param` and `stmt.transport_param` refer to declared parameters
+/// compatible with `protocol` usage.
+fn validate_protocol_param_refs(
+    stmt: &FrameStatement<'_>,
+    flow_name: &str,
+    param_types: &HashMap<String, Option<ParamType>>,
+    src: &str,
+) -> Result<(), CompilerError> {
+    if let Some(proto_p) = stmt.protocol_param {
+        let key = proto_p.to_ascii_lowercase();
+        match param_types.get(&key) {
+            Some(Some(ParamType::Protocol)) | Some(None) => {}
+            Some(Some(other)) => {
+                return sem_err(
+                    src,
+                    stmt.span,
+                    alloc::format!(
+                        "Parameter '{proto_p}' in flow '{flow_name}' has type '{}', expected 'protocol'",
+                        other.as_str()
+                    ),
+                );
+            }
+            None => {
+                return sem_err(
+                    src,
+                    stmt.span,
+                    alloc::format!(
+                        "Undefined protocol parameter '{proto_p}' in flow '{flow_name}'"
+                    ),
+                );
+            }
+        }
+        if !stmt.flags.is_empty()
+            || !stmt.l4.tcp_flags.is_empty()
+            || stmt.seq.is_some()
+            || stmt.ack_num.is_some()
+            || stmt.win.is_some()
+            || stmt.urgent.is_some()
+            || stmt.l4.urgent.is_some()
+            || stmt.l4.tcp_options.is_some()
+            || stmt.l4.sctp_params.is_some()
+            || stmt.l4.coverage.is_some()
+            || stmt.l4.ccval.is_some()
+            || stmt.l4.cscov.is_some()
+            || stmt.l4.dccp_seq48.is_some()
+            || stmt.l4.dccp_ack48.is_some()
+            || stmt.raw_tsn_span.is_some()
+        {
+            return sem_err(
+                src,
+                stmt.span,
+                "Protocol-specific TCP/SCTP/DCCP flags and options are not allowed with a dynamic 'protocol' parameter",
+            );
+        }
+    }
+    if let Some(tp_p) = stmt.transport_param {
+        let key = tp_p.to_ascii_lowercase();
+        match param_types.get(&key) {
+            Some(Some(ParamType::Protocol)) | Some(None) => {}
+            Some(Some(other)) => {
+                return sem_err(
+                    src,
+                    stmt.span,
+                    alloc::format!(
+                        "Parameter '{tp_p}' in flow '{flow_name}' has type '{}', expected 'protocol' for transport",
+                        other.as_str()
+                    ),
+                );
+            }
+            None => {
+                return sem_err(
+                    src,
+                    stmt.span,
+                    alloc::format!("Undefined transport parameter '{tp_p}' in flow '{flow_name}'"),
+                );
             }
         }
     }
@@ -504,12 +495,25 @@ fn validate_arg_type(
     };
     match arg {
         Argument::Random => match expected {
-            ParamType::Host | ParamType::Netmask | ParamType::Cidr => mismatch("random"),
+            ParamType::Host | ParamType::Protocol | ParamType::Netmask | ParamType::Cidr => {
+                mismatch("random")
+            }
             _ => Ok(()),
         },
         Argument::Range { start, end, .. } => {
-            if !matches!(expected, ParamType::Port | ParamType::Vlan | ParamType::Int) {
+            if !matches!(
+                expected,
+                ParamType::Port
+                    | ParamType::Vlan
+                    | ParamType::Int
+                    | ParamType::Ip
+                    | ParamType::Ipv4
+                    | ParamType::Ipv6
+            ) {
                 return mismatch("range");
+            }
+            if let Err(msg) = literal_range_len(start, end) {
+                return sem_err(src, span, msg);
             }
             validate_arg_type(
                 start,
@@ -524,6 +528,23 @@ fn validate_arg_type(
             )?;
             validate_arg_type(
                 end,
+                expected,
+                flow_name,
+                param_name,
+                caller_env,
+                caller_param_types,
+                host_map,
+                span,
+                src,
+            )
+        }
+        Argument::Protocol(proto) => {
+            if expected == ParamType::Protocol {
+                return Ok(());
+            }
+            let kw = proto.meta().keyword;
+            validate_arg_type(
+                &Argument::Variable(kw),
                 expected,
                 flow_name,
                 param_name,
@@ -590,12 +611,25 @@ fn validate_arg_type(
             _ => mismatch("mac"),
         },
         Argument::DurationNs(_) => match expected {
-            ParamType::Time => Ok(()),
-            _ => mismatch("time"),
+            ParamType::Duration => Ok(()),
+            _ => mismatch("duration"),
         },
-        Argument::Text(_) => match expected {
-            ParamType::Text => Ok(()),
-            _ => mismatch("text"),
+        Argument::Text(text) => match expected {
+            ParamType::String => Ok(()),
+            ParamType::Hex => {
+                if is_valid_hex_string(text) {
+                    Ok(())
+                } else {
+                    sem_err(
+                        src,
+                        span,
+                        alloc::format!(
+                            "Invalid hex string '{text}' for parameter '{param_name}' in flow '{flow_name}': expected an even number of hexadecimal digits"
+                        ),
+                    )
+                }
+            }
+            _ => mismatch("string"),
         },
         Argument::Hex(_) => match expected {
             ParamType::Hex => Ok(()),
@@ -639,7 +673,7 @@ fn validate_arg_type(
     }
 }
 
-/// Validates static IP-family homogeneity on the 8 IP-family-specific standard-library flows.
+/// Validates static IP-family homogeneity on the standard-library flows (including dual-stack `ping`).
 fn validate_stdlib_flow_families(
     inv: &TemplateInvocation<'_>,
     caller_env: &HashMap<String, &HostDef<'_>>,
@@ -648,8 +682,10 @@ fn validate_stdlib_flow_families(
 ) -> Result<(), CompilerError> {
     let lower = inv.name.to_ascii_lowercase();
     let resolve_host = |arg: &Argument<'_>| -> Option<&HostDef<'_>> {
-        let Argument::Variable(name) = arg else {
-            return None;
+        let name = match arg {
+            Argument::Variable(n) => *n,
+            Argument::Protocol(p) => p.meta().keyword,
+            _ => return None,
         };
         let key = name.to_ascii_lowercase();
         caller_env.get(&key).or_else(|| host_map.get(&key)).copied()
@@ -692,13 +728,43 @@ fn validate_stdlib_flow_families(
             require_host_family(&inv.args[0], false, "ndpresolve")?;
             require_host_family(&inv.args[1], false, "ndpresolve")?;
         }
-        "ping4" if inv.args.len() == 2 => {
-            require_host_family(&inv.args[0], true, "ping4")?;
-            require_host_family(&inv.args[1], true, "ping4")?;
-        }
-        "ping6" if inv.args.len() == 2 => {
-            require_host_family(&inv.args[0], false, "ping6")?;
-            require_host_family(&inv.args[1], false, "ping6")?;
+        "ping" if inv.args.len() == 2 => {
+            if let (Some(h0), Some(h1)) = (resolve_host(&inv.args[0]), resolve_host(&inv.args[1])) {
+                match (host_ip_family(h0), host_ip_family(h1)) {
+                    (Some(f0), Some(f1)) if f0 != f1 => {
+                        return sem_err(
+                            src,
+                            inv.span,
+                            alloc::format!(
+                                "Mixed IPv4 and IPv6 endpoints in flow 'ping': '{}' and '{}'",
+                                h0.name,
+                                h1.name
+                            ),
+                        );
+                    }
+                    (None, _) => {
+                        return sem_err(
+                            src,
+                            inv.span,
+                            alloc::format!(
+                                "Flow 'ping' requires an 'ip <address>' field on host '{}'",
+                                h0.name
+                            ),
+                        );
+                    }
+                    (_, None) => {
+                        return sem_err(
+                            src,
+                            inv.span,
+                            alloc::format!(
+                                "Flow 'ping' requires an 'ip <address>' field on host '{}'",
+                                h1.name
+                            ),
+                        );
+                    }
+                    _ => {}
+                }
+            }
         }
         "dhcpdora" if inv.args.len() == 4 => {
             require_host_family(&inv.args[0], true, "dhcpdora")?;
@@ -1668,7 +1734,8 @@ fn validate_frame_statement(stmt: &FrameStatement, src: &str) -> Result<(), Comp
     }
 
     // 4. Cross-protocol transport, TCP-only flags/options, nop, UDP nochecksum, and SNMP checks
-    if let Some(transport) = stmt.l4.transport
+    if stmt.protocol_param.is_none()
+        && let Some(transport) = stmt.l4.transport
         && !supports_transport_override(&stmt.protocol, transport)
     {
         let message = match transport {
@@ -2145,12 +2212,14 @@ fn validate_statement_endpoints(
     callee_host: &HostDef,
     src: &str,
 ) -> Result<(), CompilerError> {
-    let proto_name = alloc::format!("{:?}", stmt.protocol).to_ascii_lowercase();
-    if protocol_requires_ip(&stmt.protocol)
-        || (matches!(
-            stmt.protocol.meta().transport,
-            crate::ast::registry::TransportClass::L2OptionalUdp
-        ) && stmt.l4.transport == Some(TransportProto::Udp))
+    let effective_proto = stmt.protocol;
+    let proto_name = alloc::format!("{effective_proto:?}").to_ascii_lowercase();
+    if stmt.protocol_param.is_none()
+        && (protocol_requires_ip(&effective_proto)
+            || (matches!(
+                effective_proto.meta().transport,
+                crate::ast::registry::TransportClass::L2OptionalUdp
+            ) && stmt.l4.transport == Some(TransportProto::Udp)))
     {
         for h in [caller_host, callee_host] {
             if h.ip.is_none() && h.ip_spec.is_none() {
@@ -2256,65 +2325,68 @@ fn validate_statement_endpoints(
                 ),
             );
         }
-        let meta = crate::ast::registry::protocol_meta(stmt.protocol);
-        match stmt.protocol {
-            Protocol::Igmp if !is_v4 => {
-                return sem_err(
-                    src,
-                    stmt.span,
-                    alloc::format!(
-                        "Protocol 'igmp' requires IPv4 endpoints ('{}' is IPv6 {ip1_label}); use 'mld' for IPv6 multicast",
-                        caller_host.name
-                    ),
-                );
+        if stmt.protocol_param.is_none() {
+            let meta = crate::ast::registry::protocol_meta(stmt.protocol);
+            match stmt.protocol {
+                Protocol::Igmp if !is_v4 => {
+                    return sem_err(
+                        src,
+                        stmt.span,
+                        alloc::format!(
+                            "Protocol 'igmp' requires IPv4 endpoints ('{}' is IPv6 {ip1_label}); use 'mld' for IPv6 multicast",
+                            caller_host.name
+                        ),
+                    );
+                }
+                Protocol::Ndp if is_v4 => {
+                    return sem_err(
+                        src,
+                        stmt.span,
+                        alloc::format!(
+                            "Protocol 'ndp' requires IPv6 endpoints ('{}' is IPv4 {ip1_label}); use 'arp' for IPv4 address resolution",
+                            caller_host.name
+                        ),
+                    );
+                }
+                Protocol::Mld if is_v4 => {
+                    return sem_err(
+                        src,
+                        stmt.span,
+                        alloc::format!(
+                            "Protocol 'mld' requires IPv6 endpoints ('{}' is IPv4 {ip1_label}); use 'igmp' for IPv4 multicast",
+                            caller_host.name
+                        ),
+                    );
+                }
+                _ if meta.is_ipv4_only() && !is_v4 => {
+                    return sem_err(
+                        src,
+                        stmt.span,
+                        alloc::format!(
+                            "Protocol '{}' requires IPv4 endpoints ('{}' is IPv6 {ip1_label})",
+                            meta.keyword,
+                            caller_host.name
+                        ),
+                    );
+                }
+                _ if meta.is_ipv6_only() && is_v4 => {
+                    return sem_err(
+                        src,
+                        stmt.span,
+                        alloc::format!(
+                            "Protocol '{}' requires IPv6 endpoints ('{}' is IPv4 {ip1_label})",
+                            meta.keyword,
+                            caller_host.name
+                        ),
+                    );
+                }
+                _ => {}
             }
-            Protocol::Ndp if is_v4 => {
-                return sem_err(
-                    src,
-                    stmt.span,
-                    alloc::format!(
-                        "Protocol 'ndp' requires IPv6 endpoints ('{}' is IPv4 {ip1_label}); use 'arp' for IPv4 address resolution",
-                        caller_host.name
-                    ),
-                );
-            }
-            Protocol::Mld if is_v4 => {
-                return sem_err(
-                    src,
-                    stmt.span,
-                    alloc::format!(
-                        "Protocol 'mld' requires IPv6 endpoints ('{}' is IPv4 {ip1_label}); use 'igmp' for IPv4 multicast",
-                        caller_host.name
-                    ),
-                );
-            }
-            _ if meta.is_ipv4_only() && !is_v4 => {
-                return sem_err(
-                    src,
-                    stmt.span,
-                    alloc::format!(
-                        "Protocol '{}' requires IPv4 endpoints ('{}' is IPv6 {ip1_label})",
-                        meta.keyword,
-                        caller_host.name
-                    ),
-                );
-            }
-            _ if meta.is_ipv6_only() && is_v4 => {
-                return sem_err(
-                    src,
-                    stmt.span,
-                    alloc::format!(
-                        "Protocol '{}' requires IPv6 endpoints ('{}' is IPv4 {ip1_label})",
-                        meta.keyword,
-                        caller_host.name
-                    ),
-                );
-            }
-            _ => {}
         }
     }
 
-    if stmt.protocol == Protocol::Arp
+    if stmt.protocol_param.is_none()
+        && stmt.protocol == Protocol::Arp
         && matches!(
             (caller_v4, callee_v4),
             (Some(false), None) | (None, Some(false))
@@ -2359,8 +2431,8 @@ fn validate_flow_endpoint(
     )
 }
 
-/// Validates statements inside a [`FlowDef::body`] recursively (`frame`, `invocation`, `repeat`,
-/// `iterate`, and `sweep`).
+/// Validates statements inside a [`FlowDef::body`] recursively (`frame`, `invocation`, `wait`,
+/// `copies`, and `iterations`).
 #[allow(
     clippy::too_many_arguments,
     reason = "threaded validation context avoids extra wrapper allocation"
@@ -2369,11 +2441,11 @@ fn validate_flow_body(
     items: &[FlowStatement],
     flow_name: &str,
     seen_params: &HashSet<String>,
+    param_types: &HashMap<String, Option<ParamType>>,
     host_map: &HashMap<String, &HostDef>,
     flow_map: &HashMap<String, &FlowDef>,
+    range_memo: &mut HashMap<String, bool>,
     depth: usize,
-    in_sweep: bool,
-    implicit_sweep: bool,
     allow_external: bool,
     src: &str,
 ) -> Result<(), CompilerError> {
@@ -2381,7 +2453,8 @@ fn validate_flow_body(
         match item {
             FlowStatement::Frame(stmt) => {
                 validate_frame_statement(stmt, src)?;
-                validate_frame_bindings(stmt, in_sweep, implicit_sweep, src)?;
+                validate_frame_bindings(stmt, src)?;
+                validate_protocol_param_refs(stmt, flow_name, param_types, src)?;
                 if !allow_external {
                     validate_flow_endpoint(
                         "caller",
@@ -2404,7 +2477,7 @@ fn validate_flow_body(
                 }
             }
             FlowStatement::Invocation(inv) => {
-                validate_invocation_ranges(inv, in_sweep, implicit_sweep, src)?;
+                validate_invocation_ranges(inv, flow_map, range_memo, src)?;
                 if allow_external {
                     continue;
                 }
@@ -2427,9 +2500,26 @@ fn validate_flow_body(
                         ),
                     );
                 }
-                for arg in &inv.args {
+                for (arg_idx, arg) in inv.args.iter().enumerate() {
+                    let expected_ty = callee_flow.typed_params.get(arg_idx).and_then(|p| p.ty);
                     match arg {
                         Argument::Variable(arg_name) => {
+                            let arg_key = arg_name.to_ascii_lowercase();
+                            if !seen_params.contains(&arg_key) && !host_map.contains_key(&arg_key) {
+                                return sem_err(
+                                    src,
+                                    inv.span,
+                                    alloc::format!(
+                                        "Undefined host or parameter '{}' passed to flow '{}' inside flow '{}'",
+                                        arg_name,
+                                        callee_flow.name,
+                                        flow_name
+                                    ),
+                                );
+                            }
+                        }
+                        Argument::Protocol(proto) if expected_ty != Some(ParamType::Protocol) => {
+                            let arg_name = proto.meta().keyword;
                             let arg_key = arg_name.to_ascii_lowercase();
                             if !seen_params.contains(&arg_key) && !host_map.contains_key(&arg_key) {
                                 return sem_err(
@@ -2469,48 +2559,25 @@ fn validate_flow_body(
                     }
                 }
             }
-            FlowStatement::Repeat { body, span, .. }
-            | FlowStatement::Iterate { body, span, .. } => {
+            FlowStatement::Wait { .. } => {}
+            FlowStatement::Copies { body, span, .. }
+            | FlowStatement::Iterations { body, span, .. } => {
                 if depth + 1 > MAX_NESTING_DEPTH {
                     return sem_err(
                         src,
                         *span,
-                        "Repeat/iterate nesting depth exceeds maximum limit of 64 levels",
+                        "Copies/iterations nesting depth exceeds maximum limit of 64 levels",
                     );
                 }
                 validate_flow_body(
                     body,
                     flow_name,
                     seen_params,
+                    param_types,
                     host_map,
                     flow_map,
+                    range_memo,
                     depth + 1,
-                    in_sweep,
-                    implicit_sweep,
-                    allow_external,
-                    src,
-                )?;
-            }
-            FlowStatement::Sweep { body, span } => {
-                if !matches!(
-                    body.as_ref(),
-                    FlowStatement::Frame(_) | FlowStatement::Invocation(_)
-                ) {
-                    return sem_err(
-                        src,
-                        *span,
-                        "A 'sweep { ... }' block must contain exactly one frame statement or flow call",
-                    );
-                }
-                validate_flow_body(
-                    core::slice::from_ref(body.as_ref()),
-                    flow_name,
-                    seen_params,
-                    host_map,
-                    flow_map,
-                    depth,
-                    true,
-                    implicit_sweep,
                     allow_external,
                     src,
                 )?;
@@ -2539,9 +2606,9 @@ fn detect_flow_cycles_in_body(
         let span = items.first().map_or((0, 0), |first| match first {
             FlowStatement::Frame(s) => s.span,
             FlowStatement::Invocation(i) => i.span,
-            FlowStatement::Repeat { span, .. }
-            | FlowStatement::Iterate { span, .. }
-            | FlowStatement::Sweep { span, .. } => *span,
+            FlowStatement::Wait { span, .. }
+            | FlowStatement::Copies { span, .. }
+            | FlowStatement::Iterations { span, .. } => *span,
         });
         return sem_err(
             src,
@@ -2553,14 +2620,14 @@ fn detect_flow_cycles_in_body(
         let span = items.first().map_or((0, 0), |first| match first {
             FlowStatement::Frame(s) => s.span,
             FlowStatement::Invocation(i) => i.span,
-            FlowStatement::Repeat { span, .. }
-            | FlowStatement::Iterate { span, .. }
-            | FlowStatement::Sweep { span, .. } => *span,
+            FlowStatement::Wait { span, .. }
+            | FlowStatement::Copies { span, .. }
+            | FlowStatement::Iterations { span, .. } => *span,
         });
         return sem_err(
             src,
             span,
-            "Nested repeat/iterate depth exceeds maximum limit of 64 levels",
+            "Nested copies/iterations depth exceeds maximum limit of 64 levels",
         );
     }
     let mut max_child = 0usize;
@@ -2611,7 +2678,7 @@ fn detect_flow_cycles_in_body(
                 }
                 max_child = max_child.max(1 + child_height);
             }
-            FlowStatement::Repeat { body, .. } | FlowStatement::Iterate { body, .. } => {
+            FlowStatement::Copies { body, .. } | FlowStatement::Iterations { body, .. } => {
                 let height = detect_flow_cycles_in_body(
                     flow_key,
                     body,
@@ -2624,20 +2691,7 @@ fn detect_flow_cycles_in_body(
                 )?;
                 max_child = max_child.max(height);
             }
-            FlowStatement::Sweep { body, .. } => {
-                let height = detect_flow_cycles_in_body(
-                    flow_key,
-                    core::slice::from_ref(body.as_ref()),
-                    flow_map,
-                    state,
-                    heights,
-                    call_depth,
-                    repeat_depth,
-                    src,
-                )?;
-                max_child = max_child.max(height);
-            }
-            FlowStatement::Frame(_) => {}
+            FlowStatement::Frame(_) | FlowStatement::Wait { .. } => {}
         }
     }
     Ok(max_child)
@@ -2646,7 +2700,7 @@ fn detect_flow_cycles_in_body(
 /// Memoization key `(flow_lowercase_name, ordered_bound_host_names)` for `O(V + E)` DAG endpoint validation.
 type InvocationMemo = HashSet<(String, alloc::vec::Vec<String>)>;
 
-/// Validates endpoint host binding, parameter typing, and stdlib family rules across nested calls.
+/// Validates endpoint host binding, parameter typing, protocol parameter compatibility, and stdlib family rules across nested calls.
 #[allow(
     clippy::too_many_arguments,
     reason = "threaded memoized call environment avoids wrapper allocation"
@@ -2655,6 +2709,7 @@ fn validate_invocation_with_env(
     inv: &TemplateInvocation,
     caller_env: &HashMap<String, &HostDef>,
     caller_param_types: &HashMap<String, Option<ParamType>>,
+    caller_proto_env: &HashMap<String, Protocol>,
     host_map: &HashMap<String, &HostDef>,
     flow_map: &HashMap<String, &FlowDef>,
     call_depth: usize,
@@ -2693,12 +2748,14 @@ fn validate_invocation_with_env(
     validate_stdlib_flow_families(inv, caller_env, host_map, src)?;
 
     let mut param_to_host: HashMap<String, &HostDef> = HashMap::with_capacity(flow.params.len());
+    let mut param_to_proto: HashMap<String, Protocol> = HashMap::new();
     let mut callee_param_types: HashMap<String, Option<ParamType>> =
         HashMap::with_capacity(flow.params.len());
     let mut bound_sig: alloc::vec::Vec<String> = alloc::vec::Vec::with_capacity(flow.params.len());
     for (i, param_name) in flow.params.iter().enumerate() {
+        let param_key = param_name.to_ascii_lowercase();
         let declared_ty = flow.typed_params.get(i).and_then(|p| p.ty);
-        callee_param_types.insert(param_name.to_ascii_lowercase(), declared_ty);
+        callee_param_types.insert(param_key.clone(), declared_ty);
         if let Some(expected_ty) = declared_ty {
             validate_arg_type(
                 &inv.args[i],
@@ -2712,26 +2769,50 @@ fn validate_invocation_with_env(
                 src,
             )?;
         }
-        if let Argument::Variable(var_name) = &inv.args[i] {
-            let var_key = var_name.to_ascii_lowercase();
-            if let Some(host) = caller_env
-                .get(&var_key)
-                .or_else(|| host_map.get(&var_key))
-                .copied()
-            {
-                bound_sig.push(host.name.to_ascii_lowercase());
-                param_to_host.insert(param_name.to_ascii_lowercase(), host);
-            } else if caller_param_types.contains_key(&var_key) {
-                bound_sig.push(alloc::format!("$param:{var_key}"));
-            } else {
-                return sem_err(
-                    src,
-                    inv.span,
-                    alloc::format!("Undefined host: '{var_name}'"),
-                );
+        match &inv.args[i] {
+            Argument::Protocol(proto) if declared_ty == Some(ParamType::Protocol) => {
+                param_to_proto.insert(param_key, *proto);
+                bound_sig.push(alloc::format!("$proto:{}", proto.meta().keyword));
             }
-        } else {
-            bound_sig.push(alloc::format!("$lit:{i}"));
+            Argument::Protocol(proto) => {
+                let var_name = proto.meta().keyword;
+                if let Some(host) = caller_env
+                    .get(var_name)
+                    .or_else(|| host_map.get(var_name))
+                    .copied()
+                {
+                    bound_sig.push(host.name.to_ascii_lowercase());
+                    param_to_host.insert(param_key, host);
+                } else {
+                    param_to_proto.insert(param_key, *proto);
+                    bound_sig.push(alloc::format!("$proto:{var_name}"));
+                }
+            }
+            Argument::Variable(var_name) => {
+                let var_key = var_name.to_ascii_lowercase();
+                if let Some(proto) = caller_proto_env.get(&var_key).copied() {
+                    param_to_proto.insert(param_key, proto);
+                    bound_sig.push(alloc::format!("$proto:{}", proto.meta().keyword));
+                } else if let Some(host) = caller_env
+                    .get(&var_key)
+                    .or_else(|| host_map.get(&var_key))
+                    .copied()
+                {
+                    bound_sig.push(host.name.to_ascii_lowercase());
+                    param_to_host.insert(param_key, host);
+                } else if caller_param_types.contains_key(&var_key) {
+                    bound_sig.push(alloc::format!("$param:{var_key}"));
+                } else {
+                    return sem_err(
+                        src,
+                        inv.span,
+                        alloc::format!("Undefined host: '{var_name}'"),
+                    );
+                }
+            }
+            _ => {
+                bound_sig.push(alloc::format!("$lit:{i}"));
+            }
         }
     }
 
@@ -2763,6 +2844,7 @@ fn validate_invocation_with_env(
                     span: stmt.callee.span,
                 })?;
             validate_statement_endpoints(stmt, caller_host, callee_host, src)?;
+            validate_bound_protocol_stmt(stmt, &param_to_proto, caller_host, callee_host, src)?;
         }
         memo.insert(memo_key);
         return Ok(());
@@ -2772,6 +2854,7 @@ fn validate_invocation_with_env(
         &flow.body,
         &param_to_host,
         &callee_param_types,
+        &param_to_proto,
         host_map,
         flow_map,
         call_depth,
@@ -2779,6 +2862,62 @@ fn validate_invocation_with_env(
         src,
     )?;
     memo.insert(memo_key);
+    Ok(())
+}
+
+/// Validates a frame statement's concrete bound `protocol_param` / `transport_param` at a call site.
+fn validate_bound_protocol_stmt(
+    stmt: &FrameStatement<'_>,
+    param_to_proto: &HashMap<String, Protocol>,
+    caller_host: &HostDef<'_>,
+    callee_host: &HostDef<'_>,
+    src: &str,
+) -> Result<(), CompilerError> {
+    let mut resolved_proto = stmt.protocol;
+    if let Some(proto_p) = stmt.protocol_param
+        && let Some(&proto) = param_to_proto.get(&proto_p.to_ascii_lowercase())
+    {
+        resolved_proto = proto;
+        let mut synthetic = stmt.clone();
+        synthetic.protocol = proto;
+        synthetic.protocol_param = None;
+        validate_statement_endpoints(&synthetic, caller_host, callee_host, src)?;
+    }
+    if let Some(tp_p) = stmt.transport_param
+        && let Some(&tp_proto) = param_to_proto.get(&tp_p.to_ascii_lowercase())
+    {
+        let tp = match tp_proto {
+            Protocol::Tcp => Some(TransportProto::Tcp),
+            Protocol::Udp => Some(TransportProto::Udp),
+            Protocol::Sctp => Some(TransportProto::Sctp),
+            Protocol::Dccp => Some(TransportProto::Dccp),
+            Protocol::Udplite => Some(TransportProto::Udplite),
+            _ => None,
+        };
+        match tp {
+            Some(valid_tp) if supports_transport_override(&resolved_proto, valid_tp) => {}
+            Some(valid_tp) => {
+                return sem_err(
+                    src,
+                    stmt.span,
+                    alloc::format!(
+                        "Protocol '{}' does not support transport '{valid_tp:?}'",
+                        resolved_proto.meta().keyword
+                    ),
+                );
+            }
+            None => {
+                return sem_err(
+                    src,
+                    stmt.span,
+                    alloc::format!(
+                        "Protocol '{}' cannot be used as a 'transport' parameter (expected tcp, udp, sctp, dccp, or udplite)",
+                        tp_proto.meta().keyword
+                    ),
+                );
+            }
+        }
+    }
     Ok(())
 }
 
@@ -2791,6 +2930,7 @@ fn validate_flow_body_endpoints(
     items: &[FlowStatement],
     param_env: &HashMap<String, &HostDef>,
     param_types: &HashMap<String, Option<ParamType>>,
+    param_to_proto: &HashMap<String, Protocol>,
     host_map: &HashMap<String, &HostDef>,
     flow_map: &HashMap<String, &FlowDef>,
     call_depth: usize,
@@ -2821,12 +2961,14 @@ fn validate_flow_body_endpoints(
                         span: stmt.callee.span,
                     })?;
                 validate_statement_endpoints(stmt, caller_host, callee_host, src)?;
+                validate_bound_protocol_stmt(stmt, param_to_proto, caller_host, callee_host, src)?;
             }
             FlowStatement::Invocation(inv) => {
                 validate_invocation_with_env(
                     inv,
                     param_env,
                     param_types,
+                    param_to_proto,
                     host_map,
                     flow_map,
                     call_depth + 1,
@@ -2834,11 +2976,12 @@ fn validate_flow_body_endpoints(
                     src,
                 )?;
             }
-            FlowStatement::Repeat { body, .. } | FlowStatement::Iterate { body, .. } => {
+            FlowStatement::Copies { body, .. } | FlowStatement::Iterations { body, .. } => {
                 validate_flow_body_endpoints(
                     body,
                     param_env,
                     param_types,
+                    param_to_proto,
                     host_map,
                     flow_map,
                     call_depth,
@@ -2846,18 +2989,7 @@ fn validate_flow_body_endpoints(
                     src,
                 )?;
             }
-            FlowStatement::Sweep { body, .. } => {
-                validate_flow_body_endpoints(
-                    core::slice::from_ref(body.as_ref()),
-                    param_env,
-                    param_types,
-                    host_map,
-                    flow_map,
-                    call_depth,
-                    memo,
-                    src,
-                )?;
-            }
+            FlowStatement::Wait { .. } => {}
         }
     }
     Ok(())
@@ -2973,8 +3105,8 @@ fn count_flow_items_frames(
                 total = next;
                 check_frame_limit(total, limits, inv.span, src)?;
             }
-            FlowStatement::Repeat { count, body, span }
-            | FlowStatement::Iterate { count, body, span } => {
+            FlowStatement::Copies { count, body, span }
+            | FlowStatement::Iterations { count, body, span } => {
                 if *count == 0 || body.is_empty() {
                     continue;
                 }
@@ -2991,20 +3123,7 @@ fn count_flow_items_frames(
                 total = next;
                 check_frame_limit(total, limits, *span, src)?;
             }
-            FlowStatement::Sweep { body, span } => {
-                let sub = count_flow_items_frames(
-                    core::slice::from_ref(body.as_ref()),
-                    flow_map,
-                    frame_memo,
-                    limits,
-                    src,
-                )?;
-                let Some(next) = total.checked_add(sub) else {
-                    return sem_err(src, *span, "Emitted frame count overflows u64");
-                };
-                total = next;
-                check_frame_limit(total, limits, *span, src)?;
-            }
+            FlowStatement::Wait { .. } => {}
         }
     }
     Ok(total)
@@ -3047,8 +3166,8 @@ fn validate_run_frame_budget(
                 total = next;
                 check_frame_limit(total, limits, inv.span, src)?;
             }
-            RunStatement::Repeat { count, body, span }
-            | RunStatement::Iterate { count, body, span } => {
+            RunStatement::Copies { count, body, span }
+            | RunStatement::Iterations { count, body, span } => {
                 if *count == 0 || body.is_empty() {
                     continue;
                 }
@@ -3065,27 +3184,14 @@ fn validate_run_frame_budget(
                 total = next;
                 check_frame_limit(total, limits, *span, src)?;
             }
-            RunStatement::Sweep { body, span } => {
-                let sub = validate_run_frame_budget(
-                    core::slice::from_ref(body.as_ref()),
-                    flow_map,
-                    frame_memo,
-                    limits,
-                    src,
-                )?;
-                let Some(next) = total.checked_add(sub) else {
-                    return sem_err(src, *span, "Emitted frame count overflows u64");
-                };
-                total = next;
-                check_frame_limit(total, limits, *span, src)?;
-            }
+            RunStatement::Wait { .. } => {}
         }
     }
     Ok(total)
 }
 
-/// Recursively validates `compile` block [`RunStatement`] entries (`Invocation`, `Frame`, `Repeat`,
-/// `Iterate`, and `Sweep`).
+/// Recursively validates `capture` block [`RunStatement`] entries (`Invocation`, `Frame`, `Wait`,
+/// `Copies`, and `Iterations`).
 #[allow(
     clippy::too_many_arguments,
     reason = "threaded validation context avoids wrapper allocation"
@@ -3094,22 +3200,23 @@ fn validate_run_statements(
     items: &[RunStatement],
     host_map: &HashMap<String, &HostDef>,
     flow_map: &HashMap<String, &FlowDef>,
+    range_memo: &mut HashMap<String, bool>,
     repeat_depth: usize,
-    in_sweep: bool,
-    implicit_sweep: bool,
     memo: &mut InvocationMemo,
     src: &str,
 ) -> Result<(), CompilerError> {
     let empty_env = HashMap::new();
     let empty_types = HashMap::new();
+    let empty_protos = HashMap::new();
     for run_stmt in items {
         match run_stmt {
             RunStatement::Invocation(inv) => {
-                validate_invocation_ranges(inv, in_sweep, implicit_sweep, src)?;
+                validate_invocation_ranges(inv, flow_map, range_memo, src)?;
                 validate_invocation_with_env(
                     inv,
                     &empty_env,
                     &empty_types,
+                    &empty_protos,
                     host_map,
                     flow_map,
                     1,
@@ -3119,7 +3226,7 @@ fn validate_run_statements(
             }
             RunStatement::Frame(stmt) => {
                 validate_frame_statement(stmt, src)?;
-                validate_frame_bindings(stmt, in_sweep, implicit_sweep, src)?;
+                validate_frame_bindings(stmt, src)?;
                 let Some(caller_host) = host_map
                     .get(&stmt.caller.node.to_ascii_lowercase())
                     .copied()
@@ -3142,43 +3249,22 @@ fn validate_run_statements(
                 };
                 validate_statement_endpoints(stmt, caller_host, callee_host, src)?;
             }
-            RunStatement::Repeat { body, span, .. } | RunStatement::Iterate { body, span, .. } => {
+            RunStatement::Wait { .. } => {}
+            RunStatement::Copies { body, span, .. }
+            | RunStatement::Iterations { body, span, .. } => {
                 if repeat_depth + 1 > MAX_NESTING_DEPTH {
                     return sem_err(
                         src,
                         *span,
-                        "Repeat/iterate nesting depth exceeds maximum limit of 64 levels",
+                        "Copies/iterations nesting depth exceeds maximum limit of 64 levels",
                     );
                 }
                 validate_run_statements(
                     body,
                     host_map,
                     flow_map,
+                    range_memo,
                     repeat_depth + 1,
-                    in_sweep,
-                    implicit_sweep,
-                    memo,
-                    src,
-                )?;
-            }
-            RunStatement::Sweep { body, span } => {
-                if !matches!(
-                    body.as_ref(),
-                    RunStatement::Frame(_) | RunStatement::Invocation(_)
-                ) {
-                    return sem_err(
-                        src,
-                        *span,
-                        "A 'sweep { ... }' block must contain exactly one frame statement or flow call",
-                    );
-                }
-                validate_run_statements(
-                    core::slice::from_ref(body.as_ref()),
-                    host_map,
-                    flow_map,
-                    repeat_depth,
-                    true,
-                    implicit_sweep,
                     memo,
                     src,
                 )?;
@@ -3188,13 +3274,14 @@ fn validate_run_statements(
     Ok(())
 }
 
-/// Validates file-local declarations, statement bounds, sweep rules, and `repeat` warnings on
-/// modules or entry files whose cross-file `use`/`import` references have not yet been merged.
+/// Validates file-local declarations, statement bounds, and range rules on modules or entry files
+/// whose cross-file `modules { ... }` or automatic prelude references have not yet been merged.
 pub(crate) fn validate_module_local(
     program: &mut Program<'_>,
     src: &str,
 ) -> Result<(), CompilerError> {
-    let allow_external = !program.config.imports.is_empty() || !program.config.uses.is_empty();
+    let allow_external =
+        !program.config.modules.is_empty() || program_calls_reserved_stdlib_flow(program);
     let mut warnings = Vec::new();
     validate_core(
         program,
@@ -3215,7 +3302,7 @@ fn validate_core(
     limits: CompileLimits,
     allow_external: bool,
     skip_compile_checks: bool,
-    warnings: &mut Vec<CompilerWarning>,
+    _warnings: &mut Vec<CompilerWarning>,
 ) -> Result<(), CompilerError> {
     // 1. Check duplicate host definitions (case-insensitive)
     let mut seen_hosts: HashMap<String, (usize, usize)> = HashMap::new();
@@ -3243,6 +3330,8 @@ fn validate_core(
     // 2. Check duplicate flow definitions and parameters before inspecting nested calls
     let mut seen_flows: HashMap<String, (usize, usize)> = HashMap::new();
     let mut flow_params_map: HashMap<String, HashSet<String>> = HashMap::new();
+    let mut flow_param_types_map: HashMap<String, HashMap<String, Option<ParamType>>> =
+        HashMap::new();
     for flow in &program.flows {
         let fkey = flow.name.to_ascii_lowercase();
         if seen_flows.insert(fkey.clone(), flow.span).is_some() {
@@ -3254,16 +3343,21 @@ fn validate_core(
         }
 
         let mut seen_params: HashSet<String> = HashSet::new();
-        for param in &flow.params {
-            if !seen_params.insert(param.to_ascii_lowercase()) {
+        let mut param_types: HashMap<String, Option<ParamType>> = HashMap::new();
+        for (idx, param) in flow.params.iter().enumerate() {
+            let pkey = param.to_ascii_lowercase();
+            if !seen_params.insert(pkey.clone()) {
                 return sem_err(
                     src,
                     flow.span,
                     alloc::format!("Duplicate parameter '{}' in flow '{}'", param, flow.name),
                 );
             }
+            let ty = flow.typed_params.get(idx).and_then(|p| p.ty);
+            param_types.insert(pkey, ty);
         }
-        flow_params_map.insert(fkey, seen_params);
+        flow_params_map.insert(fkey.clone(), seen_params);
+        flow_param_types_map.insert(fkey, param_types);
     }
 
     let flow_map: HashMap<String, &FlowDef> = program
@@ -3272,18 +3366,17 @@ fn validate_core(
         .map(|f| (f.name.to_ascii_lowercase(), f))
         .collect();
 
-    // 3. Validate flow bodies (frames, nested invocations, `repeat`, `iterate`, `sweep`)
+    // 3. Validate flow bodies (frames, nested invocations, `wait`, `copies`, `iterations`)
+    let mut range_memo: HashMap<String, bool> = HashMap::new();
     for flow in &program.flows {
-        let seen_params = &flow_params_map[&flow.name.to_ascii_lowercase()];
+        let fkey = flow.name.to_ascii_lowercase();
+        let seen_params = &flow_params_map[&fkey];
+        let param_types = &flow_param_types_map[&fkey];
         if flow.body.is_empty() && !flow.statements.is_empty() {
             for stmt in &flow.statements {
                 validate_frame_statement(stmt, src)?;
-                validate_frame_bindings(
-                    stmt,
-                    false,
-                    program.config.implicit_sweep || flow.implicit_sweep,
-                    src,
-                )?;
+                validate_frame_bindings(stmt, src)?;
+                validate_protocol_param_refs(stmt, flow.name, param_types, src)?;
                 if !allow_external {
                     validate_flow_endpoint(
                         "caller",
@@ -3310,11 +3403,11 @@ fn validate_core(
                 &flow.body,
                 flow.name,
                 seen_params,
+                param_types,
                 &host_map,
                 &flow_map,
+                &mut range_memo,
                 0,
-                false,
-                program.config.implicit_sweep || flow.implicit_sweep,
                 allow_external,
                 src,
             )?;
@@ -3343,33 +3436,18 @@ fn validate_core(
         }
     }
 
-    // 4b. Collect non-fatal warnings for `repeat N { ... }` (`N > 1`) wrapping TCP/SCTP frames
-    let mut tcp_sctp_memo: HashMap<String, bool> = HashMap::new();
-    for flow in &program.flows {
-        collect_flow_repeat_warnings(&flow.body, &flow_map, &mut tcp_sctp_memo, src, warnings);
-    }
-
     if skip_compile_checks {
         return Ok(());
     }
 
-    collect_run_repeat_warnings(
-        &program.compile_block,
-        &flow_map,
-        &mut tcp_sctp_memo,
-        src,
-        warnings,
-    );
-
-    // 5. Check compile block invocations, inline frame statements, blocks, typing, and endpoint rules
+    // 5. Check capture block invocations, inline frame statements, blocks, typing, and endpoint rules
     let mut inv_memo: InvocationMemo = HashSet::new();
     validate_run_statements(
         &program.compile_block,
         &host_map,
         &flow_map,
+        &mut range_memo,
         0,
-        false,
-        program.config.implicit_sweep,
         &mut inv_memo,
         src,
     )?;

@@ -62,6 +62,10 @@ pub(crate) struct FrameBuilder<'a> {
     pub(crate) payload_random: bool,
     /// Symbolic parameter, `random`, and inclusive range bindings attached to modifier slots.
     pub(crate) bindings: Vec<FieldBinding<'a>>,
+    /// Optional dynamic `protocol` parameter name supplying the statement protocol keyword.
+    pub(crate) protocol_param: Option<&'a str>,
+    /// Optional dynamic `transport <param>` parameter name.
+    pub(crate) transport_param: Option<&'a str>,
     /// Source port override.
     pub(crate) src_port: Option<u16>,
     /// Destination port override.
@@ -822,6 +826,8 @@ impl<'a> FrameBuilder<'a> {
             wait_random: false,
             payload_random: false,
             bindings: Vec::new(),
+            protocol_param: None,
+            transport_param: None,
             src_port: None,
             dst_port: None,
             community: None,
@@ -1220,9 +1226,11 @@ impl<'a> FrameBuilder<'a> {
         }
     }
 
-    /// Returns `true` if an explicit protocol keyword or standalone L2 tag (`vlan`, `qinq`, `mpls`) was specified.
+    /// Returns `true` if an explicit protocol keyword, dynamic protocol parameter, or standalone L2 tag (`vlan`, `qinq`, `mpls`) was specified.
     pub(crate) fn has_explicit_protocol(&self) -> bool {
         self.protocol.is_some()
+            || self.protocol_param.is_some()
+            || self.transport_param.is_some()
             || self.vlan_val.is_some()
             || self.qinq_val.is_some()
             || !self.mpls_entries.is_empty()
@@ -1283,7 +1291,7 @@ impl<'a> FrameBuilder<'a> {
             }
         }
 
-        if protocol == Protocol::Tcp && self.flags.is_empty() {
+        if protocol == Protocol::Tcp && self.protocol_param.is_none() && self.flags.is_empty() {
             if self.payload.is_some()
                 || self.payload_bytes.is_some()
                 || self.hex_payload.is_some()
@@ -2112,6 +2120,8 @@ impl<'a> FrameBuilder<'a> {
             wait_random: self.wait_random,
             payload_random: self.payload_random,
             bindings: self.bindings,
+            protocol_param: self.protocol_param,
+            transport_param: self.transport_param,
             span: statement_span,
             raw_vlan: self.vlan_val,
             raw_qinq_span: self.raw_qinq_span,
@@ -2170,7 +2180,7 @@ fn statement_has_transport_dccp(tokens: Stream<'_, '_>) -> bool {
     while index < tokens.len() {
         if matches!(
             tokens[index].0,
-            Token::RBrace | Token::Repeat | Token::Kw("iterate") | Token::Kw("sweep")
+            Token::RBrace | Token::Copies | Token::Iterations
         ) || (index > 0
             && index + 1 < tokens.len()
             && matches!(
@@ -2240,6 +2250,7 @@ fn try_parse_prefix_cidr<'i, 'a>(
 /// or a reference to an enclosing `flow` parameter).
 fn try_parse_dynamic_binding<'i, 'a>(
     current_protocol: Option<&Protocol>,
+    is_protocol_param: bool,
     flow_params: &[&'a str],
     input: &mut Stream<'i, 'a>,
 ) -> PResult<Option<(Option<ParsedField<'a>>, FieldBinding<'a>)>> {
@@ -2247,13 +2258,10 @@ fn try_parse_dynamic_binding<'i, 'a>(
         return Ok(None);
     }
     let (tok0, span0, slice0) = input[0].clone();
-    // Reject duration ranges such as `wait 1ms..10ms`.
+    // Reject duration ranges such as `wait 1ms..10ms`, `wait 1h..2h`, or `wait 1d..2d`.
     if input.len() >= 5
         && matches!(input[1].0, Token::Number(_))
-        && matches!(
-            input[2].0,
-            Token::Ns | Token::Us | Token::Ms | Token::S | Token::M
-        )
+        && super::config::is_duration_unit(input[2].0)
         && input[3].0 == Token::DotDot
     {
         *input = &input[1..];
@@ -2294,6 +2302,9 @@ fn try_parse_dynamic_binding<'i, 'a>(
     let Some(slot) = super::config::canonical_bindable_slot(kw) else {
         return Ok(None);
     };
+    if is_protocol_param && !super::config::is_universal_protocol_param_slot(slot) {
+        return Ok(None);
+    }
 
     // `<modifier> random` (rejecting `random..*`)
     if input[1].0 == Token::Kw("random") {
@@ -2349,7 +2360,7 @@ fn try_parse_dynamic_binding<'i, 'a>(
 
     // `<modifier> <flow_param>` reference (guarded so `mpls y\n y -> x` is never swallowed).
     let (arg_tok, arg_span, arg_slice) = input[1].clone();
-    if matches!(arg_tok, Token::Ident(_) | Token::Kw(_))
+    if (arg_tok.is_keyword() || matches!(arg_tok, Token::Ident(_)))
         && !input.get(2).is_some_and(|(next, _, _)| {
             matches!(next, Token::RightArrow | Token::LeftArrow | Token::LParen)
         })
@@ -2388,13 +2399,33 @@ pub(crate) fn parse_frame_statement_with_context<'i, 'a>(
 
     let mut parsed_fields: Vec<ParsedField<'a>> = Vec::new();
     let mut current_protocol: Option<Protocol> = None;
+    let mut protocol_param: Option<&'a str> = None;
     let mut transport_dccp = statement_has_transport_dccp(input);
+    let mut has_wait = false;
+    let mut has_range = false;
+    let mut broke_for_wait = false;
     let mut last_end: usize = callee.span.0 + callee.span.1;
 
     while !input.is_empty() {
-        // Stop if we reached the closing brace of the flow/compile/repeat/iterate/sweep block or the next statement
+        // Stop if we reached the closing brace of the flow/capture/copies/iterations block or the next statement
         if super::config::is_stmt_boundary(input) {
             break;
+        }
+        // Standalone `wait` starts a new statement when a wait was already parsed on this line,
+        // or when a range statement is followed by `wait` on a new line.
+        if input[0].0 == Token::Wait {
+            if has_wait {
+                broke_for_wait = true;
+                break;
+            }
+            if has_range
+                && full_src
+                    .get(last_end..input[0].1.start)
+                    .is_some_and(|gap| gap.contains('\n'))
+            {
+                broke_for_wait = true;
+                break;
+            }
         }
 
         let saved = *input;
@@ -2406,9 +2437,20 @@ pub(crate) fn parse_frame_statement_with_context<'i, 'a>(
         };
 
         // 0. Check `wait random`, `payload random`, and bindable modifier slots (`random`, `a..b`, params)
-        match try_parse_dynamic_binding(current_protocol.as_ref(), flow_params, input) {
+        match try_parse_dynamic_binding(
+            current_protocol.as_ref(),
+            protocol_param.is_some(),
+            flow_params,
+            input,
+        ) {
             Ok(Some((opt_marker, binding))) => {
                 advance_end(&saved, input, &mut last_end);
+                if binding.slot == "wait" {
+                    has_wait = true;
+                }
+                if matches!(binding.value, FieldBindingValue::Range { .. }) {
+                    has_range = true;
+                }
                 if let Some(marker) = opt_marker {
                     parsed_fields.push(marker);
                 }
@@ -2419,6 +2461,29 @@ pub(crate) fn parse_frame_statement_with_context<'i, 'a>(
             Err(ErrMode::Cut(e)) => return Err(ErrMode::Cut(e)),
             Err(_) => {
                 *input = saved;
+            }
+        }
+
+        // 0a. Check dynamic `transport <flow_param>` binding
+        if input.len() >= 2 && input[0].0 == Token::Transport {
+            let (arg_tok, arg_span, arg_slice) = input[1].clone();
+            if (arg_tok.is_keyword() || matches!(arg_tok, Token::Ident(_)))
+                && !matches!(arg_slice, "tcp" | "udp" | "sctp" | "dccp" | "udplite")
+                && !input.get(2).is_some_and(|(next, _, _)| {
+                    matches!(next, Token::RightArrow | Token::LeftArrow | Token::LParen)
+                })
+                && flow_params
+                    .iter()
+                    .any(|param| param.eq_ignore_ascii_case(arg_slice))
+            {
+                let span = (
+                    input[0].1.start,
+                    arg_span.end.saturating_sub(input[0].1.start),
+                );
+                parsed_fields.push(ParsedField::TransportParam(arg_slice, span));
+                last_end = last_end.max(arg_span.end);
+                *input = &input[2..];
+                continue;
             }
         }
 
@@ -2436,7 +2501,48 @@ pub(crate) fn parse_frame_statement_with_context<'i, 'a>(
             }
         }
 
-        // 1. Try universal modifiers (wait, payload, hexpayload, comment, L2/L3/L4 header fields)
+        // 1. Try universal modifiers (wait, payload, hexpayload, comment, L2/L3/L4 header fields).
+        //    When a dynamic `protocol` parameter is active, disallow L4-protocol-specific flags/options.
+        if protocol_param.is_some()
+            && matches!(
+                input[0].0.as_keyword(),
+                Some(
+                    "seq"
+                        | "acknum"
+                        | "win"
+                        | "window"
+                        | "urgent"
+                        | "mss"
+                        | "wscale"
+                        | "sackperm"
+                        | "sackblock"
+                        | "tsval"
+                        | "tsecr"
+                        | "tcpmd5"
+                        | "tfo"
+                        | "tcpao"
+                        | "mptcp"
+                        | "syn"
+                        | "ack"
+                        | "fin"
+                        | "rst"
+                        | "psh"
+                        | "urg"
+                        | "ece"
+                        | "cwr"
+                        | "vtag"
+                        | "stream"
+                        | "ssn"
+                        | "ppid"
+                        | "tsn"
+                        | "coverage"
+                        | "ccval"
+                        | "cscov"
+                )
+            )
+        {
+            return Err(ErrMode::Cut(winnow::error::ContextError::new()));
+        }
         match parse_universal_field(input, current_protocol.as_ref(), transport_dccp) {
             Ok(field) => {
                 advance_end(&saved, input, &mut last_end);
@@ -2445,6 +2551,7 @@ pub(crate) fn parse_frame_statement_with_context<'i, 'a>(
                     ParsedField::Transport(tp, _) => {
                         transport_dccp = tp == TransportProto::Dccp;
                     }
+                    ParsedField::Wait(_, _) => has_wait = true,
                     _ => {}
                 }
                 parsed_fields.push(field);
@@ -2456,9 +2563,9 @@ pub(crate) fn parse_frame_statement_with_context<'i, 'a>(
             }
         }
 
-        // 2. Fail-closed post-protocol dispatch: once a protocol keyword is active, ONLY
-        //    universal modifiers, that active protocol's fields, or another explicit protocol
-        //    keyword (flagged as Multiple protocols in semantic validation) are permitted.
+        // 2. Fail-closed post-protocol dispatch: once a protocol keyword (or `protocol` parameter)
+        //    is active, ONLY universal modifiers, that active protocol's fields, or another explicit
+        //    protocol keyword (flagged as Multiple protocols in semantic validation) are permitted.
         if let Some(ref proto) = current_protocol {
             match dispatch_protocol_field(proto, input) {
                 Ok(field) => {
@@ -2490,10 +2597,14 @@ pub(crate) fn parse_frame_statement_with_context<'i, 'a>(
                     return Err(ErrMode::Cut(winnow::error::ContextError::new()));
                 }
             }
+        } else if protocol_param.is_some() {
+            return Err(ErrMode::Cut(winnow::error::ContextError::new()));
         }
 
         // 3. Before any protocol keyword is active, try explicit protocol keywords first
-        //    (preventing `bacnet` `whois` from shadowing `whois`), then pre-protocol fields.
+        //    (preventing `bacnet` `whois` from shadowing `whois`), then dynamic `protocol`
+        //    parameters (so a parameter named `proto` is never swallowed by `ipip`/`netflow`'s
+        //    pre-protocol `proto <u32>` fallback), then pre-protocol fallback fields.
         match parse_protocol_keyword(input) {
             Ok(field) => {
                 advance_end(&saved, input, &mut last_end);
@@ -2507,6 +2618,23 @@ pub(crate) fn parse_frame_statement_with_context<'i, 'a>(
             Err(_) => {
                 *input = saved;
             }
+        }
+
+        let (tok0, span0, slice0) = input[0].clone();
+        if (tok0.is_keyword() || matches!(tok0, Token::Ident(_)))
+            && !input.get(1).is_some_and(|(next, _, _)| {
+                matches!(next, Token::RightArrow | Token::LeftArrow | Token::LParen)
+            })
+            && flow_params
+                .iter()
+                .any(|param| param.eq_ignore_ascii_case(slice0))
+        {
+            let span = (span0.start, span0.end.saturating_sub(span0.start));
+            protocol_param = Some(slice0);
+            parsed_fields.push(ParsedField::ProtocolParam(slice0, span));
+            last_end = last_end.max(span0.end);
+            *input = &input[1..];
+            continue;
         }
 
         match parse_fallback_field(input) {
@@ -2531,7 +2659,7 @@ pub(crate) fn parse_frame_statement_with_context<'i, 'a>(
         builder.apply_field(f);
     }
 
-    let stopped_at_stmt_boundary = super::config::is_stmt_boundary(input);
+    let stopped_at_stmt_boundary = super::config::is_stmt_boundary(input) || broke_for_wait;
     if !stopped_at_stmt_boundary {
         return Err(ErrMode::Cut(winnow::error::ContextError::new()));
     }

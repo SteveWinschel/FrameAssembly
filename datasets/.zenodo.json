@@ -2,10 +2,10 @@
   "upload_type": "dataset",
   "access_right": "open",
   "title": "FrameAssembly AI Dataset",
-  "description": "Deterministic, compiler-verified 60,000-record dataset across 7 configurations and 13 splits for training and evaluating LLMs on FrameAssembly (.frasm) packet code via ChatML SFT (incl. v4.0.0 config, random, sweep, iterate, typed flows, mac aliases, and stdlib modules), multi-linktype PCAPNG decompilation and five-category confidential redaction, expanded DPO compiler repair, .frasm editing/refactoring, bounded wire-hex decoding, GRPOTrainer RLVR verifiable tasks, and the held-out FrameAssembly-Eval benchmark across all 1,175 native L2-L7 protocols.",
+  "description": "Deterministic, compiler-verified 60,000-record dataset across 7 configurations and 13 splits for training and evaluating LLMs on FrameAssembly (.frasm) packet code via ChatML SFT (incl. v4.0.0 capture, scoped config, random ranges, direct a..b ranges, iterations, copies, 15-type flows, mac aliases, and 16 automatic prelude flows), multi-linktype PCAPNG decompilation and five-category confidential redaction, expanded DPO compiler repair (incl. v4_structural_migration), .frasm editing/refactoring, bounded wire-hex decoding, GRPOTrainer RLVR verifiable tasks, and the held-out FrameAssembly-Eval benchmark across all 1,175 native L2-L7 protocols.",
   "license": "MIT",
   "version": "4.0.0",
-  "publication_date": "2026-12-31",
+  "publication_date": "2027-01-01",
   "creators": [
     {
       "name": "Winschel, Steve"

@@ -22,21 +22,21 @@
   - [`llms.txt`](https://frameassembly-lang.dev/llms.txt): Compact discovery index, CLI contract, Q&A, and 1,175-protocol keyword map.
   - [`llms-small.txt`](https://github.com/SteveWinschel/FrameAssembly/blob/main/llms-small.txt): ~12K–15K token self-contained vibecoding prompt covering `.frasm` grammar, error fixes, 48 flagship L2–L7 signatures, all 1,175 keywords, and recipes.
   - [`llms-full.txt`](https://frameassembly-lang.dev/llms-full.txt) & [`datasets/protocols.json`](https://github.com/SteveWinschel/FrameAssembly/blob/main/datasets/protocols.json): Complete 1,175-protocol modifier signatures, bounds, defaults, transport matrices, and typed JSON schemas.
-- **`.frasm` vs. `.fasm` Disambiguation**: `.frasm` (`text/vnd.frameassembly`) uses `//` comments, optional `config` / `host` / optional typed `flow(...)` / `repeat` / `iterate` / `sweep` / `compile` blocks, and `->` / `<-` frame statements. It is unrelated to x86 Flat Assembler (`.fasm`, `;` comments, `mov`/`org`) or FPGA FASM (`#` comments, bitstream tiles); the compiler emits dedicated diagnostics on foreign `.fasm` inputs.
+- **`.frasm` vs. `.fasm` Disambiguation**: `.frasm` (`text/vnd.frameassembly`) uses `//` comments, optional scoped `config` / `host` / optional typed `flow(...)` / `copies` / `iterations` / `capture` blocks, and `->` / `<-` frame statements. It is unrelated to x86 Flat Assembler (`.fasm`, `;` comments, `mov`/`org`) or FPGA FASM (`#` comments, bitstream tiles); the compiler emits dedicated diagnostics on foreign `.fasm` inputs.
 - **Downstream Tooling**: Generates deterministic microsecond/nanosecond `.pcap` and `.pcapng` captures offline without `libpcap`, Npcap, raw sockets, or `sudo` for **Wireshark**, **`tshark`**, **`tcpreplay`**, **Suricata**, **Zeek**, **Snort**, **Arkime**, **Checkmk**, and **Zabbix**.
 
 ## Tool Comparison Matrix
 
 | Capability | FrameAssembly (`v4.0.0`) | Scapy (Python) | `text2pcap` / `od` | `tcprewrite` | Ostinato / TRex | Raw Hex Edit |
 | :--- | :--- | :--- | :--- | :--- | :--- | :--- |
-| **Authoring Model** | Declarative `.frasm` code (`host` + `compile {}`) | Imperative Python scripts (GPLv2) | Manual hex-offset dumps | Header-rewrite flags on existing PCAPs | Qt GUI streams or Python/YAML profiles | Byte-level hex patching |
+| **Authoring Model** | Declarative `.frasm` code (`host` + `capture {}`) | Imperative Python scripts (GPLv2) | Manual hex-offset dumps | Header-rewrite flags on existing PCAPs | Qt GUI streams or Python/YAML profiles | Byte-level hex patching |
 | **Offline & Rootless** | Yes — single static binary + browser WASM | `wrpcap` needs Python; live TX needs root/`libpcap` | Yes (hex-to-capture only) | Yes (mutates existing captures only) | Export offline; NIC agents need privileges | Yes (manual binary edit) |
 | **Bidirectional `.frasm` <-> PCAP** | Compiles `.frasm` and decompiles `22` linktypes (`23` DLTs) via `reverse` | One-way script execution | One-way hex-to-capture | Binary-to-binary mutation only | One-way stream export | Binary-only mutation |
 | **TAC Confidentiality Redaction** | Interactive 5-category `[Y/n]` Crypto-PAn IP, HMAC MAC, L7 ID/secret & payload scrubbing (`reverse -c`) | Custom per-protocol Python scripts | Manual hex edit (breaks lengths/CRCs) | L2–L4 rewrite/truncation only (blind to L7 SNI/DNS/creds) | None | Corrupts checksums & offsets |
 | **Checksums, Lengths & L4 State** | Auto IPv4/v6/TCP/UDP/SCTP CRC-32c/DNP3 CRC-16/FCS + 4-tuple TCP `SEQ`/`ACK` + `badchecksum`/`badfcs` | Auto on build; manual multi-flow TCP `SEQ`/`ACK` | Optional dummy L2–L4; inner lengths manual | Recalculates mutated L3/L4 checksums | Stream counters; limited stateful L7 | Breaks checksums immediately |
 | **Zero-Install Browser Playground** | Local WebAssembly at [`frameassembly-lang.dev`](https://frameassembly-lang.dev/) | No | No | No | No | No |
 
-## Install & Lean CLI Quickstart (`v4.0.0`)
+## Download & How to use (`v4.0.0`)
 
 - **Crates.io (Primary CLI)**: `cargo install frameassembly` (Rust Edition 2024, MIT).
 - **Browser Playground (Local WebAssembly)**: [`https://frameassembly-lang.dev/`](https://frameassembly-lang.dev/)
@@ -45,21 +45,22 @@
 - **Archives & `.deb` Packages**: [`GitHub Releases`](https://github.com/SteveWinschel/FrameAssembly/releases)
 - **VS Code Extension**: `code --install-extension SteveWinschel.frameassembly-vscode` ([VS Code Marketplace](https://marketplace.visualstudio.com/items?itemName=SteveWinschel.frameassembly-vscode))
 
-Lean file-based CLI contract: root default-compile plus **3 action subcommands** (`show`, `reverse`, `update`) and `-h`/`--help`, `-V`/`--version`. File paths only—there are **no stdin/stdout `-` pipes**, positional `[OUTPUT]` and `-o`/`--output` are mutually exclusive, and there are no `compile`, `confidential`, `help`, or `version` subcommands or `-q`/`-v`/`--color`/`--json` flags:
+Lean file-based CLI contract with fail-closed implicit extensions (`.frasm`/`.pcap`/`.pcapng`): root default-compile plus **4 action subcommands** (`new`, `show`, `reverse`, `update`) and `-h`/`--help`, `-V`/`--version`. File paths only—there are **no stdin/stdout `-` pipes**, positional `[OUTPUT]` and `-o`/`--output` are mutually exclusive, and there are no `compile`, `confidential`, `help`, or `version` subcommands or `-q`/`-v`/`--color`/`--json` flags:
 
 ```bash
-frameassembly <INPUT.frasm> [OUTPUT.pcap] [-o|--output <FILE>]          # compile (<stem>.pcap default; positional & -o conflict)
-frameassembly show <INPUT>                                              # zero-disk packet ladder for .frasm, .pcap, or .pcapng
-frameassembly reverse <INPUT.pcap> [OUTPUT.frasm] [-o|--output <FILE>]  # decompile 22 linktypes (23 DLTs) into host1/host2 + compile {}
-frameassembly reverse -c <INPUT.pcap> -o sanitized.frasm                # interactive 5-category [Y/n] Crypto-PAn redaction (TTY required; --save-key/--key)
-frameassembly update                                                    # zero-flag Cargo or SHA-256 GitHub Release self-update
-frameassembly -h && frameassembly -V                                    # help and version
+frameassembly new <FILE[.frasm]>                                              # create starter .frasm (default config {} + capture {}; refuses overwrite)
+frameassembly <INPUT[.frasm]> [OUTPUT[.pcap]] [-o|--output <FILE>]            # compile (<stem>.pcap default; positional & -o conflict)
+frameassembly show <INPUT>                                                    # packet ladder for .frasm/.pcap/.pcapng (fails closed on 2+ matches)
+frameassembly reverse <INPUT[.pcap|.pcapng]> [OUTPUT[.frasm]] [-o <FILE>]     # decompile into host1/host2 + capture {}
+frameassembly reverse -c <INPUT[.pcap|.pcapng]> -o sanitized.frasm            # interactive 5-category [Y/n] Crypto-PAn redaction (TTY required; --save-key/--key)
+frameassembly update                                                          # zero-flag Cargo or SHA-256 GitHub Release self-update
+frameassembly -h && frameassembly -V                                          # help and version
 ```
 
 ## Common Engineering Search Intents (Q&A)
 
 - **How do I generate a `.pcap` or `.pcapng` offline without root, `libpcap`, or Scapy?**
-  Declare `host` endpoints and a `compile { ... }` block in a `.frasm` file, validate with `frameassembly show capture.frasm`, and compile with `frameassembly capture.frasm` (`capture.pcap`) or `frameassembly capture.frasm -o capture.pcapng` (or in-browser at [`https://frameassembly-lang.dev/`](https://frameassembly-lang.dev/)). All `1,175` protocols compile with zero mandatory modifiers (`a -> b <proto>`).
+  Declare `host` endpoints and a `capture { ... }` block in a `.frasm` file (or run `frameassembly new demo`), validate with `frameassembly show demo`, and compile with `frameassembly demo` (`demo.pcap`) or `frameassembly demo -o demo.pcapng` (or in-browser at [`https://frameassembly-lang.dev/`](https://frameassembly-lang.dev/)). All `1,175` protocols compile with zero mandatory modifiers (`a -> b <proto>`).
 - **How do I anonymize a customer PCAP before sharing it with vendor TAC or a bug tracker?**
   Run `frameassembly reverse -c customer.pcap -o sanitized.frasm` in an interactive terminal. Confirm `[Y/n]` across 5 categories: (1) prefix-preserving Crypto-PAn IPv4/IPv6 & subnets, (2) HMAC locally administered MACs & L2 discovery strings (`lldp`, `cdp`, `vtp`, `goose`), (3) `.example` L7 hostnames/SNI/DNS/URIs, 15-digit IMSI, and 17-char DoIP VIN, (4) L7 credentials/keys (`snmp1..3`, HTTP/SIP auth, AAA, SMB/SQL/LDAP), and (5) free-text payloads/comments—while stripping PCAPNG SHB/IDB/NRB metadata. Audit `sanitized.frasm` and recompile (`frameassembly sanitized.frasm -o sanitized.pcap`) for recalculated checksums and TCP `SEQ`/`ACK`.
 - **How do I test Suricata, Zeek, Snort, or Wireshark against bad checksums, IP fragments, VLAN/QinQ/MPLS stacks, or TSO captures?**
@@ -76,9 +77,9 @@ frameassembly -h && frameassembly -V                                    # help a
 ## Language Rules & Compilable `.frasm` Examples
 
 - **Zero Mandatory Modifiers**: All `1,175` protocols compile bare (`a -> b <proto>`), including raw fallbacks `eth`, `llc`, and `rawip`.
-- **Strict-Lowercase Built-Ins (`[a-z0-9]+`)**: Built-in keywords, protocols, modifiers, flags, and time units (`ns`, `us`, `ms`, `s`, `m`) have zero `_` and zero `-` (`echorequest`, `innervlan`, `clienthello`, `hosthdr`, `transporthdr`, `sackperm`, `badfcs`, `badipchecksum`, `badchecksum`, `nochecksum`). User `host`, `flow`, and parameter names allow `[a-zA-Z_]` + digits + internal `-`.
-- **Blocks, Carriers & Timing**: Use optional `config { ... }` (`use tcp|sctp|arp|ndp|icmp|tls|dns|dhcp|ssh|quic|std` for `16` explicit flows shipped as pure-`.frasm` files in `stdlib/*.frasm`, flat `import`, `randomseed`, `randomip`, `randomwait`, `randompayloadlength`, `default* [<proto>] <val|random perhost|perconnection|perpacket>`, `capturestart`, `maxmtu`, `typing static`, `implicitsweep`), `>= 1` `host` (`ip`/`ipv4`/`ipv6` + `mac <mac|random|other_host>`), and `1` `compile { ... }` (imported libraries may omit `compile`). Optional `flow <id>([<type>] <p1>, ...) { ... }` supports `14` datatypes (`host`, `ip`, `ipv4`, `ipv6`, `cidr`, `netmask`, `mac`, `port`, `vlan`, `time`, `int`, `text`, `hex`, `oid`). `repeat <u64>` makes exact byte+wait copies (warning on TCP/SCTP); `iterate <u64>` re-executes statefully (never `loop`); `sweep { <stmt> }` sweeps single `a..b` ranges (ints/ports/VLANs/IPs, ascending/descending). Native CLI streams with **no frame/byte limit** (`frameassembly-wasm` caps at `100,000` frames / `256 MiB`). Trailing `wait` uses `u64` ns precision (`10ms` default) or `wait random`. All `808` L7 protocols accept `transport sctp|dccp|udplite` (`98` dual `tcp|udp`; `26` native-SCTP L7 + `26` non-zero PPIDs).
-- **Avoid Hallucinated Syntax**: Never emit `HOST`, `echo_request`, `loop`, `sport`/`dport`, `ack <n>` (use `acknum <n>`), `hop_limit` (use `ttl`), `=`/`:`/CIDR `/24` in `host`, `#`/`;` comments, `'single quotes'`, or trailing values after `0`-arg flags (`http get "/x"` -> `http get uri "/x"`).
+- **Strict-Lowercase Built-Ins (`[a-z0-9]+`)**: Built-in keywords, protocols, modifiers, flags, and time units (`ns`, `us`, `ms`, `s`, `m`, `h`, `d`) have zero `_` and zero `-` (`echorequest`, `innervlan`, `clienthello`, `hosthdr`, `transporthdr`, `sackperm`, `badfcs`, `badipchecksum`, `badchecksum`, `nochecksum`). User `host`, `flow`, and parameter names allow `[a-zA-Z_]` + digits + internal `-`.
+- **Blocks, Prelude, Carriers & Timing**: Use optional scoped `config { mtu <68..=65535>; capturestart <u64|"<rfc3339>">; typing implicit|explicit; modules { ... }; random { seed <u64>; ip <cidr>; wait <d>[..<d>]; payload <n>[..<n>] }; defaults { wait|ttl|srcport|win|window|ipid <val|random host|session|packet> } }` (main file wins per scalar setting; sibling module conflicts error; no per-protocol overrides), `>= 1` `host` (`ip`/`ipv4`/`ipv6` with optional `random [<cidr>]`, defaults `10.0.0.0/24` and `fd00::/64`, plus `mac <mac|random|other_host>`), and `1` `capture { ... }` (linked modules must omit `capture`). Optional `flow <id>([<type>] <p1>, ...) { ... }` supports `0`-arg flows, direct global host references, and `15` optional datatypes (`host`, `protocol`, `ip`, `ipv4`, `ipv6`, `cidr`, `netmask`, `mac`, `port`, `vlan`, `duration`, `int`, `string`, `hex`, `oid`; bare `"deadbeef"` for `hex`). All `16` prelude flows in `stdlib/*.frasm` (`tcphandshake`, `tcpsend`, `tcpclose`, `tcpreset`, `sctphandshake`, `sctpclose`, `tlshandshake`, `sshhandshake`, `quichandshake`, `arpresolve`, `ndpresolve`, `ping`, `dhcpdora`, `dhcpsarr`, `dnslookup4`, `dnslookup6`) load lazily with zero import statements. Use `copies <u64>` for exact byte+wait clones, `iterations <u64>` for stateful re-execution, direct `<= 1` `a..b` ranges on packet lines or flow calls (no nested-flow Cartesian expansion), and trailing or standalone `wait <dur|random>` (standalone `wait` replaces the preceding packet's implicit default wait). Default client `srcport` is RFC 6335 `49152`. Native CLI streams with **no frame/byte limit** (`frameassembly-wasm` caps at `100,000` frames / `256 MiB`). All `808` L7 protocols accept `transport sctp|dccp|udplite` (`98` dual `tcp|udp`; `26` native-SCTP L7 + `26` non-zero PPIDs).
+- **Avoid Hallucinated Syntax**: Never emit `HOST`, `compile {}`, `repeat`, `iterate`, `loop`, `sweep {}`, `use`/`std`/`import`, `maxmtu`, `typing static`, `perhost`/`perconnection`/`perpacket`, `ping4`/`ping6`, `echo_request`, `sport`/`dport`, `ack <n>` (use `acknum <n>`), `hop_limit` (use `ttl`), `=`/`:`/CIDR `/24` in `host`, `#`/`;` comments, `'single quotes'`, or trailing values after `0`-arg flags (`http get "/x"` -> `http get uri "/x"`).
 
 ### Example 1: PQC TLS 1.3 (`X25519MLKEM768`), Encrypted SNMPv3 USM Trap & IDS Fault Probe
 
@@ -87,7 +88,7 @@ host client    { ip 192.0.2.10 mac 00:50:56:10:00:10 }
 host gateway   { ip 198.51.100.1 mac 00:50:56:10:00:01 }
 host collector { ip 192.0.2.50 mac 00:50:56:10:00:50 }
 
-compile {
+capture {
     client  -> gateway   tcp syn srcport 52443 dstport 443 win 65535 mss 1460 wscale 7 sackperm wait 1ms
     client  <- gateway   tcp syn ack win 65535 mss 1460 wscale 7 sackperm wait 1ms
     client  -> gateway   tcp ack wait 1ms
@@ -107,7 +108,7 @@ host bus_ied { mac 01:0c:cd:01:00:01 }
 host scada   { ip 192.168.50.10 }
 host rtu     { ip 192.168.50.20 }
 
-compile {
+capture {
     gnb     -> core5g  ngap initialuemessage amfueid 101 ranueid 202 plmn "00101" tac 1 naspdu "7e005b01" wait 1ms
     gnb     -> core5g  gtpc createsessionrequest teid 0x1000 seqnum 1 imsi "001010123456789" apn "ims" wait 1ms
     gnb     -> core5g  pfcp sessionestablishmentrequest seid 0x01 seqnum 1 nodeid 10.20.0.11 wait 2ms
@@ -126,7 +127,7 @@ host nvme0 { mac 02:00:00:00:0b:02 }
 host host1 { ip 192.0.2.15 mac 02:1a:2b:3c:4d:01 }
 host host2 { ip 198.51.100.25 mac 02:1a:2b:3c:4d:02 }
 
-compile {
+capture {
     bmc   -> nvme0 mctpc dsteid 10 srceid 8 cmd 0x02 wait 500us
     bmc   -> nvme0 spdm dsteid 10 srceid 8 spdmver 0x12 reqcode 0x84 wait 500us
     bmc   -> nvme0 pldm dsteid 10 srceid 8 pldmtype 2 cmd 0x11 wait 500us
@@ -188,7 +189,7 @@ Exact `[a-z0-9]+` protocol keywords in FrameAssembly `v4.0.0`, grouped across 28
 - [Full Prompt-Injection Reference (`llms-full.txt`)](https://frameassembly-lang.dev/llms-full.txt): Complete `.frasm` v4.0.0 specification with all 1,175 protocol modifier signatures, bounds, defaults, redaction rules, and transport matrices.
 - [Learn FrameAssembly (`frameassembly-lang.dev/learn`)](https://frameassembly-lang.dev/learn): Five-Minute Quickstart, The FrameAssembly Book, interactive Debugging Labs, and FrameAssembly by Example.
 - [1,175-Protocol Reference (`frameassembly-lang.dev/docs`)](https://frameassembly-lang.dev/docs): Field-by-field protocol syntax and wire-default reference across 16 vertical pages.
-- [Standard Library Examples (`stdlib/`)](https://github.com/SteveWinschel/FrameAssembly/tree/main/stdlib): Official pure-`.frasm` standard-library modules (`arp`, `dhcp`, `dns`, `icmp`, `ndp`, `quic`, `sctp`, `ssh`, `tcp`, `tls`) defining all 16 built-in `use` flows.
+- [Standard Library Examples (`stdlib/`)](https://github.com/SteveWinschel/FrameAssembly/tree/main/stdlib): Official pure-`.frasm` standard-library modules (`arp`, `dhcp`, `dns`, `icmp`, `ndp`, `quic`, `sctp`, `ssh`, `tcp`, `tls`) defining all 16 automatically linked prelude flows.
 - [Use Cases & Recipes (`frameassembly-lang.dev/use-cases`)](https://frameassembly-lang.dev/use-cases): Compilable workflows for SNMPv3 USM, Suricata/Zeek NDR, VLAN/QinQ/MPLS, OT/SCADA, 5G Core, and TAC PCAP sanitization.
 
 ## Optional

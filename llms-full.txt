@@ -23,37 +23,89 @@ Self-contained specification for `frameassembly 4.0.0`. Companion surfaces:
 
 ### 0.1 Fast Offline Verification Loop (Zero Disk Writes First)
 
-1. **Write `.frasm` to a file**: Declare `host <id> { ... }` blocks and one `compile { ... }` block (`[a-z0-9]+` strict-lowercase built-ins; zero mandatory modifiers on all `1,175` protocols).
-2. **Verify without disk output**: Run `frameassembly show <file.frasm>` to validate syntax, modifier arities, cross-field semantics, checksums, and 4-tuple TCP/SCTP state.
-3. **Compile capture**: Run `frameassembly <file.frasm> -o <out.pcap|out.pcapng>`. Use **`.pcapng`** when mixing Ethernet frames with `LINUX_SLL2` (`276`) DMTF MCTP protocols (`mctp`, `mctpc`, `pldm`, `spdm`, `nvmemi`) or preserving `comment "..."` / NRB host labels; use **`.pcap`** to strip all container metadata.
+1. **Write `.frasm` to a file** (or run `frameassembly new <file>`): Declare `host <id> { ... }` blocks and one `capture { ... }` block (`[a-z0-9]+` strict-lowercase built-ins; zero mandatory modifiers on all `1,175` protocols; `16` prelude flows load lazily with zero import statements).
+2. **Verify without disk output**: Run `frameassembly show <file>` (implicit `.frasm`/`.pcap`/`.pcapng`; fails closed on `2+` matches) to validate syntax, modifier arities, cross-field semantics, checksums, and 4-tuple TCP/SCTP state.
+3. **Compile capture**: Run `frameassembly <file> -o <out.pcap|out.pcapng>`. Use **`.pcapng`** when mixing Ethernet frames with `LINUX_SLL2` (`276`) DMTF MCTP protocols (`mctp`, `mctpc`, `pldm`, `spdm`, `nvmemi`) or preserving `comment "..."` / NRB host labels; use **`.pcap`** to strip all container metadata.
 
 ### 0.2 Copy-Paste Golden Skeletons
 
-**Skeleton 1 — Stateful 4-Tuple TCP + PQC TLS 1.3 (`keyshare "x25519mlkem768"`) + HTTP/1.1 (`get`, 2-arg `header`)**:
+**Skeleton 1 — Automatic Prelude (`tcphandshake`, `tlshandshake`, `tcpreset`) + HTTP/1.1 & PQC TLS 1.3**:
 
 ```frameassembly
 host client { ip 10.10.0.10 mac 02:00:00:00:00:10 }
 host api    { ip 10.10.0.20 mac 02:00:00:00:00:20 }
 
-compile {
-    client -> api tcp syn srcport 51400 dstport 443 win 64240 mss 1460 sackperm wait 1ms
-    client <- api tcp syn ack win 64240 mss 1460 sackperm wait 1ms
-    client -> api tcp ack wait 1ms
-    client -> api tls clienthello sni "api.example.net" ciphersuite 0x1301 alpn "h2" keyshare "x25519mlkem768" wait 2ms
-    client <- api tls serverhello ciphersuite 0x1301 alpn "h2" keyshare "x25519mlkem768" wait 2ms
+capture {
+    tcphandshake(client, api, 51400, 443)
+    tlshandshake(client, api, 51400, 443, "api.example.net")
+    tcpreset(client, api, 51400, 443)
     client -> api srcport 51401 dstport 80 http get uri "/v1/health" hosthdr "api.example.net" header "Authorization" "Bearer token" wait 2ms
     client <- api http status 200 reason "OK" contenttype "application/json" body "{\"ok\":true}"
 }
 ```
 
-**Skeleton 2 — 802.1Q VLAN + Encrypted SNMPv3 USM (`auth sha256` + `priv aes` + 3-arg `varbind`) + Multi-IDB `.pcapng` DMTF `spdm`/`pldm`**:
+**Skeleton 2 — Scoped `config {}`, Random Host Pool, Direct `a..b` Sweep, `iterations` vs `copies`, Standalone `wait` & `protocol` Param Flow**:
 
 ```frameassembly
-// Mixed Ethernet + LINUX_SLL2 MCTP: compile with `frameassembly bmc.frasm -o bmc.pcapng`
+config {
+    mtu 1500
+    capturestart "2027-01-01T00:00:00Z"
+    typing implicit
+
+    random {
+        seed 42
+        ip 10.20.0.0/24
+        wait 20ms..80ms
+        payload 32..256
+    }
+
+    defaults {
+        wait 10ms
+        ttl 64
+        srcport 49152
+        win random session
+        ipid random packet
+    }
+}
+
+host scanner { ip random 198.51.100.0/24 mac random }
+host web     { ip 10.20.0.80              mac 00:50:56:20:00:80 }
+host relay   { ip 10.20.0.250             mac scanner }
+
+flow fuzzcsum(host c, host s, protocol p) {
+    c -> s p badchecksum
+}
+
+flow healthcheck() {
+    ping(scanner, web)
+}
+
+capture {
+    scanner -> web tcp syn dstport 20..25 wait 1ms
+    wait 5s
+    tcphandshake(scanner, web, 51234, 443)
+    wait 30s
+    iterations 3 {
+        scanner -> web http get uri "/health" hosthdr "portal.example.com" wait random
+    }
+    copies 2 {
+        scanner -> web udp payload random wait 50ms
+    }
+    wait 1h
+    fuzzcsum(scanner, web, dns)
+    healthcheck()
+    tcpreset(scanner, web, 51234, 443)
+}
+```
+
+**Skeleton 3 — 802.1Q VLAN + Encrypted SNMPv3 USM (`auth sha256` + `priv aes` + 3-arg `varbind`) + Multi-IDB `.pcapng` DMTF `spdm`/`pldm`**:
+
+```frameassembly
+// Mixed Ethernet + LINUX_SLL2 MCTP: compile with `frameassembly bmc -o bmc.pcapng`
 host nms { ip 192.0.2.10 mac 02:00:00:00:01:10 }
 host bmc { ip 192.0.2.20 mac 02:00:00:00:01:20 }
 
-compile {
+capture {
     nms -> bmc vlan 100 snmp3 set reqid 101 user "opsadmin" engineid "80001f888001020304" engineboots 1 enginetime 120 auth sha256 "AuthPassphrase123" priv aes "PrivPassphrase123" varbind 1.3.6.1.2.1.1.4.0 string "noc@example.net" wait 2ms
     nms <- bmc vlan 100 snmp3 response reqid 101 user "opsadmin" engineid "80001f888001020304" engineboots 1 enginetime 120 auth sha256 "AuthPassphrase123" priv aes "PrivPassphrase123" varbind 1.3.6.1.2.1.1.4.0 string "noc@example.net" wait 2ms
     nms -> bmc spdm srceid 8 dsteid 9 spdmver 0x12 reqcode 0x84 comment "SPDM GET_VERSION" wait 1ms
@@ -65,10 +117,14 @@ compile {
 
 | Diagnostic Trigger | Invalid Snippet (Do NOT Emit) | Valid `.frasm` / CLI Fix |
 | :--- | :--- | :--- |
+| **Obsolete `compile {}` / `repeat` / `iterate` / `loop`** | `compile { repeat 3 { ... } }`, `iterate 3 { ... }`, `loop 3 { ... }` | `capture { copies 3 { ... } }` (exact clones) or `capture { iterations 3 { ... } }` (stateful re-run) |
+| **Obsolete `sweep {}` / `use` / `import` / `implicitsweep`** | `sweep { a -> b tcp dstport 20..25 }`, `use tcp`, `import "lab.frasm"` | Direct `a -> b tcp dstport 20..25`; prelude loads lazily (no `use`); use `config { modules { lab } }` |
+| **Obsolete flat `config {}` directives / granularity** | `maxmtu 1500`, `randomseed 42`, `defaultttl random perconnection`, `typing static` | Scoped `config { mtu 1500; random { seed 42 }; defaults { ttl random session }; typing explicit }` |
+| **Obsolete prelude names or param types** | `ping4(a, b)`, `ping6(a, b)`, `flow f(time d, text s)` | Unified dual-stack `ping(a, b)`; renamed `duration d, string s`; bare `"deadbeef"` for `hex` |
 | **Bare 0-arg flag given an argument** | `http get "/api"`, `tls clienthello 1`, `arp request 1`, `dns edns0 1` | Bare flags take **0** args: `http get uri "/api"`, `tls clienthello`, `arp request`, `dns query edns0` |
 | **Multi-arg modifier collapsed into 1 string** | `http header "X-K: 1"`, `snmp2 varbind 1.3.6.1.2.1.1.1.0 "sw1"`, `tcp syn sackblock "2000-3000"` | Pass separate tokens: `http header "X-K" "1"`, `snmp2 varbind 1.3.6.1.2.1.1.1.0 string "sw1"`, `tcp syn sackblock 2000 3000` |
-| **Stdin/stdout `-` pipe or dual output args** | `cat a.frasm \| frameassembly -` or `frameassembly a.frasm b.pcap -o b.pcap` | File paths only; positional `[OUTPUT]` and `-o` conflict: `frameassembly a.frasm -o b.pcap` |
-| **Mixed Ethernet + MCTP written to `.pcap`** | `frameassembly mixed.frasm -o out.pcap` (contains `mctp`/`mctpc`/`pldm`/`spdm`/`nvmemi`) | Write multi-IDB `.pcapng`: `frameassembly mixed.frasm -o out.pcapng` |
+| **Stdin/stdout `-` pipe or dual output args** | `cat a.frasm \| frameassembly -` or `frameassembly a b.pcap -o b.pcap` | File paths only; positional `[OUTPUT]` and `-o` conflict: `frameassembly a -o b.pcap` |
+| **Mixed Ethernet + MCTP written to `.pcap`** | `frameassembly mixed -o out.pcap` (contains `mctp`/`mctpc`/`pldm`/`spdm`/`nvmemi`) | Write multi-IDB `.pcapng`: `frameassembly mixed -o out.pcapng` |
 | **`snmp3` `priv` without `auth` or `community` on `snmp3`** | `snmp3 get community "public"` or `snmp3 get user "u" priv aes "PrivPass123"` | `snmp3` uses `user "..."` (never `community`) and requires non-empty `auth <alg> "<pass>"` with `priv` |
 | **Invalid `tls keyshare` group** | `tls clienthello keyshare "kyber768"` or `keyshare "p256"` | Use `"x25519"` or RFC 10024 `"x25519mlkem768"`, `"secp256r1mlkem768"`, `"secp384r1mlkem1024"`, `"mlkem768"`, `"mlkem1024"` |
 
@@ -76,38 +132,42 @@ compile {
 
 ## 1. Core `.frasm` v4.0.0 Language Architecture & Invariants
 
-### 1.1 Program Structure (`config` + `host` + optional typed `flow` + `repeat`/`iterate`/`sweep` + `compile`)
+### 1.1 Program Structure (`config` + `host` + optional typed `flow` + `copies`/`iterations` + `capture`)
 
-1. **`config { ... }` (Optional)**:
-   - File-local directives (allowed in imports): `use <tcp|sctp|arp|ndp|icmp|tls|dns|dhcp|ssh|quic|std>`, `import "<path.frasm>"`, `typing static`, `implicitsweep`.
-   - Main-file-only directives (ignored on imported files): `randomseed <u64>`, `randomip <cidr>` (up to `1` IPv4 + `1` IPv6 CIDR; usable hosts only; non-zero host bits error with Quick Fix), `randomwait <time>` (default `10ms`), `randompayloadlength <bytes>` (default `64`), `defaultwait|defaultttl|defaultsrcport|defaultwindow|defaultipid [<proto>] <val | random perhost|perconnection|perpacket>` (5-tier precedence), `capturestart <u64>` (`0..=u32::MAX` Unix seconds, default `1700000000`), `maxmtu <n>`.
-2. **`host <id> { (ip <v4|v6> | ipv4 <v4|random> | ipv6 <v6|random>) [mac <mac|random|other_host>] }` (One or more)**:
-   - Strictly `1` IP per host (no `=`, `:`, `,`, CIDR `/24`, or `mask`; reserve `ip`/`ipv4`/`ipv6`/`mac`/`random` from host names).
+1. **`config { ... }` (Optional, context-parsed; zero collisions with L7 modifiers)**:
+   - `mtu <68..=65535>` — L2 payload byte limit after Ethernet/VLAN header (excludes VLAN/QinQ & FCS; counts MPLS `4*N` shims; caps LLC at `min(mtu, 1500)`; exempts `LINUX_SLL2`; disables `>64 KiB` TSO auto-split).
+   - `capturestart <u64 | "<rfc3339>">` — Bare epoch seconds (`0..=u32::MAX`) or UTC RFC 3339 string `"YYYY-MM-DDTHH:MM:SS[.frac]Z"` (default `1700000000`).
+   - `typing implicit | explicit` — File-local only (`explicit` requires type annotations on every `flow` declared in that file).
+   - `modules { ... }` — Bare names (`labhosts` -> `labhosts.frasm`) or quoted paths (`"shared/attacks"` -> `shared/attacks.frasm` unless ending in `.frasm`). Flat load-once merge; cycles allowed; main-file hosts numbered first; **hard error** if a linked module contains `capture {}`; main file wins per scalar setting, sibling conflicts error.
+   - `random { seed <u64>; ip <cidr>; wait <d>[..<d>]; payload <n>[..<n>] }` — Up to `1` IPv4 + `1` IPv6 CIDR (zero host bits required; default pools `10.0.0.0/24` and `fd00::/64`); `wait` default `0..=10ms`; `payload` default exact `64` B.
+   - `defaults { wait|ttl|srcport|win|window|ipid <val | random host|session|packet> }` — Flat capture-wide defaults only (no duplicate keys, no per-protocol overrides). 4-tier precedence: `line > built-in RFC proto rule > defaults {} > built-in fallback` (`10ms`, `64`, `49152`, `64240`, `0`).
+2. **`host <id> { (ip <v4|v6|random [<cidr>]> | ipv4 <v4|random [<cidr>]> | ipv6 <v6|random [<cidr>]>) [mac <mac|random|other_host>] }` (One or more)**:
+   - Strictly `1` IP per host (no `=`, `:`, `,`, bare CIDR `/24`, or `mask`; reserve `ip`/`ipv4`/`ipv6`/`mac`/`random` from host names). Default pools `10.0.0.0/24` and `fd00::/64` (distinct random IPs; error on exhaustion).
    - `mac` accepts `00:11:22:33:44:55`, `00-11-22-33-44-55`, `0011.2233.4455`, `random` (`02:xx:xx:xx:xx:xx`, materialized once before copy), or another host identifier (cycles rejected). Main-file hosts are numbered first from `00:00:00:00:00:01`; multicast `224.0.0.0/4` derives `01:00:5e:xx:xx:xx` and `ff00::/8` derives `33:33:xx:xx:xx:xx`.
    - **MAC-only hosts** work by default on **`221` protocols**: `217` L2 protocols (all except IP-carried `hperm`, `llcudp`, `pwcesopsn`, `pwsatopcw`) plus `sixlowpaneth`, `xip`, `ipxspx`, and `xnsspp` (`profinet`, `ethercat`, `ipx`, `ecpri`, and `slmp` require `ip` when `transport udp` is set). `mctp`, `mctpc`, `pldm`, `spdm`, and `nvmemi` emit `LINUX_SLL2` (`276`, `ARPHRD_MCTP = 290`, `ETH_P_MCTP = 0x00FA`) and require `.pcapng` when mixed with Ethernet.
-3. **`flow <id>([<type>] <param1>, ...) { ... }` (Optional, zero or more)**:
-   - Parentheses and `>= 1` parameter are mandatory (`flow f { ... }` is an error). Supports `14` optional datatypes (`host`, `ip`, `ipv4`, `ipv6`, `cidr`, `netmask`, `mac`, `port`, `vlan`, `time`, `int`, `text`, `hex`, `oid`); `typing static` enforces explicit types per file. Call args accept host identifiers, literals, `random` (evaluated once per call), or a range inside `sweep`.
-   - **16 globally reserved zero-underscore stdlib flows** (`use std` loads all `10` modules): `tcp` (`tcphandshake(c, s, sport, dport)`, `tcpsend(a, b, sport, dport, data)`, `tcpclose(a, b, sport, dport)`), `sctp` (`sctphandshake(c, s, sport, dport)`, `sctpclose(a, b, sport, dport)`), `tls` (`tlshandshake(c, s, sport, dport, sni)`), `ssh` (`sshhandshake(c, s, sport, dport)`), `quic` (`quichandshake(c, s, sport, dport, sni)`), `arp` (`arpresolve(c, s)` IPv4-only), `ndp` (`ndpresolve(c, s)` IPv6-only), `icmp` (`ping4(c, s)` IPv4-only, `ping6(c, s)` IPv6-only), `dhcp` (`dhcpdora(c, s, ipv4 offeredip, netmask mask)`, `dhcpsarr(c, s, ipv6 offeredip)`), `dns` (`dnslookup4(c, s, name, ipv4 answer)`, `dnslookup6(c, s, name, ipv6 answer)`).
-4. **`repeat <count> { ... }`, `iterate <count> { ... }`, and `sweep { <single_stmt> }`**:
-   - **`repeat <count>`**: Replays pass 1's exact packet bytes **and** `wait` cadence 1:1 (`<= 16 MiB` template cache + `(ExecutionState, RngState)` re-streaming fallback). Warns on TCP/SCTP (`Warning: repeat now makes exact copies; use iterate to re-run lines`). Never emit `repeat random`.
-   - **`iterate <count>`**: Re-runs lines statefully (`seq`/TSN advance, fresh `random`). **Unlimited streaming on native CLI** (`u64::checked_mul` overflow still errors); **`frameassembly-wasm` caps at `100,000` frames / `256 MiB`**. Never emit `loop` or `iterate random`.
-   - **`sweep { <single_stmt> }`**: `1` frame statement or `1` flow call with `<= 1` inclusive `a..b` range on **integers, ports, VLANs, or IPs only** (ascending or descending; no MAC/OID/duration ranges or `random..random`).
-5. **`compile { ... }` (One required in entry files; imported libraries may omit it)**:
-   - Contains `flow` calls, `repeat`, `iterate`, `sweep`, and frame statements `<h1> -> <h2> <proto> ...` or `<h1> <- <h2> <proto> ...` (supports `wait random`, `payload random`, and unquoted `cidr` literals on `bgp`/`ldp`/`rpkirtr` `prefix`/`nlri`/`withdraw`). Leading UTF-8 BOM is ignored. Every protocol compiles bare (`a -> b <proto>`).
+3. **`flow <id>([<type>] <param1>, ...) { ... }` (Optional, zero or more; `0`-arg `flow name() {}` allowed)**:
+   - Supports direct references to declared global `host`s (parameters shadow hosts) and `15` optional datatypes: `host`, `protocol` (any of `1,175` protocols in `<proto>` or `transport <p>` slot), `ip`, `ipv4`, `ipv6`, `cidr`, `netmask`, `mac`, `port`, `vlan`, `duration`, `int`, `string`, `hex` (bare `"deadbeef"` allowed), `oid`. Call args accept host identifiers, literals, `random` (evaluated once per call), or a direct `a..b` range.
+   - **16 automatic lazy prelude flows** (`stdlib/*.frasm`, globally reserved, zero import statements): `tcp` (`tcphandshake(c, s, sport, dport)`, `tcpsend(a, b, sport, dport, string data)`, `tcpclose(a, b, sport, dport)`, `tcpreset(a, b, sport, dport)`), `sctp` (`sctphandshake(c, s, sport, dport)`, `sctpclose(a, b, sport, dport)`), `tls` (`tlshandshake(c, s, sport, dport, string sni)`), `ssh` (`sshhandshake(c, s, sport, dport)`), `quic` (`quichandshake(c, s, sport, dport, string sni)`), `arp` (`arpresolve(c, s)` IPv4-only), `ndp` (`ndpresolve(c, s)` IPv6-only), `icmp` (unified dual-stack `ping(c, s)`), `dhcp` (`dhcpdora(c, s, ipv4 offeredip, netmask mask)`, `dhcpsarr(c, s, ipv6 offeredip)`), `dns` (`dnslookup4(c, s, string name, ipv4 answer)`, `dnslookup6(c, s, string name, ipv6 answer)`).
+4. **`copies <count> { ... }`, `iterations <count> { ... }`, and direct `a..b` ranges**:
+   - **`copies <count>`**: Replays pass 1's exact packet bytes **and** `wait` cadence 1:1 (`<= 16 MiB` template cache + `(ExecutionState, RngState)` re-streaming fallback; zero warning on TCP/SCTP). Never emit `copies random`.
+   - **`iterations <count>`**: Re-runs lines statefully (`seq`/TSN advance, fresh `random`). **Unlimited streaming on native CLI** (`u64::checked_mul` overflow still errors); **`frameassembly-wasm` caps at `100,000` frames / `256 MiB`**. Never emit `loop` or `iterations random`.
+   - **Direct `<= 1` `a..b` range**: Placed directly on a packet line or flow call across **integers, ports, VLANs, or matching-family IPs** (ascending or descending; no `a..=b`, no MAC/OID/duration ranges, no `random..random`, and no nested-flow Cartesian range expansion).
+5. **`capture { ... }` (One required in entry files; linked modules must omit it)**:
+   - Contains `flow` calls, `copies`, `iterations`, standalone `wait <dur|random>`, and frame statements `<h1> -> <h2> <proto> ...` or `<h1> <- <h2> <proto> ...` (supports `wait random`, `payload random`, and unquoted `cidr` literals on `bgp`/`ldp`/`rpkirtr` `prefix`/`nlri`/`withdraw`). Leading UTF-8 BOM is ignored. Every protocol compiles bare (`a -> b <proto>`).
 
 ### 1.2 Lexical Rules: Strict-Lowercase Built-Ins vs. User Identifiers
 
-- **Built-In Keywords (`[a-z0-9]+`)**: All structural keywords, protocol names, modifiers, flags, and duration units (`ns`, `us`, `ms`, `s`, `m`) are strict lowercase alphanumeric with **zero `_` and zero `-`** (`echorequest`, `innervlan`, `clienthello`, `hosthdr`, `transporthdr`, `sackperm`, `sackblock`, `tcpmd5`, `tcpao`, `mptcp`, `badipchecksum`, `badchecksum`, `nochecksum`, `badfcs`, `routeralert`, `readholdingregisters`).
+- **Built-In Keywords (`[a-z0-9]+`)**: All structural keywords, protocol names, modifiers, flags, and duration units (`ns`, `us`, `ms`, `s`, `m`, `h`, `d`) are strict lowercase alphanumeric with **zero `_` and zero `-`** (`echorequest`, `innervlan`, `clienthello`, `hosthdr`, `transporthdr`, `sackperm`, `sackblock`, `tcpmd5`, `tcpao`, `mptcp`, `badipchecksum`, `badchecksum`, `nochecksum`, `badfcs`, `routeralert`, `readholdingregisters`).
 - **User Identifiers**: `host`, `flow`, and parameter names match `[a-zA-Z_][a-zA-Z0-9_]*(-[a-zA-Z0-9_]+)*` (e.g. `Core_SW`, `fw-dmz-01`).
-- **Literals & Comments**: Double-quoted `"..."` strings (`\\`, `\"`, `\n`, `\r`, `\t`, `\0`, `\'`, `\xNN`, `\uXXXX`, `\u{...}`), decimal/`0xHEX` integers, IPv4/IPv6, MAC, dotted OIDs (`1.3.6.1.2.1.1.1.0`), and `//` line comments only (never `#`, `;`, `/* */`, or `'...'`).
+- **Literals & Comments**: Double-quoted `"..."` strings (`\\`, `\"`, `\n`, `\r`, `\t`, `\0`, `\'`, `\xNN`, `\uXXXX`, `\u{...}`), decimal/`0xHEX` integers (incl. `-0x...`), IPv4/IPv6 (single-dot embedded groups), MAC, dotted OIDs (`1.3.6.1.2.1.1.1.0`), and `//` line comments only (never `#`, `;`, `/* */`, or `'...'`).
 
-### 1.3 Post-Packet `wait` Timing
+### 1.3 Trailing & Standalone `wait` Timing
 
-- Packet 1 starts at `0ns` (`0.000 ms`). Trailing `wait <u64><ns|us|ms|s|m>` sets the gap **after** that frame before the next frame (`10ms` default when omitted; full `u64` nanosecond precision). Never emit standalone `wait` lines or `+5ms` prefixes.
+- Packet 1 starts at `0ns` (`0.000 ms`). `wait <u64><ns|us|ms|s|m|h|d>` or `wait random` works both trailing on a frame line (`10ms` default when omitted; full `u64` nanosecond precision) and **standalone** between flows/blocks (replacing the preceding packet's implicit default `wait` for an exact delta; consecutive standalone `wait`s sum). Never emit `+5ms` prefixes.
 
 ### 1.4 Stateful 4-Tuple L4 State, Port Inheritance & Universal Carriers
 
-- **Port Inheritance & Isolation**: Per endpoint pair and transport (`tcp`, `udp`, `sctp`, `dccp`, `udplite`), client `srcport` defaults to `12345` (rotating `12346+` after TCP `FIN`/`RST` reuse) and `dstport` uses the protocol default. Subsequent `->` / `<-` frames inherit and swap ports, while protocol-assigned client ports (`dhcp` `68`/`546`, `mdns` `5353`) stay isolated to their own protocol.
+- **Port Inheritance & Isolation**: Per endpoint pair and transport (`tcp`, `udp`, `sctp`, `dccp`, `udplite`), client `srcport` defaults to RFC 6335 **`49152`** (rotating `49153+` after TCP `FIN`/`RST` reuse) and `dstport` uses the protocol default. Subsequent `->` / `<-` frames inherit and swap ports, while protocol-assigned client ports (`dhcp` `68`/`546`, `mdns` `5353`) stay isolated to their own protocol.
 - **4-Tuple TCP State**: Shared across raw `tcp` and TCP L7 statements (initial `seq 1000`, `SYN`/`FIN` `+1`, payload `+len`, TCP L7 defaults to `psh ack` and `win 64240`).
 - **Universal `transport sctp|dccp|udplite` Carriers**: Accepted by all **`808` L7 protocols**:
   - `transport sctp`: Auto-tracks `vtag` and per-direction `tsn`; **`26`** native-SCTP L7 protocols default to SCTP (`bicc`, `dua`, `e1ap`, `e2ap`, `f1ap`, `hnbap`, `iua`, `lcsap`, `m2ap`, `m2pa`, `m2ua`, `m3ap`, `m3ua`, `nbap`, `ngap`, `q931`, `rtcdc`, `rua`, `s1ap`, `sbcap`, `sgsap`, `sua`, `v5ua`, `w1ap`, `x2ap`, `xnap`), and **`26`** protocols carry non-zero default PPIDs (all native-SCTP L7 except `sgsap`, plus `diameter` `46`; Section 5).
@@ -130,9 +190,10 @@ compile {
 
 Install via `cargo install frameassembly`, GitHub Releases (`install.sh` / `install.ps1` / `.deb`), VS Code (`SteveWinschel.frameassembly-vscode`), or [`https://frameassembly-lang.dev/`](https://frameassembly-lang.dev/).
 
-- `frameassembly <INPUT.frasm> [OUTPUT.pcap] [-o|--output <FILE>]` — Streaming root compile (`<stem>.pcap` default, or `.pcapng`; unlimited on native CLI with atomic temp-file rename). Positional `[OUTPUT]` and `-o`/`--output` are mutually exclusive.
-- `frameassembly show <INPUT>` — Streaming row-by-row relative-timestamp packet ladder for `.frasm`, `.pcap`, or `.pcapng` (`BrokenPipe` exits `0`).
-- `frameassembly reverse [-c|--confidential [--save-key <FILE> | --key <FILE>]] <INPUT.pcap> [OUTPUT.frasm] [-o|--output <FILE>]` — 2-pass streaming decompile into `host1`/`host2` + flat `compile { ... }`. `-c`/`--confidential` prompts `[Y/n]` across 5 redaction categories (interactive `stdin`+`stderr` TTY required; `--save-key` writes `0600` 64-hex keyfile, `--key` reads with `4 KiB` bounded read; `-c`-only IPv6 Solicited-Node Multicast redaction).
+- `frameassembly new <FILE[.frasm]>` — Creates starter `.frasm` (`create_new(true)`, default `config {}` + `capture {}`; refuses overwrite and `.pcap`/`.pcapng`).
+- `frameassembly <INPUT[.frasm]> [OUTPUT[.pcap]] [-o|--output <FILE>]` — Streaming root compile (`<stem>.pcap` default, or `.pcapng`; unlimited on native CLI with atomic temp-file rename). Positional `[OUTPUT]` and `-o`/`--output` are mutually exclusive.
+- `frameassembly show <INPUT>` — Streaming row-by-row relative-timestamp packet ladder for `.frasm`, `.pcap`, or `.pcapng` (`BrokenPipe` exits `0`; fails closed listing candidates on `2+` matches).
+- `frameassembly reverse [-c|--confidential [--save-key <FILE> | --key <FILE>]] <INPUT[.pcap|.pcapng]> [OUTPUT[.frasm]] [-o|--output <FILE>]` — 2-pass streaming decompile into `host1`/`host2` + flat `capture { ... }`. `-c`/`--confidential` prompts `[Y/n]` across 5 redaction categories (interactive `stdin`+`stderr` TTY required; `--save-key` writes `0600` 64-hex keyfile, `--key` reads with `4 KiB` bounded read; `-c`-only IPv6 Solicited-Node Multicast redaction).
 - `frameassembly update` — Zero-flag Cargo or SHA-256 GitHub Release self-updater.
 - `frameassembly -h|--help` and `frameassembly -V|--version` (`frameassembly 4.0.0`).
 - **Strict CLI Non-Existence Rules**: Zero stdin/stdout `-` streaming pipes (`|` / `-o -`), zero `compile`/`confidential`/`help`/`version` subcommands, and zero `-q`/`-v`/`--color`/`--json` flags. Root compile rejects `.pcap`/`.pcapng` inputs (directing to `reverse`) and `.frasm` outputs; `reverse` rejects `.pcap`/`.pcapng` outputs.
@@ -142,13 +203,18 @@ Install via `cargo install frameassembly`, GitHub Releases (`install.sh` / `inst
 | Hallucinated Syntax (Invalid) | Valid FrameAssembly `v4.0.0` Syntax |
 | :--- | :--- |
 | `HOST a (ipv4: 10.0.0.1/24)` | `host a { ip 10.0.0.1 }` |
-| `flow handshake { ... }` | `flow handshake(c, s) { ... }` (parentheses + params required) |
-| `from a to b` / `loop 5 { ... }` / `+5ms` | `a -> b ...` / `iterate 5 { ... }` (`repeat` = exact byte+wait copies) / trailing `wait 5ms` |
+| `compile { ... }` | `capture { ... }` |
+| `repeat 5 { ... }` / `iterate 5 { ... }` / `loop 5 { ... }` | `copies 5 { ... }` (exact clones) / `iterations 5 { ... }` (stateful re-run) |
+| `sweep { a -> b tcp dstport 20..25 }` / `dstport 20..=25` | `a -> b tcp dstport 20..25` (direct range, no `sweep {}`) |
+| `use tcp` / `use std` / `import "lab.frasm"` | Prelude flows load lazily (zero `use`); modules go in `config { modules { lab } }` |
+| `maxmtu 1500` / `randomseed 42` / `defaultttl random perconnection` / `typing static` | Scoped `config { mtu 1500; random { seed 42 }; defaults { ttl random session }; typing explicit }` |
+| `ping4(a, b)` / `ping6(a, b)` / `flow f(time d, text s)` | `ping(a, b)` / `flow f(duration d, string s)` (bare `"deadbeef"` for `hex`) |
+| `from a to b` / `+5ms` | `a -> b ...` / trailing or standalone `wait 5ms` |
 | `echo_request` / `inner_vlan` / `sack_perm` | `echorequest` / `innervlan` / `sackperm` (`[a-z0-9]+` lowercase) |
 | `sport 1234` / `dport 80` / `ack 100` / `flags [SYN]` | `srcport 1234` / `dstport 80` / `acknum 100` / bare `syn` |
 | `hop_limit 64` / `http host "x"` / `rtsp transport "x"` | `ttl 64` / `http hosthdr "x"` / `rtsp transporthdr "x"` |
 | `qinq 100 200` / `# comment` / `'text'` / `;` | `qinq 100 innervlan 200` / `// comment` / `"text"` / no `;` |
-| `frameassembly compile a.frasm` or `cat a.frasm \| frameassembly -` | `frameassembly a.frasm -o a.pcap` (file paths only) |
+| `frameassembly compile a.frasm` or `cat a.frasm \| frameassembly -` | `frameassembly a -o a.pcap` (file paths only) |
 
 ### 1.8 Semantic Validation & Protocol Guardrails (`v4.0.0`)
 
@@ -899,7 +965,7 @@ Every protocol compiles bare (`a -> b <proto>`). `[transport ...]` lists valid t
 360. **`tcp`** (IP proto `6`, default `dstport 80`): `tcp [win <u16>] [window <u16>] [urgent <u16>] [mss <u16>] [wscale <u8>] [sackperm] [sackblock <left_u32> <right_u32>] [tsval <u32>] [tsecr <u32>] [tcpmd5 "<hex>"] [tfo "<hex>"] [tcpao "<hex>"] [mptcp "<hex>"] [syn] [ack] [fin] [rst] [psh] [urg] [ece] [cwr]`.
    - Defaults: IP proto `6`, `dstport` `80`, `win`/`window` `65535`, `syn` when empty (or `psh` + `ack` when `payload`/`hexpayload` is present); `sackblock` and distinct TCP flags are repeatable, and `tcpmd5`/`tfo`/`tcpao`/`mptcp` take quoted even-length hex.
 361. **`udp`** (IP proto `17`, default `dstport 80`): `udp`.
-   - Defaults: IP proto `17`, `srcport` `12345`, `dstport` `80`, empty payload, valid RFC 768 UDP checksum (override via `srcport`, `dstport`, `payload`/`hexpayload`, `nochecksum`, or `badchecksum`).
+   - Defaults: IP proto `17`, `srcport` `49152`, `dstport` `80`, empty payload, valid RFC 768 UDP checksum (override via `srcport`, `dstport`, `payload`/`hexpayload`, `nochecksum`, or `badchecksum`).
 362. **`sctp`** (IP proto `132`, CRC-32c): `sctp [vtag <u32>] [stream <u16>] [ssn <u16>] [ppid <u32>] [tsn <u32>] [chunk <data|init|initack|sack|heartbeat|heartbeatack|abort|shutdown|shutdownack|shutdowncomplete|cookieecho|cookieack>] [data] [init] [initack] [sack] [heartbeat] [heartbeatack] [abort] [shutdown] [shutdownack] [shutdowncomplete] [cookieecho] [cookieack]`.
    - Defaults: IP proto `132`, `dstport` `80`, `init` chunk (or `data` when payload is set), `vtag` `0` (auto-tracked per association), `tsn` `1000`, `stream` `0`, `ssn` `0`, `ppid` `0`, Castagnoli CRC-32c.
 363. **`dccp`** (IP proto `33`, default `dstport 80`): `dccp [servicecode <u32>] [seq <u48>] [acknum <u48>] [ccval <0..15>] [cscov <0..15>] [resetcode <u8>] [request] [response] [data] [ack] [dataack] [closereq] [close] [reset] [sync] [syncack]`.
@@ -2573,7 +2639,7 @@ host core_sw   { mac 00:1b:21:bb:00:02 }
 host gw_v4     { ip 10.0.10.1 mac 00:1b:21:cc:00:01 }
 host host_v4   { ip 10.0.10.25 mac 00:1b:21:cc:00:25 }
 
-compile {
+capture {
     access_sw -> core_sw stp rstp rootid "32768:00:1b:21:aa:00:01" cost 20000 hellotime 2 wait 2ms
     access_sw -> core_sw lldp chassisid "access-sw-01" portid "Gi1/0/48" ttl 120 sysname "access-sw-01" wait 2ms
     access_sw -> core_sw lacp actorkey 10 actorport 48 actorstate 0x3d partnerkey 10 partnerport 1 wait 2ms
@@ -2595,7 +2661,7 @@ host rtr_b    { ip 172.16.0.2 mac 00:50:56:01:00:02 }
 host leaf_v6  { ip 2001:db8:cafe::1 mac 00:1c:73:00:00:01 }
 host spine_v6 { ip 2001:db8:cafe::2 mac 00:1c:73:00:00:02 }
 
-compile {
+capture {
     rtr_a -> rtr_b ospf hello routerid 1.1.1.1 areaid 0 hellointerval 10 deadinterval 40 wait 1ms
     rtr_a -> rtr_b bgp update asn 65001 prefix "198.51.100.0/24" nexthop 172.16.0.1 wait 1ms
     rtr_a -> rtr_b bfd sbfd state 3 mydisc 101 yourdisc 202 mintx 50000 minrx 50000 mult 3 wait 1ms
@@ -2606,22 +2672,22 @@ compile {
 }
 ```
 
-### 3.3 Nested `flow`, `iterate`, TCP Options & Universal `sctp|dccp|udplite` Carriers
+### 3.3 Nested `flow`, `iterations`, TCP Options & Universal `sctp|dccp|udplite` Carriers
 
 ```frameassembly
 host cli { ip 10.50.0.11 }
 host srv { ip 10.50.0.22 }
 host noc { ip 10.50.0.250 }
 
-flow tcp_open(c, s) {
+flow tcp_open(host c, host s) {
     c -> s tcp syn srcport 54000 dstport 8443 win 65535 mss 1460 wscale 7 sackperm tsval 100 tsecr 0 tcpao "aabbccddeeff001122334455" wait 1ms
     c <- s tcp syn ack win 65535 mss 1460 wscale 7 sackperm tsval 500 tsecr 100 wait 1ms
     c -> s tcp ack mptcp "0000" wait 1ms
 }
 
-flow carrier_probe(c, s) {
+flow carrier_probe(host c, host s) {
     tcp_open(c, s)
-    iterate 2 {
+    iterations 2 {
         c -> s dns query txid 0x1001 qname "svc.example.com" qtype "a" transport udplite wait 1ms
         c -> s ntp vn 4 mode 3 transport dccp wait 1ms
     }
@@ -2630,7 +2696,7 @@ flow carrier_probe(c, s) {
     s -> noc syslog severity 6 msg "carrier probe complete" transport sctp
 }
 
-compile {
+capture {
     carrier_probe(cli, srv)
 }
 ```
@@ -2641,7 +2707,7 @@ compile {
 host core_sw   { ip 10.30.0.1 mac 00:1a:2b:3c:4d:01 }
 host collector { ip 10.30.0.50 mac 00:1a:2b:3c:4d:50 }
 
-compile {
+capture {
     core_sw -> collector vlan 100 snmp3 trap user "ops_admin" engineid "80001f888011223344" engineboots 4 enginetime 900 auth sha256 "AuthPass1234!" priv aes "PrivPass1234!" oid 1.3.6.1.6.3.1.1.5.3 varbind 1.3.6.1.2.1.1.3.0 timeticks 42000 varbind 1.3.6.1.2.1.2.2.1.8.1 int 2 wait 2ms
     core_sw -> collector vlan 100 syslog facility 16 severity 3 hostname "core-sw-01" app "link" msg "Gi0/1 linkDown" wait 2ms
     core_sw -> collector ipfix domainid 100 srcip 10.30.1.15 dstip 198.51.100.20 srcport 51422 dstport 443 proto 6 packets 45 octets 38400 wait 2ms
@@ -2666,7 +2732,7 @@ flow https_probe(c, s) {
     c -> s tcp ack wait 2ms
 }
 
-compile {
+capture {
     https_probe(client, gateway)
     client -> gateway quic initial version 1 dcid "a1b2c3d4" scid "e5f60708" pktnum 1 wait 1ms
     client -> gateway sip invite uri "sip:noc@pbx.example.net" callid "call-901" cseq 1 wait 1ms
@@ -2682,7 +2748,7 @@ compile {
 host eng_ws { ip 192.168.100.10 }
 host plc_01 { ip 192.168.100.50 }
 
-compile {
+capture {
     eng_ws -> plc_01 modbus readholdingregisters txid 10 unitid 1 addr 40001 count 4 wait 1ms
     eng_ws -> plc_01 s7comm rosctr "job" szl pduref 201 wait 1ms
     eng_ws -> plc_01 opcua msgtype "HEL" chunktype "F" endpointurl "opc.tcp://192.168.100.50:4840" wait 1ms
@@ -2699,7 +2765,7 @@ compile {
 host host1 { ip 192.0.2.10 mac 02:11:22:33:44:01 }
 host host2 { ip 198.51.100.20 mac 02:11:22:33:44:02 }
 
-compile {
+capture {
     host1 -> host2 vlan 100 dns query txid 0x4100 qname "portal.example.com" qtype "a" wait 1ms
     host1 <- host2 vlan 100 dns response txid 0x4100 qname "portal.example.com" qtype "a" rdata "198.51.100.20" wait 2ms
     host1 -> host2 vlan 100 tcp syn srcport 51400 dstport 80 win 64240 mss 1460 wait 1ms
@@ -2714,7 +2780,7 @@ compile {
 
 ## 4. Reverse Decompiler & PCAP Confidentiality Redaction (`frameassembly reverse`)
 
-`frameassembly reverse` decompiles `.pcap` and `.pcapng` captures into strict-lowercase `.frasm` (`host1`, `host2`, ... + flat `compile { ... }`):
+`frameassembly reverse` decompiles `.pcap` and `.pcapng` captures into strict-lowercase `.frasm` (`host1`, `host2`, ... + flat `capture { ... }`):
 
 ```bash
 frameassembly reverse -c customer.pcap -o sanitized.frasm
@@ -2727,7 +2793,7 @@ frameassembly show sanitized.pcap
 
 - **Containers**: Classic microsecond/nanosecond `libpcap` (both endiannesses) and `PCAPNG` (SHB, IDB decimal/binary `if_tsresol` + signed `if_tsoffset`, EPB, SPB, legacy Packet Block), stripping 60/64-byte Ethernet padding and 4-byte FCS trailers.
 - **22 Normalized Linktypes (`23` DLTs)**: `ETHERNET` (`1`), `RAW` (`101`), `IPV4` (`228`), `IPV6` (`229`), `LINUX_SLL` (`113`), `LINUX_SLL2` (`276`), `NULL` (`0`), `LOOP` (`108`), `PKTAP` (`149`/`258`), `NFLOG` (`239`), `PFLOG` (`117`), `ENC` (`109`), `IPNET` (`226`), `PPP` (`9`), `PPP_HDLC` (`50`), `PPP_ETHER` (`51`), `C_HDLC` (`104`), `IEEE802_11` (`105`), `RADIOTAP` (`127`), `PRISM` (`119`), `AVS` (`163`), `PPI` (`192`). L3-only linktypes omit synthetic `mac` fields on `host<N>`. Mixed Ethernet + `LINUX_SLL2` MCTP captures require `.pcapng`.
-- **Native CLI streaming vs WASM caps**: Unlimited streaming on native CLI (`compile`, `reverse`, `reverse -c`, `show`) with `256 KiB` (`262,144` B) per-frame snaplen, atomic temp-file renames, and bounded LRU eviction across `tcp_connections`/`sctp_associations`/`perconnection`. `frameassembly-wasm` retains `4 MiB` source, `64 MiB` `reverse_pcap` input, `100,000` frames, and `256 MiB` wire ceiling.
+- **Native CLI streaming vs WASM caps**: Unlimited streaming on native CLI (`compile`, `reverse`, `reverse -c`, `show`) with `256 KiB` (`262,144` B) per-frame snaplen, atomic temp-file renames, and bounded LRU eviction across `tcp_connections`/`sctp_associations`/`session` defaults. `frameassembly-wasm` retains `4 MiB` source, `64 MiB` `reverse_pcap` input, `100,000` frames, and `256 MiB` wire ceiling.
 
 ### 4.2 PCAP Confidentiality Redaction Workflow
 
@@ -2773,12 +2839,12 @@ frameassembly show sanitized.pcap
 
 ### 6-Point Pre-Output `.frasm` Checklist
 
-1. **Top-Level Blocks**: `>= 1` `host <id> { ... }` (`ip` and/or `mac`) and `1` `compile { ... }`.
+1. **Top-Level Blocks**: `>= 1` `host <id> { ... }` (`ip`/`ipv4`/`ipv6` and/or `mac`) and `1` `capture { ... }` (linked modules must omit `capture`).
 2. **Strict-Lowercase `[a-z0-9]+` Built-Ins**: Zero `_`, `-`, `:`, `;`, or `=` on built-ins; double-quoted `"..."` strings; `//` comments only.
-3. **Valid `flow`, `repeat`, `iterate` & `sweep`**: Every `flow <id>([<type>] <p1>, ...)` has parentheses + parameters; use `repeat <count>` for exact byte+wait copies, `iterate <count>` for stateful re-execution (unlimited on native CLI; `100,000` frames on WASM), and `sweep { <stmt> }` for `a..b` ranges; `wait <dur|random>` sits at the end of a frame statement.
+3. **Flows, `copies`, `iterations`, Ranges & `wait`**: `flow <id>([<type>] <p1>, ...)` allows `0` args and `15` optional types; use `copies <count>` for exact byte+wait clones, `iterations <count>` for stateful re-execution (unlimited on native CLI; `100,000` frames on WASM), direct `<= 1` `a..b` ranges (no `sweep {}`), and trailing or standalone `wait <dur|random>` (`ns`/`us`/`ms`/`s`/`m`/`h`/`d`).
 4. **Exact Modifier Arity & Names**: Bare flags take `0` args; multi-arg modifiers pass separate tokens; only emit modifiers documented for that protocol in Section 2 + cross-layer modifiers in Section 1.5 (`hosthdr`, `transporthdr`, `acknum`).
 5. **Address-Family Parity**: Pair IPv4-with-IPv4 or IPv6-with-IPv6 (`ndp`/`mld`/`srv6` IPv6-only; MAC-only hosts on `221` L2/non-IP protocols unless `transport udp` is active).
-6. **Lean File-Based CLI & Redaction**: Use file paths with `frameassembly <in.frasm> [out.pcap] [-o <FILE>]`, `show <INPUT>`, `reverse [-c] <in.pcap> [out.frasm] [-o <FILE>]`, `update`, `-h`, `-V` (zero `-` stdin/stdout pipes; positional `[OUTPUT]` and `-o` mutually exclusive). Audit inner L7 fields, `comment`, and `hexpayload` after `reverse -c`.
+6. **Lean File-Based CLI & Redaction**: Use file paths with implicit extensions (`new <FILE>`, `<in> [out] [-o <FILE>]`, `show <INPUT>`, `reverse [-c [--save-key|--key]] <in> [out] [-o <FILE>]`, `update`, `-h`, `-V`; zero `-` stdin/stdout pipes; positional `[OUTPUT]` and `-o` mutually exclusive). Audit inner L7 fields, `comment`, and `hexpayload` after `reverse -c`.
 
 ---
 
@@ -2787,7 +2853,7 @@ frameassembly show sanitized.pcap
 ### 7.1 WebAssembly (`frameassembly-wasm` `v4.0.0`, `--target web` ES Module)
 
 - **Caps**: `4 MiB` max `.frasm` source; `64 MiB` max capture input (`reverse_pcap`); `100,000` frames / `256 MiB` wire output ceiling.
-- **Exports**: `validate_frasm`/`validateFrasm` (`IdeDiagnostic[]` incl. `severity: "error" | "warning"`), `inspect_frasm`/`inspectFrasm` (`PacketPreview[]`), `inspectFrasmPaged` (lazy hex + optional WebCrypto `seed`), `compile_frasm_to_pcap`/`compileFrasmToPcap` (`Uint8Array`), `compile_frasm_to_pcapng`/`compileFrasm` (`Uint8Array`), `reverse_pcap`/`reversePcap` (`ReversePcapResult`), `analyzeFrasmSymbols`, `getFrasmLanguageData`.
+- **Exports**: `validate_frasm`/`validateFrasm` (`IdeDiagnostic[]` incl. `severity: "error" | "warning"`), `validate_frasm_project`, `inspect_frasm`/`inspectFrasm` (`PacketPreview[]`), `inspectFrasmPaged` (lazy hex + optional WebCrypto `seed`), `compile_frasm_to_pcap`/`compileFrasmToPcap` (`Uint8Array`), `compile_frasm_to_pcapng`/`compileFrasm` (`Uint8Array`), `reverse_pcap`/`reversePcap` (`ReversePcapResult`), `analyzeFrasmSymbols` (`capture` block + host random/alias summaries), `getFrasmLanguageData` (incl. `preludeFlows` for all `16` flows).
 
 ```ts
 import init, {

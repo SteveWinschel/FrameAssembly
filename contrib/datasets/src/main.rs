@@ -1,6 +1,7 @@
 //! Deterministic offline dataset generator for the FrameAssembly AI Dataset (`v4.0.0`).
 //!
-//! Emits `datasets/protocols.json` (`1,175` typed protocol and modifier schemas) alongside seven
+//! Emits `datasets/protocols.json` (`schema_version: "1.1"`: `1,175` typed protocol and modifier
+//! schemas, `16` automatic `prelude_flows`, and `15` flow `datatypes`) alongside seven
 //! compiler-verified configurations (`13` JSONL splits, `60,000` total records) under
 //! `datasets/data/` covering all `1,175` native L2–L7 protocols (`221` L2 / `138` L3 / `8` L4 /
 //! `808` L7) with `100%` (`1,175/1,175`) protocol-specific modifier synthesis, `100%` stratified
@@ -8,20 +9,25 @@
 //! leakage across normalized prompts, `.frasm` outputs, and hex inputs:
 //!
 //! 1. `text_to_frasm` (`14,000` train / `3,000` test): Diverse practitioner, vibecoding, and v4.0.0
-//!    prompts (`config {}`, `random`, `sweep`, `iterate`, exact-copy `repeat`, 14-type `flow`s,
-//!    `typing static`, `host { mac <other_host> }`, `use <lib>`, `import`/`--save-key` context)
-//!    paired with compiler-verified `.frasm` programs, packet ladders, capped first-frame hex, and
-//!    native 3-turn and 5-turn multi-turn ChatML `messages`.
+//!    prompts (`capture {}`, scoped `config {}`, `random {}`, flat `defaults {}`, direct `a..b`
+//!    ranges, `iterations`, exact-copy `copies`, 15-type `flow`s incl. `protocol`/`duration`/
+//!    `string`/bare `"hex"`, `typing explicit`, `host { ip random <cidr> mac <other_host> }`,
+//!    automatic 16-flow prelude incl. dual-stack `ping` & `tcpreset`, `0`-arg/global-host flows,
+//!    standalone `wait` + `h`/`d` units, RFC 3339 `capturestart`, `config { modules {} }` &
+//!    `--save-key` context) paired with compiler-verified `.frasm` programs, packet ladders, capped
+//!    first-frame hex, and native 3-turn and 5-turn multi-turn ChatML `messages`.
 //! 2. `pcap_decompile_and_redact` (`6,500` train / `2,000` test): Multi-linktype PCAPNG captures
 //!    (Ethernet + `LINUX_SLL2` MCTP), coalesced TCP/SCTP flows, `CHECKSUM_PARTIAL` (`nochecksum`),
 //!    decompiled via `reverse_pcap_bytes`, inventoried, redacted across five categories, with ChatML `messages`.
 //! 3. `compiler_dpo_repair` (`6,500` train / `2,000` test): Valid `chosen` `.frasm` paired with
 //!    genuinely failing `rejected` `.frasm` (protocol-specific bare-flag, snake_case underscore,
-//!    missing/multi-arg arity, out-of-range numeric/hex/enum, unsupported `transport`, and Wave-3
-//!    semantic hallucinations) carrying real `miette::Diagnostic` errors and non-empty `compiler_help`.
+//!    missing/multi-arg arity, out-of-range numeric/hex/enum, unsupported `transport`,
+//!    `wave3_semantic_bounds`, and `v4_structural_migration` hallucinations) carrying real
+//!    `miette::Diagnostic` errors and non-empty `compiler_help`.
 //! 4. `frasm_edit_and_refactor` (`6,500` train / `2,500` test): Baseline `.frasm` + edit prompt
-//!    (VLAN/QinQ/MPLS, transport switching, IP fragmentation, IDS faults, `flow`/`iterate`/`repeat`
-//!    refactor, `config {}`, `typing static`, `sweep`, `use <lib>`, confidentiality scrub, TLS PQC /
+//!    (VLAN/QinQ/MPLS, transport switching, IP fragmentation, IDS faults, `flow`/`iterations`/
+//!    `copies` refactor, scoped `config {}`, `typing explicit`, direct `a..b` ranges, automatic
+//!    prelude adoption, `random` ranges, RFC 3339 `capturestart`, confidentiality scrub, TLS PQC /
 //!    QoS upgrade) paired with verified target `.frasm`, deltas, and native 3-turn and 5-turn
 //!    multi-turn ChatML `messages`.
 //! 5. `wire_hex_to_frasm_and_summary` (`5,000` train / `2,000` test): Bounded raw wire frame hex
@@ -46,7 +52,7 @@ use frameassembly::inspect::{
     FrameSummary, format_packet_ladder_with_linktypes, inspect_frame_with_linktype,
 };
 use frameassembly::lexer::lex;
-use frameassembly::linker::load_virtual_project;
+use frameassembly::linker::{PRELUDE_FLOW_METADATA, load_virtual_project};
 use frameassembly::parser::{CompileLimits, parse_program, validate_semantics};
 use frameassembly::pcap::{LINKTYPE_LINUX_SLL2, serialize_pcapng_with_linktypes};
 use frameassembly::reverse::confidential::{
@@ -61,7 +67,7 @@ use sha2::{Digest as _, Sha256};
 const DATASET_VERSION: &str = "4.0.0";
 
 /// Release date recorded across dataset cards and citation manifests.
-const RELEASE_DATE: &str = "2026-12-31";
+const RELEASE_DATE: &str = "2027-01-01";
 
 /// Canonical Hugging Face dataset repository identifier.
 const HF_REPO_ID: &str = "SteveWinschel/frameassembly-ai-dataset";
@@ -144,8 +150,8 @@ const SYS_RLVR: &str = "You are a FrameAssembly (.frasm) v4.0.0 compiler assista
 /// Maximum retry attempts allowed when stratifying a single protocol.
 const MAX_STRATIFY_TRIES: usize = 64;
 
-/// All five valid `.frasm` duration units accepted after `wait <u64>`.
-const DURATION_UNITS: &[&str] = &["ns", "us", "ms", "s", "m"];
+/// All seven valid `.frasm` duration units accepted after `wait <u64>`.
+const DURATION_UNITS: &[&str] = &["ns", "us", "ms", "s", "m", "h", "d"];
 
 /// Host identifier pairs reserved exclusively for training splits.
 const TRAIN_HOST_PAIRS: &[(&str, &str)] = &[
@@ -593,7 +599,7 @@ struct EditRefactorRecord {
     id: String,
     /// Split name (`train` or `test`).
     split: String,
-    /// Edit category label (e.g., `vlan_encap`, `flow_repeat_refactor`).
+    /// Edit category label (e.g., `vlan_encap`, `flow_copies_refactor`).
     edit_type: String,
     /// Edit instruction describing the requested transformation.
     instruction: String,
@@ -1208,16 +1214,176 @@ fn load_protocol_schemas(repo_root: &Path) -> BTreeMap<&'static str, ProtocolSch
     schemas
 }
 
-/// Serializes the complete `1,175`-protocol catalog as `datasets/protocols.json`.
+/// Static schema entry describing one of the `15` v4.0.0 flow parameter datatypes.
+struct DatatypeMeta {
+    /// Canonical lowercase `.frasm` datatype name.
+    name: &'static str,
+    /// Whether `random` is accepted as a call-site argument for this type.
+    allows_random: bool,
+    /// Whether `a..b` ranges are accepted as a call-site argument for this type.
+    allows_range: bool,
+    /// Concise summary of accepted values and wire behavior.
+    summary: &'static str,
+}
+
+/// All `15` v4.0.0 flow parameter datatypes emitted into `datasets/protocols.json`.
+const DATATYPE_METADATA: &[DatatypeMeta] = &[
+    DatatypeMeta {
+        name: "host",
+        allows_random: false,
+        allows_range: false,
+        summary: "Declared host identifier with IP, MAC, and L4 connection state.",
+    },
+    DatatypeMeta {
+        name: "protocol",
+        allows_random: false,
+        allows_range: false,
+        summary: "Any of the 1,175 built-in protocol keywords for frame or transport slots.",
+    },
+    DatatypeMeta {
+        name: "ip",
+        allows_random: true,
+        allows_range: true,
+        summary: "IPv4 or IPv6 literal, host reference (extracts IP), or same-family range.",
+    },
+    DatatypeMeta {
+        name: "ipv4",
+        allows_random: true,
+        allows_range: true,
+        summary: "IPv4 literal, IPv4 host reference, random pool host, or IPv4 range.",
+    },
+    DatatypeMeta {
+        name: "ipv6",
+        allows_random: true,
+        allows_range: true,
+        summary: "IPv6 literal, IPv6 host reference, random pool host, or IPv6 range.",
+    },
+    DatatypeMeta {
+        name: "cidr",
+        allows_random: false,
+        allows_range: false,
+        summary: "Unquoted <ip>/<len> prefix with zero host bits.",
+    },
+    DatatypeMeta {
+        name: "netmask",
+        allows_random: false,
+        allows_range: false,
+        summary: "Contiguous dotted IPv4 subnet mask such as 255.255.255.0.",
+    },
+    DatatypeMeta {
+        name: "mac",
+        allows_random: true,
+        allows_range: false,
+        summary: "Colon, hyphen, or Cisco dot-quad Ethernet MAC address (random uses 02:xx:...).",
+    },
+    DatatypeMeta {
+        name: "port",
+        allows_random: true,
+        allows_range: true,
+        summary: "TCP/UDP/SCTP port number in 0..=65535 (random uses 49152..=65535 src / 1..=65535 dst).",
+    },
+    DatatypeMeta {
+        name: "vlan",
+        allows_random: true,
+        allows_range: true,
+        summary: "IEEE 802.1Q VLAN ID in 0..=4095 (random uses 1..=4094).",
+    },
+    DatatypeMeta {
+        name: "duration",
+        allows_random: true,
+        allows_range: false,
+        summary: "Inter-frame wait duration <u64><ns|us|ms|s|m|h|d> (renamed from time).",
+    },
+    DatatypeMeta {
+        name: "int",
+        allows_random: true,
+        allows_range: true,
+        summary: "Full-width decimal or 0x hexadecimal integer value or range.",
+    },
+    DatatypeMeta {
+        name: "string",
+        allows_random: true,
+        allows_range: false,
+        summary: "Double-quoted text string literal (renamed from text).",
+    },
+    DatatypeMeta {
+        name: "hex",
+        allows_random: true,
+        allows_range: false,
+        summary: "Bare double-quoted hex bytes, hex \"...\", or 0x literal.",
+    },
+    DatatypeMeta {
+        name: "oid",
+        allows_random: false,
+        allows_range: false,
+        summary: "Dotted SNMP object identifier such as 1.3.6.1.2.1.1.1.0.",
+    },
+];
+
+/// Serializes the `1,175`-protocol, `16`-prelude-flow, and `15`-datatype catalog as `datasets/protocols.json`.
 fn build_protocols_json(schemas: &BTreeMap<&'static str, ProtocolSchema>) -> String {
-    let mut out = String::with_capacity(ALL_PROTOCOLS.len() * 1_400);
-    out.push_str("{\n  \"schema_version\": \"1.0\",\n  \"frameassembly_version\": ");
+    let mut out = String::with_capacity(ALL_PROTOCOLS.len() * 1_450);
+    out.push_str("{\n  \"schema_version\": \"1.1\",\n  \"frameassembly_version\": ");
     push_json_string(&mut out, env!("CARGO_PKG_VERSION"));
     out.push_str(",\n  \"release_date\": ");
     push_json_string(&mut out, RELEASE_DATE);
     let _ = writeln!(
         out,
-        ",\n  \"protocol_count\": {},\n  \"protocols\": [",
+        ",\n  \"prelude_flow_count\": {},\n  \"prelude_flows\": [",
+        PRELUDE_FLOW_METADATA.len()
+    );
+    for (idx, flow) in PRELUDE_FLOW_METADATA.iter().enumerate() {
+        if idx > 0 {
+            out.push_str(",\n");
+        }
+        out.push_str("    {\n      \"name\": ");
+        push_json_string(&mut out, flow.name);
+        out.push_str(",\n      \"module\": ");
+        push_json_string(&mut out, flow.module);
+        out.push_str(",\n      \"signature\": ");
+        push_json_string(&mut out, flow.signature);
+        out.push_str(",\n      \"params\": [");
+        for (p_idx, (param_name, param_type)) in flow.params.iter().enumerate() {
+            if p_idx > 0 {
+                out.push_str(", ");
+            }
+            out.push_str("{\"name\": ");
+            push_json_string(&mut out, param_name);
+            out.push_str(", \"type\": ");
+            push_json_string(&mut out, param_type);
+            out.push('}');
+        }
+        let _ = write!(
+            out,
+            "],\n      \"emitted_packets\": {}",
+            flow.emitted_packets
+        );
+        out.push_str(",\n      \"summary\": ");
+        push_json_string(&mut out, flow.summary);
+        out.push_str("\n    }");
+    }
+    let _ = writeln!(
+        out,
+        "\n  ],\n  \"datatype_count\": {},\n  \"datatypes\": [",
+        DATATYPE_METADATA.len()
+    );
+    for (idx, dt) in DATATYPE_METADATA.iter().enumerate() {
+        if idx > 0 {
+            out.push_str(",\n");
+        }
+        out.push_str("    {\n      \"name\": ");
+        push_json_string(&mut out, dt.name);
+        let _ = write!(
+            out,
+            ",\n      \"allows_random\": {},\n      \"allows_range\": {},\n      \"summary\": ",
+            dt.allows_random, dt.allows_range
+        );
+        push_json_string(&mut out, dt.summary);
+        out.push_str("\n    }");
+    }
+    let _ = writeln!(
+        out,
+        "\n  ],\n  \"protocol_count\": {},\n  \"protocols\": [",
         ALL_PROTOCOLS.len()
     );
 
@@ -1316,6 +1482,7 @@ fn frasm_has_only_allowed_ips(frasm_text: &str) -> bool {
     /// IPv4-bearing modifier and host-attribute keywords audited for allowed ranges.
     const V4_CTX: &[&str] = &[
         "ip",
+        "ipv4",
         "rdata",
         "prefix",
         "nexthop",
@@ -1347,6 +1514,7 @@ fn frasm_has_only_allowed_ips(frasm_text: &str) -> bool {
     /// IPv6-bearing modifier and host-attribute keywords audited for allowed ranges.
     const V6_CTX: &[&str] = &[
         "ip",
+        "ipv6",
         "rdata",
         "prefix",
         "nexthop",
@@ -1360,13 +1528,17 @@ fn frasm_has_only_allowed_ips(frasm_text: &str) -> bool {
     ];
 
     let tokens: Vec<&str> = frasm_text.split_whitespace().collect();
-    for pair in tokens.windows(2) {
-        let kw = pair[0].trim_matches(|ch: char| !ch.is_ascii_alphanumeric());
-        let raw_val = pair[1]
-            .trim_matches(|ch: char| matches!(ch, '"' | '\'' | ',' | ';' | '}' | '{'))
-            .split('/')
-            .next()
-            .unwrap_or("");
+    for idx in 0..tokens.len().saturating_sub(1) {
+        let kw = tokens[idx].trim_matches(|ch: char| !ch.is_ascii_alphanumeric());
+        let first_clean = tokens[idx + 1]
+            .trim_matches(|ch: char| matches!(ch, '"' | '\'' | ',' | ';' | '}' | '{'));
+        let candidate = if first_clean == "random" && idx + 2 < tokens.len() {
+            tokens[idx + 2]
+                .trim_matches(|ch: char| matches!(ch, '"' | '\'' | ',' | ';' | '}' | '{'))
+        } else {
+            first_clean
+        };
+        let raw_val = candidate.split('/').next().unwrap_or("");
         if V4_CTX.contains(&kw)
             && raw_val.bytes().filter(|&b| b == b'.').count() == 3
             && raw_val.bytes().all(|b| b.is_ascii_digit() || b == b'.')
@@ -1507,29 +1679,20 @@ fn compile_checked(
         false,
         CompileLimits::WASM,
     )
-    .unwrap_or_else(|error| {
-        panic!("generated .frasm failed load_virtual_project: {error}\n{frasm_source}")
-    });
+    .unwrap_or_else(|error| panic!("generated .frasm failed load_virtual_project: {error}"));
     project
         .with_program(|program| {
-            let (compiled_frames, host_mappings) = compile_program_with_options(
-                program,
-                DATASET_COMPILE_OPTIONS,
-            )
-            .unwrap_or_else(|error| {
-                panic!(
-                    "generated .frasm failed compile_program_with_options: {error}\n{frasm_source}"
-                )
-            });
+            let (compiled_frames, host_mappings) =
+                compile_program_with_options(program, DATASET_COMPILE_OPTIONS).unwrap_or_else(
+                    |error| panic!("generated .frasm failed compile_program_with_options: {error}"),
+                );
             assert!(
                 !compiled_frames.is_empty(),
                 "generated .frasm emitted zero frames"
             );
             (compiled_frames, host_mappings, program.emitted_protocols())
         })
-        .unwrap_or_else(|error| {
-            panic!("generated .frasm failed parse_and_merge: {error}\n{frasm_source}")
-        })
+        .unwrap_or_else(|error| panic!("generated .frasm failed parse_and_merge: {error}"))
 }
 
 /// Builds a [`CompiledArtifact`] from compiled frames and emitted protocols.
@@ -1703,7 +1866,7 @@ fn test_program_for_protocol(
         format!(" {mods}")
     };
     format!(
-        "{hosts}\ncompile {{\n    h1 -> h2 {}{suffix}\n}}",
+        "{hosts}\ncapture {{\n    h1 -> h2 {}{suffix}\n}}",
         meta.keyword
     )
 }
@@ -2865,27 +3028,29 @@ fn build_single_protocol_with_baseline(
             || meta.is_native_sctp()
             || matches!(meta.protocol, Protocol::Tcp | Protocol::Sctp)
         {
-            notes.push(format!("inside flow {flow_name} iterated {repeat_count}x"));
-            "iterate"
+            notes.push(format!(
+                "inside flow {flow_name} repeated with iterations {repeat_count}x"
+            ));
+            "iterations"
         } else {
             notes.push(format!(
-                "inside flow {flow_name} exact-copy repeated {repeat_count}x"
+                "inside flow {flow_name} cloned with copies {repeat_count}x"
             ));
-            "repeat"
+            "copies"
         };
         format!(
-            "{host_def_a}\n{host_def_b}\nflow {flow_name}(a, b) {{\n    a -> b {}{suffix}{wait_clause}\n}}\ncompile {{\n    {loop_kw} {repeat_count} {{\n        {flow_name}({host_a}, {host_b})\n    }}\n}}",
+            "{host_def_a}\n{host_def_b}\nflow {flow_name}(a, b) {{\n    a -> b {}{suffix}{wait_clause}\n}}\ncapture {{\n    {loop_kw} {repeat_count} {{\n        {flow_name}({host_a}, {host_b})\n    }}\n}}",
             meta.keyword
         )
     } else if style == 1 && rng.next_usize(2) == 0 {
         let flow_name = format!("send_{}_{}", meta.keyword, sequence % 53);
         format!(
-            "{host_def_a}\n{host_def_b}\nflow {flow_name}(src, dst) {{\n    src -> dst {}{suffix}\n}}\ncompile {{\n    {flow_name}({host_a}, {host_b})\n}}",
+            "{host_def_a}\n{host_def_b}\nflow {flow_name}(src, dst) {{\n    src -> dst {}{suffix}\n}}\ncapture {{\n    {flow_name}({host_a}, {host_b})\n}}",
             meta.keyword
         )
     } else {
         format!(
-            "{host_def_a}\n{host_def_b}\ncompile {{\n    {host_a} -> {host_b} {}{suffix}\n}}",
+            "{host_def_a}\n{host_def_b}\ncapture {{\n    {host_a} -> {host_b} {}{suffix}\n}}",
             meta.keyword
         )
     };
@@ -2972,7 +3137,7 @@ fn build_single_protocol_with_baseline(
     };
 
     let bare_frasm = format!(
-        "{host_def_a}\n{host_def_b}\ncompile {{\n    {host_a} -> {host_b} {}\n}}",
+        "{host_def_a}\n{host_def_b}\ncapture {{\n    {host_a} -> {host_b} {}\n}}",
         meta.keyword
     );
 
@@ -2987,7 +3152,7 @@ fn build_single_protocol_with_baseline(
             String::new()
         };
         let candidate = format!(
-            "{host_def_a}\n{host_def_b}\ncompile {{\n    {host_a} -> {host_b} {}{fallback_mod}\n}}",
+            "{host_def_a}\n{host_def_b}\ncapture {{\n    {host_a} -> {host_b} {}{fallback_mod}\n}}",
             meta.keyword
         );
         if frasm_has_only_allowed_ips(&candidate) && try_compile(&candidate).is_some() {
@@ -3066,7 +3231,7 @@ fn build_multi_protocol_example(
                 "Craft a .frasm Wireshark fixture for a TCP 3-way handshake plus HTTP GET {path} and 200 OK between {host_a} ({ip_a}) and {host_b} ({ip_b})."
             ),
             format!(
-                "host {host_a} {{ ip {ip_a} mac {mac_a} }}\nhost {host_b} {{ ip {ip_b} mac {mac_b} }}\nflow web_session(c, s) {{\n    c -> s tcp syn srcport {sport} dstport 80 win 65535 mss 1460 wait {wait_ms}ms\n    c <- s tcp syn ack win 65535 mss 1460 wait {wait_ms}ms\n    c -> s tcp ack wait {wait_ms}ms\n    c -> s http get uri \"{path}\" hosthdr \"web.{domain}\" wait {wait_ms}ms\n    c <- s http status 200 reason \"OK\" body \"ok\" wait {wait_ms}ms\n}}\ncompile {{\n    web_session({host_a}, {host_b})\n}}"
+                "host {host_a} {{ ip {ip_a} mac {mac_a} }}\nhost {host_b} {{ ip {ip_b} mac {mac_b} }}\nflow web_session(c, s) {{\n    c -> s tcp syn srcport {sport} dstport 80 win 65535 mss 1460 wait {wait_ms}ms\n    c <- s tcp syn ack win 65535 mss 1460 wait {wait_ms}ms\n    c -> s tcp ack wait {wait_ms}ms\n    c -> s http get uri \"{path}\" hosthdr \"web.{domain}\" wait {wait_ms}ms\n    c <- s http status 200 reason \"OK\" body \"ok\" wait {wait_ms}ms\n}}\ncapture {{\n    web_session({host_a}, {host_b})\n}}"
             ),
         ),
         1 => (
@@ -3075,7 +3240,7 @@ fn build_multi_protocol_example(
                 "Zeek PQC dissector test in .frasm: DNS A lookup for app.{domain} followed by TLS 1.3 ClientHello keyshare {group} between {host_a} ({ip_a}) and {host_b} ({ip_b})."
             ),
             format!(
-                "host {host_a} {{ ip {ip_a} }}\nhost {host_b} {{ ip {ip_b} }}\ncompile {{\n    {host_a} -> {host_b} dns query txid 0x{txid:04x} qname \"app.{domain}\" qtype \"a\" wait {wait_ms}ms\n    {host_a} <- {host_b} dns response txid 0x{txid:04x} qname \"app.{domain}\" qtype \"a\" rdata \"{ip_b}\" wait {wait_ms}ms\n    {host_a} -> {host_b} tls clienthello sni \"app.{domain}\" keyshare \"{group}\" wait {wait_ms}ms\n}}"
+                "host {host_a} {{ ip {ip_a} }}\nhost {host_b} {{ ip {ip_b} }}\ncapture {{\n    {host_a} -> {host_b} dns query txid 0x{txid:04x} qname \"app.{domain}\" qtype \"a\" wait {wait_ms}ms\n    {host_a} <- {host_b} dns response txid 0x{txid:04x} qname \"app.{domain}\" qtype \"a\" rdata \"{ip_b}\" wait {wait_ms}ms\n    {host_a} -> {host_b} tls clienthello sni \"app.{domain}\" keyshare \"{group}\" wait {wait_ms}ms\n}}"
             ),
         ),
         2 => (
@@ -3084,7 +3249,7 @@ fn build_multi_protocol_example(
                 "NMS lab repro (.frasm): SNMPv3 authPriv linkDown trap and Syslog alert between {host_a} ({ip_a}) and {host_b} ({ip_b}) tagged on VLAN {vlan_id}."
             ),
             format!(
-                "host {host_a} {{ ip {ip_a} mac {mac_a} }}\nhost {host_b} {{ ip {ip_b} mac {mac_b} }}\ncompile {{\n    {host_a} -> {host_b} vlan {vlan_id} snmp3 trap user \"nms{}\" engineid \"80001f8880{:06x}\" auth sha256 \"AuthKey12345\" priv aes \"PrivKey12345\" oid 1.3.6.1.6.3.1.1.5.3 wait {wait_ms}ms\n    {host_a} -> {host_b} vlan {vlan_id} syslog severity 3 facility 16 msg \"link state alert {}\"\n}}",
+                "host {host_a} {{ ip {ip_a} mac {mac_a} }}\nhost {host_b} {{ ip {ip_b} mac {mac_b} }}\ncapture {{\n    {host_a} -> {host_b} vlan {vlan_id} snmp3 trap user \"nms{}\" engineid \"80001f8880{:06x}\" auth sha256 \"AuthKey12345\" priv aes \"PrivKey12345\" oid 1.3.6.1.6.3.1.1.5.3 wait {wait_ms}ms\n    {host_a} -> {host_b} vlan {vlan_id} syslog severity 3 facility 16 msg \"link state alert {}\"\n}}",
                 sequence % 99,
                 sequence & 0xFF_FFFF,
                 sequence % 500
@@ -3096,7 +3261,7 @@ fn build_multi_protocol_example(
                 "Build a .frasm OT/ICS IDS test capture polling Modbus, DNP3 (CRC 0xA6BC), and S7comm between {host_a} ({ip_a}) and {host_b} ({ip_b})."
             ),
             format!(
-                "host {host_a} {{ ip {ip_a} }}\nhost {host_b} {{ ip {ip_b} }}\nflow ot_poll(m, p) {{\n    m -> p modbus txid {} unitid 1 readholdingregisters addr {} count 4 wait {wait_ms}ms\n    m -> p dnp3 read src {} dst {} group 1 variation 2 wait {wait_ms}ms\n    m -> p s7comm readvar wait {wait_ms}ms\n}}\ncompile {{\n    ot_poll({host_a}, {host_b})\n}}",
+                "host {host_a} {{ ip {ip_a} }}\nhost {host_b} {{ ip {ip_b} }}\nflow ot_poll(m, p) {{\n    m -> p modbus txid {} unitid 1 readholdingregisters addr {} count 4 wait {wait_ms}ms\n    m -> p dnp3 read src {} dst {} group 1 variation 2 wait {wait_ms}ms\n    m -> p s7comm readvar wait {wait_ms}ms\n}}\ncapture {{\n    ot_poll({host_a}, {host_b})\n}}",
                 (sequence % 900) + 1,
                 (sequence % 200) * 2,
                 (sequence % 15) + 1,
@@ -3109,7 +3274,7 @@ fn build_multi_protocol_example(
                 "TAC 5G core signaling repro in .frasm: NGAP, PFCP, and GTPv2-C session setup between {host_a} ({ip_a}) and {host_b} ({ip_b})."
             ),
             format!(
-                "host {host_a} {{ ip {ip_a} }}\nhost {host_b} {{ ip {ip_b} }}\ncompile {{\n    {host_a} -> {host_b} ngap ranname \"gnb-{}\" wait {wait_ms}ms\n    {host_a} -> {host_b} pfcp nodeid \"smf-{}.{domain}\" wait {wait_ms}ms\n    {host_a} -> {host_b} gtpc createsessionrequest imsi \"3104101234{:05}\" apn \"5g.{domain}\"\n}}",
+                "host {host_a} {{ ip {ip_a} }}\nhost {host_b} {{ ip {ip_b} }}\ncapture {{\n    {host_a} -> {host_b} ngap ranname \"gnb-{}\" wait {wait_ms}ms\n    {host_a} -> {host_b} pfcp nodeid \"smf-{}.{domain}\" wait {wait_ms}ms\n    {host_a} -> {host_b} gtpc createsessionrequest imsi \"3104101234{:05}\" apn \"5g.{domain}\"\n}}",
                 sequence % 99,
                 sequence % 50,
                 sequence % 99999
@@ -3118,10 +3283,10 @@ fn build_multi_protocol_example(
         5 => (
             "routing_control_plane",
             format!(
-                "Synthesize a .frasm routing control-plane trace with BGP, OSPF, and BFD iterated {repeat_count}x between {host_a} ({ip_a}) and {host_b} ({ip_b})."
+                "Synthesize a .frasm routing control-plane trace with BGP, OSPF, and BFD repeated with `iterations {repeat_count}` between {host_a} ({ip_a}) and {host_b} ({ip_b})."
             ),
             format!(
-                "host {host_a} {{ ip {ip_a} }}\nhost {host_b} {{ ip {ip_b} }}\nflow route_sync(a, b) {{\n    a -> b bgp open asn {} holdtime 180 wait {wait_ms}ms\n    a -> b ospf hello areaid 0.0.0.0 wait {wait_ms}ms\n    a -> b bfd state 3 mydisc 101 yourdisc 202 wait {wait_ms}ms\n}}\ncompile {{\n    iterate {repeat_count} {{\n        route_sync({host_a}, {host_b})\n    }}\n}}",
+                "host {host_a} {{ ip {ip_a} }}\nhost {host_b} {{ ip {ip_b} }}\nflow route_sync(a, b) {{\n    a -> b bgp open asn {} holdtime 180 wait {wait_ms}ms\n    a -> b ospf hello areaid 0.0.0.0 wait {wait_ms}ms\n    a -> b bfd state 3 mydisc 101 yourdisc 202 wait {wait_ms}ms\n}}\ncapture {{\n    iterations {repeat_count} {{\n        route_sync({host_a}, {host_b})\n    }}\n}}",
                 65000 + (sequence % 400)
             ),
         ),
@@ -3131,7 +3296,7 @@ fn build_multi_protocol_example(
                 "Need a quick .frasm VoIP capture with SIP INVITE, RTP, and RTCP between {host_a} ({ip_a}) and {host_b} ({ip_b}) on {domain}."
             ),
             format!(
-                "host {host_a} {{ ip {ip_a} }}\nhost {host_b} {{ ip {ip_b} }}\ncompile {{\n    {host_a} -> {host_b} sip invite uri \"sip:callee@{domain}\" from \"<sip:caller@{domain}>\" callid \"call-{sequence}@{domain}\" wait {wait_ms}ms\n    {host_a} -> {host_b} rtp pt 0 ssrc 0x{:08x} seq {} wait {wait_ms}ms\n    {host_a} -> {host_b} rtcp sr\n}}",
+                "host {host_a} {{ ip {ip_a} }}\nhost {host_b} {{ ip {ip_b} }}\ncapture {{\n    {host_a} -> {host_b} sip invite uri \"sip:callee@{domain}\" from \"<sip:caller@{domain}>\" callid \"call-{sequence}@{domain}\" wait {wait_ms}ms\n    {host_a} -> {host_b} rtp pt 0 ssrc 0x{:08x} seq {} wait {wait_ms}ms\n    {host_a} -> {host_b} rtcp sr\n}}",
                 0x5000_0000 + sequence,
                 sequence % 50000
             ),
@@ -3142,7 +3307,7 @@ fn build_multi_protocol_example(
                 "Multi-IDB PCAPNG test (.frasm): mix Ethernet ICMP ({ip_a} -> {ip_b}) with LINUX_SLL2 PLDM and SPDM (dsteid {dst_eid}, srceid {src_eid})."
             ),
             format!(
-                "host {host_a} {{ ip {ip_a} mac {mac_a} }}\nhost {host_b} {{ ip {ip_b} mac {mac_b} }}\ncompile {{\n    {host_a} -> {host_b} icmp echorequest wait {wait_ms}ms\n    {host_a} -> {host_b} pldm dsteid {dst_eid} srceid {src_eid} cmd 1 wait {wait_ms}ms\n    {host_a} -> {host_b} spdm dsteid {dst_eid} srceid {src_eid} reqcode 132\n}}"
+                "host {host_a} {{ ip {ip_a} mac {mac_a} }}\nhost {host_b} {{ ip {ip_b} mac {mac_b} }}\ncapture {{\n    {host_a} -> {host_b} icmp echorequest wait {wait_ms}ms\n    {host_a} -> {host_b} pldm dsteid {dst_eid} srceid {src_eid} cmd 1 wait {wait_ms}ms\n    {host_a} -> {host_b} spdm dsteid {dst_eid} srceid {src_eid} reqcode 132\n}}"
             ),
         ),
         8 => (
@@ -3151,7 +3316,7 @@ fn build_multi_protocol_example(
                 "Create a .frasm first-hop redundancy trace sending HSRP (224.0.0.2) and GLBP (224.0.0.102) hellos from {host_a} ({ip_a})."
             ),
             format!(
-                "host {host_a} {{ ip {ip_a} }}\nhost hsrp_mcast {{ ip 224.0.0.2 }}\nhost glbp_mcast {{ ip 224.0.0.102 }}\ncompile {{\n    {host_a} -> hsrp_mcast hsrp vip {doc_v4}.1 wait {wait_ms}ms\n    {host_a} -> glbp_mcast glbp vip {doc_v4}.2\n}}"
+                "host {host_a} {{ ip {ip_a} }}\nhost hsrp_mcast {{ ip 224.0.0.2 }}\nhost glbp_mcast {{ ip 224.0.0.102 }}\ncapture {{\n    {host_a} -> hsrp_mcast hsrp vip {doc_v4}.1 wait {wait_ms}ms\n    {host_a} -> glbp_mcast glbp vip {doc_v4}.2\n}}"
             ),
         ),
         9 => (
@@ -3160,7 +3325,7 @@ fn build_multi_protocol_example(
                 "tshark tunnel dissector check (.frasm): VXLAN over QinQ, Geneve over MPLS, and keyed GRE between {host_a} ({ip_a}) and {host_b} ({ip_b})."
             ),
             format!(
-                "host {host_a} {{ ip {ip_a} mac {mac_a} }}\nhost {host_b} {{ ip {ip_b} mac {mac_b} }}\ncompile {{\n    {host_a} -> {host_b} qinq {} innervlan {} dscp 46 vxlan vni {} wait {wait_ms}ms\n    {host_a} -> {host_b} mpls {} exp 5 geneve vni {} wait {wait_ms}ms\n    {host_a} -> {host_b} gre grekey {} ttl 64\n}}",
+                "host {host_a} {{ ip {ip_a} mac {mac_a} }}\nhost {host_b} {{ ip {ip_b} mac {mac_b} }}\ncapture {{\n    {host_a} -> {host_b} qinq {} innervlan {} dscp 46 vxlan vni {} wait {wait_ms}ms\n    {host_a} -> {host_b} mpls {} exp 5 geneve vni {} wait {wait_ms}ms\n    {host_a} -> {host_b} gre grekey {} ttl 64\n}}",
                 100 + (sequence % 900),
                 10 + (sequence % 500),
                 1000 + (sequence % 9000),
@@ -3175,7 +3340,7 @@ fn build_multi_protocol_example(
                 "Produce a .frasm constrained IoT security exchange with EDHOC, OSCORE, and COSE between {host_a} ({ip_a}) and {host_b} ({ip_b})."
             ),
             format!(
-                "host {host_a} {{ ip {ip_a} }}\nhost {host_b} {{ ip {ip_b} }}\ncompile {{\n    {host_a} -> {host_b} edhoc method 3 suite 0 cid {} wait {wait_ms}ms\n    {host_a} -> {host_b} oscore piv \"01\" kid \"{:04x}\" wait {wait_ms}ms\n    {host_a} -> {host_b} cose msgtype \"sign1\" alg 7 payloadbytes \"{:08x}\"\n}}",
+                "host {host_a} {{ ip {ip_a} }}\nhost {host_b} {{ ip {ip_b} }}\ncapture {{\n    {host_a} -> {host_b} edhoc method 3 suite 0 cid {} wait {wait_ms}ms\n    {host_a} -> {host_b} oscore piv \"01\" kid \"{:04x}\" wait {wait_ms}ms\n    {host_a} -> {host_b} cose msgtype \"sign1\" alg 7 payloadbytes \"{:08x}\"\n}}",
                 sequence % 250,
                 (sequence + 7) & 0xFFFF,
                 sequence
@@ -3187,7 +3352,7 @@ fn build_multi_protocol_example(
                 "Author a Layer 2 .frasm switch discovery capture with LLDP, CDP, RSTP, and LACP between {host_a} ({mac_a}) and {host_b} ({mac_b})."
             ),
             format!(
-                "host {host_a} {{ mac {mac_a} }}\nhost {host_b} {{ mac {mac_b} }}\ncompile {{\n    {host_a} -> {host_b} lldp chassisid \"sw-{}\" portid \"Gi0/{}\" sysname \"acc-{}\" wait {wait_ms}ms\n    {host_a} -> {host_b} cdp deviceid \"core-{}\" portid \"Eth1/{}\" wait {wait_ms}ms\n    {host_a} -> {host_b} stp rstp cost {} wait {wait_ms}ms\n    {host_a} -> {host_b} lacp\n}}",
+                "host {host_a} {{ mac {mac_a} }}\nhost {host_b} {{ mac {mac_b} }}\ncapture {{\n    {host_a} -> {host_b} lldp chassisid \"sw-{}\" portid \"Gi0/{}\" sysname \"acc-{}\" wait {wait_ms}ms\n    {host_a} -> {host_b} cdp deviceid \"core-{}\" portid \"Eth1/{}\" wait {wait_ms}ms\n    {host_a} -> {host_b} stp rstp cost {} wait {wait_ms}ms\n    {host_a} -> {host_b} lacp\n}}",
                 sequence % 90,
                 (sequence % 48) + 1,
                 sequence % 90,
@@ -3202,7 +3367,7 @@ fn build_multi_protocol_example(
                 "Write a .frasm automotive Ethernet diagnostic capture combining SOME/IP-SD, UDS, and XCP between {host_a} ({ip_a}) and {host_b} ({ip_b})."
             ),
             format!(
-                "host {host_a} {{ ip {ip_a} }}\nhost {host_b} {{ ip {ip_b} }}\ncompile {{\n    {host_a} -> {host_b} someipsd serviceid {} instanceid 1 endpointport 30501 wait {wait_ms}ms\n    {host_a} -> {host_b} uds sid 0x22 subfunc 1 sa 14 ta 15 wait {wait_ms}ms\n    {host_a} -> {host_b} xcp counter {} cmd 0xff\n}}",
+                "host {host_a} {{ ip {ip_a} }}\nhost {host_b} {{ ip {ip_b} }}\ncapture {{\n    {host_a} -> {host_b} someipsd serviceid {} instanceid 1 endpointport 30501 wait {wait_ms}ms\n    {host_a} -> {host_b} uds sid 0x22 subfunc 1 sa 14 ta 15 wait {wait_ms}ms\n    {host_a} -> {host_b} xcp counter {} cmd 0xff\n}}",
                 0x100 + (sequence % 120),
                 sequence % 250
             ),
@@ -3213,7 +3378,7 @@ fn build_multi_protocol_example(
                 "Build a .frasm HTTP privacy relay workflow with BHTTP, OHTTP, and MASQUE between {host_a} ({ip_a}) and {host_b} ({ip_b})."
             ),
             format!(
-                "host {host_a} {{ ip {ip_a} }}\nhost {host_b} {{ ip {ip_b} }}\ncompile {{\n    {host_a} -> {host_b} bhttp method \"GET\" authority \"relay.{domain}\" path \"{path}\" wait {wait_ms}ms\n    {host_a} -> {host_b} ohttp keyid {} kem 32 kdf 1 aead 1 wait {wait_ms}ms\n    {host_a} -> {host_b} masque target \"dst.{domain}\" targetport 443\n}}",
+                "host {host_a} {{ ip {ip_a} }}\nhost {host_b} {{ ip {ip_b} }}\ncapture {{\n    {host_a} -> {host_b} bhttp method \"GET\" authority \"relay.{domain}\" path \"{path}\" wait {wait_ms}ms\n    {host_a} -> {host_b} ohttp keyid {} kem 32 kdf 1 aead 1 wait {wait_ms}ms\n    {host_a} -> {host_b} masque target \"dst.{domain}\" targetport 443\n}}",
                 1 + (sequence % 200)
             ),
         ),
@@ -3223,7 +3388,7 @@ fn build_multi_protocol_example(
                 "Suricata/Snort negative-checksum QA fixture (.frasm): VLAN {vlan_id} TCP SYN badchecksum, ICMP badipchecksum, and UDP badfcs between {host_a} ({ip_a}) and {host_b} ({ip_b})."
             ),
             format!(
-                "host {host_a} {{ ip {ip_a} mac {mac_a} }}\nhost {host_b} {{ ip {ip_b} mac {mac_b} }}\ncompile {{\n    {host_a} -> {host_b} vlan {vlan_id} tcp syn dstport 443 badchecksum wait {wait_ms}ms\n    {host_a} -> {host_b} vlan {vlan_id} icmp echorequest badipchecksum wait {wait_ms}ms\n    {host_a} -> {host_b} vlan {vlan_id} udp dstport {} badfcs\n}}",
+                "host {host_a} {{ ip {ip_a} mac {mac_a} }}\nhost {host_b} {{ ip {ip_b} mac {mac_b} }}\ncapture {{\n    {host_a} -> {host_b} vlan {vlan_id} tcp syn dstport 443 badchecksum wait {wait_ms}ms\n    {host_a} -> {host_b} vlan {vlan_id} icmp echorequest badipchecksum wait {wait_ms}ms\n    {host_a} -> {host_b} vlan {vlan_id} udp dstport {} badfcs\n}}",
                 5000 + (sequence % 3000)
             ),
         ),
@@ -3233,7 +3398,7 @@ fn build_multi_protocol_example(
                 "Craft a .frasm authenticated time + PQC TLS capture with NTS-KE, NTP, and TLS 1.3 keyshare {group} between {host_a} ({ip_a}) and {host_b} ({ip_b})."
             ),
             format!(
-                "host {host_a} {{ ip {ip_a} }}\nhost {host_b} {{ ip {ip_b} }}\ncompile {{\n    {host_a} -> {host_b} ntske sni \"nts.{domain}\" aead 15 wait {wait_ms}ms\n    {host_a} -> {host_b} ntp wait {wait_ms}ms\n    {host_a} -> {host_b} tls clienthello sni \"nts.{domain}\" keyshare \"{group}\"\n}}"
+                "host {host_a} {{ ip {ip_a} }}\nhost {host_b} {{ ip {ip_b} }}\ncapture {{\n    {host_a} -> {host_b} ntske sni \"nts.{domain}\" aead 15 wait {wait_ms}ms\n    {host_a} -> {host_b} ntp wait {wait_ms}ms\n    {host_a} -> {host_b} tls clienthello sni \"nts.{domain}\" keyshare \"{group}\"\n}}"
             ),
         ),
         16 => (
@@ -3242,7 +3407,7 @@ fn build_multi_protocol_example(
                 "Datacenter fabric trace (.frasm): LLDP neighbor frame, RDMAP message, and BFD keepalive between {host_a} ({ip_a}) and {host_b} ({ip_b})."
             ),
             format!(
-                "host {host_a} {{ ip {ip_a} mac {mac_a} }}\nhost {host_b} {{ ip {ip_b} mac {mac_b} }}\ncompile {{\n    {host_a} -> {host_b} lldp chassisid \"leaf-{}\" portid \"Eth1/{}\" sysname \"tor-{}\" wait {wait_ms}ms\n    {host_a} -> {host_b} rdmap opcode 0 qn 1 msn {} stag {} wait {wait_ms}ms\n    {host_a} -> {host_b} bfd state 3 mydisc {} yourdisc {}\n}}",
+                "host {host_a} {{ ip {ip_a} mac {mac_a} }}\nhost {host_b} {{ ip {ip_b} mac {mac_b} }}\ncapture {{\n    {host_a} -> {host_b} lldp chassisid \"leaf-{}\" portid \"Eth1/{}\" sysname \"tor-{}\" wait {wait_ms}ms\n    {host_a} -> {host_b} rdmap opcode 0 qn 1 msn {} stag {} wait {wait_ms}ms\n    {host_a} -> {host_b} bfd state 3 mydisc {} yourdisc {}\n}}",
                 sequence % 64,
                 (sequence % 32) + 1,
                 sequence % 64,
@@ -3259,7 +3424,7 @@ fn build_multi_protocol_example(
                 1 + (sequence % 15)
             ),
             format!(
-                "host {host_a} {{ ip {ip_a} }}\nhost {host_b} {{ ip {ip_b} }}\ncompile {{\n    {host_a} -> {host_b} ngap ranname \"gnb-{}\" wait {wait_ms}ms\n    {host_a} -> {host_b} pfcp nodeid \"smf-{}.{domain}\" wait {wait_ms}ms\n    {host_a} -> {host_b} gtpu gpdu teid {} qfi {} seqnum {}\n}}",
+                "host {host_a} {{ ip {ip_a} }}\nhost {host_b} {{ ip {ip_b} }}\ncapture {{\n    {host_a} -> {host_b} ngap ranname \"gnb-{}\" wait {wait_ms}ms\n    {host_a} -> {host_b} pfcp nodeid \"smf-{}.{domain}\" wait {wait_ms}ms\n    {host_a} -> {host_b} gtpu gpdu teid {} qfi {} seqnum {}\n}}",
                 100 + (sequence % 900),
                 sequence % 80,
                 0x1000 + (sequence % 50_000),
@@ -3273,7 +3438,7 @@ fn build_multi_protocol_example(
                 "IEC 61850 digital substation .frasm fixture: GOOSE trip event, Sampled Values (SV) stream, and MMS read between {host_a} ({ip_a}, {mac_a}) and {host_b} ({ip_b}, {mac_b})."
             ),
             format!(
-                "host {host_a} {{ ip {ip_a} mac {mac_a} }}\nhost {host_b} {{ ip {ip_b} mac {mac_b} }}\ncompile {{\n    {host_a} -> {host_b} goose appid 0x1001 gocbref \"IED{}/LLN0$GO$gcb01\" stnum {} sqnum {} wait {wait_ms}ms\n    {host_a} -> {host_b} sv appid 0x4001 svid \"IED{}MU01\" smpcnt {} smpsynch 2 wait {wait_ms}ms\n    {host_a} -> {host_b} mms read invokeid {} domain \"IED{}\" item \"XCBR1$ST$Pos\"\n}}",
+                "host {host_a} {{ ip {ip_a} mac {mac_a} }}\nhost {host_b} {{ ip {ip_b} mac {mac_b} }}\ncapture {{\n    {host_a} -> {host_b} goose appid 0x1001 gocbref \"IED{}/LLN0$GO$gcb01\" stnum {} sqnum {} wait {wait_ms}ms\n    {host_a} -> {host_b} sv appid 0x4001 svid \"IED{}MU01\" smpcnt {} smpsynch 2 wait {wait_ms}ms\n    {host_a} -> {host_b} mms read invokeid {} domain \"IED{}\" item \"XCBR1$ST$Pos\"\n}}",
                 1 + (sequence % 32),
                 1 + (sequence % 50),
                 sequence % 100,
@@ -3289,7 +3454,7 @@ fn build_multi_protocol_example(
                 "EVPN/VXLAN leaf-spine fabric .frasm trace: BGP OPEN + route update, VLAN {vlan_id} VXLAN overlay, and BFD session between {host_a} ({ip_a}) and {host_b} ({ip_b})."
             ),
             format!(
-                "host {host_a} {{ ip {ip_a} mac {mac_a} }}\nhost {host_b} {{ ip {ip_b} mac {mac_b} }}\ncompile {{\n    {host_a} -> {host_b} bgp open asn {} holdtime 90 bgpid {doc_v4}.1 wait {wait_ms}ms\n    {host_a} -> {host_b} bgp update prefix \"{doc_v4}.0/24\" community \"65001:{}\" wait {wait_ms}ms\n    {host_a} -> {host_b} vlan {vlan_id} vxlan vni {} wait {wait_ms}ms\n    {host_a} -> {host_b} bfd state 3 mydisc {} yourdisc {}\n}}",
+                "host {host_a} {{ ip {ip_a} mac {mac_a} }}\nhost {host_b} {{ ip {ip_b} mac {mac_b} }}\ncapture {{\n    {host_a} -> {host_b} bgp open asn {} holdtime 90 bgpid {doc_v4}.1 wait {wait_ms}ms\n    {host_a} -> {host_b} bgp update prefix \"{doc_v4}.0/24\" community \"65001:{}\" wait {wait_ms}ms\n    {host_a} -> {host_b} vlan {vlan_id} vxlan vni {} wait {wait_ms}ms\n    {host_a} -> {host_b} bfd state 3 mydisc {} yourdisc {}\n}}",
                 65100 + (sequence % 400),
                 100 + (sequence % 900),
                 10_000 + (sequence % 40_000),
@@ -3303,7 +3468,7 @@ fn build_multi_protocol_example(
                 "SecOps PQC + encrypted NMS .frasm capture: TLS 1.3 handshake (`keyshare \"{pqc_group}\"`) plus SNMPv3 `auth sha256` `priv aes` poll between {host_a} ({ip_a}) and {host_b} ({ip_b})."
             ),
             format!(
-                "host {host_a} {{ ip {ip_a} mac {mac_a} }}\nhost {host_b} {{ ip {ip_b} mac {mac_b} }}\ncompile {{\n    {host_a} -> {host_b} tls clienthello sni \"secops.{domain}\" ciphersuite 0x1302 alpn \"h2\" keyshare \"{pqc_group}\" wait {wait_ms}ms\n    {host_a} <- {host_b} tls serverhello ciphersuite 0x1302 alpn \"h2\" keyshare \"{pqc_group}\" wait {wait_ms}ms\n    {host_a} -> {host_b} snmp3 get reqid {} user \"secmon{}\" engineid \"80001f8880{:06x}\" auth sha256 \"AuthKey12345\" priv aes \"PrivKey12345\" varbind 1.3.6.1.2.1.1.5.0 string \"edge-{}.{domain}\"\n}}",
+                "host {host_a} {{ ip {ip_a} mac {mac_a} }}\nhost {host_b} {{ ip {ip_b} mac {mac_b} }}\ncapture {{\n    {host_a} -> {host_b} tls clienthello sni \"secops.{domain}\" ciphersuite 0x1302 alpn \"h2\" keyshare \"{pqc_group}\" wait {wait_ms}ms\n    {host_a} <- {host_b} tls serverhello ciphersuite 0x1302 alpn \"h2\" keyshare \"{pqc_group}\" wait {wait_ms}ms\n    {host_a} -> {host_b} snmp3 get reqid {} user \"secmon{}\" engineid \"80001f8880{:06x}\" auth sha256 \"AuthKey12345\" priv aes \"PrivKey12345\" varbind 1.3.6.1.2.1.1.5.0 string \"edge-{}.{domain}\"\n}}",
                 100 + (sequence % 9_000),
                 sequence % 99,
                 sequence & 0xFF_FFFF,
@@ -3316,7 +3481,7 @@ fn build_multi_protocol_example(
                 "Multi-IDB `.pcapng` BMC attestation + Redfish .frasm trace: Ethernet LLDP + HTTP `{path}` mixed with `LINUX_SLL2` MCTP and SPDM (`{src_eid} -> {dst_eid}`) between {host_a} ({ip_a}) and {host_b} ({ip_b})."
             ),
             format!(
-                "host {host_a} {{ ip {ip_a} mac {mac_a} }}\nhost {host_b} {{ ip {ip_b} mac {mac_b} }}\ncompile {{\n    {host_a} -> {host_b} lldp chassisid \"bmc-{}\" portid \"eth0\" sysname \"rack-{}.{domain}\" wait {wait_ms}ms\n    {host_a} -> {host_b} mctp dsteid {dst_eid} srceid {src_eid} msgtype 126 wait {wait_ms}ms\n    {host_a} -> {host_b} spdm dsteid {dst_eid} srceid {src_eid} spdmver 0x12 reqcode 0x84 comment \"SPDM GET_VERSION\" wait {wait_ms}ms\n    {host_a} -> {host_b} http get uri \"{path}\" hosthdr \"redfish.{domain}\"\n}}",
+                "host {host_a} {{ ip {ip_a} mac {mac_a} }}\nhost {host_b} {{ ip {ip_b} mac {mac_b} }}\ncapture {{\n    {host_a} -> {host_b} lldp chassisid \"bmc-{}\" portid \"eth0\" sysname \"rack-{}.{domain}\" wait {wait_ms}ms\n    {host_a} -> {host_b} mctp dsteid {dst_eid} srceid {src_eid} msgtype 126 wait {wait_ms}ms\n    {host_a} -> {host_b} spdm dsteid {dst_eid} srceid {src_eid} spdmver 0x12 reqcode 0x84 comment \"SPDM GET_VERSION\" wait {wait_ms}ms\n    {host_a} -> {host_b} http get uri \"{path}\" hosthdr \"redfish.{domain}\"\n}}",
                 sequence % 64,
                 sequence % 64
             ),
@@ -3327,7 +3492,7 @@ fn build_multi_protocol_example(
                 "BMC out-of-band LINUX_SLL2 trace (.frasm): MCTP Control, PLDM, SPDM, and NVMe-MI between {host_a} ({mac_a}) and {host_b} ({mac_b}) with EIDs {src_eid} -> {dst_eid}."
             ),
             format!(
-                "host {host_a} {{ mac {mac_a} }}\nhost {host_b} {{ mac {mac_b} }}\ncompile {{\n    {host_a} -> {host_b} mctpc dsteid {dst_eid} srceid {src_eid} cmd 2 wait {wait_ms}ms\n    {host_a} -> {host_b} pldm dsteid {dst_eid} srceid {src_eid} pldmtype 0 cmd 1 wait {wait_ms}ms\n    {host_a} -> {host_b} spdm dsteid {dst_eid} srceid {src_eid} spdmver 16 reqcode 129 param1 0 wait {wait_ms}ms\n    {host_a} -> {host_b} nvmemi dsteid {dst_eid} srceid {src_eid} opcode 1 dword0 {}\n}}",
+                "host {host_a} {{ mac {mac_a} }}\nhost {host_b} {{ mac {mac_b} }}\ncapture {{\n    {host_a} -> {host_b} mctpc dsteid {dst_eid} srceid {src_eid} cmd 2 wait {wait_ms}ms\n    {host_a} -> {host_b} pldm dsteid {dst_eid} srceid {src_eid} pldmtype 0 cmd 1 wait {wait_ms}ms\n    {host_a} -> {host_b} spdm dsteid {dst_eid} srceid {src_eid} spdmver 16 reqcode 129 param1 0 wait {wait_ms}ms\n    {host_a} -> {host_b} nvmemi dsteid {dst_eid} srceid {src_eid} opcode 1 dword0 {}\n}}",
                 sequence % 64
             ),
         ),
@@ -3359,7 +3524,7 @@ fn build_sensitive_capture_source(
                 "Decompile this HTTP and SNMPv2 capture ({ip_a} -> {ip_b}, {domain}) into .frasm and redact all five confidential categories."
             ),
             format!(
-                "host host1 {{ ip {ip_a} mac {mac_a} }}\nhost host2 {{ ip {ip_b} mac {mac_b} }}\ncompile {{\n    host1 -> host2 http post uri \"{path}?token=tok{sequence}\" hosthdr \"portal.{domain}\" header \"Authorization\" \"Bearer secret{sequence}\" body \"user=alice{user_num}\" comment \"{comment}\" wait 5ms\n    host1 -> host2 snmp2 get community \"corpComm{user_num}\" varbind 1.3.6.1 string \"device-note-{sequence}\" payload \"{payload}\"\n}}"
+                "host host1 {{ ip {ip_a} mac {mac_a} }}\nhost host2 {{ ip {ip_b} mac {mac_b} }}\ncapture {{\n    host1 -> host2 http post uri \"{path}?token=tok{sequence}\" hosthdr \"portal.{domain}\" header \"Authorization\" \"Bearer secret{sequence}\" body \"user=alice{user_num}\" comment \"{comment}\" wait 5ms\n    host1 -> host2 snmp2 get community \"corpComm{user_num}\" varbind 1.3.6.1 string \"device-note-{sequence}\" payload \"{payload}\"\n}}"
             ),
         ),
         1 => (
@@ -3367,7 +3532,7 @@ fn build_sensitive_capture_source(
                 "Reverse this DNS, TLS, and Syslog capture ({ip_a} -> {ip_b}, {domain}) to .frasm and apply five-category confidentiality redaction."
             ),
             format!(
-                "host host1 {{ ip {ip_a} mac {mac_a} }}\nhost host2 {{ ip {ip_b} mac {mac_b} }}\ncompile {{\n    host1 -> host2 dns response txid 0x{txid:04x} qname \"api.{domain}\" qtype \"a\" rdata \"{ip_b}\" wait 4ms\n    host1 -> host2 tls clienthello sni \"vault.{domain}\" wait 4ms\n    host1 -> host2 syslog severity 4 facility 16 hostname \"fw-{user_num}.{domain}\" msg \"login failure user{user_num}\" comment \"{comment}\"\n}}"
+                "host host1 {{ ip {ip_a} mac {mac_a} }}\nhost host2 {{ ip {ip_b} mac {mac_b} }}\ncapture {{\n    host1 -> host2 dns response txid 0x{txid:04x} qname \"api.{domain}\" qtype \"a\" rdata \"{ip_b}\" wait 4ms\n    host1 -> host2 tls clienthello sni \"vault.{domain}\" wait 4ms\n    host1 -> host2 syslog severity 4 facility 16 hostname \"fw-{user_num}.{domain}\" msg \"login failure user{user_num}\" comment \"{comment}\"\n}}"
             ),
         ),
         2 => (
@@ -3375,7 +3540,7 @@ fn build_sensitive_capture_source(
                 "Decompile this SNMPv3 authPriv and badchecksum TCP capture ({ip_a} -> {ip_b}) into .frasm and sanitize secrets and comments."
             ),
             format!(
-                "host host1 {{ ip {ip_a} mac {mac_a} }}\nhost host2 {{ ip {ip_b} mac {mac_b} }}\ncompile {{\n    host1 -> host2 snmp3 trap user \"admin{user_num}\" engineid \"80001f8880{:06x}\" contextname \"prod\" auth sha256 \"AuthSecret{user_num}\" priv aes \"PrivSecret{user_num}\" oid 1.3.6.1.6.3.1.1.5.3 wait 5ms\n    host1 -> host2 tcp syn badchecksum tcpao \"010203040506{:04x}\" hexpayload \"{hex_payload}\" comment \"{comment}\"\n}}",
+                "host host1 {{ ip {ip_a} mac {mac_a} }}\nhost host2 {{ ip {ip_b} mac {mac_b} }}\ncapture {{\n    host1 -> host2 snmp3 trap user \"admin{user_num}\" engineid \"80001f8880{:06x}\" contextname \"prod\" auth sha256 \"AuthSecret{user_num}\" priv aes \"PrivSecret{user_num}\" oid 1.3.6.1.6.3.1.1.5.3 wait 5ms\n    host1 -> host2 tcp syn badchecksum tcpao \"010203040506{:04x}\" hexpayload \"{hex_payload}\" comment \"{comment}\"\n}}",
                 sequence & 0xFF_FFFF,
                 sequence & 0xFFFF
             ),
@@ -3385,7 +3550,7 @@ fn build_sensitive_capture_source(
                 "Reverse this coalesced TCP HTTP capture ({ip_a} -> {ip_b}, {domain}) into .frasm and scrub headers, bodies, and addresses."
             ),
             format!(
-                "host host1 {{ ip {ip_a} mac {mac_a} }}\nhost host2 {{ ip {ip_b} mac {mac_b} }}\ncompile {{\n    host1 -> host2 tcp syn srcport {} dstport 80 wait 2ms\n    host1 <- host2 tcp syn ack wait 2ms\n    host1 -> host2 tcp ack wait 2ms\n    host1 -> host2 http get uri \"{path}\" hosthdr \"app.{domain}\" header \"Cookie\" \"sid=s{sequence}\" wait 2ms\n    host1 <- host2 http status 200 reason \"OK\" body \"secret-body-{sequence}\" comment \"{comment}\"\n}}",
+                "host host1 {{ ip {ip_a} mac {mac_a} }}\nhost host2 {{ ip {ip_b} mac {mac_b} }}\ncapture {{\n    host1 -> host2 tcp syn srcport {} dstport 80 wait 2ms\n    host1 <- host2 tcp syn ack wait 2ms\n    host1 -> host2 tcp ack wait 2ms\n    host1 -> host2 http get uri \"{path}\" hosthdr \"app.{domain}\" header \"Cookie\" \"sid=s{sequence}\" wait 2ms\n    host1 <- host2 http status 200 reason \"OK\" body \"secret-body-{sequence}\" comment \"{comment}\"\n}}",
                 50000 + (sequence % 10000)
             ),
         ),
@@ -3394,7 +3559,7 @@ fn build_sensitive_capture_source(
                 "Decompile this multi-linktype Ethernet + LINUX_SLL2 MCTP capture ({ip_a} -> {ip_b}, dsteid {dst_eid}) into .frasm and redact endpoints."
             ),
             format!(
-                "host host1 {{ ip {ip_a} mac {mac_a} }}\nhost host2 {{ ip {ip_b} mac {mac_b} }}\ncompile {{\n    host1 -> host2 http get uri \"{path}\" hosthdr \"bmc.{domain}\" header \"Authorization\" \"Bearer bmc{sequence}\" wait 3ms\n    host1 -> host2 pldm dsteid {dst_eid} srceid {src_eid} cmd 1 wait 3ms\n    host1 -> host2 spdm dsteid {dst_eid} srceid {src_eid} reqcode 132 comment \"{comment}\"\n}}"
+                "host host1 {{ ip {ip_a} mac {mac_a} }}\nhost host2 {{ ip {ip_b} mac {mac_b} }}\ncapture {{\n    host1 -> host2 http get uri \"{path}\" hosthdr \"bmc.{domain}\" header \"Authorization\" \"Bearer bmc{sequence}\" wait 3ms\n    host1 -> host2 pldm dsteid {dst_eid} srceid {src_eid} cmd 1 wait 3ms\n    host1 -> host2 spdm dsteid {dst_eid} srceid {src_eid} reqcode 132 comment \"{comment}\"\n}}"
             ),
         ),
         5 => (
@@ -3402,7 +3567,7 @@ fn build_sensitive_capture_source(
                 "Reverse this L2 authkey/secret capture ({mac_a} -> {mac_b}) covering RRCP, RLDP, and LLDP into .frasm and redact credentials and discovery IDs."
             ),
             format!(
-                "host host1 {{ mac {mac_a} }}\nhost host2 {{ mac {mac_b} }}\ncompile {{\n    host1 -> host2 rrcp authkey {} wait 3ms\n    host1 -> host2 rldp authkey {} wait 3ms\n    host1 -> host2 lldp chassisid \"sw-{user_num}\" portid \"Gi1/0/{}\" sysname \"leaf-{user_num}.{domain}\" comment \"{comment}\"\n}}",
+                "host host1 {{ mac {mac_a} }}\nhost host2 {{ mac {mac_b} }}\ncapture {{\n    host1 -> host2 rrcp authkey {} wait 3ms\n    host1 -> host2 rldp authkey {} wait 3ms\n    host1 -> host2 lldp chassisid \"sw-{user_num}\" portid \"Gi1/0/{}\" sysname \"leaf-{user_num}.{domain}\" comment \"{comment}\"\n}}",
                 1000 + (sequence % 60000),
                 2000 + (sequence % 60000),
                 (sequence % 48) + 1
@@ -3413,7 +3578,7 @@ fn build_sensitive_capture_source(
                 "Decompile this IPv6 DNS, TLS, and HTTP capture ({ip6_a} -> {ip6_b}, {domain}) into .frasm and anonymize all five categories."
             ),
             format!(
-                "host host1 {{ ip {ip6_a} mac {mac_a} }}\nhost host2 {{ ip {ip6_b} mac {mac_b} }}\ncompile {{\n    host1 -> host2 dns query txid 0x{txid:04x} qname \"v6-{user_num}.{domain}\" qtype \"aaaa\" wait 3ms\n    host1 -> host2 tls clienthello sni \"edge-{user_num}.{domain}\" wait 3ms\n    host1 -> host2 http get uri \"{path}\" hosthdr \"edge-{user_num}.{domain}\" header \"Authorization\" \"Bearer v6tok{sequence}\" comment \"{comment}\"\n}}"
+                "host host1 {{ ip {ip6_a} mac {mac_a} }}\nhost host2 {{ ip {ip6_b} mac {mac_b} }}\ncapture {{\n    host1 -> host2 dns query txid 0x{txid:04x} qname \"v6-{user_num}.{domain}\" qtype \"aaaa\" wait 3ms\n    host1 -> host2 tls clienthello sni \"edge-{user_num}.{domain}\" wait 3ms\n    host1 -> host2 http get uri \"{path}\" hosthdr \"edge-{user_num}.{domain}\" header \"Authorization\" \"Bearer v6tok{sequence}\" comment \"{comment}\"\n}}"
             ),
         ),
         7 => (
@@ -3421,7 +3586,7 @@ fn build_sensitive_capture_source(
                 "Reverse this coalesced SCTP 5G NGAP + Diameter capture ({ip_a} -> {ip_b}, {domain}) into .frasm and redact subscriber/node metadata."
             ),
             format!(
-                "host host1 {{ ip {ip_a} mac {mac_a} }}\nhost host2 {{ ip {ip_b} mac {mac_b} }}\ncompile {{\n    host1 -> host2 ngap ranname \"gnb-{user_num}\" wait 3ms\n    host1 -> host2 diameter originhost \"hss-{user_num}.{domain}\" realm \"{domain}\" sessionid \"sess-{sequence}\" wait 3ms\n    host1 -> host2 gtpc createsessionrequest imsi \"3104101234{:05}\" apn \"iot.{domain}\"\n}}",
+                "host host1 {{ ip {ip_a} mac {mac_a} }}\nhost host2 {{ ip {ip_b} mac {mac_b} }}\ncapture {{\n    host1 -> host2 ngap ranname \"gnb-{user_num}\" wait 3ms\n    host1 -> host2 diameter originhost \"hss-{user_num}.{domain}\" realm \"{domain}\" sessionid \"sess-{sequence}\" wait 3ms\n    host1 -> host2 gtpc createsessionrequest imsi \"3104101234{:05}\" apn \"iot.{domain}\"\n}}",
                 sequence % 99999
             ),
         ),
@@ -3430,7 +3595,7 @@ fn build_sensitive_capture_source(
                 "Decompile this credential-bearing hpfeeds, foe, and ts2 capture ({ip_a} -> {ip_b}) into .frasm and redact secrets/passwords/privkeys."
             ),
             format!(
-                "host host1 {{ ip {ip_a} mac {mac_a} }}\nhost host2 {{ ip {ip_b} mac {mac_b} }}\ncompile {{\n    host1 -> host2 hpfeeds secret \"{:016x}\" wait 3ms\n    host1 -> host2 foe password {} wait 3ms\n    host1 -> host2 ts2 privkey {} comment \"{comment}\"\n}}",
+                "host host1 {{ ip {ip_a} mac {mac_a} }}\nhost host2 {{ ip {ip_b} mac {mac_b} }}\ncapture {{\n    host1 -> host2 hpfeeds secret \"{:016x}\" wait 3ms\n    host1 -> host2 foe password {} wait 3ms\n    host1 -> host2 ts2 privkey {} comment \"{comment}\"\n}}",
                 sequence as u64 + 0xABCD_0001,
                 10000 + (sequence % 50000),
                 20000 + (sequence % 50000)
@@ -3441,7 +3606,7 @@ fn build_sensitive_capture_source(
                 "Reverse this SIP VoIP, RADIUS, and Beanstalkd body capture ({ip_a} -> {ip_b}, {domain}) into .frasm and scrub URIs, users, and bodies."
             ),
             format!(
-                "host host1 {{ ip {ip_a} mac {mac_a} }}\nhost host2 {{ ip {ip_b} mac {mac_b} }}\ncompile {{\n    host1 -> host2 sip invite uri \"sip:user{user_num}@pbx.{domain}\" from \"<sip:caller{user_num}@pbx.{domain}>\" callid \"call-{sequence}@pbx.{domain}\" body \"sdp-{sequence}\" wait 4ms\n    host1 -> host2 radius accessrequest user \"rad{user_num}\" payload \"{payload}\" wait 4ms\n    host1 -> host2 beanstalkd command \"put\" body \"job-payload-{sequence}\"\n}}"
+                "host host1 {{ ip {ip_a} mac {mac_a} }}\nhost host2 {{ ip {ip_b} mac {mac_b} }}\ncapture {{\n    host1 -> host2 sip invite uri \"sip:user{user_num}@pbx.{domain}\" from \"<sip:caller{user_num}@pbx.{domain}>\" callid \"call-{sequence}@pbx.{domain}\" body \"sdp-{sequence}\" wait 4ms\n    host1 -> host2 radius accessrequest user \"rad{user_num}\" payload \"{payload}\" wait 4ms\n    host1 -> host2 beanstalkd command \"put\" body \"job-payload-{sequence}\"\n}}"
             ),
         ),
         10 => (
@@ -3449,7 +3614,7 @@ fn build_sensitive_capture_source(
                 "Decompile this SMTP, LDAP, and CHECKSUM_PARTIAL UDP capture ({ip_a} -> {ip_b}, {domain}) into .frasm and sanitize all fields."
             ),
             format!(
-                "host host1 {{ ip {ip_a} mac {mac_a} }}\nhost host2 {{ ip {ip_b} mac {mac_b} }}\ncompile {{\n    host1 -> host2 smtp mailfrom \"alice{user_num}@{domain}\" rcptto \"bob{user_num}@{domain}\" body \"internal memo {sequence}\" wait 4ms\n    host1 -> host2 ldap searchreq basedn \"dc=corp,dc=example\" filter \"(uid=alice{user_num})\" wait 4ms\n    host1 -> host2 udp dstport {} nochecksum hexpayload \"{hex_payload}\" comment \"{comment}\"\n}}",
+                "host host1 {{ ip {ip_a} mac {mac_a} }}\nhost host2 {{ ip {ip_b} mac {mac_b} }}\ncapture {{\n    host1 -> host2 smtp mailfrom \"alice{user_num}@{domain}\" rcptto \"bob{user_num}@{domain}\" body \"internal memo {sequence}\" wait 4ms\n    host1 -> host2 ldap searchreq basedn \"dc=corp,dc=example\" filter \"(uid=alice{user_num})\" wait 4ms\n    host1 -> host2 udp dstport {} nochecksum hexpayload \"{hex_payload}\" comment \"{comment}\"\n}}",
                 5000 + (sequence % 2000)
             ),
         ),
@@ -3458,7 +3623,7 @@ fn build_sensitive_capture_source(
                 "Reverse this DoIP, Modbus, and EAPOL capture ({ip_a} -> {ip_b}, {domain}) into .frasm and redact VIN, identity, and payloads."
             ),
             format!(
-                "host host1 {{ ip {ip_a} mac {mac_a} }}\nhost host2 {{ ip {ip_b} mac {mac_b} }}\ncompile {{\n    host1 -> host2 doip vehiclevin vin \"1HGCM82633A{:06}\" wait 4ms\n    host1 -> host2 eapol identity \"tech{user_num}@{domain}\" wait 4ms\n    host1 -> host2 modbus txid {} unitid 1 readholdingregisters addr {} count 2 payload \"{payload}\"\n}}",
+                "host host1 {{ ip {ip_a} mac {mac_a} }}\nhost host2 {{ ip {ip_b} mac {mac_b} }}\ncapture {{\n    host1 -> host2 doip vehiclevin vin \"1HGCM82633A{:06}\" wait 4ms\n    host1 -> host2 eapol identity \"tech{user_num}@{domain}\" wait 4ms\n    host1 -> host2 modbus txid {} unitid 1 readholdingregisters addr {} count 2 payload \"{payload}\"\n}}",
                 100000 + (sequence % 899999),
                 (sequence % 500) + 1,
                 (sequence % 100) * 2
@@ -3468,8 +3633,11 @@ fn build_sensitive_capture_source(
 }
 
 /// Synthesizes a standalone-compilable FrameAssembly v4.0.0 `text_to_frasm` example covering
-/// `config {}`, `random`, `default*`, `capturestart`, `maxmtu`, `sweep`, `iterate`, exact-copy
-/// `repeat`, 14-type `flow`s, `typing static`, `host { mac <other_host> }`, and all 16 stdlib flows.
+/// `capture {}`, scoped `config {}`, `random {}`, flat `defaults {}`, RFC 3339 `capturestart`,
+/// `mtu`, direct `a..b` ranges, `iterations`, exact-copy `copies`, 15-type `flow`s (incl.
+/// `protocol`, `duration`, `string`, and bare `"hex"`), `typing explicit`, `ip random <cidr>`,
+/// `host { mac <other_host> }`, `0`-arg/global-host flows, standalone `wait` + `h`/`d`, and all
+/// 16 automatic prelude flows (incl. dual-stack `ping` and `tcpreset`).
 fn build_v4_text_example(
     pool: SplitPool,
     rng: &mut DeterministicRng,
@@ -3485,11 +3653,15 @@ fn build_v4_text_example(
     let (ip6_a, ip6_b) = next_ipv6_pair(pool, sequence);
     let (mac_a, mac_b) = next_mac_pair(pool, sequence);
     let seed = 1000u64 + (sequence as u64);
-    let port_lo = 40000 + (sequence % 8000);
+    let port_lo = 49152 + (sequence % 10000);
     let port_hi = port_lo + 1 + (sequence % 3);
     let vlan_id = 10 + (sequence % 3900);
     let wait_ms = 1 + (sequence % 20);
+    let wait_hi_ms = wait_ms + 5 + (sequence % 10);
     let epoch_sec = 1_735_689_600u64 + (sequence as u64 % 86_400);
+    let rfc_sec = sequence % 60;
+    let rfc_min = (sequence / 60) % 60;
+    let rfc_hour = (sequence / 3600) % 24;
     let subnet_octet = if pool.is_train() {
         10 + (sequence % 100)
     } else {
@@ -3497,31 +3669,44 @@ fn build_v4_text_example(
     };
     let domain = format!("svc{sequence}.example");
 
-    match v4_idx % 12 {
+    match v4_idx % 16 {
         0 => (
             format!(
-                "Generate a reproducible v4.0.0 .frasm capture (#{sequence}) with `randomseed {seed}`, `randomip 10.{subnet_octet}.0.0/24`, `randomwait {wait_ms}ms`, `randompayloadlength 24`, random host IPv4/MACs, and random UDP payload/wait."
+                "Generate a reproducible v4.0.0 .frasm capture (#{sequence}) with scoped `config {{ random {{ seed {seed} ip 10.{subnet_octet}.0.0/24 wait {wait_ms}ms..{wait_hi_ms}ms payload 16..48 }} }}`, random host IPv4/MACs, and random UDP payload/wait."
             ),
             format!(
-                "config {{\n    randomseed {seed}\n    randomip 10.{subnet_octet}.0.0/24\n    randomwait {wait_ms}ms\n    randompayloadlength 24\n}}\nhost {host_a} {{ ipv4 random mac random }}\nhost {host_b} {{ ipv4 random mac random }}\ncompile {{\n    {host_a} -> {host_b} udp srcport {port_lo} dstport {port_hi} payload random wait random\n}}"
+                "config {{\n    random {{\n        seed {seed}\n        ip 10.{subnet_octet}.0.0/24\n        wait {wait_ms}ms..{wait_hi_ms}ms\n        payload 16..48\n    }}\n}}\nhost {host_a} {{ ip random mac random }}\nhost {host_b} {{ ip random 10.{subnet_octet}.0.0/24 mac random }}\ncapture {{\n    {host_a} -> {host_b} udp srcport {port_lo} dstport {port_hi} payload random wait random\n}}"
             ),
         ),
         1 => (
             format!(
-                "Build a v4.0.0 .frasm file (#{sequence}) demonstrating 5-tier `default*` precedence: general `defaultwait {wait_ms}ms`, `defaultttl 52`, per-protocol `defaultttl ospf 1`, `defaultwindow random perhost`, and portless `defaultttl icmp random perconnection`."
+                "Build a v4.0.0 .frasm file (#{sequence}) with scoped `config {{ random {{ seed {seed} }} defaults {{ wait {wait_ms}ms ttl 52 srcport 49152 win random session ipid random packet }} }}` across UDP, ICMP, and TCP SYN."
             ),
             format!(
-                "config {{\n    randomseed {seed}\n    defaultwait {wait_ms}ms\n    defaultttl 52\n    defaultttl ospf 1\n    defaultttl icmp random perconnection\n    defaultwindow random perhost\n}}\nhost {host_a} {{ ipv4 {ip_a} mac {mac_a} }}\nhost {host_b} {{ ipv4 {ip_b} mac {mac_b} }}\ncompile {{\n    {host_a} -> {host_b} udp srcport {port_lo} dstport {port_hi}\n    {host_a} -> {host_b} icmp echorequest\n    {host_b} -> {host_a} icmp echoreply\n    {host_a} -> {host_b} ospf\n    {host_a} -> {host_b} tcp syn srcport {port_lo} dstport 443\n}}"
+                "config {{\n    random {{ seed {seed} }}\n    defaults {{\n        wait {wait_ms}ms\n        ttl 52\n        srcport 49152\n        win random session\n        ipid random packet\n    }}\n}}\nhost {host_a} {{ ipv4 {ip_a} mac {mac_a} }}\nhost {host_b} {{ ipv4 {ip_b} mac {mac_b} }}\ncapture {{\n    {host_a} -> {host_b} udp dstport {port_hi}\n    {host_a} -> {host_b} icmp echorequest\n    {host_b} -> {host_a} icmp echoreply\n    {host_a} -> {host_b} tcp syn dstport 443\n}}"
             ),
         ),
-        2 => (
-            format!(
-                "Write a v4.0.0 .frasm program (#{sequence}) setting `capturestart {epoch_sec}` (bare Unix seconds) and `maxmtu 1500` around a VLAN {vlan_id} ICMP echo between {host_a} and {host_b}."
-            ),
-            format!(
-                "config {{\n    capturestart {epoch_sec}\n    maxmtu 1500\n}}\nhost {host_a} {{ ipv4 {ip_a} mac {mac_a} }}\nhost {host_b} {{ ipv4 {ip_b} mac {mac_b} }}\ncompile {{\n    {host_a} -> {host_b} vlan {vlan_id} icmp echorequest wait {wait_ms}ms\n    {host_b} -> {host_a} vlan {vlan_id} icmp echoreply\n}}"
-            ),
-        ),
+        2 => {
+            if sequence.is_multiple_of(2) {
+                (
+                    format!(
+                        "Write a v4.0.0 .frasm program (#{sequence}) setting RFC 3339 `capturestart \"2027-01-01T{rfc_hour:02}:{rfc_min:02}:{rfc_sec:02}Z\"` and `mtu 1500` around a VLAN {vlan_id} ICMP echo between {host_a} and {host_b}."
+                    ),
+                    format!(
+                        "config {{\n    capturestart \"2027-01-01T{rfc_hour:02}:{rfc_min:02}:{rfc_sec:02}Z\"\n    mtu 1500\n}}\nhost {host_a} {{ ipv4 {ip_a} mac {mac_a} }}\nhost {host_b} {{ ipv4 {ip_b} mac {mac_b} }}\ncapture {{\n    {host_a} -> {host_b} vlan {vlan_id} icmp echorequest wait {wait_ms}ms\n    {host_b} -> {host_a} vlan {vlan_id} icmp echoreply\n}}"
+                    ),
+                )
+            } else {
+                (
+                    format!(
+                        "Write a v4.0.0 .frasm program (#{sequence}) setting bare Unix epoch `capturestart {epoch_sec}` and `mtu 1500` around a VLAN {vlan_id} ICMP echo between {host_a} and {host_b}."
+                    ),
+                    format!(
+                        "config {{\n    capturestart {epoch_sec}\n    mtu 1500\n}}\nhost {host_a} {{ ipv4 {ip_a} mac {mac_a} }}\nhost {host_b} {{ ipv4 {ip_b} mac {mac_b} }}\ncapture {{\n    {host_a} -> {host_b} vlan {vlan_id} icmp echorequest wait {wait_ms}ms\n    {host_b} -> {host_a} vlan {vlan_id} icmp echoreply\n}}"
+                    ),
+                )
+            }
+        }
         3 => {
             let asc = sequence.is_multiple_of(2);
             let (p_start, p_end, dir_word) = if asc {
@@ -3531,10 +3716,10 @@ fn build_v4_text_example(
             };
             (
                 format!(
-                    "Craft a v4.0.0 `sweep` capture (#{sequence}) probing {dir_word} TCP dstport range `{p_start}..{p_end}` and TTL range `5..3` from {host_a} to {host_b}."
+                    "Craft a v4.0.0 direct-range capture (#{sequence}) probing {dir_word} TCP `dstport {p_start}..{p_end}` and UDP `ttl 5..3` (no `sweep {{}}` wrapper) from {host_a} to {host_b}."
                 ),
                 format!(
-                    "host {host_a} {{ ipv4 {ip_a} mac {mac_a} }}\nhost {host_b} {{ ipv4 {ip_b} mac {mac_b} }}\ncompile {{\n    sweep {{\n        {host_a} -> {host_b} tcp syn srcport {port_lo} dstport {p_start}..{p_end} wait {wait_ms}ms\n    }}\n    sweep {{\n        {host_a} -> {host_b} udp srcport {port_lo} dstport {port_hi} ttl 5..3\n    }}\n}}"
+                    "host {host_a} {{ ipv4 {ip_a} mac {mac_a} }}\nhost {host_b} {{ ipv4 {ip_b} mac {mac_b} }}\ncapture {{\n    {host_a} -> {host_b} tcp syn srcport {port_lo} dstport {p_start}..{p_end} wait {wait_ms}ms\n    {host_a} -> {host_b} udp srcport {port_lo} dstport {port_hi} ttl 5..3\n}}"
                 ),
             )
         }
@@ -3542,10 +3727,10 @@ fn build_v4_text_example(
             let count = 2 + (sequence % 3);
             (
                 format!(
-                    "Synthesize a stateful TCP burst (#{sequence}) using v4.0.0 `iterate {count}` (NOT `repeat`) so sequence numbers advance across each packet between {host_a} and {host_b}."
+                    "Synthesize a stateful TCP burst (#{sequence}) using v4.0.0 `iterations {count}` so sequence numbers advance across each packet between {host_a} and {host_b}."
                 ),
                 format!(
-                    "host {host_a} {{ ipv4 {ip_a} mac {mac_a} }}\nhost {host_b} {{ ipv4 {ip_b} mac {mac_b} }}\ncompile {{\n    {host_a} -> {host_b} tcp syn srcport {port_lo} dstport 8080 wait {wait_ms}ms\n    {host_b} -> {host_a} tcp syn ack srcport 8080 dstport {port_lo} wait {wait_ms}ms\n    {host_a} -> {host_b} tcp ack srcport {port_lo} dstport 8080 wait {wait_ms}ms\n    iterate {count} {{\n        {host_a} -> {host_b} tcp psh ack payload \"msg{sequence}\" wait {wait_ms}ms\n    }}\n}}"
+                    "host {host_a} {{ ipv4 {ip_a} mac {mac_a} }}\nhost {host_b} {{ ipv4 {ip_b} mac {mac_b} }}\ncapture {{\n    {host_a} -> {host_b} tcp syn srcport {port_lo} dstport 8080 wait {wait_ms}ms\n    {host_b} -> {host_a} tcp syn ack srcport 8080 dstport {port_lo} wait {wait_ms}ms\n    {host_a} -> {host_b} tcp ack srcport {port_lo} dstport 8080 wait {wait_ms}ms\n    iterations {count} {{\n        {host_a} -> {host_b} tcp psh ack payload \"msg{sequence}\" wait {wait_ms}ms\n    }}\n}}"
                 ),
             )
         }
@@ -3553,127 +3738,153 @@ fn build_v4_text_example(
             let count = 2 + (sequence % 3);
             (
                 format!(
-                    "Emit {count} exact byte-identical UDP keepalive copies (#{sequence}) using v4.0.0 `repeat {count}` with `{wait_ms}ms` spacing between {host_a} and {host_b}."
+                    "Emit {count} exact byte-identical UDP keepalive copies (#{sequence}) using v4.0.0 `copies {count}` with `{wait_ms}ms` spacing between {host_a} and {host_b}."
                 ),
                 format!(
-                    "config {{ randomseed {seed} }}\nhost {host_a} {{ ipv4 {ip_a} mac {mac_a} }}\nhost {host_b} {{ ipv4 {ip_b} mac {mac_b} }}\ncompile {{\n    repeat {count} {{\n        {host_a} -> {host_b} udp srcport {port_lo} dstport {port_hi} payload \"hb{sequence}\" wait {wait_ms}ms\n    }}\n}}"
+                    "config {{ random {{ seed {seed} }} }}\nhost {host_a} {{ ipv4 {ip_a} mac {mac_a} }}\nhost {host_b} {{ ipv4 {ip_b} mac {mac_b} }}\ncapture {{\n    copies {count} {{\n        {host_a} -> {host_b} udp srcport {port_lo} dstport {port_hi} payload \"hb{sequence}\" wait {wait_ms}ms\n    }}\n}}"
                 ),
             )
         }
         6 => (
             format!(
-                "Write a `typing static` v4.0.0 .frasm program (#{sequence}) defining a flow covering all 14 parameter types (`host`, `ip`, `ipv4`, `ipv6`, `cidr`, `netmask`, `mac`, `port`, `vlan`, `time`, `int`, `text`, `hex`, `oid`)."
+                "Write a `typing explicit` v4.0.0 .frasm program (#{sequence}) defining a flow covering all 15 parameter types (`host`, `protocol`, `ip`, `ipv4`, `ipv6`, `cidr`, `netmask`, `mac`, `port`, `vlan`, `duration`, `int`, `string`, `hex` with bare quoted hex, and `oid`)."
             ),
             format!(
-                "config {{\n    typing static\n}}\nhost {host_a} {{ ipv4 {ip_a} mac {mac_a} }}\nhost {host_b} {{ ipv4 {ip_b} mac {mac_b} }}\nflow typed{sequence}(host a, host b, ip anyip, ipv4 v4, ipv6 v6, cidr pfx, netmask mask, mac hw, port p, vlan v, time t, int n, text txt, hex raw, oid obj) {{\n    a -> b tcp syn srcport p dstport p win n vlan v wait t\n    a -> b udp payload txt\n    a -> b udp hexpayload raw\n    a -> b arp spa v4 sha hw\n    a -> b snmp2 get oid obj\n}}\ncompile {{\n    typed{sequence}({host_a}, {host_b}, {ip_a}, {ip_b}, {ip6_a}, 10.{subnet_octet}.0.0/24, 255.255.255.0, {mac_a}, {port_lo}, {vlan_id}, {wait_ms}ms, 4096, \"ok{sequence}\", hex \"deadbeef\", 1.3.6.1.2.1.1.1.0)\n}}"
+                "config {{\n    typing explicit\n}}\nhost {host_a} {{ ipv4 {ip_a} mac {mac_a} }}\nhost {host_b} {{ ipv4 {ip_b} mac {mac_b} }}\nflow typed{sequence}(host a, host b, protocol proto, ip anyip, ipv4 v4, ipv6 v6, cidr pfx, netmask mask, mac hw, port p, vlan v, duration t, int n, string txt, hex raw, oid obj) {{\n    a -> b proto wait t\n    a -> b tcp syn srcport p dstport p win n vlan v\n    a -> b udp payload txt\n    a -> b udp hexpayload raw\n    a -> b arp spa v4 sha hw\n    a -> b snmp2 get oid obj\n    a -> b bgp update prefix pfx\n}}\ncapture {{\n    typed{sequence}({host_a}, {host_b}, icmp, {ip_a}, {ip_b}, {ip6_a}, 10.{subnet_octet}.0.0/24, 255.255.255.0, {mac_a}, {port_lo}, {vlan_id}, {wait_ms}ms, 4096, \"ok{sequence}\", \"deadbeef\", 1.3.6.1.2.1.1.1.0)\n}}"
             ),
         ),
         7 => (
             format!(
-                "Model two IPv4 hosts (#{sequence}) behind one shared L2 gateway MAC using v4.0.0 `mac random` on {host_a} and `mac {host_a}` aliasing on {host_b}."
+                "Model two IPv4 hosts (#{sequence}) behind one shared L2 gateway MAC using v4.0.0 `ip random 10.{subnet_octet}.0.0/24`, `mac random` on {host_a}, and `mac {host_a}` aliasing on {host_b}."
             ),
             format!(
-                "config {{ randomseed {seed} }}\nhost {host_a} {{ ipv4 {ip_a} mac random }}\nhost {host_b} {{ ipv4 {ip_b} mac {host_a} }}\ncompile {{\n    {host_a} -> {host_b} icmp echorequest wait {wait_ms}ms\n    {host_b} -> {host_a} icmp echoreply\n}}"
+                "config {{ random {{ seed {seed} }} }}\nhost {host_a} {{ ip random 10.{subnet_octet}.0.0/24 mac random }}\nhost {host_b} {{ ip random 10.{subnet_octet}.0.0/24 mac {host_a} }}\ncapture {{\n    {host_a} -> {host_b} icmp echorequest wait {wait_ms}ms\n    {host_b} -> {host_a} icmp echoreply\n}}"
             ),
         ),
         8 => {
-            let (mod_name, body, dual) = match sequence % 5 {
+            let (desc, body) = match sequence % 5 {
                 0 => (
-                    "tcp",
+                    "TCP handshake, data, `tcpreset`, and close",
                     format!(
-                        "tcphandshake({host_a}, {host_b}, {port_lo}, 443)\n    tcpsend({host_a}, {host_b}, {port_lo}, 443, \"ping{sequence}\")\n    tcpclose({host_a}, {host_b}, {port_lo}, 443)"
+                        "tcphandshake({host_a}, {host_b}, {port_lo}, 443)\n    tcpsend({host_a}, {host_b}, {port_lo}, 443, \"ping{sequence}\")\n    tcpreset({host_a}, {host_b}, {port_lo}, 443)\n    tcpclose({host_a}, {host_b}, {port_lo}, 443)"
                     ),
-                    false,
                 ),
                 1 => (
-                    "sctp",
+                    "SCTP 4-way handshake and shutdown",
                     format!(
                         "sctphandshake({host_a}, {host_b}, 2905, 3868)\n    sctpclose({host_a}, {host_b}, 2905, 3868)"
                     ),
-                    false,
                 ),
                 2 => (
-                    "tls",
+                    "TLS 1.3 handshake",
                     format!("tlshandshake({host_a}, {host_b}, {port_lo}, 8443, \"{domain}\")"),
-                    false,
                 ),
                 3 => (
-                    "ssh",
+                    "SSH-2.0 handshake",
                     format!("sshhandshake({host_a}, {host_b}, {port_lo}, 22)"),
-                    false,
                 ),
                 _ => (
-                    "quic",
+                    "QUIC v1 handshake",
                     format!("quichandshake({host_a}, {host_b}, {port_lo}, 443, \"{domain}\")"),
-                    false,
                 ),
             };
-            let _ = dual;
             (
                 format!(
-                    "Use the embedded v4.0.0 stdlib module `use {mod_name}` (#{sequence}) to synthesize a session between {host_a} and {host_b}."
+                    "Use the automatic v4.0.0 prelude (no `use` statement) for a {desc} (#{sequence}) between {host_a} and {host_b}."
                 ),
                 format!(
-                    "config {{ use {mod_name} }}\nhost {host_a} {{ ipv4 {ip_a} mac {mac_a} }}\nhost {host_b} {{ ipv4 {ip_b} mac {mac_b} }}\ncompile {{\n    {body}\n}}"
+                    "host {host_a} {{ ipv4 {ip_a} mac {mac_a} }}\nhost {host_b} {{ ipv4 {ip_b} mac {mac_b} }}\ncapture {{\n    {body}\n}}"
                 ),
             )
         }
         9 => match sequence % 5 {
             0 => (
                 format!(
-                    "Use `use arp` (`arpresolve`) (#{sequence}) between IPv4 hosts {host_a} and {host_b}."
+                    "Use automatic prelude flow `arpresolve` (#{sequence}) between IPv4 hosts {host_a} and {host_b} (no `use` statement)."
                 ),
                 format!(
-                    "config {{ use arp }}\nhost {host_a} {{ ipv4 {ip_a} mac {mac_a} }}\nhost {host_b} {{ ipv4 {ip_b} mac {mac_b} }}\ncompile {{\n    arpresolve({host_a}, {host_b})\n}}"
+                    "host {host_a} {{ ipv4 {ip_a} mac {mac_a} }}\nhost {host_b} {{ ipv4 {ip_b} mac {mac_b} }}\ncapture {{\n    arpresolve({host_a}, {host_b})\n}}"
                 ),
             ),
             1 => (
                 format!(
-                    "Use `use ndp` (`ndpresolve`) (#{sequence}) between IPv6 hosts {host_a} and {host_b}."
+                    "Use automatic prelude flow `ndpresolve` (#{sequence}) between IPv6 hosts {host_a} and {host_b} (no `use` statement)."
                 ),
                 format!(
-                    "config {{ use ndp }}\nhost {host_a} {{ ipv6 {ip6_a} mac {mac_a} }}\nhost {host_b} {{ ipv6 {ip6_b} mac {mac_b} }}\ncompile {{\n    ndpresolve({host_a}, {host_b})\n}}"
+                    "host {host_a} {{ ipv6 {ip6_a} mac {mac_a} }}\nhost {host_b} {{ ipv6 {ip6_b} mac {mac_b} }}\ncapture {{\n    ndpresolve({host_a}, {host_b})\n}}"
                 ),
             ),
             2 => (
                 format!(
-                    "Use `use icmp` (`ping4` and `ping6`) (#{sequence}) between dual-stack peers."
+                    "Use the unified dual-stack prelude flow `ping` (#{sequence}) for both IPv4 and IPv6 peers (replacing `ping4`/`ping6`)."
                 ),
                 format!(
-                    "config {{ use icmp }}\nhost {host_a} {{ ipv4 {ip_a} mac {mac_a} }}\nhost {host_b} {{ ipv4 {ip_b} mac {mac_b} }}\nhost v6a_{sequence} {{ ipv6 {ip6_a} }}\nhost v6b_{sequence} {{ ipv6 {ip6_b} }}\ncompile {{\n    ping4({host_a}, {host_b})\n    ping6(v6a_{sequence}, v6b_{sequence})\n}}"
+                    "host {host_a} {{ ipv4 {ip_a} mac {mac_a} }}\nhost {host_b} {{ ipv4 {ip_b} mac {mac_b} }}\nhost v6a_{sequence} {{ ipv6 {ip6_a} }}\nhost v6b_{sequence} {{ ipv6 {ip6_b} }}\ncapture {{\n    ping({host_a}, {host_b})\n    ping(v6a_{sequence}, v6b_{sequence})\n}}"
                 ),
             ),
             3 => (
                 format!(
-                    "Use `use dhcp` (`dhcpdora` and `dhcpsarr`) (#{sequence}) for IPv4 and IPv6 lease setup."
+                    "Use automatic prelude flows `dhcpdora` and `dhcpsarr` (#{sequence}) for IPv4 and IPv6 lease setup."
                 ),
                 format!(
-                    "config {{ use dhcp }}\nhost {host_a} {{ ipv4 {ip_a} mac {mac_a} }}\nhost {host_b} {{ ipv4 {ip_b} mac {mac_b} }}\nhost d6a_{sequence} {{ ipv6 {ip6_a} }}\nhost d6b_{sequence} {{ ipv6 {ip6_b} }}\ncompile {{\n    dhcpdora({host_a}, {host_b}, {ip_b}, 255.255.255.0)\n    dhcpsarr(d6a_{sequence}, d6b_{sequence}, {ip6_b})\n}}"
+                    "host {host_a} {{ ipv4 {ip_a} mac {mac_a} }}\nhost {host_b} {{ ipv4 {ip_b} mac {mac_b} }}\nhost d6a_{sequence} {{ ipv6 {ip6_a} }}\nhost d6b_{sequence} {{ ipv6 {ip6_b} }}\ncapture {{\n    dhcpdora({host_a}, {host_b}, {ip_b}, 255.255.255.0)\n    dhcpsarr(d6a_{sequence}, d6b_{sequence}, {ip6_b})\n}}"
                 ),
             ),
             _ => (
                 format!(
-                    "Use `use dns` (`dnslookup4` and `dnslookup6`) (#{sequence}) to resolve `{domain}`."
+                    "Use automatic prelude flows `dnslookup4` and `dnslookup6` (#{sequence}) to resolve `{domain}`."
                 ),
                 format!(
-                    "config {{ use dns }}\nhost {host_a} {{ ipv4 {ip_a} mac {mac_a} }}\nhost {host_b} {{ ipv4 {ip_b} mac {mac_b} }}\nhost n6a_{sequence} {{ ipv6 {ip6_a} }}\nhost n6b_{sequence} {{ ipv6 {ip6_b} }}\ncompile {{\n    dnslookup4({host_a}, {host_b}, \"{domain}\", {ip_b})\n    dnslookup6(n6a_{sequence}, n6b_{sequence}, \"{domain}\", {ip6_b})\n}}"
+                    "host {host_a} {{ ipv4 {ip_a} mac {mac_a} }}\nhost {host_b} {{ ipv4 {ip_b} mac {mac_b} }}\nhost n6a_{sequence} {{ ipv6 {ip6_a} }}\nhost n6b_{sequence} {{ ipv6 {ip6_b} }}\ncapture {{\n    dnslookup4({host_a}, {host_b}, \"{domain}\", {ip_b})\n    dnslookup6(n6a_{sequence}, n6b_{sequence}, \"{domain}\", {ip6_b})\n}}"
                 ),
             ),
         },
         10 => (
             format!(
-                "Load all 16 embedded flows with `use std` (#{sequence}) and combine `ping4`, `dnslookup4`, and `tcphandshake` between {host_a} and {host_b} with deterministic `randomseed {seed}`."
+                "Write a v4.0.0 0-argument flow `beacon{sequence}()` (#{sequence}) that references global hosts {host_a} and {host_b} directly inside `capture {{}}`."
             ),
             format!(
-                "config {{\n    use std\n    randomseed {seed}\n}}\nhost {host_a} {{ ipv4 {ip_a} mac {mac_a} }}\nhost {host_b} {{ ipv4 {ip_b} mac {mac_b} }}\ncompile {{\n    ping4({host_a}, {host_b})\n    dnslookup4({host_a}, {host_b}, \"{domain}\", {ip_b})\n    tcphandshake({host_a}, {host_b}, {port_lo}, 443)\n}}"
+                "host {host_a} {{ ipv4 {ip_a} mac {mac_a} }}\nhost {host_b} {{ ipv4 {ip_b} mac {mac_b} }}\nflow beacon{sequence}() {{\n    {host_a} -> {host_b} icmp echorequest wait {wait_ms}ms\n    {host_b} -> {host_a} icmp echoreply\n}}\ncapture {{\n    beacon{sequence}()\n}}"
+            ),
+        ),
+        11 => (
+            format!(
+                "Combine automatic prelude flows `tcphandshake`, `ping`, and `tcpreset` (#{sequence}) with standalone `wait` statements using `h` and `d` duration units."
+            ),
+            format!(
+                "config {{ random {{ seed {seed} }} }}\nhost {host_a} {{ ipv4 {ip_a} mac {mac_a} }}\nhost {host_b} {{ ipv4 {ip_b} mac {mac_b} }}\ncapture {{\n    tcphandshake({host_a}, {host_b}, {port_lo}, 443)\n    wait 1h\n    ping({host_a}, {host_b})\n    wait 2d\n    tcpreset({host_a}, {host_b}, {port_lo}, 443)\n}}"
+            ),
+        ),
+        12 => (
+            format!(
+                "Author a standalone v4.0.0 .frasm script (#{sequence}) ready for `frameassembly reverse -c --save-key lab.key` (and later `--key lab.key`) or `config {{ modules {{ common }} }}` multi-file refactoring, using automatic prelude flows (`arpresolve`, `tcphandshake`, `tcpreset`) and unquoted BGP CIDR `10.{subnet_octet}.0.0/24`."
+            ),
+            format!(
+                "config {{\n    random {{ seed {seed} }}\n    mtu 1500\n}}\nhost {host_a} {{ ipv4 {ip_a} mac {mac_a} }}\nhost {host_b} {{ ipv4 {ip_b} mac {mac_b} }}\ncapture {{\n    arpresolve({host_a}, {host_b})\n    {host_a} -> {host_b} bgp update prefix 10.{subnet_octet}.0.0/24 wait {wait_ms}ms\n    tcphandshake({host_a}, {host_b}, {port_lo}, 179)\n    tcpreset({host_a}, {host_b}, {port_lo}, 179)\n}}"
+            ),
+        ),
+        13 => (
+            format!(
+                "Define a typed flow accepting an `ip` range `10.{subnet_octet}.0.1..10.{subnet_octet}.0.3` (#{sequence}) to emit ARP requests across sequential target addresses between {host_a} and {host_b}."
+            ),
+            format!(
+                "config {{ typing explicit }}\nhost {host_a} {{ ipv4 {ip_a} mac {mac_a} }}\nhost {host_b} {{ ipv4 {ip_b} mac {mac_b} }}\nflow sweeparp{sequence}(host src, host dst, ip target) {{\n    src -> dst arp spa target wait {wait_ms}ms\n}}\ncapture {{\n    sweeparp{sequence}({host_a}, {host_b}, 10.{subnet_octet}.0.1..10.{subnet_octet}.0.3)\n}}"
+            ),
+        ),
+        14 => (
+            format!(
+                "Write a `typing explicit` v4.0.0 flow (#{sequence}) parameterized by `protocol p` and invoke it for both `icmp` and `tcp` between {host_a} and {host_b}."
+            ),
+            format!(
+                "config {{ typing explicit }}\nhost {host_a} {{ ipv4 {ip_a} mac {mac_a} }}\nhost {host_b} {{ ipv4 {ip_b} mac {mac_b} }}\nflow probeproto{sequence}(host c, host s, protocol p) {{\n    c -> s p wait {wait_ms}ms\n}}\ncapture {{\n    probeproto{sequence}({host_a}, {host_b}, icmp)\n    probeproto{sequence}({host_a}, {host_b}, tcp)\n}}"
             ),
         ),
         _ => (
             format!(
-                "Author a standalone v4.0.0 .frasm script (#{sequence}) ready for `frameassembly reverse -c --save-key lab.key` (and later `--key lab.key`) or multi-file `import \"common.frasm\"` refactoring, using `use std` and unquoted BGP CIDR `10.{subnet_octet}.0.0/24`."
+                "Use default coherent LAN random pools (`ip random` on `10.0.0.0/24` and `ipv6 random` on `fd00::/64`) with `defaults {{ srcport 49152 }}`, unified `ping`, and `tcphandshake` (#{sequence})."
             ),
             format!(
-                "config {{\n    use std\n    randomseed {seed}\n    maxmtu 1500\n}}\nhost {host_a} {{ ipv4 {ip_a} mac {mac_a} }}\nhost {host_b} {{ ipv4 {ip_b} mac {mac_b} }}\ncompile {{\n    arpresolve({host_a}, {host_b})\n    {host_a} -> {host_b} bgp update prefix 10.{subnet_octet}.0.0/24 wait {wait_ms}ms\n    tcphandshake({host_a}, {host_b}, {port_lo}, 179)\n}}"
+                "config {{\n    random {{ seed {seed} }}\n    defaults {{ srcport 49152 }}\n}}\nhost {host_a} {{ ip random mac random }}\nhost {host_b} {{ ip random mac random }}\nhost v6a_{sequence} {{ ipv6 random }}\nhost v6b_{sequence} {{ ipv6 random }}\ncapture {{\n    ping({host_a}, {host_b})\n    ping(v6a_{sequence}, v6b_{sequence})\n    tcphandshake({host_a}, {host_b}, 49152, 443)\n}}"
             ),
         ),
     }
@@ -4107,14 +4318,14 @@ fn build_dpo_pair(
     let txid = 0x3000u16.wrapping_add((sequence * 7) as u16);
     let wait_ms = 1 + (sequence % 30);
 
-    match (sequence / 2) % 21 {
+    match (sequence / 2) % 24 {
         0 => (
             "uppercase_keywords".to_string(),
             format!(
-                "host {host_a} {{ ip {ip_a} }}\nhost {host_b} {{ ip {ip_b} }}\ncompile {{\n    {host_a} -> {host_b} tcp syn dstport {port}\n}}"
+                "host {host_a} {{ ip {ip_a} }}\nhost {host_b} {{ ip {ip_b} }}\ncapture {{\n    {host_a} -> {host_b} tcp syn dstport {port}\n}}"
             ),
             format!(
-                "HOST {host_a} {{ ip {ip_a} }}\nHOST {host_b} {{ ip {ip_b} }}\nCOMPILE {{\n    {host_a} -> {host_b} TCP SYN dstport {port}\n}}"
+                "HOST {host_a} {{ ip {ip_a} }}\nHOST {host_b} {{ ip {ip_b} }}\nCAPTURE {{\n    {host_a} -> {host_b} TCP SYN dstport {port}\n}}"
             ),
             format!(
                 "Fix the uppercase keywords in this .frasm program between {host_a} ({ip_a}) and {host_b} ({ip_b})."
@@ -4123,15 +4334,15 @@ fn build_dpo_pair(
         1 => (
             "snake_or_kebab_builtins".to_string(),
             format!(
-                "host {host_a} {{ ip {ip_a} }}\nhost {host_b} {{ ip {ip_b} }}\ncompile {{\n    {host_a} -> {host_b} qinq {vlan_id} innervlan {inner_vlan} icmp echorequest\n}}"
+                "host {host_a} {{ ip {ip_a} }}\nhost {host_b} {{ ip {ip_b} }}\ncapture {{\n    {host_a} -> {host_b} qinq {vlan_id} innervlan {inner_vlan} icmp echorequest\n}}"
             ),
             if sequence.is_multiple_of(2) {
                 format!(
-                    "host {host_a} {{ ip {ip_a} }}\nhost {host_b} {{ ip {ip_b} }}\ncompile {{\n    {host_a} -> {host_b} qinq {vlan_id} inner_vlan {inner_vlan} icmp echo_request\n}}"
+                    "host {host_a} {{ ip {ip_a} }}\nhost {host_b} {{ ip {ip_b} }}\ncapture {{\n    {host_a} -> {host_b} qinq {vlan_id} inner_vlan {inner_vlan} icmp echo_request\n}}"
                 )
             } else {
                 format!(
-                    "host {host_a} {{ ip {ip_a} }}\nhost {host_b} {{ ip {ip_b} }}\ncompile {{\n    {host_a} -> {host_b} qinq {vlan_id} inner-vlan {inner_vlan} icmp echo-request\n}}"
+                    "host {host_a} {{ ip {ip_a} }}\nhost {host_b} {{ ip {ip_b} }}\ncapture {{\n    {host_a} -> {host_b} qinq {vlan_id} inner-vlan {inner_vlan} icmp echo-request\n}}"
                 )
             },
             format!(
@@ -4139,13 +4350,13 @@ fn build_dpo_pair(
             ),
         ),
         2 => (
-            "loop_instead_of_repeat".to_string(),
+            "loop_instead_of_iterations".to_string(),
             format!(
-                "host {host_a} {{ ip {ip_a} }}\nhost {host_b} {{ ip {ip_b} }}\ncompile {{\n    repeat {} {{\n        {host_a} -> {host_b} icmp echorequest wait {wait_ms}ms\n    }}\n}}",
+                "host {host_a} {{ ip {ip_a} }}\nhost {host_b} {{ ip {ip_b} }}\ncapture {{\n    iterations {} {{\n        {host_a} -> {host_b} icmp echorequest wait {wait_ms}ms\n    }}\n}}",
                 2 + (sequence % 5)
             ),
             format!(
-                "host {host_a} {{ ip {ip_a} }}\nhost {host_b} {{ ip {ip_b} }}\ncompile {{\n    loop {} {{\n        {host_a} -> {host_b} icmp echorequest wait {wait_ms}ms\n    }}\n}}",
+                "host {host_a} {{ ip {ip_a} }}\nhost {host_b} {{ ip {ip_b} }}\ncapture {{\n    loop {} {{\n        {host_a} -> {host_b} icmp echorequest wait {wait_ms}ms\n    }}\n}}",
                 2 + (sequence % 5)
             ),
             format!(
@@ -4155,15 +4366,15 @@ fn build_dpo_pair(
         3 => (
             "foreign_comments".to_string(),
             format!(
-                "// probe traffic\nhost {host_a} {{ ip {ip_a} }}\nhost {host_b} {{ ip {ip_b} }}\ncompile {{\n    {host_a} -> {host_b} dns query txid 0x{txid:04x} qname \"{domain}\"\n}}"
+                "// probe traffic\nhost {host_a} {{ ip {ip_a} }}\nhost {host_b} {{ ip {ip_b} }}\ncapture {{\n    {host_a} -> {host_b} dns query txid 0x{txid:04x} qname \"{domain}\"\n}}"
             ),
             if sequence.is_multiple_of(2) {
                 format!(
-                    "# probe traffic\nhost {host_a} {{ ip {ip_a} }}\nhost {host_b} {{ ip {ip_b} }}\ncompile {{\n    {host_a} -> {host_b} dns query txid 0x{txid:04x} qname \"{domain}\"\n}}"
+                    "# probe traffic\nhost {host_a} {{ ip {ip_a} }}\nhost {host_b} {{ ip {ip_b} }}\ncapture {{\n    {host_a} -> {host_b} dns query txid 0x{txid:04x} qname \"{domain}\"\n}}"
                 )
             } else {
                 format!(
-                    "; probe traffic\nhost {host_a} {{ ip {ip_a} }}\nhost {host_b} {{ ip {ip_b} }}\ncompile {{\n    {host_a} -> {host_b} dns query txid 0x{txid:04x} qname \"{domain}\"\n}}"
+                    "; probe traffic\nhost {host_a} {{ ip {ip_a} }}\nhost {host_b} {{ ip {ip_b} }}\ncapture {{\n    {host_a} -> {host_b} dns query txid 0x{txid:04x} qname \"{domain}\"\n}}"
                 )
             },
             format!("Convert the invalid comment syntax in this .frasm DNS query for {domain}."),
@@ -4171,79 +4382,79 @@ fn build_dpo_pair(
         4 => (
             "assignment_punctuation".to_string(),
             format!(
-                "host {host_a} {{ ip {ip_a} }}\nhost {host_b} {{ ip {ip_b} }}\ncompile {{\n    {host_a} -> {host_b} tcp syn dstport {port} ttl 64\n}}"
+                "host {host_a} {{ ip {ip_a} }}\nhost {host_b} {{ ip {ip_b} }}\ncapture {{\n    {host_a} -> {host_b} tcp syn dstport {port} ttl 64\n}}"
             ),
             format!(
-                "host {host_a} {{ ip = {ip_a} }}\nhost {host_b} {{ ip = {ip_b} }}\ncompile {{\n    {host_a} -> {host_b} tcp syn dstport = {port} ttl = 64;\n}}"
+                "host {host_a} {{ ip = {ip_a} }}\nhost {host_b} {{ ip = {ip_b} }}\ncapture {{\n    {host_a} -> {host_b} tcp syn dstport = {port} ttl = 64;\n}}"
             ),
             format!("Remove invalid assignment punctuation for {host_a} ({ip_a}) port {port}."),
         ),
         5 => (
             "single_quotes".to_string(),
             format!(
-                "host {host_a} {{ ip {ip_a} }}\nhost {host_b} {{ ip {ip_b} }}\ncompile {{\n    {host_a} -> {host_b} http get uri \"{path}\" hosthdr \"web.{domain}\"\n}}"
+                "host {host_a} {{ ip {ip_a} }}\nhost {host_b} {{ ip {ip_b} }}\ncapture {{\n    {host_a} -> {host_b} http get uri \"{path}\" hosthdr \"web.{domain}\"\n}}"
             ),
             format!(
-                "host {host_a} {{ ip {ip_a} }}\nhost {host_b} {{ ip {ip_b} }}\ncompile {{\n    {host_a} -> {host_b} http get uri '{path}' hosthdr 'web.{domain}'\n}}"
+                "host {host_a} {{ ip {ip_a} }}\nhost {host_b} {{ ip {ip_b} }}\ncapture {{\n    {host_a} -> {host_b} http get uri '{path}' hosthdr 'web.{domain}'\n}}"
             ),
             format!("Fix the single-quoted HTTP strings targeting web.{domain} ({ip_b})."),
         ),
         6 => (
             "unparameterized_flow".to_string(),
             format!(
-                "host {host_a} {{ ip {ip_a} }}\nhost {host_b} {{ ip {ip_b} }}\nflow ping_flow(a, b) {{\n    a -> b icmp echorequest\n}}\ncompile {{\n    ping_flow({host_a}, {host_b})\n}}"
+                "host {host_a} {{ ip {ip_a} }}\nhost {host_b} {{ ip {ip_b} }}\nflow ping_flow(a, b) {{\n    a -> b icmp echorequest\n}}\ncapture {{\n    ping_flow({host_a}, {host_b})\n}}"
             ),
             format!(
-                "host {host_a} {{ ip {ip_a} }}\nhost {host_b} {{ ip {ip_b} }}\nflow ping_flow {{\n    {host_a} -> {host_b} icmp echorequest\n}}\ncompile {{\n    ping_flow\n}}"
+                "host {host_a} {{ ip {ip_a} }}\nhost {host_b} {{ ip {ip_b} }}\nflow ping_flow {{\n    {host_a} -> {host_b} icmp echorequest\n}}\ncapture {{\n    ping_flow\n}}"
             ),
             format!("Add the required flow() parameter list for {host_a} -> {host_b} ({ip_a})."),
         ),
         7 => (
-            "missing_compile".to_string(),
+            "missing_capture".to_string(),
             format!(
-                "host {host_a} {{ ip {ip_a} }}\nhost {host_b} {{ ip {ip_b} }}\nflow check_flow(a, b) {{\n    a -> b udp dstport {port}\n}}\ncompile {{\n    check_flow({host_a}, {host_b})\n}}"
+                "host {host_a} {{ ip {ip_a} }}\nhost {host_b} {{ ip {ip_b} }}\nflow check_flow(a, b) {{\n    a -> b udp dstport {port}\n}}\ncapture {{\n    check_flow({host_a}, {host_b})\n}}"
             ),
             format!(
                 "host {host_a} {{ ip {ip_a} }}\nhost {host_b} {{ ip {ip_b} }}\nflow check_flow(a, b) {{\n    a -> b udp dstport {port}\n}}"
             ),
-            format!("Add the missing compile block invoking check_flow({host_a}, {host_b})."),
+            format!("Add the missing capture block invoking check_flow({host_a}, {host_b})."),
         ),
         8 => (
             "modifier_typos".to_string(),
             format!(
-                "host {host_a} {{ ip {ip_a} }}\nhost {host_b} {{ ip {ip_b} }}\ncompile {{\n    {host_a} -> {host_b} tcp syn srcport {} dstport {port} ttl 64\n}}",
-                40000 + (sequence % 10000)
+                "host {host_a} {{ ip {ip_a} }}\nhost {host_b} {{ ip {ip_b} }}\ncapture {{\n    {host_a} -> {host_b} tcp syn srcport {} dstport {port} ttl 64\n}}",
+                49152 + (sequence % 10000)
             ),
             format!(
-                "host {host_a} {{ ip {ip_a} }}\nhost {host_b} {{ ip {ip_b} }}\ncompile {{\n    {host_a} -> {host_b} tcp syn sport {} dport {port} ttl 64\n}}",
-                40000 + (sequence % 10000)
+                "host {host_a} {{ ip {ip_a} }}\nhost {host_b} {{ ip {ip_b} }}\ncapture {{\n    {host_a} -> {host_b} tcp syn sport {} dport {port} ttl 64\n}}",
+                49152 + (sequence % 10000)
             ),
             format!("Fix the invalid modifier names (sport/dport) targeting {ip_b}:{port}."),
         ),
         9 => (
             "cross_protocol_modifiers".to_string(),
             format!(
-                "host {host_a} {{ ip {ip_a} }}\nhost {host_b} {{ ip {ip_b} }}\ncompile {{\n    {host_a} -> {host_b} udp dstport {port}\n}}"
+                "host {host_a} {{ ip {ip_a} }}\nhost {host_b} {{ ip {ip_b} }}\ncapture {{\n    {host_a} -> {host_b} udp dstport {port}\n}}"
             ),
             format!(
-                "host {host_a} {{ ip {ip_a} }}\nhost {host_b} {{ ip {ip_b} }}\ncompile {{\n    {host_a} -> {host_b} udp syn dstport {port}\n}}"
+                "host {host_a} {{ ip {ip_a} }}\nhost {host_b} {{ ip {ip_b} }}\ncapture {{\n    {host_a} -> {host_b} udp syn dstport {port}\n}}"
             ),
             format!("Remove the TCP-only modifier from this UDP statement to {ip_b}:{port}."),
         ),
         10 => (
             "mixed_address_families".to_string(),
             format!(
-                "host {host_a} {{ ip {ip_a} }}\nhost {host_b} {{ ip {ip_b} }}\ncompile {{\n    {host_a} -> {host_b} icmp echorequest\n}}"
+                "host {host_a} {{ ip {ip_a} }}\nhost {host_b} {{ ip {ip_b} }}\ncapture {{\n    {host_a} -> {host_b} icmp echorequest\n}}"
             ),
             match sequence % 3 {
                 0 => format!(
-                    "host {host_a} {{ ip {ip_a} }}\nhost {host_b} {{ ip {ip6_b} }}\ncompile {{\n    {host_a} -> {host_b} icmp echorequest\n}}"
+                    "host {host_a} {{ ip {ip_a} }}\nhost {host_b} {{ ip {ip6_b} }}\ncapture {{\n    {host_a} -> {host_b} icmp echorequest\n}}"
                 ),
                 1 => format!(
-                    "host {host_a} {{ ip {ip6_a} }}\nhost {host_b} {{ ip {ip6_b} }}\ncompile {{\n    {host_a} -> {host_b} igmp query\n}}"
+                    "host {host_a} {{ ip {ip6_a} }}\nhost {host_b} {{ ip {ip6_b} }}\ncapture {{\n    {host_a} -> {host_b} igmp query\n}}"
                 ),
                 _ => format!(
-                    "host {host_a} {{ ip {ip_a} }}\nhost {host_b} {{ ip {ip_b} }}\ncompile {{\n    {host_a} -> {host_b} ndp neighborsolicit\n}}"
+                    "host {host_a} {{ ip {ip_a} }}\nhost {host_b} {{ ip {ip_b} }}\ncapture {{\n    {host_a} -> {host_b} ndp neighborsolicit\n}}"
                 ),
             },
             format!("Fix the address-family/layer mismatch between {host_a} and {host_b}."),
@@ -4251,10 +4462,10 @@ fn build_dpo_pair(
         11 => (
             "out_of_range_numeric".to_string(),
             format!(
-                "host {host_a} {{ ip {ip_a} }}\nhost {host_b} {{ ip {ip_b} }}\ncompile {{\n    {host_a} -> {host_b} vlan {vlan_id} dscp 46 dstport {port} udp\n}}"
+                "host {host_a} {{ ip {ip_a} }}\nhost {host_b} {{ ip {ip_b} }}\ncapture {{\n    {host_a} -> {host_b} vlan {vlan_id} dscp 46 dstport {port} udp\n}}"
             ),
             format!(
-                "host {host_a} {{ ip {ip_a} }}\nhost {host_b} {{ ip {ip_b} }}\ncompile {{\n    {host_a} -> {host_b} vlan {} udp\n}}",
+                "host {host_a} {{ ip {ip_a} }}\nhost {host_b} {{ ip {ip_b} }}\ncapture {{\n    {host_a} -> {host_b} vlan {} udp\n}}",
                 4096 + (sequence % 900)
             ),
             format!("Fix the out-of-range numeric VLAN ID on {host_a} -> {host_b}."),
@@ -4262,12 +4473,12 @@ fn build_dpo_pair(
         12 => (
             "snmp_version_violations".to_string(),
             format!(
-                "host {host_a} {{ ip {ip_a} }}\nhost {host_b} {{ ip {ip_b} }}\ncompile {{\n    {host_a} -> {host_b} snmp3 trap user \"netmon{}\" engineid \"80001f8880{:06x}\" auth sha256 \"AuthPass1234\" priv aes \"PrivPass1234\" oid 1.3.6.1.6.3.1.1.5.3\n}}",
+                "host {host_a} {{ ip {ip_a} }}\nhost {host_b} {{ ip {ip_b} }}\ncapture {{\n    {host_a} -> {host_b} snmp3 trap user \"netmon{}\" engineid \"80001f8880{:06x}\" auth sha256 \"AuthPass1234\" priv aes \"PrivPass1234\" oid 1.3.6.1.6.3.1.1.5.3\n}}",
                 sequence % 90,
                 sequence & 0xFF_FFFF
             ),
             format!(
-                "host {host_a} {{ ip {ip_a} }}\nhost {host_b} {{ ip {ip_b} }}\ncompile {{\n    {host_a} -> {host_b} snmp3 trap community \"public{}\" oid 1.3.6.1.6.3.1.1.5.3\n}}",
+                "host {host_a} {{ ip {ip_a} }}\nhost {host_b} {{ ip {ip_b} }}\ncapture {{\n    {host_a} -> {host_b} snmp3 trap community \"public{}\" oid 1.3.6.1.6.3.1.1.5.3\n}}",
                 sequence % 90
             ),
             format!("Resolve the SNMPv3 community/USM mismatch on {ip_a} -> {ip_b}."),
@@ -4275,7 +4486,7 @@ fn build_dpo_pair(
         13 => (
             "foreign_fasm".to_string(),
             format!(
-                "host {host_a} {{ ip {ip_a} mac {mac_a} }}\nhost {host_b} {{ ip {ip_b} mac {mac_b} }}\ncompile {{\n    {host_a} -> {host_b} icmp echorequest comment \"replacement for foreign .fasm\"\n}}"
+                "host {host_a} {{ ip {ip_a} mac {mac_a} }}\nhost {host_b} {{ ip {ip_b} mac {mac_b} }}\ncapture {{\n    {host_a} -> {host_b} icmp echorequest comment \"replacement for foreign .fasm\"\n}}"
             ),
             format!(
                 "; x86 Flat Assembler sample {sequence}\nformat PE GUI 4.0\nentry start\nsection '.text' code readable executable\nstart:\n    ret"
@@ -4287,21 +4498,21 @@ fn build_dpo_pair(
         14 => (
             "bad_arrow_cidr_or_brackets".to_string(),
             format!(
-                "host {host_a} {{ ip {ip_a} }}\nhost {host_b} {{ ip {ip_b} }}\ncompile {{\n    {host_a} -> {host_b} tcp syn ack dstport {port}\n}}"
+                "host {host_a} {{ ip {ip_a} }}\nhost {host_b} {{ ip {ip_b} }}\ncapture {{\n    {host_a} -> {host_b} tcp syn ack dstport {port}\n}}"
             ),
             format!(
-                "host {host_a} {{ ip {ip_a}/24 }}\nhost {host_b} {{ ip {ip_b}/24 }}\ncompile {{\n    {host_a} -> {host_b} tcp syn ack dstport {port}\n}}"
+                "host {host_a} {{ ip {ip_a}/24 }}\nhost {host_b} {{ ip {ip_b}/24 }}\ncapture {{\n    {host_a} -> {host_b} tcp syn ack dstport {port}\n}}"
             ),
             format!("Remove CIDR masks from host IP declarations ({ip_a}, {ip_b})."),
         ),
         15 => (
             "invalid_gopherplus_plusflag".to_string(),
             format!(
-                "host {host_a} {{ ip {ip_a} }}\nhost {host_b} {{ ip {ip_b} }}\ncompile {{\n    {host_a} -> {host_b} gopherplus selector \"/doc{}\" plusflag \"+\"\n}}",
+                "host {host_a} {{ ip {ip_a} }}\nhost {host_b} {{ ip {ip_b} }}\ncapture {{\n    {host_a} -> {host_b} gopherplus selector \"/doc{}\" plusflag \"+\"\n}}",
                 sequence % 50
             ),
             format!(
-                "host {host_a} {{ ip {ip_a} }}\nhost {host_b} {{ ip {ip_b} }}\ncompile {{\n    {host_a} -> {host_b} gopherplus selector \"/doc{}\" plusflag \"alt\"\n}}",
+                "host {host_a} {{ ip {ip_a} }}\nhost {host_b} {{ ip {ip_b} }}\ncapture {{\n    {host_a} -> {host_b} gopherplus selector \"/doc{}\" plusflag \"alt\"\n}}",
                 sequence % 50
             ),
             format!(
@@ -4311,11 +4522,11 @@ fn build_dpo_pair(
         16 => (
             "invalid_afp_dsicmd".to_string(),
             format!(
-                "host {host_a} {{ ip {ip_a} }}\nhost {host_b} {{ ip {ip_b} }}\ncompile {{\n    {host_a} -> {host_b} afp dsicmd 2 reqid {}\n}}",
+                "host {host_a} {{ ip {ip_a} }}\nhost {host_b} {{ ip {ip_b} }}\ncapture {{\n    {host_a} -> {host_b} afp dsicmd 2 reqid {}\n}}",
                 1 + (sequence % 200)
             ),
             format!(
-                "host {host_a} {{ ip {ip_a} }}\nhost {host_b} {{ ip {ip_b} }}\ncompile {{\n    {host_a} -> {host_b} afp dsicmd 1 reqid {}\n}}",
+                "host {host_a} {{ ip {ip_a} }}\nhost {host_b} {{ ip {ip_b} }}\ncapture {{\n    {host_a} -> {host_b} afp dsicmd 1 reqid {}\n}}",
                 1 + (sequence % 200)
             ),
             format!("Fix the invalid AFP dsicmd (must be 2 or 6) between {host_a} and {host_b}."),
@@ -4323,21 +4534,21 @@ fn build_dpo_pair(
         17 => (
             "invalid_tls_keyshare".to_string(),
             format!(
-                "host {host_a} {{ ip {ip_a} }}\nhost {host_b} {{ ip {ip_b} }}\ncompile {{\n    {host_a} -> {host_b} tls clienthello sni \"pqc.{domain}\" keyshare \"secp384r1mlkem1024\"\n}}"
+                "host {host_a} {{ ip {ip_a} }}\nhost {host_b} {{ ip {ip_b} }}\ncapture {{\n    {host_a} -> {host_b} tls clienthello sni \"pqc.{domain}\" keyshare \"secp384r1mlkem1024\"\n}}"
             ),
             format!(
-                "host {host_a} {{ ip {ip_a} }}\nhost {host_b} {{ ip {ip_b} }}\ncompile {{\n    {host_a} -> {host_b} tls clienthello sni \"pqc.{domain}\" keyshare \"secp384r1mlkem768\"\n}}"
+                "host {host_a} {{ ip {ip_a} }}\nhost {host_b} {{ ip {ip_b} }}\ncapture {{\n    {host_a} -> {host_b} tls clienthello sni \"pqc.{domain}\" keyshare \"secp384r1mlkem768\"\n}}"
             ),
             format!("Replace the invalid TLS PQC keyshare group name targeting pqc.{domain}."),
         ),
-        18 => match (sequence / 21) % 3 {
+        18 => match (sequence / 24) % 3 {
             0 => (
                 "bare_flag_unexpected_arg".to_string(),
                 format!(
-                    "host {host_a} {{ ip {ip_a} }}\nhost {host_b} {{ ip {ip_b} }}\ncompile {{\n    {host_a} -> {host_b} http get uri \"{path}\" hosthdr \"api.{domain}\"\n}}"
+                    "host {host_a} {{ ip {ip_a} }}\nhost {host_b} {{ ip {ip_b} }}\ncapture {{\n    {host_a} -> {host_b} http get uri \"{path}\" hosthdr \"api.{domain}\"\n}}"
                 ),
                 format!(
-                    "host {host_a} {{ ip {ip_a} }}\nhost {host_b} {{ ip {ip_b} }}\ncompile {{\n    {host_a} -> {host_b} http get \"{path}\" hosthdr \"api.{domain}\"\n}}"
+                    "host {host_a} {{ ip {ip_a} }}\nhost {host_b} {{ ip {ip_b} }}\ncapture {{\n    {host_a} -> {host_b} http get \"{path}\" hosthdr \"api.{domain}\"\n}}"
                 ),
                 format!(
                     "Fix the bare HTTP method flag error (`http get` takes no positional URI; use `uri \"{path}\"`) on {host_a} -> {host_b} ({ip_b})."
@@ -4346,11 +4557,11 @@ fn build_dpo_pair(
             1 => (
                 "bare_flag_unexpected_arg".to_string(),
                 format!(
-                    "host {host_a} {{ ip {ip_a} }}\nhost {host_b} {{ ip {ip_b} }}\ncompile {{\n    {host_a} -> {host_b} tls clienthello sni \"edge-{}.{domain}\"\n}}",
+                    "host {host_a} {{ ip {ip_a} }}\nhost {host_b} {{ ip {ip_b} }}\ncapture {{\n    {host_a} -> {host_b} tls clienthello sni \"edge-{}.{domain}\"\n}}",
                     sequence % 200
                 ),
                 format!(
-                    "host {host_a} {{ ip {ip_a} }}\nhost {host_b} {{ ip {ip_b} }}\ncompile {{\n    {host_a} -> {host_b} tls clienthello 1 sni \"edge-{}.{domain}\"\n}}",
+                    "host {host_a} {{ ip {ip_a} }}\nhost {host_b} {{ ip {ip_b} }}\ncapture {{\n    {host_a} -> {host_b} tls clienthello 1 sni \"edge-{}.{domain}\"\n}}",
                     sequence % 200
                 ),
                 format!(
@@ -4360,24 +4571,24 @@ fn build_dpo_pair(
             _ => (
                 "bare_flag_unexpected_arg".to_string(),
                 format!(
-                    "host {host_a} {{ ip {ip_a} mac {mac_a} }}\nhost {host_b} {{ ip {ip_b} mac {mac_b} }}\ncompile {{\n    {host_a} -> {host_b} arp request\n}}"
+                    "host {host_a} {{ ip {ip_a} mac {mac_a} }}\nhost {host_b} {{ ip {ip_b} mac {mac_b} }}\ncapture {{\n    {host_a} -> {host_b} arp request\n}}"
                 ),
                 format!(
-                    "host {host_a} {{ ip {ip_a} mac {mac_a} }}\nhost {host_b} {{ ip {ip_b} mac {mac_b} }}\ncompile {{\n    {host_a} -> {host_b} arp request 1\n}}"
+                    "host {host_a} {{ ip {ip_a} mac {mac_a} }}\nhost {host_b} {{ ip {ip_b} mac {mac_b} }}\ncapture {{\n    {host_a} -> {host_b} arp request 1\n}}"
                 ),
                 format!(
                     "Remove the unexpected argument after bare flag `arp request` between {host_a} ({mac_a}) and {host_b} ({mac_b})."
                 ),
             ),
         },
-        19 => match (sequence / 21) % 3 {
+        19 => match (sequence / 24) % 3 {
             0 => (
                 "multi_arg_modifier_arity".to_string(),
                 format!(
-                    "host {host_a} {{ ip {ip_a} }}\nhost {host_b} {{ ip {ip_b} }}\ncompile {{\n    {host_a} -> {host_b} http get uri \"{path}\" hosthdr \"api.{domain}\" header \"X-Ops\" \"req-{sequence}\"\n}}"
+                    "host {host_a} {{ ip {ip_a} }}\nhost {host_b} {{ ip {ip_b} }}\ncapture {{\n    {host_a} -> {host_b} http get uri \"{path}\" hosthdr \"api.{domain}\" header \"X-Ops\" \"req-{sequence}\"\n}}"
                 ),
                 format!(
-                    "host {host_a} {{ ip {ip_a} }}\nhost {host_b} {{ ip {ip_b} }}\ncompile {{\n    {host_a} -> {host_b} http get uri \"{path}\" hosthdr \"api.{domain}\" header \"X-Ops: req-{sequence}\"\n}}"
+                    "host {host_a} {{ ip {ip_a} }}\nhost {host_b} {{ ip {ip_b} }}\ncapture {{\n    {host_a} -> {host_b} http get uri \"{path}\" hosthdr \"api.{domain}\" header \"X-Ops: req-{sequence}\"\n}}"
                 ),
                 format!(
                     "Split the single HTTP `header` string into two separate `<name>` `<value>` string arguments targeting api.{domain} ({ip_b})."
@@ -4386,12 +4597,12 @@ fn build_dpo_pair(
             1 => (
                 "multi_arg_modifier_arity".to_string(),
                 format!(
-                    "host {host_a} {{ ip {ip_a} }}\nhost {host_b} {{ ip {ip_b} }}\ncompile {{\n    {host_a} -> {host_b} snmp2 get community \"ops{}\" varbind 1.3.6.1.2.1.1.5.0 string \"node-{}.{domain}\"\n}}",
+                    "host {host_a} {{ ip {ip_a} }}\nhost {host_b} {{ ip {ip_b} }}\ncapture {{\n    {host_a} -> {host_b} snmp2 get community \"ops{}\" varbind 1.3.6.1.2.1.1.5.0 string \"node-{}.{domain}\"\n}}",
                     sequence % 90,
                     sequence % 250
                 ),
                 format!(
-                    "host {host_a} {{ ip {ip_a} }}\nhost {host_b} {{ ip {ip_b} }}\ncompile {{\n    {host_a} -> {host_b} snmp2 get community \"ops{}\" varbind 1.3.6.1.2.1.1.5.0 \"node-{}.{domain}\"\n}}",
+                    "host {host_a} {{ ip {ip_a} }}\nhost {host_b} {{ ip {ip_b} }}\ncapture {{\n    {host_a} -> {host_b} snmp2 get community \"ops{}\" varbind 1.3.6.1.2.1.1.5.0 \"node-{}.{domain}\"\n}}",
                     sequence % 90,
                     sequence % 250
                 ),
@@ -4402,12 +4613,12 @@ fn build_dpo_pair(
             _ => (
                 "multi_arg_modifier_arity".to_string(),
                 format!(
-                    "host {host_a} {{ ip {ip_a} }}\nhost {host_b} {{ ip {ip_b} }}\ncompile {{\n    {host_a} -> {host_b} snmp3 get user \"mon{}\" engineid \"80001f8880{:06x}\" auth sha256 \"AuthKey12345\" oid 1.3.6.1.2.1.1.1.0\n}}",
+                    "host {host_a} {{ ip {ip_a} }}\nhost {host_b} {{ ip {ip_b} }}\ncapture {{\n    {host_a} -> {host_b} snmp3 get user \"mon{}\" engineid \"80001f8880{:06x}\" auth sha256 \"AuthKey12345\" oid 1.3.6.1.2.1.1.1.0\n}}",
                     sequence % 90,
                     sequence & 0xFF_FFFF
                 ),
                 format!(
-                    "host {host_a} {{ ip {ip_a} }}\nhost {host_b} {{ ip {ip_b} }}\ncompile {{\n    {host_a} -> {host_b} snmp3 get user \"mon{}\" engineid \"80001f8880{:06x}\" auth \"AuthKey12345\" oid 1.3.6.1.2.1.1.1.0\n}}",
+                    "host {host_a} {{ ip {ip_a} }}\nhost {host_b} {{ ip {ip_b} }}\ncapture {{\n    {host_a} -> {host_b} snmp3 get user \"mon{}\" engineid \"80001f8880{:06x}\" auth \"AuthKey12345\" oid 1.3.6.1.2.1.1.1.0\n}}",
                     sequence % 90,
                     sequence & 0xFF_FFFF
                 ),
@@ -4416,15 +4627,15 @@ fn build_dpo_pair(
                 ),
             ),
         },
-        _ => match (sequence / 21) % 3 {
+        20 => match (sequence / 24) % 3 {
             0 => (
                 "wave3_semantic_bounds".to_string(),
                 format!(
-                    "host {host_a} {{ ip {ip_a} }}\nhost {host_b} {{ ip {ip_b} }}\ncompile {{\n    {host_a} -> {host_b} tls clienthello sni \"pqc-{}.{domain}\" keyshare \"x25519mlkem768\"\n}}",
+                    "host {host_a} {{ ip {ip_a} }}\nhost {host_b} {{ ip {ip_b} }}\ncapture {{\n    {host_a} -> {host_b} tls clienthello sni \"pqc-{}.{domain}\" keyshare \"x25519mlkem768\"\n}}",
                     sequence % 300
                 ),
                 format!(
-                    "host {host_a} {{ ip {ip_a} }}\nhost {host_b} {{ ip {ip_b} }}\ncompile {{\n    {host_a} -> {host_b} tls clienthello sni \"pqc-{}.{domain}\" keyshare \"kyber512\"\n}}",
+                    "host {host_a} {{ ip {ip_a} }}\nhost {host_b} {{ ip {ip_b} }}\ncapture {{\n    {host_a} -> {host_b} tls clienthello sni \"pqc-{}.{domain}\" keyshare \"kyber512\"\n}}",
                     sequence % 300
                 ),
                 format!(
@@ -4434,11 +4645,11 @@ fn build_dpo_pair(
             1 => (
                 "wave3_semantic_bounds".to_string(),
                 format!(
-                    "host {host_a} {{ ip {ip_a} }}\nhost {host_b} {{ ip {ip_b} }}\ncompile {{\n    {host_a} -> {host_b} gopherplus selector \"/index-{}\" plusflag \"+INFO\"\n}}",
+                    "host {host_a} {{ ip {ip_a} }}\nhost {host_b} {{ ip {ip_b} }}\ncapture {{\n    {host_a} -> {host_b} gopherplus selector \"/index-{}\" plusflag \"+INFO\"\n}}",
                     sequence % 300
                 ),
                 format!(
-                    "host {host_a} {{ ip {ip_a} }}\nhost {host_b} {{ ip {ip_b} }}\ncompile {{\n    {host_a} -> {host_b} gopherplus selector \"/index-{}\" plusflag \"info\"\n}}",
+                    "host {host_a} {{ ip {ip_a} }}\nhost {host_b} {{ ip {ip_b} }}\ncapture {{\n    {host_a} -> {host_b} gopherplus selector \"/index-{}\" plusflag \"info\"\n}}",
                     sequence % 300
                 ),
                 format!(
@@ -4448,11 +4659,11 @@ fn build_dpo_pair(
             _ => (
                 "wave3_semantic_bounds".to_string(),
                 format!(
-                    "host {host_a} {{ ip {ip_a} }}\nhost {host_b} {{ ip {ip_b} }}\ncompile {{\n    {host_a} -> {host_b} afp dsicmd 2 reqid {}\n}}",
+                    "host {host_a} {{ ip {ip_a} }}\nhost {host_b} {{ ip {ip_b} }}\ncapture {{\n    {host_a} -> {host_b} afp dsicmd 2 reqid {}\n}}",
                     1 + (sequence % 400)
                 ),
                 format!(
-                    "host {host_a} {{ ip {ip_a} }}\nhost {host_b} {{ ip {ip_b} }}\ncompile {{\n    {host_a} -> {host_b} afp dsicmd 1 reqid {}\n}}",
+                    "host {host_a} {{ ip {ip_a} }}\nhost {host_b} {{ ip {ip_b} }}\ncapture {{\n    {host_a} -> {host_b} afp dsicmd 1 reqid {}\n}}",
                     1 + (sequence % 400)
                 ),
                 format!(
@@ -4460,6 +4671,206 @@ fn build_dpo_pair(
                 ),
             ),
         },
+        _ => {
+            let port_hi = port + 2;
+            let seed = 4000u64 + (sequence as u64);
+            let sub = (sequence / 24 + (sequence / 2) % 3) % 17;
+            let (chosen, rejected, task_prompt) = match sub {
+                0 => (
+                    format!(
+                        "host {host_a} {{ ip {ip_a} }}\nhost {host_b} {{ ip {ip_b} }}\ncapture {{\n    {host_a} -> {host_b} icmp echorequest wait {wait_ms}ms\n}}"
+                    ),
+                    format!(
+                        "host {host_a} {{ ip {ip_a} }}\nhost {host_b} {{ ip {ip_b} }}\ncompile {{\n    {host_a} -> {host_b} icmp echorequest wait {wait_ms}ms\n}}"
+                    ),
+                    format!(
+                        "Migrate obsolete v3 `compile {{}}` block to v4.0.0 `capture {{}}` between {host_a} ({ip_a}) and {host_b} ({ip_b})."
+                    ),
+                ),
+                1 => (
+                    format!(
+                        "host {host_a} {{ ip {ip_a} }}\nhost {host_b} {{ ip {ip_b} }}\ncapture {{\n    copies 2 {{\n        {host_a} -> {host_b} udp srcport 49152 dstport {port} wait {wait_ms}ms\n    }}\n}}"
+                    ),
+                    format!(
+                        "host {host_a} {{ ip {ip_a} }}\nhost {host_b} {{ ip {ip_b} }}\ncapture {{\n    repeat 2 {{\n        {host_a} -> {host_b} udp srcport 49152 dstport {port} wait {wait_ms}ms\n    }}\n}}"
+                    ),
+                    format!(
+                        "Migrate obsolete `repeat 2` to v4.0.0 `copies 2` for exact byte clones on {host_a} -> {host_b} ({ip_b}:{port})."
+                    ),
+                ),
+                2 => (
+                    format!(
+                        "host {host_a} {{ ip {ip_a} }}\nhost {host_b} {{ ip {ip_b} }}\ncapture {{\n    iterations 2 {{\n        {host_a} -> {host_b} tcp psh ack srcport 49152 dstport {port} payload \"it{sequence}\" wait {wait_ms}ms\n    }}\n}}"
+                    ),
+                    format!(
+                        "host {host_a} {{ ip {ip_a} }}\nhost {host_b} {{ ip {ip_b} }}\ncapture {{\n    iterate 2 {{\n        {host_a} -> {host_b} tcp psh ack srcport 49152 dstport {port} payload \"it{sequence}\" wait {wait_ms}ms\n    }}\n}}"
+                    ),
+                    format!(
+                        "Migrate obsolete `iterate 2` to v4.0.0 `iterations 2` for stateful TCP progression on {host_a} -> {host_b} ({ip_b}:{port})."
+                    ),
+                ),
+                3 => (
+                    format!(
+                        "host {host_a} {{ ip {ip_a} }}\nhost {host_b} {{ ip {ip_b} }}\ncapture {{\n    iterations 2 {{\n        {host_a} -> {host_b} tcp psh ack srcport 49152 dstport {port} payload \"lp{sequence}\" wait {wait_ms}ms\n    }}\n}}"
+                    ),
+                    format!(
+                        "host {host_a} {{ ip {ip_a} }}\nhost {host_b} {{ ip {ip_b} }}\ncapture {{\n    loop 2 {{\n        {host_a} -> {host_b} tcp psh ack srcport 49152 dstport {port} payload \"lp{sequence}\" wait {wait_ms}ms\n    }}\n}}"
+                    ),
+                    format!(
+                        "Replace invalid `loop 2` with v4.0.0 `iterations 2` between {host_a} ({ip_a}) and {host_b} ({ip_b})."
+                    ),
+                ),
+                4 => (
+                    format!(
+                        "host {host_a} {{ ip {ip_a} }}\nhost {host_b} {{ ip {ip_b} }}\ncapture {{\n    {host_a} -> {host_b} tcp syn srcport 49152 dstport {port}..{port_hi} wait {wait_ms}ms\n}}"
+                    ),
+                    format!(
+                        "host {host_a} {{ ip {ip_a} }}\nhost {host_b} {{ ip {ip_b} }}\ncapture {{\n    sweep {{\n        {host_a} -> {host_b} tcp syn srcport 49152 dstport {port}..{port_hi} wait {wait_ms}ms\n    }}\n}}"
+                    ),
+                    format!(
+                        "Remove the obsolete `sweep {{}}` wrapper and place `dstport {port}..{port_hi}` directly on the packet statement ({host_a} -> {host_b})."
+                    ),
+                ),
+                5 => (
+                    format!(
+                        "host {host_a} {{ ip {ip_a} }}\nhost {host_b} {{ ip {ip_b} }}\ncapture {{\n    {host_a} -> {host_b} tcp syn srcport 49152 dstport {port}..{port_hi} wait {wait_ms}ms\n}}"
+                    ),
+                    format!(
+                        "host {host_a} {{ ip {ip_a} }}\nhost {host_b} {{ ip {ip_b} }}\ncapture {{\n    {host_a} -> {host_b} tcp syn srcport 49152 dstport {port}..={port_hi} wait {wait_ms}ms\n}}"
+                    ),
+                    format!(
+                        "Replace unsupported inclusive Rust-style range `{port}..={port_hi}` with v4.0.0 `{port}..{port_hi}` on {host_a} -> {host_b}."
+                    ),
+                ),
+                6 => (
+                    format!(
+                        "host {host_a} {{ ip {ip_a} }}\nhost {host_b} {{ ip {ip_b} }}\ncapture {{\n    tcphandshake({host_a}, {host_b}, 49152, {port})\n}}"
+                    ),
+                    format!(
+                        "config {{ use tcp }}\nhost {host_a} {{ ip {ip_a} }}\nhost {host_b} {{ ip {ip_b} }}\ncapture {{\n    tcphandshake({host_a}, {host_b}, 49152, {port})\n}}"
+                    ),
+                    format!(
+                        "Remove obsolete `use tcp` — v4.0.0 loads `tcphandshake` automatically from the lazy prelude ({host_a} -> {host_b}:{port})."
+                    ),
+                ),
+                7 => (
+                    format!(
+                        "host {host_a} {{ ip {ip_a} }}\nhost {host_b} {{ ip {ip_b} }}\ncapture {{\n    tcphandshake({host_a}, {host_b}, 49152, {port})\n}}"
+                    ),
+                    format!(
+                        "import \"helpers.frasm\"\nhost {host_a} {{ ip {ip_a} }}\nhost {host_b} {{ ip {ip_b} }}\ncapture {{\n    tcphandshake({host_a}, {host_b}, 49152, {port})\n}}"
+                    ),
+                    format!(
+                        "Remove obsolete top-level `import \"helpers.frasm\"` (local modules use `config {{ modules {{ helpers }} }}`; built-in `tcphandshake` needs no import) between {host_a} and {host_b}."
+                    ),
+                ),
+                8 => (
+                    format!(
+                        "config {{ mtu 1500 }}\nhost {host_a} {{ ip {ip_a} }}\nhost {host_b} {{ ip {ip_b} }}\ncapture {{\n    {host_a} -> {host_b} icmp echorequest wait {wait_ms}ms\n}}"
+                    ),
+                    format!(
+                        "config {{ maxmtu 1500 }}\nhost {host_a} {{ ip {ip_a} }}\nhost {host_b} {{ ip {ip_b} }}\ncapture {{\n    {host_a} -> {host_b} icmp echorequest wait {wait_ms}ms\n}}"
+                    ),
+                    format!(
+                        "Rename obsolete `maxmtu 1500` to v4.0.0 `mtu 1500` inside `config {{}}` ({host_a} -> {host_b})."
+                    ),
+                ),
+                9 => (
+                    format!(
+                        "config {{ random {{ seed {seed} }} }}\nhost {host_a} {{ ip {ip_a} }}\nhost {host_b} {{ ip {ip_b} }}\ncapture {{\n    {host_a} -> {host_b} udp srcport 49152 dstport {port} payload random\n}}"
+                    ),
+                    format!(
+                        "config {{ randomseed {seed} }}\nhost {host_a} {{ ip {ip_a} }}\nhost {host_b} {{ ip {ip_b} }}\ncapture {{\n    {host_a} -> {host_b} udp srcport 49152 dstport {port} payload random\n}}"
+                    ),
+                    format!(
+                        "Nest flat `randomseed {seed}` into v4.0.0 `config {{ random {{ seed {seed} }} }}` ({host_a} -> {host_b}:{port})."
+                    ),
+                ),
+                10 => (
+                    format!(
+                        "config {{ defaults {{ ttl 48 }} }}\nhost {host_a} {{ ip {ip_a} }}\nhost {host_b} {{ ip {ip_b} }}\ncapture {{\n    {host_a} -> {host_b} icmp echorequest wait {wait_ms}ms\n}}"
+                    ),
+                    format!(
+                        "config {{ defaultttl 48 }}\nhost {host_a} {{ ip {ip_a} }}\nhost {host_b} {{ ip {ip_b} }}\ncapture {{\n    {host_a} -> {host_b} icmp echorequest wait {wait_ms}ms\n}}"
+                    ),
+                    format!(
+                        "Move flat `defaultttl 48` into v4.0.0 `config {{ defaults {{ ttl 48 }} }}` ({host_a} -> {host_b})."
+                    ),
+                ),
+                11 => (
+                    format!(
+                        "config {{ defaults {{ ttl random session }} }}\nhost {host_a} {{ ip {ip_a} }}\nhost {host_b} {{ ip {ip_b} }}\ncapture {{\n    {host_a} -> {host_b} icmp echorequest wait {wait_ms}ms\n}}"
+                    ),
+                    format!(
+                        "config {{ defaults {{ ttl random perconnection }} }}\nhost {host_a} {{ ip {ip_a} }}\nhost {host_b} {{ ip {ip_b} }}\ncapture {{\n    {host_a} -> {host_b} icmp echorequest wait {wait_ms}ms\n}}"
+                    ),
+                    format!(
+                        "Replace obsolete granularity keyword `perconnection` with v4.0.0 `session` inside `defaults {{}}` ({host_a} -> {host_b})."
+                    ),
+                ),
+                12 => (
+                    format!(
+                        "config {{ typing explicit }}\nhost {host_a} {{ ip {ip_a} }}\nhost {host_b} {{ ip {ip_b} }}\nflow p{sequence}(host a, host b, port d) {{\n    a -> b udp dstport d wait {wait_ms}ms\n}}\ncapture {{\n    p{sequence}({host_a}, {host_b}, {port})\n}}"
+                    ),
+                    format!(
+                        "config {{ typing static }}\nhost {host_a} {{ ip {ip_a} }}\nhost {host_b} {{ ip {ip_b} }}\nflow p{sequence}(host a, host b, port d) {{\n    a -> b udp dstport d wait {wait_ms}ms\n}}\ncapture {{\n    p{sequence}({host_a}, {host_b}, {port})\n}}"
+                    ),
+                    format!(
+                        "Replace obsolete `typing static` with v4.0.0 `typing explicit` for flow `p{sequence}` ({host_a} -> {host_b}:{port})."
+                    ),
+                ),
+                13 => (
+                    format!(
+                        "host {host_a} {{ ipv4 {ip_a} }}\nhost {host_b} {{ ipv4 {ip_b} }}\ncapture {{\n    ping({host_a}, {host_b})\n}}"
+                    ),
+                    format!(
+                        "host {host_a} {{ ipv4 {ip_a} }}\nhost {host_b} {{ ipv4 {ip_b} }}\ncapture {{\n    ping4({host_a}, {host_b})\n}}"
+                    ),
+                    format!(
+                        "Replace obsolete `ping4` with the unified dual-stack v4.0.0 prelude flow `ping` between IPv4 hosts {host_a} ({ip_a}) and {host_b} ({ip_b})."
+                    ),
+                ),
+                14 => (
+                    format!(
+                        "host {host_a} {{ ipv6 {ip6_a} }}\nhost {host_b} {{ ipv6 {ip6_b} }}\ncapture {{\n    ping({host_a}, {host_b})\n}}"
+                    ),
+                    format!(
+                        "host {host_a} {{ ipv6 {ip6_a} }}\nhost {host_b} {{ ipv6 {ip6_b} }}\ncapture {{\n    ping6({host_a}, {host_b})\n}}"
+                    ),
+                    format!(
+                        "Replace obsolete `ping6` with the unified dual-stack v4.0.0 prelude flow `ping` between IPv6 hosts {host_a} ({ip6_a}) and {host_b} ({ip6_b})."
+                    ),
+                ),
+                15 => (
+                    format!(
+                        "config {{ typing explicit }}\nhost {host_a} {{ ip {ip_a} }}\nhost {host_b} {{ ip {ip_b} }}\nflow msg{sequence}(host a, host b, duration t, string s) {{\n    a -> b udp dstport {port} payload s wait t\n}}\ncapture {{\n    msg{sequence}({host_a}, {host_b}, {wait_ms}ms, \"ok{sequence}\")\n}}"
+                    ),
+                    format!(
+                        "config {{ typing explicit }}\nhost {host_a} {{ ip {ip_a} }}\nhost {host_b} {{ ip {ip_b} }}\nflow msg{sequence}(host a, host b, time t, text s) {{\n    a -> b udp dstport {port} payload s wait t\n}}\ncapture {{\n    msg{sequence}({host_a}, {host_b}, {wait_ms}ms, \"ok{sequence}\")\n}}"
+                    ),
+                    format!(
+                        "Rename obsolete flow parameter types `time` and `text` to v4.0.0 `duration` and `string` in `msg{sequence}` ({host_a} -> {host_b}:{port})."
+                    ),
+                ),
+                _ => (
+                    format!(
+                        "host {host_a} {{ ip {ip_a} }}\nhost {host_b} {{ ip {ip_b} }}\nflow scan{sequence}(host x, host y, port p) {{\n    x -> y tcp syn srcport p dstport 80..82 wait {wait_ms}ms\n}}\ncapture {{\n    scan{sequence}({host_a}, {host_b}, {port})\n}}"
+                    ),
+                    format!(
+                        "host {host_a} {{ ip {ip_a} }}\nhost {host_b} {{ ip {ip_b} }}\nflow scan{sequence}(host x, host y, port p) {{\n    x -> y tcp syn srcport p dstport 80..82 wait {wait_ms}ms\n}}\ncapture {{\n    scan{sequence}({host_a}, {host_b}, {port}..{port_hi})\n}}"
+                    ),
+                    format!(
+                        "Eliminate the forbidden nested-flow range Cartesian product in `scan{sequence}` by passing a single `srcport` `{port}` instead of `{port}..{port_hi}` ({host_a} -> {host_b})."
+                    ),
+                ),
+            };
+            (
+                "v4_structural_migration".to_string(),
+                chosen,
+                rejected,
+                task_prompt,
+            )
+        }
     }
 }
 
@@ -4956,7 +5367,7 @@ fn generate_dpo_repair(
 
 /// Baseline and edited target `.frasm` pair for `frasm_edit_and_refactor`.
 struct EditPairSample {
-    /// Edit category label (for example, `vlan_encap` or `flow_repeat_refactor`).
+    /// Edit category label (for example, `vlan_encap` or `flow_copies_refactor`).
     edit_type: String,
     /// Edit instruction describing the transformation from `baseline_frasm` to `target_frasm`.
     instruction: String,
@@ -5006,7 +5417,7 @@ fn build_edit_pair(
         format!(" {mods}")
     };
     let baseline_candidate = format!(
-        "{hosts}\ncompile {{\n    {host_a} -> {host_b} {}{mod_suffix}\n}}",
+        "{hosts}\ncapture {{\n    {host_a} -> {host_b} {}{mod_suffix}\n}}",
         meta.keyword
     );
     let (baseline, baseline_mods) = if frasm_has_only_allowed_ips(&baseline_candidate)
@@ -5016,7 +5427,7 @@ fn build_edit_pair(
     } else {
         (
             format!(
-                "{hosts}\ncompile {{\n    {host_a} -> {host_b} {}\n}}",
+                "{hosts}\ncapture {{\n    {host_a} -> {host_b} {}\n}}",
                 meta.keyword
             ),
             String::new(),
@@ -5051,7 +5462,7 @@ fn build_edit_pair(
                 "vlan_encap".to_string(),
                 instr,
                 format!(
-                    "{hosts}\ncompile {{\n    {host_a} -> {host_b} {}{baseline_mods} vlan {vlan_id} pcp {pcp}\n}}",
+                    "{hosts}\ncapture {{\n    {host_a} -> {host_b} {}{baseline_mods} vlan {vlan_id} pcp {pcp}\n}}",
                     meta.keyword
                 ),
             ))
@@ -5066,7 +5477,7 @@ fn build_edit_pair(
                     meta.keyword
                 ),
                 format!(
-                    "{hosts}\ncompile {{\n    {host_a} -> {host_b} {}{baseline_mods} qinq {outer} innervlan {inner}\n}}",
+                    "{hosts}\ncapture {{\n    {host_a} -> {host_b} {}{baseline_mods} qinq {outer} innervlan {inner}\n}}",
                     meta.keyword
                 ),
             ))
@@ -5081,7 +5492,7 @@ fn build_edit_pair(
                     meta.keyword
                 ),
                 format!(
-                    "{hosts}\ncompile {{\n    {host_a} -> {host_b} {}{baseline_mods} mpls {label} exp {exp}\n}}",
+                    "{hosts}\ncapture {{\n    {host_a} -> {host_b} {}{baseline_mods} mpls {label} exp {exp}\n}}",
                     meta.keyword
                 ),
             ))
@@ -5102,7 +5513,7 @@ fn build_edit_pair(
                 (
                     "transport_switch".to_string(),
                     format!("Switch this {} .frasm statement ({host_a} -> {host_b}) to explicit carrier `transport {name}`.", meta.keyword),
-                    format!("{hosts}\ncompile {{\n    {host_a} -> {host_b} {}{baseline_mods} transport {name}\n}}", meta.keyword),
+                    format!("{hosts}\ncapture {{\n    {host_a} -> {host_b} {}{baseline_mods} transport {name}\n}}", meta.keyword),
                 )
             })
         }
@@ -5116,7 +5527,7 @@ fn build_edit_pair(
                     meta.keyword
                 ),
                 format!(
-                    "{hosts}\ncompile {{\n    {host_a} -> {host_b} {}{baseline_mods} ipid {ipid} mf fragoffset {frag_off}\n}}",
+                    "{hosts}\ncapture {{\n    {host_a} -> {host_b} {}{baseline_mods} ipid {ipid} mf fragoffset {frag_off}\n}}",
                     meta.keyword
                 ),
             ))
@@ -5136,7 +5547,7 @@ fn build_edit_pair(
                     meta.keyword
                 ),
                 format!(
-                    "{hosts}\ncompile {{\n    {host_a} -> {host_b} {}{baseline_mods} {fault}\n}}",
+                    "{hosts}\ncapture {{\n    {host_a} -> {host_b} {}{baseline_mods} {fault}\n}}",
                     meta.keyword
                 ),
             ))
@@ -5144,7 +5555,7 @@ fn build_edit_pair(
         6 => {
             let domain = *rng.choose(pool.domains());
             let sensitive_base = format!(
-                "{hosts}\ncompile {{\n    {host_a} -> {host_b} {}{baseline_mods} comment \"internal-{domain}-{sequence}\"\n}}",
+                "{hosts}\ncapture {{\n    {host_a} -> {host_b} {}{baseline_mods} comment \"internal-{domain}-{sequence}\"\n}}",
                 meta.keyword
             );
             if frasm_has_only_allowed_ips(&sensitive_base)
@@ -5175,7 +5586,7 @@ fn build_edit_pair(
                     meta.keyword
                 ),
                 format!(
-                    "{hosts}\ncompile {{\n    {host_a} -> {host_b} {}{baseline_mods} dscp {dscp} ttl {ttl}\n}}",
+                    "{hosts}\ncapture {{\n    {host_a} -> {host_b} {}{baseline_mods} dscp {dscp} ttl {ttl}\n}}",
                     meta.keyword
                 ),
             ))
@@ -5201,16 +5612,16 @@ fn build_edit_pair(
     let is_stateful = meta.default_tcp
         || meta.is_native_sctp()
         || matches!(meta.protocol, Protocol::Tcp | Protocol::Sctp);
-    let loop_kw = if is_stateful { "iterate" } else { "repeat" };
+    let loop_kw = if is_stateful { "iterations" } else { "copies" };
     let target = format!(
-        "{hosts}\nflow {flow_name}(a, b) {{\n    a -> b {}{baseline_mods} wait 5ms\n}}\ncompile {{\n    {loop_kw} {repeats} {{\n        {flow_name}({host_a}, {host_b})\n    }}\n}}",
+        "{hosts}\nflow {flow_name}(a, b) {{\n    a -> b {}{baseline_mods} wait 5ms\n}}\ncapture {{\n    {loop_kw} {repeats} {{\n        {flow_name}({host_a}, {host_b})\n    }}\n}}",
         meta.keyword
     );
     EditPairSample {
         edit_type: if is_stateful {
-            "flow_iterate_refactor".to_string()
+            "flow_iterations_refactor".to_string()
         } else {
-            "flow_repeat_refactor".to_string()
+            "flow_copies_refactor".to_string()
         },
         instruction: format!(
             "Refactor this inline {} .frasm statement ({host_a} -> {host_b}) into a parameterized flow `{flow_name}(a, b)` invoked `{loop_kw} {repeats}` times with 5ms spacing.",
@@ -5221,8 +5632,9 @@ fn build_edit_pair(
     }
 }
 
-/// Synthesizes a v4.0.0 refactoring pair (`repeat -> iterate`, `config {}`, `typing static`,
-/// `sweep`, or `use <lib>` stdlib adoption).
+/// Synthesizes a v4.0.0 refactoring pair (scoped `config {}`, `typing explicit`, direct `a..b`
+/// ranges, automatic prelude `tcphandshake`/`tcpreset`, `random {}` ranges, `iterations`, `copies`,
+/// or RFC 3339 `capturestart` + standalone `wait`).
 fn build_v4_edit_example(
     pool: SplitPool,
     rng: &mut DeterministicRng,
@@ -5236,74 +5648,130 @@ fn build_v4_edit_example(
     };
     let (ip_a, ip_b) = next_ipv4_pair(pool, sequence);
     let (mac_a, mac_b) = next_mac_pair(pool, sequence);
-    let port_lo = 41000 + (sequence % 7000);
+    let port_lo = 49152 + (sequence % 9000);
     let port_hi = port_lo + 2;
     let seed = 2000u64 + (sequence as u64);
     let wait_ms = 1 + (sequence % 15);
+    let wait_hi_ms = wait_ms + 5 + (sequence % 8);
     let count = 2 + (sequence % 3);
+    let subnet_octet = if pool.is_train() {
+        10 + (sequence % 100)
+    } else {
+        120 + (sequence % 100)
+    };
     let hosts = format!(
         "host {host_a} {{ ipv4 {ip_a} mac {mac_a} }}\nhost {host_b} {{ ipv4 {ip_b} mac {mac_b} }}"
     );
-    match v4_idx % 5 {
+    match v4_idx % 8 {
         0 => EditPairSample {
-            edit_type: "v4_repeat_to_iterate_migration".to_string(),
+            edit_type: "v4_add_config_block".to_string(),
             instruction: format!(
-                "Migrate this stateful TCP `repeat {count}` loop (#{sequence}) to `iterate {count}` so sequence numbers advance across iterations."
+                "Add a scoped v4.0.0 `config` block (#{sequence}) with `mtu 1500`, `random {{ seed {seed} }}`, and `defaults {{ wait {wait_ms}ms srcport 49152 }}`."
             ),
             baseline_frasm: format!(
-                "{hosts}\ncompile {{\n    repeat {count} {{\n        {host_a} -> {host_b} tcp psh ack srcport {port_lo} dstport 8080 payload \"d{sequence}\" wait {wait_ms}ms\n    }}\n}}"
+                "{hosts}\ncapture {{\n    {host_a} -> {host_b} udp srcport {port_lo} dstport {port_hi} payload \"cfg{sequence}\"\n}}"
             ),
             target_frasm: format!(
-                "{hosts}\ncompile {{\n    iterate {count} {{\n        {host_a} -> {host_b} tcp psh ack srcport {port_lo} dstport 8080 payload \"d{sequence}\" wait {wait_ms}ms\n    }}\n}}"
+                "config {{\n    mtu 1500\n    random {{ seed {seed} }}\n    defaults {{\n        wait {wait_ms}ms\n        srcport 49152\n    }}\n}}\n{hosts}\ncapture {{\n    {host_a} -> {host_b} udp srcport {port_lo} dstport {port_hi} payload \"cfg{sequence}\"\n}}"
             ),
         },
         1 => EditPairSample {
-            edit_type: "v4_add_config_block".to_string(),
+            edit_type: "v4_enable_typing_explicit".to_string(),
             instruction: format!(
-                "Add a v4.0.0 `config` block (#{sequence}) with `randomseed {seed}`, `defaultwait {wait_ms}ms`, and `maxmtu 1500`."
+                "Enable `typing explicit` (#{sequence}) and annotate every parameter in `probe{sequence}` with explicit v4.0.0 types."
             ),
             baseline_frasm: format!(
-                "{hosts}\ncompile {{\n    {host_a} -> {host_b} udp srcport {port_lo} dstport {port_hi} payload \"cfg{sequence}\"\n}}"
+                "{hosts}\nflow probe{sequence}(a, b, p) {{\n    a -> b tcp syn srcport p dstport 443 wait {wait_ms}ms\n}}\ncapture {{\n    probe{sequence}({host_a}, {host_b}, {port_lo})\n}}"
             ),
             target_frasm: format!(
-                "config {{\n    randomseed {seed}\n    defaultwait {wait_ms}ms\n    maxmtu 1500\n}}\n{hosts}\ncompile {{\n    {host_a} -> {host_b} udp srcport {port_lo} dstport {port_hi} payload \"cfg{sequence}\"\n}}"
+                "config {{ typing explicit }}\n{hosts}\nflow probe{sequence}(host a, host b, port p) {{\n    a -> b tcp syn srcport p dstport 443 wait {wait_ms}ms\n}}\ncapture {{\n    probe{sequence}({host_a}, {host_b}, {port_lo})\n}}"
             ),
         },
         2 => EditPairSample {
-            edit_type: "v4_enable_typing_static".to_string(),
+            edit_type: "v4_inline_to_direct_range".to_string(),
             instruction: format!(
-                "Enable `typing static` (#{sequence}) and annotate every parameter in `probe{sequence}` with explicit v4.0.0 types."
+                "Collapse these three inline TCP SYN probes (#{sequence}) into a single v4.0.0 direct range `dstport {port_lo}..{port_hi}` (no `sweep {{}}` wrapper)."
             ),
             baseline_frasm: format!(
-                "{hosts}\nflow probe{sequence}(a, b, p) {{\n    a -> b tcp syn srcport p dstport 443 wait {wait_ms}ms\n}}\ncompile {{\n    probe{sequence}({host_a}, {host_b}, {port_lo})\n}}"
-            ),
-            target_frasm: format!(
-                "config {{ typing static }}\n{hosts}\nflow probe{sequence}(host a, host b, port p) {{\n    a -> b tcp syn srcport p dstport 443 wait {wait_ms}ms\n}}\ncompile {{\n    probe{sequence}({host_a}, {host_b}, {port_lo})\n}}"
-            ),
-        },
-        3 => EditPairSample {
-            edit_type: "v4_inline_to_sweep".to_string(),
-            instruction: format!(
-                "Collapse these three inline TCP SYN probes (#{sequence}) into a single v4.0.0 `sweep` block covering `dstport {port_lo}..{port_hi}`."
-            ),
-            baseline_frasm: format!(
-                "{hosts}\ncompile {{\n    {host_a} -> {host_b} tcp syn srcport {port_lo} dstport {port_lo} wait {wait_ms}ms\n    {host_a} -> {host_b} tcp syn srcport {port_lo} dstport {} wait {wait_ms}ms\n    {host_a} -> {host_b} tcp syn srcport {port_lo} dstport {port_hi} wait {wait_ms}ms\n}}",
+                "{hosts}\ncapture {{\n    {host_a} -> {host_b} tcp syn srcport {port_lo} dstport {port_lo} wait {wait_ms}ms\n    {host_a} -> {host_b} tcp syn srcport {port_lo} dstport {} wait {wait_ms}ms\n    {host_a} -> {host_b} tcp syn srcport {port_lo} dstport {port_hi} wait {wait_ms}ms\n}}",
                 port_lo + 1
             ),
             target_frasm: format!(
-                "{hosts}\ncompile {{\n    sweep {{\n        {host_a} -> {host_b} tcp syn srcport {port_lo} dstport {port_lo}..{port_hi} wait {wait_ms}ms\n    }}\n}}"
+                "{hosts}\ncapture {{\n    {host_a} -> {host_b} tcp syn srcport {port_lo} dstport {port_lo}..{port_hi} wait {wait_ms}ms\n}}"
+            ),
+        },
+        3 => EditPairSample {
+            edit_type: "v4_prelude_tcphandshake_tcpreset".to_string(),
+            instruction: format!(
+                "Replace this manual 3-way TCP handshake and reset (#{sequence}) with automatic prelude flows `tcphandshake` and `tcpreset` (no `use` statement)."
+            ),
+            baseline_frasm: format!(
+                "{hosts}\ncapture {{\n    {host_a} -> {host_b} tcp syn srcport {port_lo} dstport 443\n    {host_b} -> {host_a} tcp syn ack srcport 443 dstport {port_lo}\n    {host_a} -> {host_b} tcp ack srcport {port_lo} dstport 443\n    {host_a} -> {host_b} tcp rst ack srcport {port_lo} dstport 443\n}}"
+            ),
+            target_frasm: format!(
+                "{hosts}\ncapture {{\n    tcphandshake({host_a}, {host_b}, {port_lo}, 443)\n    tcpreset({host_a}, {host_b}, {port_lo}, 443)\n}}"
+            ),
+        },
+        4 => EditPairSample {
+            edit_type: "v4_add_random_ranges".to_string(),
+            instruction: format!(
+                "Switch this fixed UDP probe (#{sequence}) to scoped `config {{ random {{ seed {seed} ip 10.{subnet_octet}.0.0/24 wait {wait_ms}ms..{wait_hi_ms}ms payload 16..32 }} }}` with `ip random` and `payload random wait random`."
+            ),
+            baseline_frasm: format!(
+                "{hosts}\ncapture {{\n    {host_a} -> {host_b} udp srcport {port_lo} dstport {port_hi} payload \"rnd{sequence}\" wait {wait_ms}ms\n}}"
+            ),
+            target_frasm: format!(
+                "config {{\n    random {{\n        seed {seed}\n        ip 10.{subnet_octet}.0.0/24\n        wait {wait_ms}ms..{wait_hi_ms}ms\n        payload 16..32\n    }}\n}}\nhost {host_a} {{ ip random 10.{subnet_octet}.0.0/24 mac {mac_a} }}\nhost {host_b} {{ ip random 10.{subnet_octet}.0.0/24 mac {mac_b} }}\ncapture {{\n    {host_a} -> {host_b} udp srcport {port_lo} dstport {port_hi} payload random wait random\n}}"
+            ),
+        },
+        5 => EditPairSample {
+            edit_type: "v4_inline_to_iterations".to_string(),
+            instruction: format!(
+                "Collapse these {count} stateful TCP data segments (#{sequence}) into a v4.0.0 `iterations {count}` block so sequence numbers advance."
+            ),
+            baseline_frasm: {
+                let mut body = String::new();
+                for _ in 0..count {
+                    let _ = writeln!(
+                        body,
+                        "    {host_a} -> {host_b} tcp psh ack srcport {port_lo} dstport 8080 payload \"d{sequence}\" wait {wait_ms}ms"
+                    );
+                }
+                format!("{hosts}\ncapture {{\n{body}}}")
+            },
+            target_frasm: format!(
+                "{hosts}\ncapture {{\n    iterations {count} {{\n        {host_a} -> {host_b} tcp psh ack srcport {port_lo} dstport 8080 payload \"d{sequence}\" wait {wait_ms}ms\n    }}\n}}"
+            ),
+        },
+        6 => EditPairSample {
+            edit_type: "v4_inline_to_copies".to_string(),
+            instruction: format!(
+                "Collapse these {count} identical UDP keepalives (#{sequence}) into a v4.0.0 `copies {count}` block."
+            ),
+            baseline_frasm: {
+                let mut body = String::new();
+                for _ in 0..count {
+                    let _ = writeln!(
+                        body,
+                        "    {host_a} -> {host_b} udp srcport {port_lo} dstport {port_hi} payload \"hb{sequence}\" wait {wait_ms}ms"
+                    );
+                }
+                format!("{hosts}\ncapture {{\n{body}}}")
+            },
+            target_frasm: format!(
+                "{hosts}\ncapture {{\n    copies {count} {{\n        {host_a} -> {host_b} udp srcport {port_lo} dstport {port_hi} payload \"hb{sequence}\" wait {wait_ms}ms\n    }}\n}}"
             ),
         },
         _ => EditPairSample {
-            edit_type: "v4_stdlib_use_tcp".to_string(),
+            edit_type: "v4_add_capturestart_rfc3339".to_string(),
             instruction: format!(
-                "Replace this manual 3-way TCP handshake (#{sequence}) with `config {{ use tcp }}` and `tcphandshake`."
+                "Add RFC 3339 `capturestart \"2027-01-01T00:00:00Z\"`, `mtu 1500`, and a standalone `wait 1h` gap (#{sequence}) between the two ICMP echoes."
             ),
             baseline_frasm: format!(
-                "{hosts}\ncompile {{\n    {host_a} -> {host_b} tcp syn srcport {port_lo} dstport 443\n    {host_b} -> {host_a} tcp syn ack srcport 443 dstport {port_lo}\n    {host_a} -> {host_b} tcp ack srcport {port_lo} dstport 443\n}}"
+                "{hosts}\ncapture {{\n    {host_a} -> {host_b} icmp echorequest wait {wait_ms}ms\n    {host_b} -> {host_a} icmp echoreply\n}}"
             ),
             target_frasm: format!(
-                "config {{ use tcp }}\n{hosts}\ncompile {{\n    tcphandshake({host_a}, {host_b}, {port_lo}, 443)\n}}"
+                "config {{\n    capturestart \"2027-01-01T00:00:00Z\"\n    mtu 1500\n}}\n{hosts}\ncapture {{\n    {host_a} -> {host_b} icmp echorequest wait {wait_ms}ms\n    wait 1h\n    {host_b} -> {host_a} icmp echoreply\n}}"
             ),
         },
     }
@@ -6178,12 +6646,12 @@ fn build_rlvr_candidate(
                 let repeats = 2 + (sequence % 3);
                 let flow_name = format!("mctp_{}_{}", m.keyword, sequence % 89);
                 format!(
-                    "{host_def_a}\n{host_def_b}\nflow {flow_name}(a, b) {{\n    a -> b {}{suffix}\n}}\ncompile {{\n    repeat {repeats} {{\n        {flow_name}({host_a}, {host_b})\n    }}\n}}",
+                    "{host_def_a}\n{host_def_b}\nflow {flow_name}(a, b) {{\n    a -> b {}{suffix}\n}}\ncapture {{\n    copies {repeats} {{\n        {flow_name}({host_a}, {host_b})\n    }}\n}}",
                     m.keyword
                 )
             } else {
                 format!(
-                    "{host_def_a}\n{host_def_b}\ncompile {{\n    {host_a} -> {host_b} {}{suffix}\n}}",
+                    "{host_def_a}\n{host_def_b}\ncapture {{\n    {host_a} -> {host_b} {}{suffix}\n}}",
                     m.keyword
                 )
             };
@@ -6197,7 +6665,7 @@ fn build_rlvr_candidate(
             mod_parts.push(format!("wait {wait_ms}ms"));
             let suffix = format!(" {}", mod_parts.join(" "));
             let frasm = format!(
-                "{host_def_a}\n{host_def_b}\ncompile {{\n    {host_a} -> {host_b} {}{suffix}\n}}",
+                "{host_def_a}\n{host_def_b}\ncapture {{\n    {host_a} -> {host_b} {}{suffix}\n}}",
                 m.keyword
             );
             (
@@ -6227,17 +6695,17 @@ fn build_rlvr_candidate(
                 || m.is_native_sctp()
                 || matches!(m.protocol, Protocol::Tcp | Protocol::Sctp)
             {
-                "iterate"
+                "iterations"
             } else {
-                "repeat"
+                "copies"
             };
-            let verb = if loop_kw == "iterate" {
-                "iterated"
+            let verb = if loop_kw == "iterations" {
+                "repeated with iterations"
             } else {
-                "exact-copy repeated"
+                "cloned with copies"
             };
             let frasm = format!(
-                "{host_def_a}\n{host_def_b}\nflow {flow_name}(a, b) {{\n    a -> b {}{suffix}\n}}\ncompile {{\n    {loop_kw} {repeats} {{\n        {flow_name}({host_a}, {host_b})\n    }}\n}}",
+                "{host_def_a}\n{host_def_b}\nflow {flow_name}(a, b) {{\n    a -> b {}{suffix}\n}}\ncapture {{\n    {loop_kw} {repeats} {{\n        {flow_name}({host_a}, {host_b})\n    }}\n}}",
                 m.keyword
             );
             (
@@ -6262,7 +6730,7 @@ fn build_rlvr_candidate(
             mod_parts.push(format!("wait {wait_ms}ms"));
             let suffix = format!(" {}", mod_parts.join(" "));
             let frasm = format!(
-                "{host_def_a}\n{host_def_b}\ncompile {{\n    {host_a} -> {host_b} {}{suffix}\n}}",
+                "{host_def_a}\n{host_def_b}\ncapture {{\n    {host_a} -> {host_b} {}{suffix}\n}}",
                 m.keyword
             );
             (
@@ -6276,7 +6744,7 @@ fn build_rlvr_candidate(
             mod_parts.push(format!("wait {wait_ms}ms"));
             let suffix = format!(" {}", mod_parts.join(" "));
             let frasm = format!(
-                "{host_def_a}\n{host_def_b}\ncompile {{\n    {host_a} -> {host_b} {}{suffix}\n}}",
+                "{host_def_a}\n{host_def_b}\ncapture {{\n    {host_a} -> {host_b} {}{suffix}\n}}",
                 m.keyword
             );
             (
@@ -6328,7 +6796,7 @@ fn build_rlvr_candidate(
             )
         };
         let fallback = format!(
-            "{hosts}\ncompile {{\n    {host_a} -> {host_b} {} wait {wait_ms}ms\n}}",
+            "{hosts}\ncapture {{\n    {host_a} -> {host_b} {} wait {wait_ms}ms\n}}",
             m.keyword
         );
         if !frasm_has_only_allowed_ips(&fallback) || try_compile(&fallback).is_none() {
@@ -6364,10 +6832,27 @@ fn build_rlvr_candidate(
     let (reference_first_frame_hex, _) =
         encode_hex_capped(&compiled_frames[0].data, MAX_FIRST_FRAME_HEX_CHARS);
 
-    let structural_skip: BTreeSet<&str> =
-        ["host", "ip", "mac", "compile", "ns", "us", "ms", "s", "m"]
-            .into_iter()
-            .collect();
+    let structural_skip: BTreeSet<&str> = [
+        "host",
+        "ip",
+        "ipv4",
+        "ipv6",
+        "mac",
+        "config",
+        "flow",
+        "capture",
+        "copies",
+        "iterations",
+        "ns",
+        "us",
+        "ms",
+        "s",
+        "m",
+        "h",
+        "d",
+    ]
+    .into_iter()
+    .collect();
     let proto_set: BTreeSet<&str> = expected_protocols.iter().map(String::as_str).collect();
     let lexed = extract_lexed_keywords(&final_frasm);
     let required_modifiers: Vec<String> = lexed
@@ -6450,8 +6935,9 @@ fn build_rlvr_candidate(
     })
 }
 
-/// Synthesizes a deterministic v4.0.0 RLVR candidate (`config {}`, `randomseed`, `iterate`,
-/// `sweep`, exact-copy `repeat`, `typing static`, `mac` alias, or `use <lib>` stdlib flow).
+/// Synthesizes a deterministic v4.0.0 RLVR candidate (scoped `config {}`, `random {}`,
+/// `iterations`, direct `a..b` ranges, exact-copy `copies`, `typing explicit`, `mac` alias, or
+/// automatic prelude `tcphandshake`/`tcpreset`).
 fn build_v4_rlvr_candidate(
     pool: SplitPool,
     rng: &mut DeterministicRng,
@@ -6465,55 +6951,66 @@ fn build_v4_rlvr_candidate(
     };
     let (ip_a, ip_b) = next_ipv4_pair(pool, sequence);
     let (mac_a, mac_b) = next_mac_pair(pool, sequence);
-    let port_lo = 42000 + (sequence % 7000);
+    let port_lo = 49152 + (sequence % 9000);
     let port_hi = port_lo + 2;
     let seed = 3000u64 + (sequence as u64);
     let wait_ms = 1 + (sequence % 12);
+    let subnet_octet = if pool.is_train() {
+        10 + (sequence % 100)
+    } else {
+        120 + (sequence % 100)
+    };
     let (task_family, desc, frasm) = match v4_idx % 6 {
         0 => (
             "multi_layer_wrapper_flow".to_string(),
             format!(
-                "v4.0.0 TCP `iterate 2` burst with `config {{ randomseed {seed} maxmtu 1500 }}`"
+                "v4.0.0 TCP `iterations 2` burst with `config {{ random {{ seed {seed} }} mtu 1500 }}`"
             ),
             format!(
-                "config {{\n    randomseed {seed}\n    maxmtu 1500\n}}\nhost {host_a} {{ ipv4 {ip_a} mac {mac_a} }}\nhost {host_b} {{ ipv4 {ip_b} mac {mac_b} }}\ncompile {{\n    iterate 2 {{\n        {host_a} -> {host_b} tcp psh ack srcport {port_lo} dstport 8080 payload \"it{sequence}\" wait {wait_ms}ms\n    }}\n}}"
+                "config {{\n    random {{ seed {seed} }}\n    mtu 1500\n}}\nhost {host_a} {{ ipv4 {ip_a} mac {mac_a} }}\nhost {host_b} {{ ipv4 {ip_b} mac {mac_b} }}\ncapture {{\n    iterations 2 {{\n        {host_a} -> {host_b} tcp psh ack srcport {port_lo} dstport 8080 payload \"it{sequence}\" wait {wait_ms}ms\n    }}\n}}"
             ),
         ),
         1 => (
             "multi_layer_wrapper_flow".to_string(),
-            format!("v4.0.0 `sweep` probe over `dstport {port_lo}..{port_hi}`"),
             format!(
-                "host {host_a} {{ ipv4 {ip_a} mac {mac_a} }}\nhost {host_b} {{ ipv4 {ip_b} mac {mac_b} }}\ncompile {{\n    sweep {{\n        {host_a} -> {host_b} tcp syn srcport {port_lo} dstport {port_lo}..{port_hi} wait {wait_ms}ms\n    }}\n}}"
+                "v4.0.0 direct-range probe over `dstport {port_lo}..{port_hi}` (no `sweep {{}}`)"
+            ),
+            format!(
+                "host {host_a} {{ ipv4 {ip_a} mac {mac_a} }}\nhost {host_b} {{ ipv4 {ip_b} mac {mac_b} }}\ncapture {{\n    {host_a} -> {host_b} tcp syn srcport {port_lo} dstport {port_lo}..{port_hi} wait {wait_ms}ms\n}}"
             ),
         ),
         2 => (
             "single_protocol_constraints".to_string(),
-            format!("v4.0.0 exact-copy `repeat 2` UDP keepalive with `randomseed {seed}`"),
             format!(
-                "config {{ randomseed {seed} }}\nhost {host_a} {{ ipv4 {ip_a} mac {mac_a} }}\nhost {host_b} {{ ipv4 {ip_b} mac {mac_b} }}\ncompile {{\n    repeat 2 {{\n        {host_a} -> {host_b} udp srcport {port_lo} dstport {port_hi} payload \"rp{sequence}\" wait {wait_ms}ms\n    }}\n}}"
+                "v4.0.0 exact-copy `copies 2` UDP keepalive with `config {{ random {{ seed {seed} }} }}`"
+            ),
+            format!(
+                "config {{ random {{ seed {seed} }} }}\nhost {host_a} {{ ipv4 {ip_a} mac {mac_a} }}\nhost {host_b} {{ ipv4 {ip_b} mac {mac_b} }}\ncapture {{\n    copies 2 {{\n        {host_a} -> {host_b} udp srcport {port_lo} dstport {port_hi} payload \"rp{sequence}\" wait {wait_ms}ms\n    }}\n}}"
             ),
         ),
         3 => (
             "stateful_transport_override".to_string(),
             format!(
-                "v4.0.0 `use tcp` stdlib `tcphandshake` session with `randomseed {seed}` and `maxmtu 1500` (#{sequence})"
+                "v4.0.0 automatic prelude `tcphandshake`, standalone `wait 1h`, explicit `tcp` data frame, and `tcpreset` with `config {{ random {{ seed {seed} }} mtu 1500 }}` (#{sequence})"
             ),
             format!(
-                "config {{\n    use tcp\n    randomseed {seed}\n    maxmtu 1500\n}}\nhost {host_a} {{ ipv4 {ip_a} mac {mac_a} }}\nhost {host_b} {{ ipv4 {ip_b} mac {mac_b} }}\ncompile {{\n    tcphandshake({host_a}, {host_b}, {port_lo}, 443)\n}}"
+                "config {{\n    random {{ seed {seed} }}\n    mtu 1500\n}}\nhost {host_a} {{ ipv4 {ip_a} mac {mac_a} }}\nhost {host_b} {{ ipv4 {ip_b} mac {mac_b} }}\ncapture {{\n    tcphandshake({host_a}, {host_b}, {port_lo}, 443)\n    wait 1h\n    {host_a} -> {host_b} tcp psh ack srcport {port_lo} dstport 443 payload \"r{sequence}\" wait {wait_ms}ms\n    tcpreset({host_a}, {host_b}, {port_lo}, 443)\n}}"
             ),
         ),
         4 => (
             "single_protocol_constraints".to_string(),
-            format!("v4.0.0 `typing static` parameterized ICMP flow (#{sequence})"),
+            format!("v4.0.0 `typing explicit` parameterized ICMP flow (#{sequence})"),
             format!(
-                "config {{ typing static }}\nhost {host_a} {{ ipv4 {ip_a} mac {mac_a} }}\nhost {host_b} {{ ipv4 {ip_b} mac {mac_b} }}\nflow p{sequence}(host a, host b, int tval) {{\n    a -> b icmp echorequest ttl tval wait {wait_ms}ms\n}}\ncompile {{\n    p{sequence}({host_a}, {host_b}, 64)\n}}"
+                "config {{ typing explicit }}\nhost {host_a} {{ ipv4 {ip_a} mac {mac_a} }}\nhost {host_b} {{ ipv4 {ip_b} mac {mac_b} }}\nflow p{sequence}(host a, host b, int tval) {{\n    a -> b icmp echorequest ttl tval wait {wait_ms}ms\n}}\ncapture {{\n    p{sequence}({host_a}, {host_b}, 64)\n}}"
             ),
         ),
         _ => (
             "single_protocol_constraints".to_string(),
-            format!("v4.0.0 shared `mac` alias host pair with `defaultttl 48` (#{sequence})"),
             format!(
-                "config {{ defaultttl 48 }}\nhost {host_a} {{ ipv4 {ip_a} mac {mac_a} }}\nhost {host_b} {{ ipv4 {ip_b} mac {host_a} }}\ncompile {{\n    {host_a} -> {host_b} icmp echorequest wait {wait_ms}ms\n}}"
+                "v4.0.0 `ip random 10.{subnet_octet}.0.0/24` shared `mac` alias host pair with `defaults {{ ttl 48 srcport 49152 }}` (#{sequence})"
+            ),
+            format!(
+                "config {{\n    random {{ seed {seed} }}\n    defaults {{ ttl 48 srcport 49152 }}\n}}\nhost {host_a} {{ ip random 10.{subnet_octet}.0.0/24 mac {mac_a} }}\nhost {host_b} {{ ip random 10.{subnet_octet}.0.0/24 mac {host_a} }}\ncapture {{\n    {host_a} -> {host_b} icmp echorequest wait {wait_ms}ms\n}}"
             ),
         ),
     };
@@ -6538,15 +7035,35 @@ fn build_v4_rlvr_candidate(
     let (reference_first_frame_hex, _) =
         encode_hex_capped(&compiled_frames[0].data, MAX_FIRST_FRAME_HEX_CHARS);
     let structural_skip: BTreeSet<&str> = [
-        "host", "ip", "ipv4", "ipv6", "mac", "compile", "config", "use", "flow", "ns", "us", "ms",
-        "s", "m",
+        "host",
+        "ip",
+        "ipv4",
+        "ipv6",
+        "mac",
+        "config",
+        "flow",
+        "capture",
+        "copies",
+        "iterations",
+        "ns",
+        "us",
+        "ms",
+        "s",
+        "m",
+        "h",
+        "d",
     ]
     .into_iter()
     .collect();
     let proto_set: BTreeSet<&str> = expected_protocols.iter().map(String::as_str).collect();
     let required_modifiers: Vec<String> = extract_lexed_keywords(&frasm)
         .into_iter()
-        .filter(|kw| !structural_skip.contains(kw.as_str()) && !proto_set.contains(kw.as_str()))
+        .filter(|kw| {
+            !structural_skip.contains(kw.as_str())
+                && !proto_set.contains(kw.as_str())
+                && kw != host_a
+                && kw != host_b
+        })
         .take(5)
         .collect();
     if required_modifiers.is_empty() {
@@ -7145,7 +7662,7 @@ fn build_croissant_json(metrics: &[SplitMetrics]) -> String {
   "conformsTo": "http://mlcommons.org/croissant/1.0",
   "name": "frameassembly-ai-dataset",
   "alternateName": "FrameAssembly AI Dataset",
-  "description": "60,000 compiler-verified records across 7 configurations and 13 splits covering ChatML text-to-.frasm (incl. v4.0.0 config, random, sweep, iterate, typed flows, mac aliases, and stdlib modules), multi-linktype PCAPNG decompilation and five-category confidential redaction, expanded DPO compiler repair, .frasm editing/refactoring, bounded wire-hex decoding, RLVR (GRPOTrainer) verifiable tasks, and FrameAssembly-Eval across all 1,175 native L2-L7 protocols in FrameAssembly v{DATASET_VERSION}.",
+  "description": "60,000 compiler-verified records across 7 configurations and 13 splits covering ChatML text-to-.frasm (incl. v4.0.0 capture, scoped config, random ranges, direct a..b ranges, iterations, copies, 15-type flows, mac aliases, and 16 automatic prelude flows), multi-linktype PCAPNG decompilation and five-category confidential redaction, expanded DPO compiler repair (incl. v4_structural_migration), .frasm editing/refactoring, bounded wire-hex decoding, RLVR (GRPOTrainer) verifiable tasks, and FrameAssembly-Eval across all 1,175 native L2-L7 protocols in FrameAssembly v{DATASET_VERSION}.",
   "version": "{DATASET_VERSION}",
   "datePublished": "{RELEASE_DATE}",
   "license": "https://opensource.org/licenses/MIT",
@@ -7409,7 +7926,7 @@ fn build_kaggle_metadata() -> String {
     format!(
         r#"{{
   "title": "FrameAssembly AI Dataset",
-  "subtitle": "55K verified .frasm, ChatML, PCAPNG, DPO, edit, hex, RLVR & eval rows",
+  "subtitle": "60K verified .frasm, ChatML, PCAPNG, DPO, edit, hex, RLVR & eval rows",
   "id": "{KAGGLE_DATASET_ID}",
   "licenses": [
     {{
@@ -7491,7 +8008,7 @@ fn build_zenodo_metadata() -> String {
   "upload_type": "dataset",
   "access_right": "open",
   "title": "FrameAssembly AI Dataset",
-  "description": "Deterministic, compiler-verified 60,000-record dataset across 7 configurations and 13 splits for training and evaluating LLMs on FrameAssembly (.frasm) packet code via ChatML SFT (incl. v4.0.0 config, random, sweep, iterate, typed flows, mac aliases, and stdlib modules), multi-linktype PCAPNG decompilation and five-category confidential redaction, expanded DPO compiler repair, .frasm editing/refactoring, bounded wire-hex decoding, GRPOTrainer RLVR verifiable tasks, and the held-out FrameAssembly-Eval benchmark across all 1,175 native L2-L7 protocols.",
+  "description": "Deterministic, compiler-verified 60,000-record dataset across 7 configurations and 13 splits for training and evaluating LLMs on FrameAssembly (.frasm) packet code via ChatML SFT (incl. v4.0.0 capture, scoped config, random ranges, direct a..b ranges, iterations, copies, 15-type flows, mac aliases, and 16 automatic prelude flows), multi-linktype PCAPNG decompilation and five-category confidential redaction, expanded DPO compiler repair (incl. v4_structural_migration), .frasm editing/refactoring, bounded wire-hex decoding, GRPOTrainer RLVR verifiable tasks, and the held-out FrameAssembly-Eval benchmark across all 1,175 native L2-L7 protocols.",
   "license": "MIT",
   "version": "{DATASET_VERSION}",
   "publication_date": "{RELEASE_DATE}",
@@ -7934,10 +8451,10 @@ evaluating LLMs on [FrameAssembly](https://frameassembly-lang.dev/) (`.frasm`,
 `text/vnd.frameassembly`) across all **1,175 native Layer 2 through Layer 7 protocols** (`221` L2 /
 `138` L3 / `8` L4 / `808` L7), featuring:
 
-- **`1,175 / 1,175` (`100%`) protocol-specific modifier synthesis** (schema-driven typed modifier clauses + 65 curated multi-field domain profiles, fail-closed verified through `parse_program` + `validate_semantics` + `compile_program_with_metadata`).
+- **`1,175 / 1,175` (`100%`) protocol-specific modifier synthesis** (schema-driven typed modifier clauses + 65 curated multi-field domain profiles, fail-closed verified through `parse_program` + `validate_semantics` + `compile_program_with_options`).
 - **Stratified `1,175/1,175` protocol recall in every individual split** across all `7` configs (`13` splits) with **strict zero cross-split train/test/eval leakage** across normalized prompts, `.frasm` outputs, and hex inputs.
 - **Native 3-turn & 5-turn multi-turn ChatML SFT conversations** (`system`, `user`, `assistant`, plus iterative `user`/`assistant` refinement dialogues on `text_to_frasm` and `frasm_edit_and_refactor`) ready out of the box for Hugging Face TRL `SFTTrainer` across all four SFT configurations.
-- **Protocol-specific DPO modifier-hallucination pairs** (`bare_flag_unexpected_arg`, `underscore_modifier`, `multi_arg_modifier_arity`, `out_of_range_numeric_or_enum`, `invalid_transport_override`, and `wave3_semantic_bounds`, every row carrying non-empty `miette` `compiler_help`).
+- **Protocol-specific DPO modifier-hallucination & migration pairs** (`bare_flag_unexpected_arg`, `underscore_modifier`, `multi_arg_modifier_arity`, `out_of_range_numeric_or_enum`, `invalid_transport_override`, `wave3_semantic_bounds`, and `v4_structural_migration`, every row carrying non-empty `miette` `compiler_help`).
 - **Dense graded RLVR partial-credit rewards (`0.0..1.0`)** in `contrib/datasets/rlvr_reward.py` (base compilation + fractional protocol/modifier recall + linktype, packet-count, wire-byte, and `frameassembly reverse` roundtrip checks, with `strict_binary=True` for pure `pass@1` evaluation).
 - **Companion `protocols.json` & `grammars/`** bundling machine-readable typed schemas, defaults, and transport rules for all `1,175` protocols alongside EBNF, GBNF, and Lark constrained-decoding grammars.
 
@@ -8030,7 +8547,7 @@ grpo_trainer = GRPOTrainer(
 host client {{ ip 192.0.2.10 mac 00:50:56:00:01:10 }}
 host server {{ ip 192.0.2.20 mac 00:50:56:00:01:20 }}
 
-compile {{
+capture {{
     client -> server tls clienthello sni "pqc.corp.example" keyshare "x25519mlkem768" wait 5ms
     client <- server tls serverhello keyshare "x25519mlkem768"
 }}
@@ -8040,7 +8557,7 @@ compile {{
 
 Bundled machine-readable schemas and grammar files live alongside `data/` for RAG tool-use and syntax-guaranteed `.frasm` decoding:
 
-- `protocols.json` — Typed JSON catalog of all `1,175` protocols (`keyword`, `osi_layer`, `category`, `spec_summary`, `transport_class`, `default_tcp`, `default_port`, `requires_ip`, `ipv6_only`, `mctp_linux_sll2`, `supported_transports`, `defaults`, and typed `modifiers` with `arity`, `syntax`, `placeholders`, `is_quoted`)
+- `protocols.json` (`schema_version: "1.1"`) — Typed JSON catalog of all `1,175` protocols (`keyword`, `osi_layer`, `category`, `spec_summary`, `transport_class`, `default_tcp`, `default_port`, `requires_ip`, `ipv6_only`, `mctp_linux_sll2`, `supported_transports`, `defaults`, and typed `modifiers`), `16` automatic `prelude_flows` (`name`, `module`, `signature`, `params`, `emitted_packets`, `summary`), and `15` flow `datatypes` (`name`, `allows_random`, `allows_range`, `summary`)
 - `grammars/grammar.ebnf` — ISO EBNF specification
 - `grammars/frameassembly.gbnf` — `llama.cpp` GBNF grammar
 - `grammars/frameassembly.lark` — `llguidance` / Lark grammar
@@ -8049,7 +8566,7 @@ Bundled machine-readable schemas and grammar files live alongside `data/` for RA
 
 - **`text_to_frasm`**: `id`, `split`, `instruction`, `frasm`, `osi_layer`, `protocols`, `packet_count`, `wire_bytes`, `packet_ladder`, `first_frame_hex` (capped at `512` hex chars), `messages` (3-turn and 5-turn multi-turn ChatML `system`/`user`/`assistant`).
 - **`pcap_decompile_and_redact`**: `id`, `split`, `instruction`, `first_frame_hex`, `packet_count`, `packet_ladder`, `reversed_frasm`, `confidential_counts` (`ip_count`, `mac_and_l2_count`, `names_and_ids_count`, `credentials_count`, `payloads_and_bodies_count`), `redacted_frasm`, `protocols`, `messages`.
-- **`compiler_dpo_repair`**: `id`, `split`, `prompt`, `chosen`, `rejected`, `error_category` (including `bare_flag_unexpected_arg`, `underscore_modifier`, `multi_arg_modifier_arity`, `out_of_range_numeric_or_enum`, `invalid_transport_override`, `wave3_semantic_bounds`), `compiler_error`, `compiler_help`, `protocols`.
+- **`compiler_dpo_repair`**: `id`, `split`, `prompt`, `chosen`, `rejected`, `error_category` (including `bare_flag_unexpected_arg`, `underscore_modifier`, `multi_arg_modifier_arity`, `out_of_range_numeric_or_enum`, `invalid_transport_override`, `wave3_semantic_bounds`, `v4_structural_migration`), `compiler_error`, `compiler_help`, `protocols`.
 - **`frasm_edit_and_refactor`**: `id`, `split`, `edit_type`, `instruction`, `baseline_frasm`, `target_frasm`, `protocols`, `baseline_packet_count`, `target_packet_count`, `packet_delta`, `baseline_wire_bytes`, `target_wire_bytes`, `wire_byte_delta`, `messages` (3-turn and 5-turn multi-turn ChatML).
 - **`wire_hex_to_frasm_and_summary`**: `id`, `split`, `instruction`, `linktype` (`1` Ethernet, `276` `LINUX_SLL2`), `wire_bytes`, `frame_hex_truncated`, `frame_hex` (capped at `768` hex chars), `decompiled_frasm`, `frame_summary` (`endpoints`, `protocol`, `summary`), `protocols`, `messages`.
 - **`rlvr_verifiable_tasks`**: `id`, `split`, `task_family`, `difficulty`, `prompt` (ChatML `system`/`user`), `completion` (ChatML `assistant`), `expected_protocols`, `required_modifiers`, `expected_linktypes`, `exact_packet_count`, `min_wire_bytes`, `reference_frasm`, `reference_first_frame_hex` (capped at `512` hex chars).
@@ -8064,11 +8581,11 @@ hobby-project artifact on a best-effort basis under the [MIT License](LICENSE).
 ## Citation
 
 ```bibtex
-@dataset{{winschel2026frameassembly,
+@dataset{{winschel2027frameassembly,
   author    = {{Winschel, Steve}},
   title     = {{FrameAssembly AI Dataset}},
   version   = {{{DATASET_VERSION}}},
-  year      = {{2026}},
+  year      = {{2027}},
   publisher = {{Hugging Face}},
   url       = {{https://huggingface.co/datasets/{HF_REPO_ID}}}
 }}
